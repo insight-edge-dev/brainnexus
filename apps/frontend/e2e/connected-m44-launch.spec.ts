@@ -54,14 +54,12 @@ test("open: the publisher asks for a release of one channel", async ({ page }) =
   await page.getByTestId("wa-release-reason").fill("first canary");
   await page.getByTestId("wa-release-next").click();
   await expect.poll(() => posts(log.calls, `whatsapp/jobs/${ID}/release`).length).toBe(1);
-  expect(posts(log.calls, `whatsapp/jobs/${ID}/release`)[0].body).toEqual({ channel_url: CH, reason: "first canary" });
+  expect(posts(log.calls, `whatsapp/jobs/${ID}/release`)[0].body).toEqual({ channel_url: CH, reason: "first canary", way: "by_hand" });
 });
 
 test("open: a person without the reviewer role reads the release but cannot sign it", async ({ page }) => {
   await open(page, CTX_APPROVER, { ...CLOSED, open: true, reasons: [], release: release("REQUESTED") });
   await expect(page.getByTestId("wa-release")).toContainText("Waiting for the independent reviewer.");
-  await page.getByTestId("wa-release-ref").fill("private folder, review 1");
-  await page.getByTestId("wa-release-sha").fill("d".repeat(64));
   await page.getByTestId("wa-release-reason").fill("checked");
   await expect(page.getByTestId("wa-release-next")).toBeDisabled();
   await expect(page.getByTestId("wa-release-role-note")).toContainText("needs this role: Release reviewer");

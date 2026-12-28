@@ -165,13 +165,16 @@ whose real execution is enabled must have its credential; production refuses rea
 | `YOUTUBE_API_KEY` | S | when approved | YouTube Data API key (public read calls only). Presence is reported by readiness; uploads always use OAuth. |
 | `BN_IDP_PEOPLE_URL` | | | Set by `compose.idp.yml` for the API alone: the inner https address on which it makes and changes the accounts of people at the sign-in service (ADR-0086, PROPOSED). Without it accounts are made elsewhere and the pages say so |
 | `BN_IDP_PEOPLE_SECRET` | S | with the address | Secret of the API's own account at the sign-in service (32 or more characters; file `BN_IDP_PEOPLE_SECRETS_FILE`, the same value in `idp.env`). Refused when missing or short. No worker gets it |
-| `BN_YOUTUBE_TOKEN_KEY` | S | when approved | 64 hex characters (32-byte AES-256-GCM key) encrypting stored refresh/access tokens (`platform_token_vault`). Refused in worker env. |
+| `BN_YOUTUBE_TOKEN_KEY` | S | when approved | 64 hex characters (32-byte AES-256-GCM key) encrypting stored refresh/access tokens (`platform_token_vault`). Refused in worker env, except in the publisher worker. |
 | `BN_YOUTUBE_TOKEN_KEY_ID` | | | Identifier stored with each ciphertext (key rotation). |
 | `GOOGLE_PROJECT_ID` | | | Google Cloud project id (non-secret; readiness and audit). |
 | `GOOGLE_REDIRECT_URI` | | | OAuth redirect URI registered on the Web client; always allowlisted, exact match. |
 | `BN_YOUTUBE_REDIRECT_URIS` | | | Additional allowlisted redirect URIs, comma-separated, exact match. |
 | `BN_YOUTUBE_REAL_TRANSPORT` | | | `0` (default). `1` permits the real Google transport only together with `BN_PROVIDER_REAL_ENABLED=1`, outside tests. Live publishing stays HELD by the gate regardless. |
 | `BN_YOUTUBE_CONNECT_ENABLED` | | API only | `0` (default). `1` lets a person connect a real YouTube channel, in staging and production only (PROPOSED). The API can then reach four Google addresses: exchange, renew and end a grant, and ask which channel it belongs to. Publishing, reading results and paid providers stay off. Set by `compose.youtube-connect.yml`; every worker refuses to start with it. |
+| `BN_YOUTUBE_PUBLISH_ENABLED` | | API, publisher worker | `0` (default). `1` lets the publisher worker upload to YouTube what people released for exactly this server, channel and video, and read the figures of connected channels; staging and production only (PROPOSED ADR-0083). It opens nothing by itself: the signed build, T19, T47, the private trial, a GO or a standing permission are asked before every upload. The API only shows what is missing. Set by `compose.youtube-publish.yml`; every other worker refuses to start with it. See `handover/PUBLISHING_ACTIVATION_GUIDE.md`. |
+| `BN_PUBLISHER_SEND_EVERY_S` | | | How often the publisher worker looks for videos whose time has come (default 30 seconds, at least 5). Only with the switch above. |
+| `BN_PUBLISHER_FIGURES_EVERY_S` | | | How often it reads the figures of connected channels (default 21600 seconds, at least 600). Only with the switch above. |
 | `BN_YOUTUBE_UPLOAD_CHUNK_BYTES` | | | Resumable upload chunk size, a multiple of 262144 (default 8388608). |
 | `BN_YOUTUBE_DAILY_UNITS` | | | Project-wide daily Data API unit budget enforced locally (default 10000). |
 | `BN_YOUTUBE_DAILY_UPLOADS` | | | Project-wide daily `videos.insert` budget enforced locally (default 100). |

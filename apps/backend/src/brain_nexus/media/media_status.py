@@ -289,10 +289,19 @@ def problem(conn: Any, tenant: str, brand: str | None, approval_id: Any) -> tupl
     return (code, WHY[code]) if code else None
 
 
+def instead_of_approval(conn: Any, status: Mapping[str, Any] | None, approval_id: Any, sha: str) -> bool:
+    """Mission 47: nothing but the decision of a person is missing, and a standing authorization takes its place (``publishing.routine``)."""
+    from brain_nexus.publishing import routine
+
+    return status is not None and status["code"] is None and routine.covered(conn, approval_id, sha)
+
+
 def publication_refusal(conn: Any, tenant: str, brand: str | None, sha: str, approval_id: Any) -> str | None:
     """The publish gate's question for a real publication: only an approved version, and only its own words or files."""
     s = of_approval(conn, tenant, brand, approval_id)
     if s is None or s["release"] != "APPROVED_FOR_PUBLICATION":
+        if instead_of_approval(conn, s, approval_id, sha):
+            return None
         return (s or {}).get("code") or "NOT_APPROVED_FOR_PUBLICATION"
     own = conn.execute(text("SELECT asset_sha256 = :s FROM approvals WHERE approval_id = CAST(:a AS uuid)"),
                        {"s": sha, "a": str(approval_id)}).scalar()
@@ -309,4 +318,4 @@ def file_name(name: str, status: Mapping[str, Any] | None, *, synthetic: bool = 
 
 
 __all__ = ["MediaStatus", "NAME_PREFIX", "ORIGINS", "Origin", "PUBLICATION_KIND", "RELEASES", "Release", "TEXT_ONLY", "WHY", "barred",
-           "file_name", "make", "of", "of_approval", "of_entries", "of_versions", "overall", "problem", "publication_refusal"]
+           "file_name", "instead_of_approval", "make", "of", "of_approval", "of_entries", "of_versions", "overall", "problem", "publication_refusal"]

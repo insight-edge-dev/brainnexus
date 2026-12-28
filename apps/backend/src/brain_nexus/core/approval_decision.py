@@ -673,8 +673,14 @@ def publish_authorization(conn: Connection, row: dict[str, Any] | None, asset_ha
     """``None`` when this approval authorizes scheduling/publishing ``asset_hash`` now; else the refusal code."""
     if row is None:
         return "APPROVAL_NOT_FOUND"
+    free = False
     if row.get("decision") != "GO":
-        return "APPROVAL_NOT_GO"
+        from brain_nexus.publishing import routine
+
+        # Mission 47: while part 4 of the amendment is in force, a standing authorization can take the place of this approval
+        free = row.get("decision") == "PENDING" and routine.covered(conn, row["approval_id"], row.get("asset_sha256"))
+        if not free:
+            return "APPROVAL_NOT_GO"
     if asset_hash is not None and row.get("asset_sha256") != asset_hash:
         return "ASSET_HASH_MISMATCH"
     now = now or _now()
@@ -696,7 +702,7 @@ def publish_authorization(conn: Connection, row: dict[str, Any] | None, asset_ha
     times = [s["created_at"] for s in _signoffs(conn, row) if s["decision"] == "approve"
              and s["content_version"] == version]
     st = state(conn, row, at=max(times) if times else now, regulated_slugs=regulated_slugs, run=run)
-    if not st.satisfied:
+    if not st.satisfied and not free:
         return "INDEPENDENT_APPROVAL_INCOMPLETE"
     from brain_nexus.core import content_passport
 

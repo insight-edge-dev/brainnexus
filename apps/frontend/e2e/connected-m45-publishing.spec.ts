@@ -15,7 +15,7 @@ const REL = "66666666-7777-4888-8999-000000000000";
 const T = "2026-12-26T09:00:00.000Z";
 const SHOTS = process.env.BN_E2E_SHOTS; // a folder: keep pictures of the pages for a look by a person
 const WAITING = { key: "WAITING_FOR_RELEASE", label: "Waiting for release", text: "The piece is approved. People still have to release it. Nothing is published." };
-const PLANNED = { key: "PLANNED", label: "Planned", text: "A time is planned. Nothing is published, and a release by hand is needed first." };
+const PLANNED = { key: "PLANNED", label: "Planned", text: "A time is planned. Nothing is published, and people have to release it first." };
 const TEST_ONLY = { key: "TEST_ONLY", label: "Test run, not published", text: "This job goes to a stand-in. Nothing reaches a platform." };
 
 const file = (role: string, over: Record<string, unknown> = {}) => ({ role, name: `${role}.mp4`, sha256: SLIDE1, bytes: 12_400_000, mime: "video/mp4", width: 1080, height: 1920, seconds: 42, in_library: true, ...over });
@@ -133,7 +133,6 @@ test("YouTube release, open: the link counts only with the statement that the vi
     c.path === `youtube/releases/${REL}/receipt` ? { body: { ...placed, state: "CLOSED", outcome: "PUBLISHED" } } : undefined,
   );
   await page.getByTestId("wa-release-link").fill("https://youtu.be/fxvideo0001");
-  await page.getByTestId("wa-release-at").fill("2026-12-26T10:00");
   await page.getByTestId("wa-release-reason").fill("seen in Studio");
   await expect(page.getByTestId("wa-release-next")).toBeDisabled();
   await page.getByTestId("wa-release-private").check();
