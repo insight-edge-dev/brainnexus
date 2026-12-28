@@ -11,6 +11,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from brain_nexus.core.check_words import said
+
 SCHEMA = "bn.storyboard.v1"
 MAX_SCENES, MAX_SHOTS, MAX_LIST = 120, 20, 20
 _FINDING = re.compile(r"^([A-Z][A-Z0-9_]*(?:-[A-Z0-9]+)*(?::[A-Za-z0-9_.-]+)*): (.+)$", re.S)
@@ -94,7 +96,7 @@ def findings(evidence: Any) -> list[dict[str, Any]]:
             t = _text(line)
             if t:
                 m = _FINDING.match(t)
-                out.append({"level": level, "code": m.group(1)[:80] if m else None, "text": m.group(2) if m else t})
+                out.append({"level": level, "code": m.group(1)[:80] if m else None, "text": said(m.group(2) if m else t)})
     return out[:40]
 
 

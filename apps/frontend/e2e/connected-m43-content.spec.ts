@@ -4,6 +4,7 @@
  */
 import { expect, test } from "@playwright/test";
 import { contentPackageUrl } from "../src/lib/content-client";
+import { splitReason } from "../src/lib/stored-reason";
 import { T, automation, err, installM37, posts, type Call } from "./fixtures/m37-backend";
 import { AUDIO, CID, CID2, RUN, SLIDE1, SLIDE2, detail, lifecycle, list, m41Gets, serveMedia, statusCounts, summary } from "./fixtures/m41-backend";
 
@@ -113,6 +114,34 @@ test.describe("content page", () => {
     await expect(page.getByTestId("content-about")).toBeVisible();
     for (const id of ["content-research", "content-agents", "content-providers", "content-link-execution"]) await expect(page.getByTestId(id)).toHaveCount(0);
   });
+});
+
+test("what a program answered is a sentence for people; the stored text is folded, and only the platform team has it", async ({ page }) => {
+  const raw = "HTTP 409 (expected (202,)) ILLEGAL_TRANSITION: entry fx-1 is PROPOSED, not APPROVED";
+  const life = lifecycle("generating", { stopped: "held", stopped_label: "Held" });
+  life.phases = life.phases.map((p) => (p.key === "generating" ? { ...p, note: raw } : p));
+  for (const kind of ["admin", "editor"] as const) {
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await installM37(page, { ...m41Gets(kind), [`content/lifecycle/${CID}`]: life });
+    await serveMedia(page);
+    await page.goto(kind === "admin" ? `/content/${CID}?tenant=fx-client-a` : `/content/${CID}`);
+    await expect(page.getByTestId("lifecycle-note")).toHaveText("The plan of this piece was not approved when the work on it began.");
+    const folded = page.getByTestId("lifecycle-detail").getByTestId("stored-reason-technical");
+    if (kind === "editor") {
+      await expect(folded).toHaveCount(0);
+      await expect(page.locator("main")).not.toContainText("ILLEGAL_TRANSITION");
+      continue;
+    }
+    await expect(folded.locator("code")).toBeHidden();
+    await folded.getByText("For technicians").click();
+    await expect(folded.locator("code")).toHaveText(raw);
+  }
+});
+
+test("a stored reason: a plain sentence stays, a code goes, an answer of the server becomes a sentence", () => {
+  expect(splitReason("HOLD for a person: no source")).toEqual({ said: "HOLD for a person: no source", technical: null });
+  expect(splitReason("TOPIC_NEARLY_PLANNED: a piece on this stands already")).toEqual({ said: "A piece on this stands already", technical: "TOPIC_NEARLY_PLANNED: a piece on this stands already" });
+  for (const raw of ["HTTP 500 upstream", "HTTP 422 (expected (200, 202)) SOME_CODE: field x", "SOME_CODE"]) expect(splitReason(raw)).toEqual({ said: "A step was refused, so the work stopped here.", technical: raw });
 });
 
 test.describe("lists", () => {

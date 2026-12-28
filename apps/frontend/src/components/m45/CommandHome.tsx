@@ -185,7 +185,7 @@ export function CommandHome({ view, admin }: { view: "owner" | "team"; admin: bo
       ),
       strip: (
         <PulseStrip key="strip" testId="pulse-strip" href="/operations" link="Live work" items={[
-          { value: d.now.running, label: "running" }, { value: d.now.waiting, label: waitingLabel(d.deciding), warn: d.deciding.may_decide }, { value: d.now.scheduled, label: "planned" }, { value: d.now.stuck, label: "stopped", warn: true },
+          { value: d.now.running, label: "running" }, { value: d.now.waiting, label: waitingLabel(d.deciding), warn: d.deciding.may_decide }, { value: d.now.scheduled, label: "planned for publishing" }, { value: d.now.stuck, label: "stopped", warn: true },
         ]} />
       ),
       trend: (

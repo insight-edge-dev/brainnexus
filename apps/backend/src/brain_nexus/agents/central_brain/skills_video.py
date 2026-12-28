@@ -689,6 +689,11 @@ class MetadataOutput(SkillModel):
 
 
 TITLE_MAX, HASHTAG_MAX = 100, 3  # sandbox configuration
+#: words that only join others: nobody looks for "#per" (English and Hindi)
+JOINING = frozenset(
+    "about after all and any are before between but can does during each every from has have how into its more most much not off onto other out over "
+    "per same should some such than that the their them then there these they this those through too under until upon very via was were when where "
+    "which while who whose why will with within without would you your \u0914\u0930 \u092e\u0947\u0902 \u0932\u093f\u090f \u092a\u094d\u0930\u0924\u093f \u092f\u0939 \u0935\u0939".split())
 ASSET_KEYS = ("storyboard", "render_manifest", "captions", "cover")
 CHAPTER_LINE = re.compile(r"^\d{1,2}:\d{2}(:\d{2})? \S")  # "0:00 Introduction": navigation, not a claim
 
@@ -708,8 +713,8 @@ def youtube_metadata(rt: StepRuntime, inp: MetadataInput) -> HandlerResult:
     from brain_nexus.agents.central_brain.topic_choice import subject_words
 
     # "Leverage explained simply" is found by its subject, never by "#explained" or "#simply"
-    topic_words = subject_words([w for w in re.findall(r"[a-z0-9\u0900-\u097f]+", inp.topic.lower())
-                                 if w not in STOPWORDS and w != "between" and len(w) >= 3])
+    words = [w for w in re.findall(r"[a-z0-9\u0900-\u097f]+", inp.topic.lower()) if w not in STOPWORDS and len(w) >= 3]
+    topic_words = subject_words([w for w in words if w not in JOINING] or words)
     tags: list[str] = []
     for w in [k for k in inp.keywords if k in topic_words] + topic_words:
         if f"#{w}" not in tags and len(tags) < HASHTAG_MAX:

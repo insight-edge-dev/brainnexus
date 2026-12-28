@@ -522,7 +522,7 @@ class SandboxService:
         for i in items:  # an approval decided or withdrawn since the list was read is closed
             i["why_not"] = why.get(i["approval_id"], "CLOSED") if i["decision"] == "PENDING" else "CLOSED"
             i["why_not_publish"] = why_not_publish(p, i["why_not"])
-        return deciding(self.db, p, tid, p.scope.brand_id, may=may)
+        return deciding(self.db, p, tid, p.scope.brand_id, may=may, about=lambda: why)
 
     def approval_previews(self, p: Principal, items: list[dict[str, Any]]) -> None:
         from brain_nexus.core.content_items import ContentCenter
@@ -1090,10 +1090,10 @@ class SandboxService:
         client no price, and neither does this way to it."""
         from brain_nexus.agents.central_brain.usage_pipeline import for_reader
         from brain_nexus.media.benchmark.runner import KIND
-        from brain_nexus.sandbox.benchmark_router import stored_for_client
+        from brain_nexus.sandbox.benchmark_router import for_client
 
         v = for_reader(self.brain.view(row, **kw), p)
-        return stored_for_client(v) if is_client_person(p) and (v["objective"] or {}).get("kind") == KIND else v
+        return for_client(v) if is_client_person(p) and (v["objective"] or {}).get("kind") == KIND else v
 
     def brain_list(self, p: Principal) -> list[dict[str, Any]]:
 

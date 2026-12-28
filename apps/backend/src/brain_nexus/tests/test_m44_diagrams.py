@@ -78,7 +78,7 @@ def test_the_build_up_keeps_going_and_ends_complete(kind: str):
     svg = _draw(kind).svg
     spans = [(float(a), float(b)) for a, b in re.findall(r'data-at="(-?[\d.]+)" data-end="(-?[\d.]+)"', svg)]
     spans += [(float(b) - 1 / float(k), float(b)) for b, k in re.findall(r"clamp\(0,\((-?[\d.]+) - var\(--p,1\)\)\*([\d.]+),1\)", svg)]
-    spans += [(0.0, (1 - float(c)) / float(k)) for c, k in re.findall(r"clamp\(0,([\d.]+) \+ var\(--p,1\)\*([\d.]+),1\)", svg)]  # a line that runs all the time
+    spans += [(-float(c) / float(k), (1 - float(c)) / float(k)) for c, k in re.findall(r"clamp\(0,([\d.]+) \+ var\(--p,1\)\*([\d.]+),1\)", svg)]  # one that was under way before the first picture
     spans += [(float(a), float(a) + float(n)) for a, n in re.findall(r"clamp\(0,\(var\(--p,1\) - ([\d.]+)\)/([\d.]+),1\)", svg)]  # one that runs at one speed
     assert max(b for _, b in spans) <= 1.0  # at p = 1 nothing is still under way
     assert any(a < 0 for a, _ in spans), "the first picture is empty"
