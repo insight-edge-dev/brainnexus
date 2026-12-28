@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -35,11 +36,44 @@ CHECKS = {"facts": "Facts", "words": "Words and quality", "picture": "Picture an
           "platform": "Fits the platform", "rules": "Rules and rights", "delivery": "Ready to hand over"}
 ABSENT = hashlib.sha256(b"null").hexdigest()
 CHANGED = "PASSPORT_CHANGED"
-ENDED, TAKEN_BACK = "NEWS_RAN_OUT", "NEWS_TAKEN_BACK"
+ENDED = "NEWS_RAN_OUT"
 LISTEN = "Listen to it from start to end: are names, figures and special terms said clearly and correctly? If not, ask for a new version."
 # these findings of the render only repeat what the rights decisions say today, and those are asked live
 RIGHTS_FINDINGS = ("R-MANIFEST", "R-ARTWORK")
 REPEATED = {"design_quality", "render_qa"}
+
+
+_NAMES = {"youtube": "YouTube", "whatsapp": "WhatsApp"}
+_RIGHTS = {  # what the records of the rights say (``media.rights``, ``media.rights_records``), in words for everybody
+    "synthetic sandbox media: never publishable": "it is test material, which can never be published",
+    "synthetic sandbox asset: never publishable": "it is test material, which can never be published",
+    "no real source asset with a rights decision": "no original file with a decision about its rights is recorded",
+    "too many source assets to check": "it is made of too many files to check",
+    "the sources are not cleared for a common platform": "its files are not cleared for the same platform",
+    "no provenance record (licence UNKNOWN)": "it is not recorded where a file comes from",
+    "CLEARED without licence evidence reference": "the proof of a licence is missing",
+    "licence uses not recorded": "it is not recorded what a file may be used for",
+    "licence expiry unreadable": "the date on which a licence ends cannot be read",
+    "licence expired": "a licence has ended",
+    "provider-generated asset without provider and request id": "the receipt of a file made with AI is missing"}
+
+
+def platform_name(platform: str) -> str:
+    return _NAMES.get(platform, platform.capitalize())
+
+
+def rights_words(reasons: list[str], platform: str) -> list[str]:
+    """The recorded reasons in plain words, each one once. A reason without words of its own is shown as it is recorded."""
+    out: dict[str, None] = {}
+    for reason in reasons:
+        head, _, rest = reason.partition(": ")
+        for x in rest.split("; ") if re.fullmatch(r"source [0-9a-f]{12}", head) else [reason]:
+            gone = re.fullmatch(r"(\d+) source asset\(s\) are not registered \(rights unknown\)", x)
+            out[f"{gone[1]} of the files it is made of are not recorded" if gone else
+                "a licence has ended" if x == "licence status EXPIRED" else
+                "the rights of a file are not cleared" if x.startswith("licence status ") else
+                f"a licence does not cover {platform_name(platform)}" if x.startswith("licence does not cover use ") else _RIGHTS.get(x, x)] = None
+    return list(out)
 
 
 def digest(value: Any) -> str:
@@ -214,7 +248,6 @@ def of_run(conn: Connection, tenant: str, row: dict[str, Any], *, bound: dict[st
            regulated: frozenset[str] = frozenset()) -> Live:
     """The passport of a production run as its records are now. ``bound``: the passport its approval is about. A link that
     could be added since then is an offer, not a change: nobody's approved words change by themselves."""
-    from brain_nexus.agents.central_brain import signal_piece
     from brain_nexus.core import related_content
     from brain_nexus.core.content_items import FORMAT_PLATFORM
     from brain_nexus.media import rights_records
@@ -276,12 +309,23 @@ def of_run(conn: Connection, tenant: str, row: dict[str, Any], *, bound: dict[st
         component("cta", {"closing": closing, "link": link["link"]} if closing or link["link"] else None,
                   link["label"] if link["to"] else "The last sentence of the piece" if closing else "None",
                   to=link["to"], link=link["link"], line=line, by_hand=by_hand, closing=closing),
-        component("destination", dest, f"{platform.capitalize()}, {fmt}", **dest)]
-    back = signal_piece.taken_back(conn, tenant, brand, _obj(row["objective"]))
+        component("destination", dest, f"{platform_name(platform)}, {fmt}", **dest)]
+    code, why = _news(conn, tenant, row) or (ENDED, None)
     live = Live(cid, platform, fmt, brand, row["property_id"], str(row["execution_id"]), parts, offers=offers,
-                ended=back or signal_piece.ended(_obj(row["objective"])), ended_code=TAKEN_BACK if back else ENDED)
+                ended=why, ended_code=code)
     live.checks = _checks(conn, tenant, run, live, w, rights, regulated)
     return live
+
+
+def _news(conn: Connection, tenant: str, run: dict[str, Any]) -> tuple[str, str] | None:
+    """Why the news a piece reports lets it not go out any more: it has no approval that holds, or it ran out."""
+    from brain_nexus.agents.central_brain import signal_piece
+
+    objective = _obj(run["objective"])
+    if (no := signal_piece.unapproved(conn, tenant, str(run["brand_id"]), objective)) is not None:
+        return no
+    why = signal_piece.ended(objective)
+    return (ENDED, why) if why else None
 
 
 def _uuid(v: Any) -> uuid.UUID | None:
@@ -301,7 +345,7 @@ def _rights(rights: dict[str, dict[str, Any]], platform: str) -> str:
     if not rights:
         return "No file"
     ok = sum(platform in r["uses"] for r in rights.values())
-    return f"{ok} of {len(rights)} files cleared for {platform.capitalize()}"
+    return f"{ok} of {len(rights)} files cleared for {platform_name(platform)}"
 
 
 # ---- the seven checks --------------------------------------------------------------------------------------------------
@@ -377,11 +421,11 @@ def _checks(conn: Connection, tenant: str, run: _Run, live: Live, w: dict[str, A
 
     wrong = native_versions.wrong_words(live.platform, {"title": w["title"], "description": w["description"], "text": w["text"]})
     if live.platform not in ENABLED:
-        out.append(check("platform", "fail", f"{live.platform.capitalize()} is switched off here."))
+        out.append(check("platform", "fail", f"{platform_name(live.platform)} is switched off here."))
     elif wrong:
         out.append(check("platform", "fail", *wrong))
     else:
-        out.append(check("platform", "pass", f"The words keep to the limits of {live.platform.capitalize()}."))
+        out.append(check("platform", "pass", f"The words keep to the limits of {platform_name(live.platform)}."))
 
     # rules and rights
     out.append(_rules(conn, tenant, run, live, part, rights, regulated))
@@ -418,8 +462,8 @@ def _rules(conn: Connection, tenant: str, run: _Run, live: Live, part: dict[str,
         bad.append("The required notice for this subject is missing.")
     blocked = [s for s, r in rights.items() if live.platform not in r["uses"]]
     if blocked:
-        why = [x for s in blocked for x in rights[s]["reasons"]][:3]
-        bad.append(f"The rights of {len(blocked)} file(s) are not cleared for {live.platform.capitalize()}"
+        why = rights_words([x for s in blocked for x in rights[s]["reasons"]], live.platform)[:3]
+        bad.append(f"The rights of {len(blocked)} file(s) are not cleared for {platform_name(live.platform)}"
                    + (f": {'; '.join(why)}" if why else "") + ".")
     if bad:
         return check("rules", "fail", *bad)
@@ -568,12 +612,16 @@ def stopped(conn: Connection, row: dict[str, Any], regulated: frozenset[str] = f
         if (why := corrections.holds(conn, row)) is not None:
             return why
         have = bound(conn, row["tenant_id"], row["approval_id"], int(row.get("content_version") or 1))
-        if have is None:
-            return None
+        if have is None:  # signed without a passport: nothing to compare, but its news must hold all the same
+            if str(row.get("subject_ref") or "").startswith("native:"):
+                live = of_approval(conn, row, regulated=regulated)
+                return live.ended_code if live and live.ended else None
+            run = run_of_approval(conn, row["tenant_id"], row["approval_id"])
+            return no[0] if run and (no := _news(conn, row["tenant_id"], run)) else None
         live = of_approval(conn, row, have=have, regulated=regulated)
         return CHANGED if live is None or live.sha256 != have["passport_sha256"] else live.ended_code if live.ended else None
 
 
 __all__ = ["ABSENT", "CHANGED", "CHECKS", "ENDED", "LABELS", "Live", "before_decision", "bound", "brand_claim", "check", "component",
            "content_id_of", "differences", "digest", "history", "judged", "latest", "of_approval", "of_run", "piece_key", "record", "run_of_approval",
-           "run_of_id", "seal", "stopped", "TAKEN_BACK"]
+           "run_of_id", "seal", "stopped"]

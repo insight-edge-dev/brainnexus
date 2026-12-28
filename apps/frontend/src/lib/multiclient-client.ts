@@ -43,6 +43,7 @@ import type {
   PlanList,
   PlanOut,
   PlatformOverview,
+  PropertyOut,
   ReviewIn,
   ReviewOut,
   RunList,
@@ -245,6 +246,9 @@ export interface VersionRow {
   created_at?: string;
   approved_by?: string | null;
   approved_at?: string | null;
+  /** Mission 46: may this signed-in person approve it, and why not (the server asks what its decision asks). */
+  may_decide?: boolean;
+  why_not?: PropertyOut["why_not"];
 }
 export type AutomationDetail = AutomationOut & {
   versions?: VersionRow[];
@@ -602,6 +606,8 @@ export interface KnowledgeChunk {
   trust?: string;
   created_at?: string;
   review_decision?: string | null;
+  may_decide?: boolean;
+  why_not?: PropertyOut["why_not"];
 }
 
 const T = (tenantId: string | null | undefined) => (tenantId ? { tenant_id: tenantId } : {});
@@ -781,6 +787,7 @@ export const ERROR_TEXT: Record<string, string> = {
   // Mission 38 (lanes A and E)
   // Mission 45: properties, routes and access per person
   PROPERTY_SWITCH_OFF: "This function is switched off for the property. An administrator can switch it on under Launch a client.",
+  DATE_PASSED: "Its time passed while nothing could be sent. It does not go out by itself any more: a person chooses a new time or starts it again.",
   PROPERTY_NOT_ACTIVE: "The property is not active yet. Finish its steps under Launch a client and ask for activation.",
   PROPERTY_NOT_FOUND: "This brand has no property that can do this. Add one under Launch a client.",
   PROPERTY_ARCHIVED: "This property is archived: it can only be read.",
@@ -798,6 +805,9 @@ export const ERROR_TEXT: Record<string, string> = {
   NOTHING_ASKED: "There is no open request any more. If the property was changed in the meantime, it has to be asked again.",
   ROUTE_COLLISION: "This account does this for another property already.",
   ACCOUNT_OF_OTHER_PROPERTY: "This account belongs to another property.",
+  PUBLICATION_WAITS: "Not changed: a publication of this account still waits. Finish or cancel it under Publishing first.",
+  OTHER_PROPERTY_USES_ACCOUNT: "Not changed: another property still works through this account.",
+  ACCOUNT_MOVED: "This account was given to another property in the meantime. Check the publication again.",
   ACCOUNT_NOT_CONNECTED: "Connect the account first, in the workspace under Connected accounts.",
   APPROVER_UNKNOWN: "One of the approvers is not in the team of this client, or cannot approve.",
   BRAND_REQUIRED: "Choose the brand first: this is done for one brand at a time.",

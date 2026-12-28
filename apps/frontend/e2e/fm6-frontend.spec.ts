@@ -82,12 +82,14 @@ test("registries: validation mirrors store.validate; bodies carry only the regis
   expect(registryBody({ ...REG, registry: "destination", subject: "https://e.org", regulated: true }, "b").value).toEqual({ regulated: true, purpose: "service updates" });
   expect(registryBody({ ...REG, registry: "destination", subject: "https://e.org", regulated: true, purpose: " " }, "b").value).toEqual({ regulated: true });
   expect(registryBody({ ...REG, registry: "link_rule", subject: "whatsapp", linksAllowed: true }, "b").value).toEqual({ links_allowed: true });
-  const e: RegistryEntryView = { entry_id: "e1", registry: "consent", subject_key: "s", action: "RECORD", value: {}, author_id: "alice", author_role: "brand_editor", synthetic: false, entry_sha256: "0".repeat(64), created_at: "2026-12-20T00:00:00.000Z", status: "PENDING_REVIEW" };
-  expect(reviewBlock(e, "bob")).toBeNull();
-  expect(reviewBlock(e, "alice")).toContain("another approver");
-  expect(reviewBlock({ ...e, synthetic: true }, "bob")).toContain("fixture");
-  expect(reviewBlock({ ...e, action: "REVOKE" }, "bob")).toContain("not reviewed");
-  expect(reviewBlock({ ...e, review: { decision: "APPROVED", reviewer_id: "carol", reviewed_at: "2026-12-20T00:00:00.000Z" } }, "bob")).toContain("approved");
+  const e: RegistryEntryView = { entry_id: "e1", registry: "consent", subject_key: "s", action: "RECORD", value: {}, author_id: "alice", author_role: "brand_editor", synthetic: false, entry_sha256: "0".repeat(64), created_at: "2026-12-20T00:00:00.000Z", status: "PENDING_REVIEW", may_decide: true, why_not: null };
+  expect(reviewBlock(e, null)).toBeNull();
+  expect(reviewBlock({ ...e, may_decide: false, why_not: "OWN_WORK" }, null)).toContain("another approver"); // the server knows both accounts of a person
+  expect(reviewBlock({ ...e, may_decide: false, why_not: "ROLE" }, "Approver needed")).toBe("Approver needed");
+  expect(reviewBlock({ ...e, may_decide: false, why_not: "ROLE" }, null)).toContain("does not accept");
+  expect(reviewBlock({ ...e, synthetic: true }, null)).toContain("fixture");
+  expect(reviewBlock({ ...e, action: "REVOKE" }, null)).toContain("not reviewed");
+  expect(reviewBlock({ ...e, review: { decision: "APPROVED", reviewer_id: "carol", reviewed_at: "2026-12-20T00:00:00.000Z" } }, null)).toContain("approved");
 });
 
 test("usage evidence: rate card / FX / invoice validation mirrors the request models and router refusals", () => {

@@ -13,17 +13,21 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
-from brain_nexus.core import access_grants
+from brain_nexus.core import access_grants, work_people
 from brain_nexus.scenarios import inprocess
 
 OP, A, B = "platform-operator", "m45x", "m45y"
 ONE, TWO, THREE = f"{A}-one", f"{A}-two", f"{A}-three"
 PEOPLE = {"pat": ["brand_editor", "publisher"], "kim": ["client_viewer"], "sam": ["sandbox_approver", "brand_editor"]}
+# accounts somebody made for the client that nobody entered in its team list
+NO_ENTRY = {"ned": {"roles": ["brand_editor", "publisher"]}, "nil": {"roles": ["client_viewer"]}, "noor": {"roles": ["tenant_admin"]},
+            "nia": {"roles": ["brand_editor"], "brand_id": f"{A}-one"}}
 TOK: dict[str, str] = {"padmin": secrets.token_urlsafe(32)}
 TABLE: dict[str, dict] = {TOK["padmin"]: {"actor_id": "m45x-padmin", "roles": ["platform_admin"], "tenant_id": OP, "human": True}}
 for _cid in (A, B):
     for _k, _spec in {"admin": {"roles": ["tenant_admin"]}, "boss": {"roles": ["tenant_admin"]},
-                      **{n: {"roles": r, "rostered": True} for n, r in PEOPLE.items()}}.items():
+                      **{n: {"roles": r, "rostered": True} for n, r in PEOPLE.items()},
+                      **{n: {**s, "rostered": True} for n, s in NO_ENTRY.items() if _cid == A}}.items():
         TOK[f"{_cid}:{_k}"] = _t = secrets.token_urlsafe(32)
         TABLE[_t] = {"actor_id": f"{_cid}-{_k}", "tenant_id": _cid, "human": True, **_spec}
 CL = f"/sandbox/v1/clients/{A}"
@@ -104,6 +108,41 @@ def test_a_new_person_with_chosen_access_sees_nothing_until_somebody_gives_it(c,
         no(c.get(path, headers=H("pat")), 403, "ACCESS_NONE")
 
 
+def test_an_account_that_is_not_in_the_team_list_has_no_more_than_chosen_access(c, world):
+    for who in ("ned", "nil"):  # for the whole client, but no administrator: nobody has chosen a brand for them
+        for path in (f"{CL}/launch", f"{CL}/properties", "/sandbox/v1/approvals", "/sandbox/v1/content/items", "/sandbox/v1/accounts",
+                     f"{CL}/analytics", f"{CL}/export?what=content", f"{CL}/brands/{ONE}", "/sandbox/v1/automations", "/sandbox/v1/context"):
+            no(c.get(path, headers=H(who)), 403, "ACCESS_NONE")
+            no(c.get(path, headers=H(who, ONE)), 403, "ACCESS_NONE")  # naming a brand opens none
+        no(c.post(f"{CL}/brands/{ONE}/properties", headers=H(who, ONE), json={"name": "Another page"}), 403, "ACCESS_NONE")
+    assert brands_seen(c, "noor") == {ONE, TWO, THREE}  # an administrator works for the whole client, as in the list
+    assert brands_seen(c, "nia") == {ONE}  # an account for one brand works for that brand and no other
+    no(c.get(f"{CL}/brands/{TWO}", headers=H("nia")), 403, "SCOPE_DENIED")
+    # entered in the team list, the person sees what is chosen there
+    ok(c.post(f"{CL}/team", headers=H("admin"), json={"actor_id": f"{A}-ned", "display_name": "Ned", "roles": NO_ENTRY["ned"]["roles"], "choose_access": True}), 201)
+    no(c.get(f"{CL}/launch", headers=H("ned")), 403, "ACCESS_NONE")
+    give(c, "ned", (TWO, "viewer"))
+    assert brands_seen(c, "ned") == {TWO}
+
+
+def test_background_work_and_the_list_of_people_follow_the_same_rule(world, db, admin_engine):
+    people_ = {"wide": (None, ["brand_editor"], True), "head": (None, ["tenant_admin"], True), "one": (ONE, ["brand_editor"], True),
+               "gone": (ONE, ["brand_editor"], False)}
+    with admin_engine.begin() as conn:
+        for n, (brand, roles, active) in people_.items():
+            conn.execute(text("WITH u AS (INSERT INTO users (issuer, subject) VALUES ('https://m45x.example', :a) RETURNING user_id) INSERT INTO"
+                              " tenant_memberships (user_id, tenant_id, brand_id, actor_id, roles, kind, human, created_by, active, revoked_at)"
+                              " SELECT user_id, :t, :b, :a, :r, 'internal', true, 'm45x', :on, CASE WHEN :on THEN NULL ELSE now() END FROM u"),
+                         {"a": f"{A}-m-{n}", "t": A, "b": brand, "r": roles, "on": active})
+    with db.scoped(A) as conn:
+        may = {(n, b): access_grants.still_has_brand(conn, A, f"{A}-m-{n}", b) for n in people_ for b in (ONE, TWO)}
+        assert {k for k, v in may.items() if v} == {("head", ONE), ("head", TWO), ("one", ONE)}
+        assert access_grants.still_has_brand(conn, A, "system:clock", ONE)  # no person, no account: not limited here
+        names = {b: {x["actor_id"] for x in work_people.people(conn, A, b, frozenset({"brand_editor", "tenant_admin"}))} for b in (ONE, TWO)}
+    mine = {f"{A}-m-{n}" for n in people_}
+    assert (names[ONE] & mine, names[TWO] & mine) == ({f"{A}-m-head", f"{A}-m-one"}, {f"{A}-m-head"})
+
+
 def test_a_subset_is_all_the_person_can_open_list_count_and_download(c, world):
     give(c, "pat", (ONE, "editor"), (TWO, "analyst"))
     assert brands_seen(c, "pat") == {ONE, TWO} and brands_seen(c, "admin") == {ONE, TWO, THREE}
@@ -119,6 +158,7 @@ def test_a_subset_is_all_the_person_can_open_list_count_and_download(c, world):
     # lists and totals: the third brand is not counted either
     ap = ok(c.get("/sandbox/v1/approvals", headers=H("pat")))["items"]
     assert {a["brand_id"] for a in ap if a.get("brand_id")} <= {ONE, TWO} and THREE not in str(ap)
+    assert {(a["brand_id"], a["brand_name"]) for a in ap} == {(ONE, "One"), (TWO, "Two")} and all(a["property_name"] for a in ap)
     fig = ok(c.get(f"{CL}/analytics", headers=H("pat")))
     assert {b["brand_id"] for b in fig["brands"]} == {ONE, TWO} and fig["totals"]["approvals_pending"] == 2
     assert ok(c.get(f"{CL}/analytics", headers=H("admin")))["totals"]["approvals_pending"] == 3

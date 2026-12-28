@@ -12,6 +12,10 @@ from brain_nexus.workflows.activities import ContentActivities
 from brain_nexus.workflows.content_task import ContentTaskWorkflow
 
 
+class WorkflowServerUnreachable(RuntimeError):
+    """Temporal did not answer. The client library itself raises a bare ``RuntimeError`` for that, which names nothing."""
+
+
 async def connect() -> Client:
     """The API-side Temporal client (queue dispatch, Schedules, media jobs, distributed renders).
 
@@ -22,8 +26,11 @@ async def connect() -> Client:
     from brain_nexus.config.temporal_tls import client_tls
 
     rc = load_runtime_config()  # BN_TEMPORAL_TARGET / BN_TEMPORAL_NAMESPACE via the central settings layer
-    return await Client.connect(rc.temporal_target, namespace=rc.temporal_namespace,
-                                tls=client_tls(os.environ, rc.env))
+    tls = client_tls(os.environ, rc.env)  # a wrong setting is its own error, not a server that does not answer
+    try:
+        return await Client.connect(rc.temporal_target, namespace=rc.temporal_namespace, tls=tls)
+    except RuntimeError as e:
+        raise WorkflowServerUnreachable(str(e)) from e
 
 
 def build_worker(client: Client, task_queue: str, acts: ContentActivities, executor: ThreadPoolExecutor) -> Worker:
