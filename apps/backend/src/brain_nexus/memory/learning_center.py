@@ -53,7 +53,7 @@ from sqlalchemy.exc import IntegrityError
 from brain_nexus.config.settings import Settings
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import (ClientError, claim, is_platform_admin, operator_tenant, require_platform_admin,
-                                      row)
+                                      require_whole_brand, row)
 from brain_nexus.core.contracts import format_utc
 from brain_nexus.core.redaction import secret_kinds
 from brain_nexus.core.separation import SELF_APPROVAL, among, own_accounts, sign_ins, signed_in, verdict
@@ -396,6 +396,7 @@ class LearningCenter:
             require_platform_admin(p)
         elif not (p.roles & APPROVER_ROLES or is_platform_admin(p)):
             raise ClientError(403, "APPROVER_REQUIRED", "role 'tenant_admin' or 'sandbox_approver' required")
+        require_whole_brand(p)
 
     # ---- create / read ------------------------------------------------------------------------------------------
     def create(self, p: Principal, body: dict[str, Any]) -> dict[str, Any]:

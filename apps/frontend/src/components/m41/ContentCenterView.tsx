@@ -13,7 +13,7 @@ import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import type { ContentBoard, ContentFacet, ContentItemList, ContentItemSummary, ContentOverview } from "../../contracts/generated";
 import { CONTENT_STATUSES, contentApi, type ContentStatus } from "../../lib/content-client";
 import { CONTENT_VIEWS, EMPTY_VIEW, filtersOf, hasMore, isFiltered, viewQuery, type ContentView } from "../../lib/content-view";
-import { humanize } from "../../lib/format";
+import { humanize, platformLabel } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
 import { useLive } from "../../lib/use-live";
 import { pollMs, usePoll } from "../../lib/use-poll";
@@ -152,7 +152,7 @@ function ConnectedCenter({ mode, initial }: { mode: ApiMode; initial: ContentVie
     );
   }
   const from = (name: SelectKey, label: string, key: FacetKey) =>
-    choice(name, label, [["", "All"], ...withChosen(known[key], v[name], name === "brand" ? chosen.brandName : null).sort((a, b) => a[1].localeCompare(b[1]))]);
+    choice(name, label, [["", "All"], ...withChosen(known[key], v[name], name === "brand" ? chosen.brandName : null).map(([i, l]): [string, string] => [i, name === "platform" ? platformLabel(l) : l]).sort((a, b) => a[1].localeCompare(b[1]))]);
   const day = (name: "from" | "to", label: string) => (
     <div className="field">
       <label htmlFor={`${id}-${name}`}>{label}</label>

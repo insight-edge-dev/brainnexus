@@ -245,7 +245,7 @@ test.describe("Content Command Center (Mission 41 LA)", () => {
     await expect(page.getByTestId("content-action-done")).toContainText("Approved in the rehearsal (GO)");
     await expect(page.getByTestId("content-detail")).toHaveAttribute("data-status", "approved");
     await expect(page.getByTestId("content-status")).toContainText("Scheduled is not published.");
-    await expect(page.getByTestId("content-approval-decision")).toHaveText("GO");
+    await expect(page.getByTestId("content-approval-decision")).toHaveText("Approved");
     await expect(page.getByTestId("content-action-approve-button")).toBeDisabled();
     const p = posts(log.calls, `content/items/${CID}/approve`);
     expect(p).toHaveLength(1);

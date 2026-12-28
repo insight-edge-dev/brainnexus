@@ -19,7 +19,8 @@ from sqlalchemy import Connection, text
 
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.content_items import run_root
-from brain_nexus.core.clients import ClientError, ClientStore, is_platform_admin, sees_supplier_costs, target_tenant
+from brain_nexus.core.clients import ClientError, ClientStore, is_client_person, is_platform_admin, sees_supplier_costs, target_tenant
+from brain_nexus.core.plain_reasons import say
 from brain_nexus.agents.central_brain import run_recovery
 from brain_nexus.media import media_status, provider_hold
 from brain_nexus.workflows import execution_graph as eg
@@ -101,6 +102,19 @@ def _cursor(v: str | None) -> tuple[datetime, str] | None:
         return datetime.fromisoformat(at), str(uuid.UUID(i))
     except (ValueError, TypeError, binascii.Error, UnicodeError):
         raise ClientError(422, "CURSOR_INVALID", "the page marker is not valid") from None
+
+
+def in_words(g: eg.Graph) -> None:
+    """Why a step stopped, as the people of the client read it: without codes and answers of programs. The record keeps them."""
+    for n in g.nodes:
+        n.reason = say(n.reason)
+        d = n.detail
+        if d.get("recovery"):
+            d["recovery"] = say(d["recovery"])
+        if d.get("stages"):
+            d["stages"] = [{**x, "reason": say(x.get("reason"))} for x in d["stages"]]
+    for e in g.timeline:
+        e["text"] = say(e["text"])
 
 
 class Executions:
@@ -260,6 +274,8 @@ class Executions:
 
     def graph(self, p: Principal, tenant_id: str | None, kind: str, run_id: str, view: str = "steps") -> dict[str, Any]:
         head, g = self._load(p, tenant_id, kind, run_id, view)
+        if is_client_person(p):
+            in_words(g)
         self._audit(p, head["tenant_id"], f"{kind}:{head['id']}")
         moving = head["state"] in ("queued", "running", "retrying") or any(
             n.state in ("running", "retrying") for n in g.nodes)
@@ -278,6 +294,8 @@ class Executions:
     def node(self, p: Principal, tenant_id: str | None, kind: str, run_id: str, node_id: str, view: str = "steps"
              ) -> dict[str, Any]:
         head, g = self._load(p, tenant_id, kind, run_id, view)
+        if is_client_person(p):
+            in_words(g)
         self._audit(p, head["tenant_id"], f"{kind}:{head['id']}")
         n = g.by_id().get(node_id)
         if n is None:

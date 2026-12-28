@@ -182,7 +182,7 @@ function Detail({ mode, contentId, tenant, initialVersion, startTab }: { mode: A
             subtitle={
               <>
                 {d.format_label ?? "Format not reported"} · {d.brand_name ?? d.brand_id ?? "brand not reported"}
-                {d.destination ? ` · ${d.destination.label ?? d.destination.id} (${d.destination.platform ?? "platform not reported"})` : " · destination not reported"}
+                {d.destination ? ` · ${d.destination.label ?? d.destination.id} (${d.destination.platform ? platformLabel(d.destination.platform) : "platform not reported"})` : " · destination not reported"}
                 {d.automation ? ` · automation ${d.automation.name ?? shortId(d.automation.automation_id)}` : " · started manually"}
               </>
             }
@@ -421,7 +421,7 @@ export function PreviewPanel({ mode, d, tenant, initial = null }: { mode?: ApiMo
       <div className="card-head">
         <h2>{carousel ? "Carousel" : "Preview"}</h2>
         <span className="small muted">
-          {assets.length} file{assets.length === 1 ? "" : "s"} · <MediaBadge of={d} long />
+          {assets.length} file{assets.length === 1 ? "" : "s"} <MediaBadge of={d} long />
         </span>
         <a className="btn btn-sm" href={contentPackageUrl(d.content_id, t, d.selected_version) ?? undefined} download data-testid="content-package-download">
           Download all (zip)
@@ -566,8 +566,7 @@ function ScriptPanel({ d }: { d: ContentItemDetail }) {
           <Kv label="Description" value={s.metadata_description} />
           <Kv label="Tags" value={s.tags.length ? s.tags.join(", ") : null} />
           <Kv label="Alt text" value={s.alt_texts.length ? s.alt_texts.join(" · ") : null} />
-          <Kv label="Workflow" value={s.workflow_id} mono />
-          <Kv label="Checksum" value={s.payload_sha256 ? shortId(s.payload_sha256, 16) : null} mono />
+                    <Kv label="Checksum" value={s.payload_sha256 ? shortId(s.payload_sha256, 16) : null} mono />
         </dl>
       </div>
     </div>
@@ -970,6 +969,9 @@ function HistoryPanel({ d }: { d: ContentItemDetail }) {
 }
 
 // ---- side cards ---------------------------------------------------------------------------------------------------
+/** A decision in words; the record keeps its own. */
+const DECIDED: Record<string, string> = { PENDING: "Waits for a decision", GO: "Approved", REJECTED: "Rejected", REVOKED: "Withdrawn", EXPIRED: "Ran out" };
+
 function ApprovalCard({ d, tenant }: { d: ContentItemDetail; tenant: string | null }) {
   const a = d.approval;
   return (
@@ -990,7 +992,7 @@ function ApprovalCard({ d, tenant }: { d: ContentItemDetail; tenant: string | nu
         ) : (
           <div className="stack">
             <dl className="kv">
-              <Kv label="Decision" value={a.decision} testId="content-approval-decision" />
+              <Kv label="Decision" value={a.decision && (DECIDED[a.decision] ?? humanize(a.decision.toLowerCase()))} testId="content-approval-decision" />
               <Kv label="Requested" value={a.requested_at ? formatUtc(a.requested_at) : null} />
               <Kv label="Expires" value={a.expires_at ? formatUtc(a.expires_at) : null} />
               <Kv label="Approver" value={a.approver_id} />

@@ -34,6 +34,9 @@ def test_a_finding_is_a_sentence(raw, plain):
     ("video", "1080x1920 42500 ms; needs 9:16, 15000..60000 ms", True, True, "1080 × 1920, 42.5 s; needs 9:16 and 15 to 60 s"),
     ("design_quality", "quality 86/100", True, True, "86 of 100 points"),
     ("design_quality", "quality 60/100; held: V-REPETITION:still: one picture twice", True, False, "60 of 100 points; must be solved: one picture twice"),
+    ("design_quality", "quality 98.0/100; held: TOPIC_NOT_COVERED: no approved knowledge in this script is about \"bread\"", True, False,
+     "98 of 100 points; must be solved: no approved knowledge in this script is about \"bread\""),
+    ("design_quality", "quality 97.5/100", True, True, "97.5 of 100 points"),
     ("render_qa", "anything", True, False, "The parts were put together, but the check of the finished file found a fault."),
     ("metadata", "no metadata produced", False, False, "not written yet"),
 ])

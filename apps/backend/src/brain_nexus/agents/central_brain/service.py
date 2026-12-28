@@ -57,7 +57,7 @@ from brain_nexus.agents.handoff.repository import HandoffStore
 from brain_nexus.config.settings import Settings
 from brain_nexus.connectors.provider_gateway import ProviderGateway
 from brain_nexus.core import brand_places, engine_change, property_gate, resource_use, role_judgements, step_leases, takeover
-from brain_nexus.core.authz import Principal
+from brain_nexus.core.authz import WHOLE_BRAND, Principal, property_in_scope
 from brain_nexus.core.contracts import Decision, Scope
 from brain_nexus.core.policy import PolicyStore
 from brain_nexus.core import role_changes
@@ -1088,6 +1088,8 @@ class CentralBrain:
     def submit_policy_change(self, p: Principal, brand_id: str, params: Any, idem: str,
                              correlation_id: str) -> tuple[bool, dict[str, Any]]:
         """W26: version the brand policy and take what it invalidates out of the production path."""
+        if not property_in_scope(p, None):  # the new rules hold at once, for every property
+            raise ContextScopeError("SCOPE_DENIED", WHOLE_BRAND)
         req = ObjectiveRequest(objective=f"Apply a {params.kind} policy and rights change for brand {brand_id}",
                                brand_id=brand_id, platform="policy", channel_id="policy", format="policy",
                                policy_change=params)

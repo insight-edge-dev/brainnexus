@@ -78,8 +78,12 @@ class ClaimPath(PieceStore):
             " bool_or(usage = 'cited') AS cited, bool_or(synthetic) AS practice, array_agg(DISTINCT execution_id::text) AS runs FROM knowledge_references"
             " WHERE tenant_id = :t AND brand_id = :b AND execution_id = ANY(CAST(:e AS uuid[])) AND usage IN ('provided', 'cited') GROUP BY item_id, level"
             " ORDER BY 5 DESC, 3 LIMIT 100"), {"t": it.tid, "b": it.brand, "e": list(number)}).mappings().all()
+        found = {f"research_item:{r['item_id']}": ", ".join(x for x in (r["name"], r["url"]) if x) for r in conn.execute(text(  # where it was read, not its number
+            "SELECT i.item_id, i.url, s.name FROM research_items i LEFT JOIN research_sources s ON s.source_id = i.source_id AND s.tenant_id = i.tenant_id"
+            " WHERE i.tenant_id = :t AND i.brand_id = :b AND 'research_item:' || i.item_id::text = ANY(:r)"),
+            {"t": it.tid, "b": it.brand, "r": [r["source"] for r in rows if r["source"]]}).mappings()}
         claims = self._claims(conn, it, [r["item_id"] for r in rows if r["level"] == "brand"])
-        return [{"title": r["title"] or "Entry without a title", "level": r["level"], "source": r["source"], "cited": r["cited"], "practice": r["practice"],
+        return [{"title": r["title"] or "Entry without a title", "level": r["level"], "source": found.get(r["source"]) or r["source"], "cited": r["cited"], "practice": r["practice"],
                  "versions": sorted(number[x] for x in r["runs"]), "claim": claims.get(r["item_id"]) if r["level"] == "brand" else None} for r in rows]
 
     def _claims(self, conn: Connection, it: Piece, chunks: list[str]) -> dict[str, dict[str, Any]]:
