@@ -215,6 +215,21 @@ def test_the_checks_that_must_pass_are_the_same_in_the_program_and_the_database(
             assert tuple(x.execute(text("SELECT ai_required_checks(:k)"), {"k": k}).scalar_one()) == AG.REQUIRED[k]
 
 
+def test_the_record_of_who_listened_is_for_this_piece_by_a_person_who_did_not_make_it(piece):
+    """In the database as well."""
+    def heard(actor, sha=piece.old["asset_sha256"]):
+        piece.x.execute(text("INSERT INTO ai_piece_listenings (tenant_id, brand_id, approval_id, asset_sha256, statement, person_name, actor_id) VALUES (:t, :b, :a, :h, :s,"
+                             " 'Lena Listener', :w)"), {"t": BK, "b": f"{BK}-one", "a": piece.old["approval_id"], "h": sha, "s": AG.LISTENED, "w": actor})
+    piece.case(maker_identities=[*piece.old["maker_identities"], "maria-maker"])
+    with piece.refused("AI_SELF_APPROVAL"):
+        heard("maria-maker")
+    with piece.refused("AI_LISTENING_OTHER_PIECE"):
+        heard("lena", "0" * 64)
+    with piece.refused("check constraint"):
+        heard("agent:A52@review")
+    heard("lena")
+
+
 # ---- a piece that is not simulated -------------------------------------------------------------------------------------------------------
 @pytest.fixture()
 def real_piece(admin_engine):
@@ -269,6 +284,94 @@ def test_without_the_accepted_change_a_person_confirms_and_with_it_a_routine_pie
                 assert len(x.execute(text("SELECT ai_routine_problems(:c, 'whatsapp')"), {"c": real_piece["case_id"]}).scalar_one()) == 1, sql
                 x.rollback()
     assert _ask(db, real_piece).codes == ("PERSON_CONFIRMS",)  # withdrawn: at once as before
+
+
+def test_an_upload_on_a_standing_authorization_asks_the_same_question(db, admin_engine, real_piece, monkeypatch):
+    """``publishing.routine_verdict`` gives the answer of ``core.ai_governance`` on, with what an upload knows about its job."""
+    from brain_nexus.core import content_passport
+    from brain_nexus.publishing import routine_verdict as V
+
+    def ask(**over):
+        with db.scoped(BK, f"{BK}-one") as x:
+            now, sha = datetime.now(timezone.utc), over.get("asset_sha256", real_piece["asset_sha256"])
+            v = V.routine_release(x, **{"tenant_id": BK, "brand_id": f"{BK}-one", "property_id": real_piece["property_id"], "approval_id": real_piece["approval_id"], "asset_sha256": sha,
+                                        "content_sha256": None, "platform": "whatsapp", "fmt": "post", "category_id": None, "now": now, **over})
+            return V.passes(v, sha, now), V.accepted(x, 4) is not None
+    monkeypatch.setattr(content_passport, "of_run", lambda *a, **k: SimpleNamespace(failed=lambda: [], open=lambda: [], ended=False, platform="whatsapp"))
+    assert ask() == (False, False)
+    with parts_in_force(admin_engine, 1, 4):
+        assert ask() == (True, True) and ask(asset_sha256="0" * 64) == (False, True) and ask(platform="youtube") == (False, True)
+    assert ask() == (False, False)
+
+
+def test_a_spoken_routine_piece_needs_one_person_who_listens_and_no_more(c, store, db, admin_engine, real_piece, monkeypatch):
+    """Nothing in the program hears a voice, and the specification asks for that by hand: it stays with a person, once, for exactly these files."""
+    from brain_nexus.agents.central_brain import production_b9c
+    from brain_nexus.core import content_passport as CP
+    from brain_nexus.publishing import routine_verdict as V
+    from brain_nexus.workflows.automation import continuation
+
+    open_ = [CP.check("picture", "open", CP.LISTEN)]
+    monkeypatch.setattr(CP, "of_run", lambda *a, **k: SimpleNamespace(failed=lambda: [], open=lambda: list(open_), ended=False, platform="whatsapp"))
+    rid, sha = str(real_piece["production_run_id"]), real_piece["asset_sha256"]
+    url, body = f"{G.REVIEW}/pieces/{rid}/listened", {"asset_sha256": sha, "person_name": "Lena Listener", "accept": True}
+
+    advanced = []
+
+    class Coordinator:
+        """In the place of the production run, which has no real provider here."""
+        def __init__(self, *a): ...
+        def get(self, p, run_id): return {"run_status": "AWAITING_APPROVAL"}
+        def advance(self, p, run_id, body): return advanced.append(run_id) or {"run_status": "AWAITING_EVIDENCE"}
+
+    def went_on() -> str:
+        auto = RUNS[BK]["run_id"]
+        with admin_engine.begin() as x:
+            x.execute(text("SET LOCAL session_replication_role = replica"))
+            x.execute(text("UPDATE automation_runs SET status = 'awaiting_approval', detail = jsonb_set(detail, '{result,waiting_for}', jsonb_build_object('approval_id', CAST(:a AS text)))"
+                           " WHERE run_id = CAST(:r AS uuid)"), {"r": auto, "a": str(real_piece["approval_id"])})
+        out = {x["run_id"]: x["status"] for x in continuation.sweep(c.app.state.sandbox, c.app, store, BK)}
+        return out.get(auto, "awaiting_approval")
+    monkeypatch.setattr(production_b9c, "ProductionCoordinator", Coordinator)
+
+    def say(who="approver", code=409, name="LISTENING_NOT_NEEDED", **over):
+        err(c.post(url, headers=W.h(f"{BK}-one:{who}"), json={**body, **over}), code, name)
+    try:
+        say()  # without the accepted change a person approves the piece, and listens with that approval
+        assert set(_ask(db, real_piece).codes) == {"PERSON_CONFIRMS", "NOBODY_LISTENED"}
+        with parts_in_force(admin_engine, 1, 4):
+            no = _ask(db, real_piece)
+            assert no.codes == ("NOBODY_LISTENED",) and V.missing(no) == "NOBODY_LISTENED"  # and says so, whatever the agents found
+            view = G.piece(c, W, BK, RUNS[BK], who="approver")
+            assert view["listening"]["needed"] and view["listening"]["may"] and view["why"] == [AG.why("NOBODY_LISTENED")]
+            say("editor", 403, "FORBIDDEN")
+            say(code=409, name="CONTENT_CHANGED", asset_sha256="0" * 64)
+            say(code=422, name="CONFIRMATION_REQUIRED", accept=False)
+            open_.append(CP.check("facts", "open", "One statement was not checked."))  # listening answers one question only
+            say()
+            open_.pop()
+            assert went_on() == "awaiting_approval" and not advanced  # nobody listened yet
+            done = ok(c.post(url, headers=W.h(f"{BK}-one:approver"), json=body), 201)
+            assert done["listening"]["heard"] and done["listening"]["person_name"] == "Lena Listener" and not done["listening"]["needed"] and done["why"] == []
+            a = _ask(db, real_piece)
+            assert a.passed and a.codes == ()  # nothing else is asked of a person
+            assert went_on() == "succeeded" and len(advanced) == 1  # the automated run that waited goes on by itself, once
+            open_[0] = CP.check("picture", "open", "No automatic picture check is recorded. Look at the piece yourself.", CP.LISTEN)
+            assert _ask(db, real_piece).codes == ("PASSPORT_OPEN",)  # a measured check that is missing holds, also after somebody listened
+            open_[0] = CP.check("picture", "open", CP.LISTEN)
+            assert _ask(db, real_piece, asset_sha256="0" * 64).code == "PIECE_CHANGED"
+        assert _ask(db, real_piece).codes == ("PERSON_CONFIRMS",)
+        with admin_engine.connect() as x:  # it is no approval
+            assert x.execute(text("SELECT decision FROM approvals WHERE approval_id = :a"), {"a": real_piece["approval_id"]}).scalar_one() == "PENDING"
+        with db.scoped(BT, f"{BT}-one") as x:
+            assert x.execute(text("SELECT count(*) FROM ai_piece_listenings")).scalar_one() == 0
+        with admin_engine.begin() as x, pytest.raises(DBAPIError, match="append-only|immutable|permission"):
+            x.execute(text("UPDATE ai_piece_listenings SET person_name = 'Somebody Else'"))
+    finally:
+        with admin_engine.begin() as x:
+            x.execute(text("SET LOCAL session_replication_role = replica"))
+            x.execute(text("DELETE FROM ai_piece_listenings"))
+            x.execute(text("UPDATE automation_runs SET status = 'succeeded', detail = CAST(:d AS jsonb) WHERE run_id = CAST(:r AS uuid)"), {"r": RUNS[BK]["run_id"], "d": AG.dump(RUNS[BK]["detail"])})
 
 
 def test_the_compliance_check_counts_for_one_text_only_and_never_from_a_stand_in(db, admin_engine, real_piece):

@@ -1,5 +1,5 @@
 /** Mission 47 (PROPOSED ADR-0080): answers about the AI agents. Invented people, clients and digests. */
-import type { AiResponsibilityList, AiReviewOfPiece, AiReviewSetting, AiReviewVerdict, ContentRule, ContentRules, ReleaseLooksList, StandingRoleList } from "../../src/contracts/generated";
+import type { AiResponsibilityList, AiReviewOfPiece, AiReviewSetting, AiReviewVerdict, ContentRule, ContentRules, ReleaseLooksList, ReleaseReviewMoney, StandingRoleList } from "../../src/contracts/generated";
 
 const T = "2026-12-28T10:00:00.000Z";
 const agent = (key: string, title: string, over: Partial<AiResponsibilityList["items"][number]> = {}): AiResponsibilityList["items"][number] => ({
@@ -18,6 +18,7 @@ const verdict = (kind: AiReviewVerdict["kind"], title: string, over: Partial<AiR
 });
 export const piece = (run: string, over: Partial<AiReviewOfPiece> = {}): AiReviewOfPiece => ({
   run_id: run, mode: "REVIEW", checked: true, simulated: false, goes_on: "person", why: ["The first piece on a new place waits for a person."], makers: [{ role_id: "A20" }], earlier: 0, publishing: "This is not an approval for publishing.",
+  listening: { needed: false, may: false, statement: "I listened to it from start to end.", asset_sha256: "a".repeat(64), heard: false, person_name: null, at: null },
   checks: [verdict("REVIEW", "Review"), verdict("VERIFY", "Second check"), verdict("COMPLIANCE", "Rules", { result: "HOLD", reasons: ["A qualified person decides about this piece."], found: [{ excerpt: "12% profit", rule: "regulated claim", what: "a figure about a result", action: "PERSON" }] })], ...over,
 });
 export const NOT_CHECKED = (run: string): AiReviewOfPiece => piece(run, { mode: "OFF", checked: false, why: [], makers: [], checks: [] });
@@ -33,4 +34,6 @@ export const LOOKS: ReleaseLooksList = { items: [{ change_id: "00000000-0000-400
   look("reviewer", "Review"), look("verifier", "Second check", { result: "hold", findings: "Fewer checks than before." }), look("security", "Security", { result: "no_answer", at: null, until: null, evidence: [], findings: "The agent could not look." })] }] };
 export const duties = (over: Partial<StandingRoleList["duties"][number]> = {}): StandingRoleList => ({ in_force: false, people: ["fx-admin", "fx-tester"], duties: [
   { duty: "builder", title: "Builds the release", state: "open", account: null, person_name: null, since: null, looked_at: null, why: [], ...over }] });
-export const governanceGets = (): Record<string, unknown> => ({ "platform/ai-responsibilities": TEAM, "platform/ai-reviews/releases": LOOKS, "platform/content-rules": rules(), "platform/standing-roles": duties() });
+export const lookMoney = (over: Partial<ReleaseReviewMoney> = {}): ReleaseReviewMoney => ({ state: "missing", ready: false, closed_because: null, month_microcredits: null, release_microcredits: null,
+  used_microcredits: 0, most_microcredits: 3_000_000, person_name: null, since: null, code_needed: false, command: null, ...over });
+export const governanceGets = (): Record<string, unknown> => ({ "platform/ai-responsibilities": TEAM, "platform/ai-reviews/releases": LOOKS, "platform/content-rules": rules(), "platform/standing-roles": duties(), "platform/ai-reviews/money": lookMoney() });

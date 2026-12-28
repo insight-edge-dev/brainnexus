@@ -2,8 +2,10 @@
 
 * ``/sandbox/v1/ai-review/brands/{brand_id}``   what a named person set for a brand: off, review, routine
 * ``/sandbox/v1/ai-review/pieces/{run_id}``     who made a piece, who checked it, what was found
+* ``/sandbox/v1/ai-review/pieces/{run_id}/listened``  one person listened to a spoken piece that waits for nothing else
 * ``/sandbox/v1/platform/content-rules``        versions of the rules; written by a Super Admin, approved by another person
 * ``/sandbox/v1/platform/ai-reviews/releases``     what the three agents said about each exact release; a Super Admin can ask them on a development computer
+* ``/sandbox/v1/platform/ai-reviews/money``        what the platform itself pays for these looks; allowed and ended by a Super Admin
 * ``/sandbox/v1/platform/ai-responsibilities``     the twelve responsibilities, which agent has each, and what it did in the last 30 days
 * ``/sandbox/v1/platform/standing-roles``           who builds, checks and lets go of a release until somebody ends it (counts with part 5 of the amendment)
 * ``/sandbox/v1/platform/releases/{id}/readiness`` the evidence for the two people who check a release
@@ -24,6 +26,7 @@ from brain_nexus.core.compliance_policies import CompliancePolicies
 from brain_nexus.core.contracts import AnswerTimestamp
 from brain_nexus.core.release_ai_reviews import ReleaseReviews
 from brain_nexus.core.release_readiness import ReleaseReadiness
+from brain_nexus.core.release_review_money import ReleaseMoney
 from brain_nexus.core.standing_roles import StandingRoles
 from brain_nexus.sandbox.category_router import STANDARD_ERRORS
 from brain_nexus.sandbox.owner_decision_router import _call
@@ -101,6 +104,22 @@ class AiReviewVerdict(BaseModel):
     same_model_as_maker: bool | None = Field(description="for the platform's team only")
 
 
+class AiPieceListenedIn(_In):
+    asset_sha256: str = Field(pattern=r"^[0-9a-f]{64}$", description="the version that was heard")
+    person_name: str = Field(min_length=3, max_length=120)
+    accept: bool = Field(description="the sentence was read and confirmed")
+
+
+class AiPieceListening(BaseModel):
+    needed: bool = Field(description="everything else is in order: one person has to listen to this spoken piece, and no more")
+    may: bool
+    statement: str
+    asset_sha256: str | None
+    heard: bool
+    person_name: str | None = Field(description="null when it was confirmed with the approval of the piece")
+    at: AnswerTimestamp | None
+
+
 class AiReviewOfPiece(BaseModel):
     run_id: str
     mode: Mode
@@ -112,6 +131,7 @@ class AiReviewOfPiece(BaseModel):
     checks: list[AiReviewVerdict]
     earlier: int
     publishing: str
+    listening: AiPieceListening
 
 
 class ContentRuleIn(_In):
@@ -227,6 +247,32 @@ class ReleaseLooksList(BaseModel):
     items: list[ReleaseLooks]
 
 
+class ReleaseReviewMoney(BaseModel):
+    state: Literal["allowed", "missing", "ended", "waits"] = Field(description="waits: used up in this month, or the prices changed")
+    ready: bool = Field(description="the agents may ask a real model now")
+    closed_because: str | None = Field(description="why nothing at all may be ordered on this installation")
+    month_microcredits: int | None
+    release_microcredits: int | None
+    used_microcredits: int
+    most_microcredits: int
+    person_name: str | None
+    since: AnswerTimestamp | None
+    code_needed: bool
+    command: str | None
+
+
+class ReleaseReviewMoneyIn(_In):
+    month_microcredits: int = Field(ge=1, le=1_500_000_000)
+    release_microcredits: int = Field(ge=1, le=1_500_000_000)
+    full_name: str = Field(min_length=3, max_length=120)
+    reason: str = Field(min_length=3, max_length=300)
+    code: str | None = Field(default=None, max_length=40)
+
+
+class ReleaseReviewMoneyEnd(_In):
+    reason: str = Field(min_length=3, max_length=300)
+
+
 class AiResponsibility(BaseModel):
     key: str
     title: str
@@ -304,6 +350,15 @@ def build_ai_governance_router(svc: Any) -> APIRouter:
     def ai_review_of_piece(run_id: Id, tenant_id: Client = None, authorization: Auth = None) -> dict[str, Any]:
         return _call(ai.of_run, svc.principal(authorization), tenant_id, run_id)
 
+    @r.post("/ai-review/pieces/{run_id}/listened", response_model=AiReviewOfPiece, status_code=201)
+    def ai_piece_listened(run_id: Id, body: AiPieceListenedIn, tenant_id: Client = None, authorization: Auth = None) -> dict[str, Any]:
+        from brain_nexus.workflows.automation.continuation import after_decision
+
+        p = svc.principal(authorization)
+        done = _call(ai.listened, p, tenant_id, run_id, **body.model_dump())
+        after_decision(svc.db, done["tenant_id"], done["approval_id"])  # the automated run goes on by itself, as after an approval
+        return _call(ai.of_run, p, tenant_id, run_id)
+
     @r.get("/platform/content-rules", response_model=ContentRules)
     def content_rules(authorization: Auth = None) -> dict[str, Any]:
         return _call(rules.view, svc.principal(authorization))
@@ -333,6 +388,20 @@ def build_ai_governance_router(svc: Any) -> APIRouter:
     @r.post("/platform/ai-reviews/releases/{change_id}/look", response_model=ReleaseLooksList, status_code=201)
     def release_look_now(change_id: Id, authorization: Auth = None) -> dict[str, Any]:
         return _call(looks.ask_now, svc.principal(authorization), change_id)
+
+    money = ReleaseMoney(svc.db, svc.settings)
+
+    @r.get("/platform/ai-reviews/money", response_model=ReleaseReviewMoney)
+    def release_review_money(authorization: Auth = None) -> dict[str, Any]:
+        return _call(money.view, svc.principal(authorization))
+
+    @r.post("/platform/ai-reviews/money", response_model=ReleaseReviewMoney, status_code=201)
+    def release_review_money_allow(body: ReleaseReviewMoneyIn, authorization: Auth = None) -> dict[str, Any]:
+        return _call(money.allow, svc.principal(authorization), **body.model_dump())
+
+    @r.post("/platform/ai-reviews/money/end", response_model=ReleaseReviewMoney, status_code=201)
+    def release_review_money_end(body: ReleaseReviewMoneyEnd, authorization: Auth = None) -> dict[str, Any]:
+        return _call(money.end, svc.principal(authorization), reason=body.reason)
 
     duties = StandingRoles(svc.db, svc.settings)
 

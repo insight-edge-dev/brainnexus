@@ -29,6 +29,7 @@ from brain_nexus.core import ai_governance as AG
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import ClientError, ClientStore, claim, operator_tenant, require_platform_admin
 from brain_nexus.core.contracts import Scope
+from brain_nexus.core.release_review_money import MOST, Purse
 
 LOG = logging.getLogger("brain_nexus.release_reviews")
 ROLES = {"reviewer": ("A52", "O52"), "verifier": ("A44", "C042"), "security": ("A46", "O46")}
@@ -39,8 +40,8 @@ REQUIRED = {"reviewer": ("change_known", "read_whole", "kinds_named", "no_hidden
             "security": ("security_checks", "no_secret", "no_dangerous_line", "model_answer")}
 SECURITY_CHECKS = ("secrets", "weaknesses", "access", "clients")  # names of fixed checks of a release (``release_gate.CHECKS``)
 MAX_PARTS, MAX_FILES, MAX_BYTES = 40, 400, 1_900_000  # more than this one after the other is for a person
-MOST = 3_000_000  # microcredits for the three looks at one release together, inside every limit above it
 LOOK_S, RETRY_S = 60.0, 3600.0
+PAID_TRIES = 3  # looks that cost money and still gave no answer; then a person asks why instead of paying again
 _TEST = re.compile(r"(?:^|/)(?:tests?|e2e|__tests__)/|(?:^|/)test_[^/]*$|\.spec\.[jt]sx?$")
 _DANGEROUS = tuple((re.compile(p, re.IGNORECASE), what) for p, what in (
     (r"\b(?:disable|no\s+force)\s+row\s+level\s+security\b", "takes away the separation of clients"), (r"\bdrop\s+policy\b", "takes away the separation of clients"),
@@ -59,14 +60,19 @@ def _lines(f: Mapping[str, Any], sign: str) -> list[str]:
     return [x[1:] for x in str(f["patch"]).splitlines() if x.startswith(sign) and not x.startswith(sign * 3)]
 
 
+def _shown(patch: str) -> str:
+    """A difference without a single line (a picture, new rights of a file) shows nothing to a reader: it counts as not shown."""
+    return patch if re.search(r"^@@ ", patch, re.MULTILINE) else ""
+
+
 # ---- what is looked at -----------------------------------------------------------------------------------------------------------------
 def keep(conn: Connection, *, commit: str, package_sha256: str, base: str, files: list[Mapping[str, str]], checks: list[Mapping[str, Any]], kinds: Mapping[str, list[str]],
          makers: list[str]) -> str:
     """``files``: every changed file with ``path``, ``status`` and ``patch`` (the unified difference to ``base``). ``conn``: the platform's own organization.
-    Nothing is left out in silence: a file whose difference cannot be shown (a picture) says so in its patch, and then a person looks."""
+    Nothing is left out in silence: a file whose difference cannot be shown (a picture) is known by name only, and then a person looks."""
     op = operator_tenant()
     claim(conn, op, platform=True)
-    rows = [{"path": str(f["path"])[:400], "status": str(f["status"])[:1], "patch": str(f.get("patch") or "")} for f in files]
+    rows = [{"path": str(f["path"])[:400], "status": str(f["status"])[:1], "patch": _shown(str(f.get("patch") or ""))} for f in files]
     if len(rows) > MAX_FILES or sum(len(f["patch"]) for f in rows) > MAX_BYTES:
         rows = [{"path": f["path"], "status": f["status"], "patch": ""} for f in rows][:MAX_FILES * 10]  # too much to read: known by name only, so it is held
     v = {"t": op, "c": commit, "p": package_sha256, "b": base}
@@ -153,7 +159,7 @@ class ReleaseReviews:
     def __init__(self, db: Any, settings: Any, *, ai_factory: Callable[..., Any] | None = None, gateway: Callable[[], Any] | None = None):
         self.db, self.settings, self.ai_factory, self._gateway = db, settings, ai_factory, gateway
 
-    def _model(self, role: str, run_id: str, principal: Any) -> Any:
+    def _model(self, role: str, run_id: str, principal: Any, purse: Purse) -> Any:
         from brain_nexus.agents.central_brain.intelligence import release_tasks as rt
         from brain_nexus.agents.central_brain.production_b9c_ai import StageAI
         from brain_nexus.connectors.provider_gateway import ProviderGateway
@@ -163,13 +169,17 @@ class ReleaseReviews:
         gw = self._gateway() if self._gateway else configure_gateway(ProviderGateway(self.db, self.settings))
         real = ga.server(self.settings) is not None or gw.real_execution_enabled()  # a server never uses the stand-in: there it is real or no answer
         task = {"reviewer": rt.REVIEWER, "verifier": rt.VERIFIER, "security": rt.SECURITY}[role]
-        ai = (self.ai_factory or StageAI)(gw, principal, Scope(tenant_id=operator_tenant(), brand_id=None, property_id=None), run_id=run_id, mode="real" if real else "mock", max_microcredits=MOST // len(ROLES),
+        scope, most = Scope(tenant_id=operator_tenant(), brand_id=None, property_id=None), MOST // len(ROLES)
+        if real:  # the platform pays, in the name of the person who allowed it
+            gw, principal, most = purse.open(gw)
+            scope = principal.scope
+        ai = (self.ai_factory or StageAI)(gw, principal, scope, run_id=run_id, mode="real" if real else "mock", max_microcredits=most,
                                           tasks=frozenset({task}), attribution={"role_id": ROLES[role][0], "capability_id": ROLES[role][1], "workflow_id": "W34"})
         if real and ai.effective_mode != "real":
             raise ClientError(503, "MODEL_NOT_OPEN", ", ".join(sorted({r["code"] for r in ai.refusals}))[:200])
         return task, ai
 
-    def _ask(self, role: str, run_id: str, c: Mapping[str, Any], review: Mapping[str, Any] | None, principal: Any) -> dict[str, Any]:
+    def _ask(self, role: str, run_id: str, c: Mapping[str, Any], review: Mapping[str, Any] | None, principal: Any, purse: Purse) -> dict[str, Any]:
         """Every part of the change, one after the other. The first part without an answer ends it: half a look is no look."""
         from brain_nexus.agents.central_brain.intelligence import release_tasks as rt
         from brain_nexus.agents.central_brain.intelligence import review_tasks as base
@@ -178,7 +188,7 @@ class ReleaseReviews:
         paths = {f"file.{n}": f["path"] for n, f in enumerate(c["files"], 1)}
         checks = [f"{k['id']}: {k['result']} ({k['source']})"[:160] for k in c["checks"]][:14]
         try:
-            task, ai = self._model(role, run_id, principal)
+            task, ai = self._model(role, run_id, principal, purse)
             for p in rt.parts(c["files"]):
                 got, prov = ai.run(task, {"files": p, "checks": checks, "kinds": [f"{k['kind']}: {', '.join(k['why'])}"[:120] for k in c["kinds"]][:8],
                                           **({"trail": [x[:300] for x in review["trail"][:5]]} if review else {})})
@@ -214,21 +224,28 @@ class ReleaseReviews:
         with self.db.scoped(operator_tenant()) as conn:
             c = self._change(conn, change_id)
             said = self._said(conn, c)
+        purse = Purse(self.db, self.settings, f"{c['commit_sha']} {c['package_sha256']}")
+        try:
+            self._all(c, said, principal or program(), purse)
+        finally:
+            purse.close()
+        return {k: v["verdict"] if v["answered"] else "no answer" for k, v in said.items()}
+
+    def _all(self, c: dict[str, Any], said: dict[str, dict[str, Any]], principal: Any, purse: Purse) -> None:
         for role in ROLES:
             old = said.get(role)
             if old and old["answered"] and (old["verdict"] != "pass" or old["valid_until"] > datetime.now(timezone.utc)):
                 continue
             if role == "verifier" and not (said.get("reviewer") or {}).get("answered"):
                 continue  # there is nothing to check yet
-            said[role] = self._one(role, c, said.get("reviewer") if role == "verifier" else None, principal or program())
-        return {k: v["verdict"] if v["answered"] else "no answer" for k, v in said.items()}
+            said[role] = self._one(role, c, said.get("reviewer") if role == "verifier" else None, principal, purse)
 
-    def _one(self, role: str, c: dict[str, Any], review: dict[str, Any] | None, principal: Any) -> dict[str, Any]:
+    def _one(self, role: str, c: dict[str, Any], review: dict[str, Any] | None, principal: Any, purse: Purse) -> dict[str, Any]:
         run_id = f"release-{role}-{uuid.uuid4()}"
         checks, found = fixed(role, c, review)
         stop = any(k["state"] != "pass" for k in checks)  # a person or a new release is needed already; no request is spent
         a = {"answers": [], "found": [], "cited": set(), "refs": [], "provider": "none", "model": "none", "synthetic": False, "no": "", "trail": []} if stop \
-            else self._ask(role, run_id, c, review, principal)
+            else self._ask(role, run_id, c, review, principal, purse)
         if stop:
             checks.append(AG.check("model_answer", "hold", "Not asked: a fixed rule already decided."))
         elif a["no"]:
@@ -272,7 +289,8 @@ class ReleaseReviews:
                 "SELECT c.change_id FROM ai_release_changes c WHERE c.tenant_id = :t AND c.commit_sha <> c.base_commit AND c.created_at > clock_timestamp() - interval '30 days'"
                 " AND (SELECT count(DISTINCT v.role) FROM ai_release_reviews v WHERE v.tenant_id = c.tenant_id AND v.commit_sha = c.commit_sha AND v.package_sha256 = c.package_sha256"
                 " AND v.answered) < 3 AND NOT EXISTS (SELECT 1 FROM ai_release_reviews v WHERE v.change_id = c.change_id AND NOT v.answered AND v.created_at > clock_timestamp()"
-                " - interval '1 hour') ORDER BY c.seq DESC LIMIT 3"), {"t": operator_tenant()}).scalars()]
+                " - interval '1 hour') AND (SELECT count(*) FROM ai_release_reviews v WHERE v.change_id = c.change_id AND NOT v.answered AND v.request_refs <> '[]'::jsonb) < :n"
+                " ORDER BY c.seq DESC LIMIT 3"), {"t": operator_tenant(), "n": PAID_TRIES}).scalars()]
 
     # ---- people ----------------------------------------------------------------------------------------------------------------------------
     def view(self, p: Principal) -> dict[str, Any]:

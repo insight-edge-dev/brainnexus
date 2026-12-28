@@ -36,11 +36,42 @@ export function PieceReview({ mode, run, tenant, stamp }: { mode: ApiMode; run: 
                 {c.model ? <span className="muted">Model: {c.model}{c.same_model_as_maker ? ". The same model also wrote the piece." : ""}</span> : null}
               </div>
             ))}
+            <Listening d={d} tenant={tenant} done={s.refresh} />
             <p className="small muted" style={{ margin: 0 }}>{d.publishing}</p>
           </div>
         )}
       </SectionGate>
     </Card>
+  );
+}
+
+/** A spoken piece that waits for nothing but one person who listens to it. */
+function Listening({ d, tenant, done }: { d: AiReviewOfPiece; tenant: string | null; done: () => void }) {
+  const a = useAction();
+  const id = useId();
+  const [name, setName] = useState("");
+  const [heard, setHeard] = useState(false);
+  const l = d.listening;
+  if (l.heard) return <p className="small" style={{ margin: 0 }} data-testid="listening-done">{l.person_name ? `${l.person_name} listened to it` : "A person listened to it with the approval"}{l.at ? `, ${formatUtc(l.at)}` : ""}.</p>;
+  if (!l.needed) return null;
+  const ready = heard && name.trim().includes(" ");
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (ready) void a.run(async () => { await aiGovernanceApi.listened(d.run_id, tenant, { asset_sha256: l.asset_sha256!, person_name: name.trim(), accept: true }); done(); return "Recorded in your name."; });
+  };
+  return (
+    <form className="stack" onSubmit={submit} aria-label="Listen to the piece" data-testid="listening-form">
+      <p style={{ margin: 0 }}><strong>One person listens to this piece. Then it goes on by itself.</strong> The program measured level, length and timing. It cannot hear whether a name or a figure is said right.</p>
+      {l.may ? (
+        <>
+          <div className="field"><label htmlFor={`${id}-n`}>Your first and last name</label><input id={`${id}-n`} className="input" autoComplete="name" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} data-testid="listening-name" /></div>
+          <label className="check-row"><input type="checkbox" checked={heard} onChange={(e) => setHeard(e.target.checked)} data-testid="listening-accept" /> <span>{l.statement}</span></label>
+          <span className="btn-row"><button type="submit" className="btn btn-primary" disabled={!ready || a.busy} data-testid="listening-submit">{a.busy ? "Recording…" : "Record it in my name"}</button></span>
+          <p className="small muted" style={{ margin: 0 }}>If something is said wrong, reject the piece or ask for a new version.</p>
+        </>
+      ) : <p className="small muted" style={{ margin: 0 }}>Somebody who approves pieces and did not make this one does it.</p>}
+      <ActionStatus a={a} testId="listening" />
+    </form>
   );
 }
 

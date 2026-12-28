@@ -178,10 +178,10 @@ END $$;
 """
 
 
-CLIENT = ("ai_review_settings", "ai_review_cases", "ai_verdicts", "ai_routine_releases")
+CLIENT = ("ai_review_settings", "ai_review_cases", "ai_verdicts", "ai_routine_releases", "ai_piece_listenings")
 OWN = ("compliance_policies", "compliance_policy_events", "ai_release_reports", "ai_release_changes", "ai_release_reviews", "standing_roles")
 TABLES = (*CLIENT, *OWN)
-GUARDED = ("ai_review_cases", "ai_verdicts", "ai_routine_releases", "compliance_policy_events", "ai_release_reviews", "standing_roles")
+GUARDED = ("ai_review_cases", "ai_verdicts", "ai_routine_releases", "ai_piece_listenings", "compliance_policy_events", "ai_release_reviews", "standing_roles")
 FUNCS = ("ai_required_checks(text)", "ai_routine_problems(uuid, text)")
 WHERE = "tenant_id text NOT NULL REFERENCES tenants(tenant_id),\n  brand_id text NOT NULL"
 PERSON = "person_name text NOT NULL CHECK (length(btrim(person_name)) BETWEEN 3 AND 120)"
@@ -273,6 +273,19 @@ CREATE TABLE ai_routine_releases (
   CHECK (valid_until > created_at)
 );
 CREATE INDEX ai_routine_releases_of ON ai_routine_releases (tenant_id, approval_id, seq DESC);
+
+-- one person listened to a spoken piece. It answers this one question for exactly these files and is no approval
+CREATE TABLE ai_piece_listenings (
+  seq bigserial PRIMARY KEY,
+  {WHERE},
+  approval_id uuid NOT NULL REFERENCES approvals(approval_id),
+  asset_sha256 text NOT NULL CHECK (asset_sha256 ~ {SHA}),
+  statement text NOT NULL CHECK (length(btrim(statement)) BETWEEN 5 AND 2000),
+  {PERSON},
+  {ACTOR},
+  {AT},
+  UNIQUE (approval_id, asset_sha256)
+);
 
 CREATE TABLE compliance_policies (
   seq bigserial UNIQUE,
@@ -506,6 +519,16 @@ BEGIN
   RETURN NEW;
 END $$;
 
+CREATE FUNCTION ai_piece_listenings_guard() RETURNS trigger LANGUAGE plpgsql {SAFE} AS $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM ai_review_cases c JOIN approvals a ON a.approval_id = c.approval_id AND a.tenant_id = c.tenant_id WHERE c.tenant_id = NEW.tenant_id
+      AND c.brand_id = NEW.brand_id AND c.approval_id = NEW.approval_id AND c.asset_sha256 = NEW.asset_sha256 AND a.asset_sha256 = NEW.asset_sha256) THEN
+    RAISE EXCEPTION 'AI_LISTENING_OTHER_PIECE: this is not the piece that was checked' USING ERRCODE = 'check_violation'; END IF;
+  IF EXISTS (SELECT 1 FROM ai_review_cases c WHERE c.tenant_id = NEW.tenant_id AND c.approval_id = NEW.approval_id AND NEW.actor_id = ANY(c.maker_identities)) THEN
+    RAISE EXCEPTION 'AI_SELF_APPROVAL: whoever made the piece does not check how it sounds' USING ERRCODE = 'check_violation'; END IF;
+  RETURN NEW;
+END $$;
+
 CREATE FUNCTION standing_roles_guard() RETURNS trigger LANGUAGE plpgsql {SAFE} AS $$
 DECLARE last standing_roles%ROWTYPE;
 BEGIN
@@ -661,7 +684,7 @@ def _reviews_away() -> None:
     for t, f in (("release_records", "release_people_guard"), ("release_decisions", "release_decider_guard")):
         op.execute(f"DROP TRIGGER {f} ON {t}")
         op.execute(f"DROP FUNCTION {f}()")
-    op.execute("DROP TABLE standing_roles, ai_release_reviews, ai_release_changes, ai_release_reports, compliance_policy_events, compliance_policies, ai_routine_releases, ai_verdicts, ai_review_cases, ai_review_settings")
+    op.execute("DROP TABLE standing_roles, ai_release_reviews, ai_release_changes, ai_release_reports, compliance_policy_events, compliance_policies, ai_piece_listenings, ai_routine_releases, ai_verdicts, ai_review_cases, ai_review_settings")
     for t in GUARDED:
         op.execute(f"DROP FUNCTION {t}_guard()")
     for f in reversed(FUNCS):

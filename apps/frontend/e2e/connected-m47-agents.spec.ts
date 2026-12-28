@@ -4,7 +4,7 @@
  */
 import { expect, test } from "@playwright/test";
 import { usable } from "./fixtures/a11y";
-import { duties, governanceGets, piece, rule, rules, setting } from "./fixtures/ai-governance";
+import { duties, governanceGets, lookMoney, piece, rule, rules, setting } from "./fixtures/ai-governance";
 import { amendment } from "./fixtures/amendment";
 import { CTX_ADMIN, CTX_EDITOR, err, installM37, m37Gets, posts, type Call } from "./fixtures/m37-backend";
 import { CID, RUN, m41Gets } from "./fixtures/m41-backend";
@@ -88,6 +88,37 @@ test("a duty is given by a named person; a refusal is said in words, and nothing
   expect(posts(log.calls, "platform/standing-roles/builder")[1].body).toEqual({ action: "appoint", account: "fx-tester", person_name: "Tilda Tester", own_name: "Ada Admin", accept: true });
 });
 
+test("a named person allows the money for the looks at a version within the most for one version, and ends it with a reason", async ({ page }) => {
+  let now = lookMoney({ closed_because: "nobody opened real AI content here" });
+  const log = await installM37(page, gets(), (c) => {
+    if (c.path === "platform/ai-reviews/money" && c.method === "POST") now = lookMoney({ state: "allowed", ready: true, month_microcredits: 20_000_000, release_microcredits: 1_500_000, person_name: "Ada Admin", since: rule().created_at });
+    else if (c.path === "platform/ai-reviews/money/end") now = lookMoney({ state: "ended", person_name: "Ada Admin", since: rule().created_at });
+    else if (c.path !== "platform/ai-reviews/money") return undefined;
+    return { status: c.method === "POST" ? 201 : 200, body: now };
+  });
+  await page.goto("/platform/ai-governance");
+  await expect(page.getByTestId("look-money-now")).toContainText("Nobody allowed it");
+  await expect(page.getByTestId("look-money-closed")).toContainText("nobody opened real AI content here");
+  await expect(page.getByTestId("look-money-end")).toHaveCount(0);
+  await page.getByTestId("look-money-allow").click();
+  await page.getByTestId("look-money-month").fill("20");
+  await page.getByTestId("look-money-one").fill("4");
+  await page.getByTestId("look-money-name").fill("Ada Admin");
+  await page.getByTestId("look-money-reason").fill("each version is looked at");
+  await expect(page.getByTestId("look-money-form")).toContainText("One version may cost at most USD 3.00.");
+  await expect(page.getByTestId("look-money-submit")).toBeDisabled();
+  await page.getByTestId("look-money-one").fill("1.50");
+  await usable(page, "money for the looks");
+  await page.getByTestId("look-money-submit").click();
+  await expect(page.getByTestId("look-money-now")).toContainText("USD 20.00 a month, at most USD 1.50 for one version.");
+  expect(posts(log.calls, "platform/ai-reviews/money")[0].body).toEqual({ month_microcredits: 20_000_000, release_microcredits: 1_500_000, full_name: "Ada Admin", reason: "each version is looked at", code: null });
+  await page.getByTestId("look-money-end").click();
+  await page.getByTestId("look-money-end-reason").fill("no longer needed");
+  await page.getByTestId("look-money-end-submit").click();
+  await expect(page.getByTestId("look-money-now")).toContainText("Ended");
+  expect(posts(log.calls, "platform/ai-reviews/money/end")[0].body).toEqual({ reason: "no longer needed" });
+});
+
 test("a piece shows what each agent said, in words; another client's piece without a check says so", async ({ page }) => {
   const log = await installM37(page, { ...m41Gets("editor"), [`ai-review/pieces/${RUN}`]: piece(RUN) });
   await page.goto(`/content/${CID}`);
@@ -101,6 +132,33 @@ test("a piece shows what each agent said, in words; another client's piece witho
   await page.reload();
   await page.getByTestId("content-tab-passport").click();
   await expect(page.getByTestId("piece-review-none")).toHaveText("The check by AI agents is off for this brand.");
+  expect(log.external).toEqual([]);
+});
+
+test("a spoken routine piece asks for one person who listened, and says why", async ({ page }) => {
+  const unheard = "The piece speaks, and nobody has listened to it yet.";
+  const ear = { needed: true, may: true, statement: "I listened to it from start to end.", asset_sha256: "a".repeat(64), heard: false, person_name: null, at: null };
+  let now = piece(RUN, { mode: "ROUTINE", why: [unheard], listening: { ...ear, may: false } });
+  const log = await installM37(page, m41Gets("editor"), (c) => {
+    if (c.path === `ai-review/pieces/${RUN}/listened`) now = piece(RUN, { mode: "ROUTINE", goes_on: "routine", why: [], listening: { ...ear, needed: false, heard: true, person_name: "Lena Listener", at: rule().created_at } });
+    else if (c.path !== `ai-review/pieces/${RUN}`) return undefined;
+    return { status: c.method === "POST" ? 201 : 200, body: now };
+  });
+  await page.goto(`/content/${CID}`);
+  await page.getByTestId("content-tab-passport").click();
+  await expect(page.getByTestId("listening-form")).toContainText("It cannot hear whether a name or a figure is said right.");
+  await expect(page.getByTestId("listening-submit")).toHaveCount(0);  // whoever made it, or may not approve, only reads who does it
+  now = piece(RUN, { mode: "ROUTINE", why: [unheard], listening: ear });
+  await page.reload();
+  await page.getByTestId("content-tab-passport").click();
+  await expect(page.getByTestId("listening-submit")).toBeDisabled();
+  await page.getByTestId("listening-name").fill("Lena Listener");
+  await page.getByTestId("listening-accept").check();
+  await usable(page, "listening to a piece");
+  await page.getByTestId("listening-submit").click();
+  await expect(page.getByTestId("listening-done")).toContainText("Lena Listener listened to it");
+  await expect(page.getByTestId("piece-review")).toHaveAttribute("data-next", "routine");
+  expect(posts(log.calls, `ai-review/pieces/${RUN}/listened`)[0].body).toEqual({ asset_sha256: "a".repeat(64), person_name: "Lena Listener", accept: true });
   expect(log.external).toEqual([]);
 });
 

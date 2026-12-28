@@ -21,7 +21,7 @@ export function AiTeam({ mode }: { mode: ApiMode }) {
         {(d) => (
           <>
             <p className="small" style={{ margin: 0 }} data-testid="ai-team-counts">
-              {d.counts_as_check ? "A clean check by the three agents takes the place of the individual look at a routine piece." : "The agents prepare each piece, and a person confirms it. That changes only when part 4 below is in force."}{" "}
+              {d.counts_as_check ? "A clean check by the three agents takes the place of the individual look at a routine piece. No agent hears a voice: one person listens to each spoken piece." : "The agents prepare each piece, and a person confirms it. That changes only when part 4 below is in force."}{" "}
               {d.disagreements ? `In the last ${d.days} days the agents did not agree about ${d.disagreements} ${d.disagreements === 1 ? "piece" : "pieces"}; those waited for a person.` : ""}
             </p>
             <ul className="list" data-testid="ai-team">{d.items.map((x) => <Agent key={x.key} x={x} days={d.days} />)}</ul>

@@ -242,6 +242,20 @@ def test_the_twelve_responsibilities_belong_to_registered_agents_with_their_own_
     assert (who["reviewer"], who["verifier"], who["security"]) == tuple(R.ROLES[k] for k in ("reviewer", "verifier", "security"))
 
 
+def test_the_money_for_the_three_checks_is_set_aside_before_a_real_piece_starts():
+    import types
+
+    from brain_nexus.media.benchmark.costs import PRICES
+    from brain_nexus.media.client_spending import ClientSpending
+
+    me = types.SimpleNamespace(_prices=lambda _gw: (dict.fromkeys(PRICES, 7), 1), _provider=ClientSpending._provider)
+    gw = types.SimpleNamespace(provider_config_sha256="x")
+    (off, _), (on, missing) = (ClientSpending.highest(me, gw, "text_only", checks=n) for n in (0, len(AG.KINDS)))
+    assert missing == [] and on == {**off, "openai": off["openai"] + 3 * 7}
+    me._prices = lambda _gw: ({}, 1)  # nobody confirmed the price
+    assert ClientSpending.highest(me, gw, "text_only", "elevenlabs", {"openai_text": "own_script"}, checks=3)[1] == ["CLIENT_PRICES_NOT_CONFIRMED:openai"]
+
+
 def test_the_release_agent_has_no_way_to_a_decision():
     src = inspect.getsource(RR)
     tree = ast.parse(src)

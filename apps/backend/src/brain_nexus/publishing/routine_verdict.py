@@ -1,10 +1,10 @@
-"""Three questions a routine publication asks other parts of the product (Mission 47, PROPOSED). While one of those parts is missing, its answer is no.
+"""Three questions a routine publication asks other parts of the product (Mission 47, PROPOSED).
 
 * ``routine_release``: did the AI review pass exactly this version? ``core.ai_governance`` answers (migration 0129).
-* ``accepted``: is this part of the amendment of the specification in force? ``core.amendments`` answers (until migration 0129: no).
+* ``accepted``: is this part of the amendment of the specification in force? ``core.amendments`` answers (migration 0129).
 * ``eligible``: do the rules for financial content let this piece out? ``core.financial_eligibility`` answers, through ``publishing.financial``.
 
-To join ``routine_release``: import the real function here under the same name. Every caller asks through this module at the moment of the action.
+Every caller asks through this module at the moment of the action.
 
 A piece that goes out on a standing authorization has no GO of its own, so an independent AI verdict on exactly its file has to have passed and
 still be current. Who judges, how, and what a verdict means belongs to ``core.ai_governance`` (migration 0129). ``live_upload`` only asks, at every
@@ -20,13 +20,15 @@ import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Protocol
+from typing import Any
 
 from sqlalchemy import Connection
 
 from brain_nexus.core import amendments
+from brain_nexus.core.ai_governance import RoutineAnswer, routine_release
+from brain_nexus.core.amendments import Acceptance
 
-NO_VERDICT, COUNTRY = "AI_CHECK_MISSING", "COUNTRY_NOT_CLEARED"
+NO_VERDICT, UNHEARD, COUNTRY = "AI_CHECK_MISSING", "NOBODY_LISTENED", "COUNTRY_NOT_CLEARED"
 
 
 @dataclass(frozen=True)
@@ -38,21 +40,7 @@ class Verdict:
     expires_at: datetime | None = None
 
 
-RoutineRelease = Callable[..., Verdict]
-
-
-def routine_release(conn: Connection, *, tenant_id: str, brand_id: str, property_id: str, approval_id: uuid.UUID, asset_sha256: str,
-                    content_sha256: str | None, platform: str, fmt: str, category_id: uuid.UUID, now: datetime) -> Verdict:
-    """``conn`` is scoped to the client and brand. ``asset_sha256``: the hash of the approved piece (its words and files), as the job and the
-    approval carry it. ``content_sha256``: title, description and settings of the job, ``None`` while it has none yet. Always no here."""
-    return Verdict(False, NO_VERDICT)
-
-
-class Acceptance(Protocol):
-    """What a caller keeps in its own record as the reason why no person was asked."""
-
-    decision_seq: int
-    decision_sha256: str
+RoutineRelease = Callable[..., Verdict | RoutineAnswer]
 
 
 def accepted(conn: Connection, part: int) -> Acceptance | None:
@@ -71,9 +59,14 @@ def eligible(conn: Connection, *, tenant_id: str, brand_id: str, property_id: st
     return (COUNTRY, why) if why else None
 
 
-def passes(v: Verdict, asset_sha256: str, now: datetime) -> bool:
+def passes(v: Verdict | RoutineAnswer, asset_sha256: str, now: datetime) -> bool:
     """A yes counts only when it names itself, exactly this file, and an end that lies ahead."""
     return v.passed is True and bool(v.verdict_id) and v.asset_sha256 == asset_sha256 and v.expires_at is not None and v.expires_at > now
 
 
-__all__ = ["COUNTRY", "NO_VERDICT", "Acceptance", "RoutineRelease", "Verdict", "accepted", "eligible", "passes", "routine_release"]
+def missing(v: Verdict | RoutineAnswer) -> str:
+    """The code for an answer that does not pass: a spoken piece that lacks nothing but one person who listens to it says so."""
+    return UNHEARD if getattr(v, "codes", ()) == (UNHEARD,) else NO_VERDICT
+
+
+__all__ = ["COUNTRY", "NO_VERDICT", "UNHEARD", "Acceptance", "RoutineRelease", "Verdict", "accepted", "eligible", "missing", "passes", "routine_release"]

@@ -27,7 +27,8 @@ SECRET = "throwaway-value-that-must-not-be-printed"
 # notices, 0126), and refuses one case more (words only, about money). Prices, ceilings, budgets, reservations and the way to stop, which are what
 # the two people confirmed (``CHECKS``), are the same. The budgets of the Super Admin (0128, PROPOSED ADR-0079) are asked as well: they only
 # refuse more, never allow more than what the two people confirmed.
-SAFEGUARDS, DIGEST = 1, "eba0624f52076ed456fd6c1c2c2fc42b2a8426e101ba17ab572e3d56642ff31a"
+# The money for the AI agents that check a piece is set aside before the piece starts: more is held back inside the same limits, nothing more is allowed.
+SAFEGUARDS, DIGEST = 1, "0b6acffcec714f0b4a92b6144ee0c505350313f04b5ae50dcf285e09e8871641"
 
 
 def test_nobody_changes_the_rules_about_money_without_deciding_whether_people_look_again():

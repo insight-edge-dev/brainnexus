@@ -489,6 +489,26 @@ export interface Agreement {
   "within_one_point": number;
 }
 
+export interface AiPieceListenedIn {
+  /** the sentence was read and confirmed */
+  "accept": boolean;
+  /** the version that was heard */
+  "asset_sha256": string;
+  "person_name": string;
+}
+
+export interface AiPieceListening {
+  "asset_sha256": string | null;
+  "at": UtcTimestamp | null;
+  "heard": boolean;
+  "may": boolean;
+  /** everything else is in order: one person has to listen to this spoken piece, and no more */
+  "needed": boolean;
+  /** null when it was confirmed with the approval of the piece */
+  "person_name": string | null;
+  "statement": string;
+}
+
 export interface AiResponsibility {
   "agent": string;
   "capability_id": string;
@@ -564,6 +584,7 @@ export interface AiReviewOfPiece {
   "checks": AiReviewVerdict[];
   "earlier": number;
   "goes_on": "routine" | "rehearsal" | "person";
+  "listening": AiPieceListening;
   "makers": AiReviewMaker[];
   "mode": "OFF" | "REVIEW" | "ROUTINE";
   "publishing": string;
@@ -17742,6 +17763,35 @@ export interface ReleaseRequestBody {
   "channel_url"?: string;
   "reason": string;
   "way"?: "by_hand" | "application";
+}
+
+export interface ReleaseReviewMoney {
+  /** why nothing at all may be ordered on this installation */
+  "closed_because": string | null;
+  "code_needed": boolean;
+  "command": string | null;
+  "month_microcredits": number | null;
+  "most_microcredits": number;
+  "person_name": string | null;
+  /** the agents may ask a real model now */
+  "ready": boolean;
+  "release_microcredits": number | null;
+  "since": UtcTimestamp | null;
+  /** waits: used up in this month, or the prices changed */
+  "state": "allowed" | "missing" | "ended" | "waits";
+  "used_microcredits": number;
+}
+
+export interface ReleaseReviewMoneyEnd {
+  "reason": string;
+}
+
+export interface ReleaseReviewMoneyIn {
+  "code"?: string | null;
+  "full_name": string;
+  "month_microcredits": number;
+  "reason": string;
+  "release_microcredits": number;
 }
 
 export interface ReleaseSignBody {

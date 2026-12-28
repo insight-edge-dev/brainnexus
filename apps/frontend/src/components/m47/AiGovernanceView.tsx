@@ -13,6 +13,7 @@ import { AiTeam, ReleaseLooks } from "./AiTeam";
 import { Amendment } from "./Amendment";
 import { ContentRulesCard } from "./ContentRulesCard";
 import { Duties } from "./Duties";
+import { LookMoney } from "./LookMoney";
 
 export function AiGovernanceView({ mode }: { mode: ApiMode }) {
   const header = <PageHeader eyebrow="Platform" title="AI Governance Center" subtitle="What AI agents check and decide here, what stays with a person, and who allowed it." />;
@@ -25,7 +26,7 @@ export function AiGovernanceView({ mode }: { mode: ApiMode }) {
         <>
           {header}
           <div className="stack">
-            {isPlatformAdmin(me) ? <><AiTeam mode={mode} /><ContentRulesCard mode={mode} /><ReleaseLooks mode={mode} /><Duties mode={mode} /></> : null}
+            {isPlatformAdmin(me) ? <><AiTeam mode={mode} /><ContentRulesCard mode={mode} /><ReleaseLooks mode={mode} /><LookMoney mode={mode} /><Duties mode={mode} /></> : null}
             <Amendment d={res.state.data as AmendmentState} onChange={res.refresh} />
           </div>
         </>

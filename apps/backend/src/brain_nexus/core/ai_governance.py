@@ -10,6 +10,10 @@ brand for which a named person switched routine operation on, after a person end
 it is regulated, open in its passport, taken over or for two people to decide. It never replaces a decision the specification gives to a person:
 it writes no approval, and publishing asks for its own authorization as before (``approval_decision.publish_authorization``).
 
+Nothing in this program hears a voice: level, length and timing are measured, and whether a name or a figure is said right only a person hears. The
+specification asks for that by hand (V501 delivery rules, D47-03, C029), so a spoken routine piece waits until one person has listened to exactly these files
+(``ai_piece_listenings``). That is all it needs from a person: it is no approval, and a person who approved the piece has listened already.
+
 ``rehearsal``: a piece of a simulated run may go on to its simulated scheduling, so that the whole way can be tried. It counts for nothing else.
 """
 
@@ -27,6 +31,7 @@ from sqlalchemy import Connection, text
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import ClientError, ClientStore, require_client_admin, require_whole_brand, row, target_tenant
 from brain_nexus.core.commercial.common import words
+from brain_nexus.core.separation import is_same_person, is_self_decision
 
 KINDS = ("REVIEW", "VERIFY", "COMPLIANCE")
 MODES = ("OFF", "REVIEW", "ROUTINE")
@@ -43,7 +48,8 @@ STATEMENT = {
     "OFF": "The AI review is off for this brand. A person decides about every piece, as before.",
     "REVIEW": "AI agents check every finished piece of this brand. A person still decides about every piece. I know that each check costs money.",
     "ROUTINE": ("AI agents check every finished piece of this brand. A routine piece that passes goes on to its scheduling without an individual person. "
-                "Regulated or doubtful content, the first piece in a new place and publishing itself still wait for a person. I can end this at any time.")}
+                "Regulated or doubtful content, the first piece in a new place and publishing itself still wait for a person. A spoken piece waits until one person has listened to it. I can end this at any time.")}
+LISTENED = "I listened to this piece from start to end. Names, figures and special terms are said clearly and correctly."
 WHY = {
     "NOT_REVIEWED": "No AI review of exactly this piece exists.", "PIECE_CHANGED": "The piece changed after it was checked.",
     "PERSON_REFUSED": "A person refused this piece.", "REVIEWED_AGAIN": "A newer review of this piece exists.",
@@ -54,6 +60,7 @@ WHY = {
     "FINANCIAL_BY_PERSON": "The piece is about money. A person confirms each one until the change of the rules for financial content is in force as well.",
     "FIRST_ON_THIS_ROUTE": "No person has finished the first trial for exactly this place yet.", "TWO_PEOPLE_DECIDE": "This brand asks for more than one person, or for a named one.",
     "TAKEN_OVER": "A person took this piece or brand over.", "PASSPORT_OPEN": "A question about facts, rights or files of the piece is still open.",
+    "NOBODY_LISTENED": "The piece speaks, and nobody has listened to it yet. Level, length and timing were measured; whether names and figures are said right, only a person hears.",
     "NO_APPROVAL_RECORD": "There is no decision record for this piece."}
 for _k in KINDS:
     WHY |= {f"{_k}_MISSING": f"{TITLES[_k]}: missing.", f"{_k}_HOLD": f"{TITLES[_k]}: something is open. A person looks at it.",
@@ -97,7 +104,7 @@ def mode(conn: Connection, tenant_id: str, brand_id: str) -> str:
 
 def requests_of(conn: Connection, tenant_id: str, brand_id: str) -> int:
     """How many requests to a language model the agents need for one piece of this brand.
-    To join: ``ClientSpending.highest`` (the budgets lane) sets the money for them aside before a real run starts. Until then a real piece without room waits."""
+    ``ClientSpending.highest`` sets the money for them aside before a real run starts."""
     return 0 if mode(conn, tenant_id, brand_id) == "OFF" else len(KINDS)
 
 
@@ -150,8 +157,12 @@ def routine_release(conn: Connection, *, tenant_id: str, brand_id: str, property
         with content_passport.brand_claim(conn, brand_id):
             made = content_passport.run_of_id(conn, tenant_id, c["production_run_id"])
             live = content_passport.of_run(conn, tenant_id, made, regulated=regulated_slugs) if made else None
-        if live is None or live.failed() or live.open() or live.ended:
+        still = [] if live is None else live.open()
+        sound = [x for x in still if x["key"] == "picture" and x["reasons"] == [content_passport.LISTEN]]  # nothing but the voice is open
+        if live is None or live.failed() or live.ended or len(still) > len(sound):
             codes.append("PASSPORT_OPEN")
+        if sound and heard(conn, tenant_id, a["approval_id"], asset_sha256) is None:
+            codes.append("NOBODY_LISTENED")
         if live is not None and live.platform != platform:
             codes.append("FIRST_ON_THIS_ROUTE")
     s = setting(conn, tenant_id, brand_id)
@@ -165,6 +176,16 @@ def routine_release(conn: Connection, *, tenant_id: str, brand_id: str, property
         return RoutineAnswer(True, "PASSED", **more)
     rehearsal = bool(c["piece_synthetic"]) and set(codes) <= SIMULATION
     return RoutineAnswer(False, next((x for x in codes if x not in SIMULATION), codes[0]), codes=tuple(codes), rehearsal=rehearsal, **more)
+
+
+def heard(conn: Connection, tenant_id: str, approval_id: Any, asset_sha256: str) -> dict[str, Any] | None:
+    """The person who listened to exactly these files: recorded alone, or confirmed with the approval of the piece."""
+    r = conn.execute(text(
+        "SELECT * FROM (SELECT l.person_name, l.created_at FROM ai_piece_listenings l WHERE l.tenant_id = :t AND l.approval_id = :a AND l.asset_sha256 = :h UNION ALL"
+        " SELECT NULL, s.created_at FROM content_passport_approvals s JOIN approvals a ON a.approval_id = s.approval_id AND a.tenant_id = s.tenant_id"
+        " AND s.content_version = coalesce(a.content_version, 1) WHERE a.tenant_id = :t AND a.approval_id = :a AND a.asset_sha256 = :h AND a.decision = 'GO'"
+        " AND s.confirmed ? 'picture') x LIMIT 1"), {"t": tenant_id, "a": uuid.UUID(str(approval_id)), "h": asset_sha256}).mappings().first()
+    return dict(r) if r else None
 
 
 def compliance_passed(conn: Connection, *, tenant_id: str, brand_id: str, asset_sha256: str) -> bool:
@@ -264,8 +285,42 @@ class AiGovernance:
             self.store._audit(conn, tid, p.actor_id, "ai_review.mode_set", brand, {"mode": mode, "days": days}, brand=brand)
         return self.view(p, tenant_id, brand)
 
+    def listened(self, p: Principal, tenant_id: str | None, run_id: str, *, asset_sha256: str, person_name: str, accept: bool) -> dict[str, Any]:
+        """One person listened to a spoken piece that waits for nothing else. No approval: the piece can still be refused."""
+        from brain_nexus.connectors.activation_b91 import valid_full_name
+        from brain_nexus.core import approval_decision as AD
+        from brain_nexus.core import generation_activation as ga
+        from brain_nexus.core.human_session import is_agent_session
+
+        if AD.is_workload(p) or not p.human:
+            raise ClientError(403, "WORKLOAD_IDENTITY_REFUSED", "only a person can listen")
+        if not p.roles & AD.DECIDER_ROLES:
+            raise ClientError(403, "FORBIDDEN", "somebody who approves pieces listens")
+        if ga.server(self.settings) is not None and is_agent_session(os.environ):
+            raise ClientError(409, "AGENT_OR_CI_SESSION", "the program was started by an AI or test session, in which nobody listens to anything")
+        if not accept:
+            raise ClientError(422, "CONFIRMATION_REQUIRED", "read the sentence and confirm it")
+        if not valid_full_name(person_name):
+            raise ClientError(422, "FULL_NAME_REQUIRED", "give your first and last name")
+        tid, ask = target_tenant(p, tenant_id), self.of_run(p, tenant_id, run_id)["listening"]
+        if ask["asset_sha256"] is not None and ask["asset_sha256"] != asset_sha256:
+            raise ClientError(409, "CONTENT_CHANGED", "this is not the piece you listened to")
+        if not ask["needed"]:
+            raise ClientError(409, "LISTENING_NOT_NEEDED", "this piece does not wait for somebody to listen to it")
+        with self.db.scoped(tid, p.scope.brand_id) as conn:
+            c = conn.execute(text("SELECT brand_id, approval_id, maker_identities FROM ai_review_cases WHERE tenant_id = :t AND production_run_id = :r ORDER BY seq DESC LIMIT 1"),
+                             {"t": tid, "r": uuid.UUID(run_id)}).mappings().one()
+            if is_same_person(conn, tid, p, *c["maker_identities"]):
+                raise ClientError(409, "SELF_APPROVAL", "you made this piece: somebody else listens to it")
+            conn.execute(text("INSERT INTO ai_piece_listenings (tenant_id, brand_id, approval_id, asset_sha256, statement, person_name, actor_id)"
+                              " VALUES (:t, :b, :a, :h, :s, :n, :w) ON CONFLICT (approval_id, asset_sha256) DO NOTHING"),
+                         {"t": tid, "b": c["brand_id"], "a": c["approval_id"], "h": asset_sha256, "s": LISTENED, "n": words(person_name, "name", 3, 120), "w": p.actor_id})
+            self.store._audit(conn, tid, p.actor_id, "ai_review.listened", run_id, {"asset_sha256": asset_sha256}, brand=c["brand_id"])
+        return {"approval_id": str(c["approval_id"]), "tenant_id": tid}
+
     def of_run(self, p: Principal, tenant_id: str | None, run_id: str) -> dict[str, Any]:
         """Who made the piece, who checked it, what was found. Somebody of a client sees no supplier and no model."""
+        from brain_nexus.core import approval_decision as AD
         from brain_nexus.core.clients import sees_supplier_costs
 
         tid, inside = target_tenant(p, tenant_id), sees_supplier_costs(p)
@@ -283,7 +338,7 @@ class AiGovernance:
             now = mode(conn, tid, e["brand_id"])
             if not cases:
                 return {"run_id": run_id, "mode": now, "checked": False, "simulated": False, "goes_on": "person", "why": [], "makers": [], "checks": [], "earlier": 0,
-                        "publishing": PUBLISHING}
+                        "publishing": PUBLISHING, "listening": {"needed": False, "may": False, "statement": LISTENED, "asset_sha256": None, "heard": False, "person_name": None, "at": None}}
             c = cases[0]
             got = {r["kind"]: dict(r) for r in conn.execute(text("SELECT * FROM ai_verdicts WHERE case_id = :c"), {"c": c["case_id"]}).mappings()}
             let = conn.execute(text("SELECT rehearsal FROM ai_routine_releases WHERE case_id = :c"), {"c": c["case_id"]}).scalar()
@@ -292,6 +347,7 @@ class AiGovernance:
             ans = routine_release(conn, tenant_id=tid, brand_id=e["brand_id"], property_id=c["property_id"], approval_id=c["approval_id"],
                                   asset_sha256=c["asset_sha256"], platform=str(FORMAT_PLATFORM.get(e["pipeline"]) or "unknown"),
                                   regulated_slugs=self.settings.regulated_properties)
+            ear = heard(conn, tid, c["approval_id"], c["asset_sha256"])
         checks = []
         for k in KINDS:
             v = got.get(k)
@@ -301,7 +357,10 @@ class AiGovernance:
                            "model": f"{v['provider_id']}, {v['model_id']}" if v and inside else None, "same_model_as_maker": v["same_model"] if v and inside else None})
         return {"run_id": run_id, "mode": now, "checked": True, "simulated": any(x["simulated"] for x in checks),
                 "goes_on": "routine" if let is False and ans.passed else "rehearsal" if let and ans.rehearsal else "person", "why": ans.reasons,
-                "makers": [{"role_id": r} for r in c["maker_roles"]], "checks": checks, "earlier": len(cases) - 1, "publishing": PUBLISHING}
+                "makers": [{"role_id": r} for r in c["maker_roles"]], "checks": checks, "earlier": len(cases) - 1, "publishing": PUBLISHING,
+                # asked for only when nothing else is open: a piece that a person approves anyway is listened to with that approval
+                "listening": {"needed": ans.codes == ("NOBODY_LISTENED",), "may": bool(p.human and p.roles & AD.DECIDER_ROLES and not any(is_self_decision(m, p.actor_id) for m in c["maker_identities"])),
+                              "statement": LISTENED, "asset_sha256": c["asset_sha256"], "heard": ear is not None, "person_name": ear and ear["person_name"], "at": ear and ear["created_at"]}}
 
 
 PUBLISHING = "This is not an approval for publishing. Publishing needs its own approval by a person."
@@ -311,5 +370,5 @@ def dump(v: Any) -> str:
     return json.dumps(v, ensure_ascii=False, default=str)
 
 
-__all__ = ["AiGovernance", "KINDS", "REQUIRED", "ROLES", "RoutineAnswer", "SIMULATION", "STATEMENT", "check", "compliance_passed", "dump", "judge", "let_on", "mode", "routine_release",
+__all__ = ["AiGovernance", "KINDS", "REQUIRED", "ROLES", "RoutineAnswer", "SIMULATION", "STATEMENT", "check", "compliance_passed", "dump", "heard", "judge", "let_on", "mode", "routine_release",
            "row", "setting", "went_on", "why"]

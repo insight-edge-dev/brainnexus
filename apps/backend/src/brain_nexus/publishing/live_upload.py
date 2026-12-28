@@ -85,6 +85,8 @@ TEXT: dict[str, tuple[str, str]] = {
     "CATEGORY_NOT_ON_RECORD": ("No category is set for this brand. A standing permission is given for exactly one.", ADMIN),
     routine_verdict.NO_VERDICT: ("The AI review has not passed exactly this version, or its result is no longer current.",
                                  f"the AI review; or {PUBLISHER} asks for a release of its own, then {REVIEWER} and {GO_GIVER}"),
+    routine_verdict.UNHEARD: ("This piece speaks, and nobody has listened to it yet. One person does that; then it goes out by itself.",
+                              "somebody who approves pieces (the page of the piece, Check by AI agents)"),
     "AUTHORIZATION_NEEDS_TIME": ("A standing permission covers only videos with a planned time after it was given.", PUBLISHER),
     "TIME_PASSED": ("The planned time is over. Choose a new one.", PUBLISHER),
     "SAME_PERSON": ("The person who released this also had a part in making it.", "another person with the same role"),
@@ -318,7 +320,7 @@ class LiveUploads:
                          asset_sha256=job["asset_sha256"], content_sha256=_sha(job["content"]), platform=job["platform"], fmt=job["format"],
                          category_id=g["category_id"], now=now)
         if not routine_verdict.passes(v, job["asset_sha256"], now):
-            raise _No(routine_verdict.NO_VERDICT)
+            raise _No(routine_verdict.missing(v))
         return str(v.verdict_id)
 
     @staticmethod
