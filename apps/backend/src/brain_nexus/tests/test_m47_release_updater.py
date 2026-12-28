@@ -15,7 +15,7 @@ from brain_nexus.tests.m47_release import package, tool
 
 OLD, NEW, TREE = "0" * 40, "a" * 40, "e" * 40
 U = tool("infra/deploy/host/release_updater.example.py")
-FORM = "# my form\nBN_BACKEND_IMAGE=\nBN_MEDIA_WORKER_IMAGE=mine\nOPENAI_API_KEY=x\n"
+FORM = "# my form\nBN_DEPLOY_ENV=staging\nBN_BACKEND_IMAGE=\nBN_MEDIA_WORKER_IMAGE=mine\nOPENAI_API_KEY=x\n"
 
 
 class PowerCut(BaseException):
@@ -234,6 +234,15 @@ def test_its_own_rules_hold_whatever_the_application_says(server):
     s = server(database=True)
     s.fail = {"disk"}
     assert s.tick().endswith("stopped") and "stopping" not in s.told
+
+
+def test_after_a_switch_of_the_rules_it_waits_for_the_right_form(server):
+    s = server()
+    etc = s.tmp / "etc/deploy.env"
+    etc.write_text(etc.read_text(encoding="utf-8").replace("=staging", "=production"), encoding="utf-8")
+    assert s.tick() == U.OTHER_KIND and not s.commands and not s.told
+    (s.tmp / "state/current.json").write_text('{"phase": "switching"}', encoding="utf-8")   # not even the way back of the other kind of server
+    assert s.tick() == U.OTHER_KIND and not s.commands
 
 
 @pytest.mark.parametrize("database", [False, True])

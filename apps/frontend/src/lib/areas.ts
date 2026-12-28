@@ -25,9 +25,9 @@ type Rule = { id: string; label: string; icon: IconName; pages: string[] };
 
 const INTERNAL: Rule[] = [
   { id: "overview", label: "Overview", icon: "overview", pages: ["/", "/universe", "/platform"] },
-  { id: "brands", label: "Brands", icon: "brand", pages: ["/platform/clients", "/content", "/calendar", "/media", "/workspace", "/analytics", "/platforms", "/studio", "/avatar-studio", "/settings/content", "/creative", "/onboarding", "/production", "/quality", "/search-figures", "/client-studio"] },
+  { id: "brands", label: "Brands", icon: "brand", pages: ["/platform/clients", "/content", "/calendar", "/media", "/workspace", "/analytics", "/platforms", "/studio", "/avatar-studio", "/settings/content", "/creative", "/onboarding", "/production", "/quality", "/search-figures", "/client-studio", "/signals"] },
   { id: "live", label: "Live Ops", icon: "activity", pages: ["/operations", "/automations", "/executions", "/recovery", "/runs", "/handoffs", "/factory", "/pipeline", "/workspace/watch", "/demo"] },
-  { id: "decisions", label: "Decisions", icon: "approvals", pages: ["/approvals", "/platform/decisions", "/cockpit", "/spending", "/think-tank", "/policy", "/evidence"] },
+  { id: "decisions", label: "Decisions", icon: "approvals", pages: ["/approvals", "/platform/decisions", "/platform/finance", "/platform/notices", "/platform/media-store", "/cockpit", "/spending", "/think-tank", "/policy", "/evidence"] },
   { id: "activity", label: "Activity", icon: "clock", pages: ["/activity"] },
   { id: "incidents", label: "Incidents", icon: "alert", pages: ["/platform/guardian", "/health", "/continuity", "/lifecycle", "/security"] },
   { id: "intelligence", label: "Intelligence", icon: "cpu", pages: ["/platform/feed", "/platform/library", "/platform/sources", "/platform/guides", "/intelligence", "/learning", "/memory", "/research", "/articles", "/prompts", "/benchmark", "/platform/taxonomy", "/platform/knowledge", "/platform/strategies", "/workspace/niches", "/workspace/strategy"] },
@@ -37,7 +37,7 @@ const TEAM_ORDER = ["overview", "live", "decisions", "incidents", "brands", "act
 
 const CLIENT: Rule[] = [
   { id: "overview", label: "Overview", icon: "overview", pages: ["/"] },
-  { id: "content", label: "Content", icon: "inbox", pages: ["/content", "/approvals", "/calendar", "/media", "/automations", "/executions", "/operations", "/studio", "/production", "/pipeline", "/creative", "/quality", "/client-studio", "/policy", "/evidence", "/think-tank"] },
+  { id: "content", label: "Content", icon: "inbox", pages: ["/content", "/approvals", "/calendar", "/media", "/automations", "/executions", "/operations", "/studio", "/production", "/pipeline", "/creative", "/quality", "/signals", "/client-studio", "/policy", "/evidence", "/think-tank"] },
   { id: "performance", label: "Performance", icon: "analytics", pages: ["/analytics", "/cockpit", "/search-figures"] },
   { id: "universe", label: "Universe", icon: "globe", pages: ["/universe", "/workspace", "/platforms", "/settings/content", "/avatar-studio", "/onboarding", "/intelligence", "/learning", "/memory", "/research", "/articles"] },
   { id: "updates", label: "Updates", icon: "clock", pages: ["/activity"] },

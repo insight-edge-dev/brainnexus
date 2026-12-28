@@ -36,6 +36,8 @@ It answers `switched on. Everything else is on the page "Releases"`. The form st
 release folder by hand; it then refuses.
 
 **Before the switch from staging to production rules:** `sudo brain-nexus-release disable`. After the switch, the same `enable` command again, with the form of production.
+The same on the way back to staging. The switch refuses while this is switched on, and `enable` refuses the form of the other kind of server. A standing authorization counts only for
+the kind of server it was given on: staging does not open production.
 
 ## 3. Super Admin: install a release
 

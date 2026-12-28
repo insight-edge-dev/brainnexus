@@ -305,14 +305,14 @@ def selected_backend(env: Any = None) -> str:
     return ((e.get(BACKEND_ENV) if hasattr(e, "get") else None) or "local").strip().lower()
 
 
-def tiered(managed: Any, local_root: str | None, *, read_only: bool = False) -> Any:
+def tiered(managed: Any, local_root: str | None, *, read_only: bool = False, keep_local: bool = False) -> Any:
     """Mission 43 (D5): the managed store with the local working tier in front of it. Storing an asset writes the shared
     local volume; only ``promote`` uploads (``media.deliverables``: final deliverables and approved reusable assets)."""
     from brain_nexus.media.store import LocalAssetStore
     from brain_nexus.media.tiered_store import TieredStore
 
     root = (local_root or "").strip() or str(managed.index_root / "_working")
-    return TieredStore(managed, LocalAssetStore(root), read_only=read_only)
+    return TieredStore(managed, LocalAssetStore(root), read_only=read_only, keep_local=keep_local)
 
 
 def store_from_env(local_root: str | None, env: dict[str, str] | None = None, *, db: Any = None,
@@ -331,7 +331,8 @@ def store_from_env(local_root: str | None, env: dict[str, str] | None = None, *,
         from brain_nexus.media import cloudinary_store
 
         return tiered(cloudinary_store.store_from_env(e, db=db, local_root=local_root, index_only=index_only,
-                                                      owner_check=owner_check), local_root, read_only=index_only)
+                                                      owner_check=owner_check), local_root, read_only=index_only,
+                      keep_local=cloudinary_store.on_server(e))
     if backend != "local":
         raise S3StoreError(f"unknown {BACKEND_ENV} {backend!r} (local | s3 | cloudinary)")
     if not local_root:

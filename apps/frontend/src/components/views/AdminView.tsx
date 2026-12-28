@@ -8,17 +8,23 @@
  * Identities shown are the IdP subject and actor id; nothing here reads or shows a token.
  */
 import Link from "next/link";
-import { useCallback, useId, useState } from "react";
+import { useCallback, useId, useMemo, useState } from "react";
 import type { ApiMode } from "../../lib/mode";
 import { authApi } from "../../lib/auth-client";
 import { ADMIN_REASON_TEXT, adminApi, adminIdpUrl, type AdminAccess, type AdminMembership } from "../../lib/admin-client";
 import { formatUtc, humanize } from "../../lib/format";
+import { platformApi } from "../../lib/multiclient-client";
+import { clientLabel } from "../m37/common";
 import { forgetAll } from "../../lib/kept";
 import { roleText, rolesText } from "../../lib/role-names";
 import { useSandbox } from "../../lib/use-sandbox";
 import { errText, useActorRoles } from "../forms/shared";
 import { Field } from "../m45/fields";
 import { PlatformAdminsCard } from "../m45/PlatformAdminsCard";
+import { TeamTab } from "../m38/WorkspaceTabs";
+import type { TeamScope } from "../m39/TeamOnboarding";
+import { PeopleActivityCard } from "../m47/PeopleSignIn";
+import type { SignInResult } from "../../lib/people-client";
 import { useShellStatus } from "../shell/ShellStatus";
 import { EmptyState, LoadingState, Notice, PageHeader, StatusBadge } from "../ui/primitives";
 
@@ -38,6 +44,11 @@ function NotThere({ list, what, testId }: { list: { state: { status: string; dat
   return list.state.data ? null : <div className="card-body"><LoadingState label="Loading…" rows={2} /></div>;
 }
 
+/** The other side of a change (Mission 47). Nothing where the server does not manage accounts. */
+function there(r: SignInResult | null | undefined): string {
+  return !r ? "" : r.done ? ` ${r.text}` : ` Not yet at the sign-in service: ${r.text} Repeat it on the team page, under “Check sign-in”.`;
+}
+
 function when(v: string | null | undefined): string {
   return formatUtc(v);
 }
@@ -47,7 +58,8 @@ export function AdminView({ mode }: { mode: ApiMode }) {
   const access = useConnected(offline, useCallback(() => adminApi.access(), []));
   const a = access.state.data;
   const can = !!a?.can_administer;
-  const platform = !!useActorRoles(mode)?.includes("platform_admin");
+  const roles = useActorRoles(mode);
+  const platform = !!roles?.includes("platform_admin");
   const disabledReason = offline
     ? "The offline demonstration has no people to manage."
     : a && !a.can_administer
@@ -57,18 +69,21 @@ export function AdminView({ mode }: { mode: ApiMode }) {
           ? "Signed out: sign in as a tenant admin."
           : `Access check failed: ${access.state.error?.message ?? "unknown error"}`
         : "Checking access…";
-  // Mission 45: the Super Admin manages the administrators of the platform. The people of a client are managed by that
-  // client's own administrator, so the cards for them would only be refusals here.
+  // Mission 45: the Super Admin manages the administrators of the platform. Mission 47: also its reviewers, and from here the way to the
+  // people of every client. The cards for one's own organization would only be refusals here.
   if (platform && !can)
     return (
       <>
         <PageHeader
           eyebrow="Administration"
-          title="Administrators"
-          subtitle="Who can manage the whole platform. The people of a client are managed in that client's workspace, under Team."
+          title="People & access"
+          subtitle="Who runs the platform, who checks for it, and what administrators did. Everything about a person's access is done here or on the client's team page."
         />
         <div className="stack" data-testid="admin-page" data-can-administer="platform">
           <PlatformAdminsCard mode={mode} />
+          {a?.tenant_id ? <PlatformPeople mode={mode} tenantId={a.tenant_id} actorId={a.actor_id} roles={roles} /> : null}
+          <ClientPeople mode={mode} />
+          {a?.tenant_id ? <PeopleActivityCard mode={mode} tenantId={a.tenant_id} everywhere /> : null}
           <AccessCard offline={offline} access={a} reason={null} platform onChange={access.refresh} />
         </div>
       </>
@@ -85,8 +100,48 @@ export function AdminView({ mode }: { mode: ApiMode }) {
         <MembershipsCard offline={offline} access={a} can={can} reason={disabledReason} />
         <SessionsCard offline={offline} can={can} reason={disabledReason} />
         <DenialsCard offline={offline} can={can} reason={disabledReason} />
+        {can && a?.tenant_id ? <PeopleActivityCard mode={mode} tenantId={a.tenant_id} /> : null}
       </div>
     </>
+  );
+}
+
+/** The platform's organization has no brands and no content: its people are administrators (above) and independent reviewers. */
+const PLATFORM_ROLES = ["financial_reviewer"] as const;
+
+function PlatformPeople({ mode, tenantId, actorId, roles }: { mode: ApiMode; tenantId: string; actorId: string; roles: string[] | null | undefined }) {
+  const scope = useMemo<TeamScope>(() => ({ tenantId, actorId, roles: roles ?? [], client: { state: { data: null } } }), [tenantId, actorId, roles]);
+  return (
+    <section className="stack" aria-label="Reviewers of the platform" data-testid="platform-people">
+      <TeamTab mode={mode} scope={scope} offer={PLATFORM_ROLES} title="Reviewers of the platform" />
+    </section>
+  );
+}
+
+function ClientPeople({ mode }: { mode: ApiMode }) {
+  const list = useSandbox(mode, useCallback(() => platformApi.clients({ limit: 100 }), []));
+  const items = list.state.data?.items ?? [];
+  return (
+    <section className="card" data-testid="client-people">
+      <div className="card-head">
+        <div>
+          <h2>People of the clients</h2>
+          <p>Invite people, change roles, choose brands and pages, suspend and take back: on the team page of each client.</p>
+        </div>
+      </div>
+      {list.state.status === "error" || !list.state.data ? <NotThere list={list} what="The list of clients" testId="client-people-error" /> : null}
+      {list.state.status === "ok" && items.length === 0 ? <EmptyState title="No client yet"><Link href="/platform">Make the first client</Link></EmptyState> : null}
+      {items.length ? (
+        <ul className="list card-body" style={{ margin: 0 }}>
+          {items.map((c) => (
+            <li key={c.tenant_id} className="list-row">
+              <span className="grow list-title">{clientLabel(c)}</span>
+              <Link className="btn btn-sm" href={`/workspace?tenant=${encodeURIComponent(c.tenant_id)}&tab=team`} data-testid="client-people-open" aria-label={`Open the team of ${clientLabel(c)}`}>Open the team</Link>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </section>
   );
 }
 
@@ -274,7 +329,7 @@ function MembershipRow({ m, self, assignable, busy, act }: { m: AdminMembership;
           title={lockReason}
           onClick={() => act(async () => {
             const r = await adminApi.updateRoles(m.membership_id, roles);
-            return `Roles of ${m.actor_id}: ${rolesText(r.roles)}. Signed out on ${r.revoked_sessions ?? 0} device(s).`;
+            return `Roles of ${m.actor_id}: ${rolesText(r.roles)}. Signed out on ${r.revoked_sessions ?? 0} device(s).${there(r.sign_in)}`;
           })}
         >
           Save roles
@@ -301,7 +356,7 @@ function MembershipRow({ m, self, assignable, busy, act }: { m: AdminMembership;
               onClick={() => act(async () => {
                 if (!isAccountStatus(status)) throw new Error(`Unknown account status ${status}.`);
                 const r = await adminApi.setStatus(m.user_id, status, why.trim());
-                return `Account of ${m.actor_id}: ${r.previous_status} → ${r.status}; ${r.revoked_sessions} session(s) revoked.`;
+                return `Account of ${m.actor_id}: ${r.previous_status} → ${r.status}; ${r.revoked_sessions} session(s) revoked.${there(r.sign_in)}`;
               })}
             >
               Apply
@@ -319,7 +374,7 @@ function MembershipRow({ m, self, assignable, busy, act }: { m: AdminMembership;
             title={lockReason}
             onClick={() => act(async () => {
               const r = await adminApi.remove(m.membership_id);
-              return `Membership of ${m.actor_id} removed; ${r.revoked_sessions ?? 0} session(s) revoked.`;
+              return `Membership of ${m.actor_id} removed; ${r.revoked_sessions ?? 0} session(s) revoked.${there(r.sign_in)}`;
             })}
           >
             Remove
@@ -351,7 +406,7 @@ function GrantForm({ can, assignable, busy, act }: { can: boolean; assignable: s
         e.preventDefault();
         act(async () => {
           const r = await adminApi.grant({ subject: subject.trim(), actor_id: actor, brand_id: brand.trim() || null, roles, kind: client ? "client" : "internal" });
-          return `${r.actor_id} has access now: ${rolesText(r.roles)}.`;
+          return `${r.actor_id} has access now: ${rolesText(r.roles)}.${there(r.sign_in)}`;
         });
       }}
     >

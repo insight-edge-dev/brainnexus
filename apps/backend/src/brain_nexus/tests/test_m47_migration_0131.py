@@ -10,7 +10,7 @@ from brain_nexus.infra import bootstrap
 from brain_nexus.tests.m44_support import AUTOMATIC, drop_m44_rows
 from brain_nexus.tests.test_m40r_migration_0040 import _alembic
 
-REV, PARENT = "0131_release_automation", "0125_generation_activation"
+REV, PARENT = "0131_release_automation", "0130_financial_publishing"
 LEFT = ("SELECT (SELECT count(*) FROM information_schema.tables WHERE table_name = ANY(:t)), (SELECT count(*) FROM privacy_rules WHERE table_name = ANY(:t)),"
         " (SELECT count(*) FROM pg_policies WHERE policyname = 'guardian_incidents_release'), (SELECT count(*) FROM pg_proc WHERE proname IN"
         " ('release_run_open', 'release_incidents', 'release_policy_now', 'release_runs_guard', 'release_policies_guard', 'release_candidate_events_guard'))")

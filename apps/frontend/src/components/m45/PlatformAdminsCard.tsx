@@ -154,8 +154,9 @@ export function PlatformAdminsCard({ mode }: { mode: ApiMode }) {
             <details data-testid="padmins-how">
               <summary>How to add an administrator, or replace a lost one</summary>
               <div className="stack small" style={{ marginTop: 8 }}>
-                <p>1. Give the person the administrator role at the sign-in provider. 2. Somebody with access to the server asks for them there:</p>
-                <pre style={COMMAND}>python scripts/deploy_identity.py request-admin --issuer … --subject … --actor … --person &quot;Full Name&quot; --requested-by &quot;Full Name&quot; --reason &quot;…&quot;</pre>
+                <p>This is the one thing about people that starts on the server, on purpose: nobody can make an administrator of the platform from a page alone. 1. Somebody with access to the server makes the account:</p>
+                <pre style={COMMAND}>sudo -E idp_admin.sh add PERSON@EXAMPLE.COM bn-platform-admins</pre>
+                <p>2. It prints the next command, complete but for the names and the reason. That command asks for the person; it gives nothing yet.</p>
                 <p>3. An administrator confirms the request here. Check with the person first, by phone or face to face.</p>
                 <p>
                   <strong>If no administrator can sign in any more:</strong> a second person, who did not ask and is not the new one, confirms it on the server. While an administrator exists who could answer here, that is possible only {d.wait_hours} hours after the request:

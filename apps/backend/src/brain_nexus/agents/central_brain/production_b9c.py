@@ -569,6 +569,7 @@ _STATE_KEYS = ("channel", "tenant_id", "entry", "run", "approval_id", "payload_s
                "selected_topic", "topic_choice",  # Mission 43: a resumed run keeps the topic it chose
                "delegation", "pass", "planned_on", "near", "language_hold",  # Mission 44: run by a worker, resumable without duplicates
                "draft_wording",  # sentences no named person has approved: such a piece can never be published
+               "notices_used",  # Mission 47: digests of the approved notices the piece shows; one that ends holds it
                "design",  # Mission 43: brief, quality report and score of the designed media
                "script", "real_hold",  # Mission 44: the words of a real run, or why it stopped
                "text_only",  # Mission 45: the piece is words and no file (``media_status.TEXT_ONLY``)
@@ -1512,11 +1513,15 @@ class _Ctx:
         """Ends a stage that makes no part of a piece of words only. The run says itself that it was meant to have no file."""
         if not self.req.get("text_only"):
             return
-        from brain_nexus.media.creative.language import draft
+        from brain_nexus.media.creative.language import draft, for_brand, used
 
         notice, lang = (self.st.get("script") or {}).get("notice"), self.req.get("language") or "en"
         self.st["text_only"] = True
-        self.st["draft_wording"] = [f"notice:{lang}"] if notice and draft(lang, notice) else []
+        sentence = notice.splitlines()[-1] if notice else ""  # under its approved words stands the English sentence (``notice_in``)
+        p = getattr(self, "p", None)  # the brand's own notice comes first
+        with for_brand(*((p.scope.tenant_id, self.runner.brand_id) if p is not None else (None, None))):
+            self.st["draft_wording"] = [f"notice:{lang}"] if sentence and draft(lang, sentence) else []
+            self.st["notices_used"] = [n.sha256 for n in used(lang, [sentence])] if sentence else []
         raise _NotApplicable("TEXT_ONLY: this piece is words only; nothing is drawn, spoken or rendered")
 
     # helpers
@@ -2253,6 +2258,7 @@ class _Ctx:
             design = pd.render(self, rec)
             if design is not None:
                 self.st["design"], self.st["draft_wording"] = design, design["draft_wording"]
+                self.st["notices_used"] = design["notices_used"]
                 if design["holds"]:
                     raise _Held("DESIGN_QUALITY_HELD: " + "; ".join(design["holds"])[:400], rec.evidence)
                 return

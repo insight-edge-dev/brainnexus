@@ -170,6 +170,7 @@ local head P; head="$(revision)"
 make power <<<"$(db two "$head")"; P="$NEXT"; tick; as 'page.decide(owner, newest["candidate_id"], decision="go", accept=True)'
 systemctl start --no-block brain-nexus-release.service; for n in $(seq 600); do grep -q '"migrating": true' $ST/current.json 2>/dev/null && break; sleep 1; done
 sleep 5; systemctl kill -s KILL brain-nexus-release.service; systemctl kill -s KILL docker.service; sleep 5; systemctl reset-failed docker brain-nexus-release || true; systemctl restart docker
+for n in $(seq 60); do curl -sf -o /dev/null http://localhost:5000/v2/ && break; sleep 1; done; [ "$n" -lt 60 ] || fail "the registry of this rehearsal is not back"
 tick; case "$(state "$P")" in "images stopping backup switching"*"going_back went_back") ;; *) fail "after the power cut: $(state "$P")" ;; esac
 back_ok "$A" "power cut" first,second; [ "$(revision)" = "$head" ] || fail "tables after the power cut"
 say "after the power cut: the release before, with its data"

@@ -77,6 +77,9 @@ def with_values(form: str, values: dict[str, str]) -> str:
     return "\n".join(lines) + "\n"
 
 
+OTHER_KIND = "the form and this server are not of the same kind (staging, production): switch it on again with the form of this server"
+
+
 class Updater:
     def __init__(self, conf: dict, state: Path = STATE, etc: Path = ETC, run=None):
         self.repo, self.form, self.conf, self.state, self.etc = Path(conf["repo"]), Path(conf["form"]), conf, state, etc
@@ -113,11 +116,15 @@ class Updater:
             raise Failed(f"the step \"{step}\" of the restore did not work")
         return r
 
-    def val(self, key: str) -> str:
-        for line in reversed((self.etc / "deploy.env").read_text(encoding="utf-8").splitlines()):
+    def val(self, key: str, file: Path | None = None) -> str:
+        for line in reversed((file or self.etc / "deploy.env").read_text(encoding="utf-8").splitlines()):
             if line.startswith(key + "="):
                 return line.partition("=")[2].strip().strip("\"'")
         return ""
+
+    def other_kind(self) -> bool:
+        """The form is the one of staging and the server is production, or the other way round (promote.sh was used in between)."""
+        return self.val("BN_DEPLOY_ENV", self.form) != self.val("BN_DEPLOY_ENV")
 
     def head(self) -> str:
         return self.git("rev-parse", "HEAD")
@@ -437,6 +444,8 @@ class Updater:
     # ---- every two minutes -----------------------------------------------------------------------------------------------------------
     def tick(self) -> str:
         """What it did, in one sentence."""
+        if self.other_kind():
+            return OTHER_KIND
         if self.st:
             phase = self.st["phase"]
             if phase in BEFORE:
@@ -505,8 +514,12 @@ def enable(form: Path, confirm: str) -> str:
     u = Updater({"repo": str(repo), "form": str(form.resolve()), "trust": str(trust), "source": source})
     if confirm != u.val("BN_PUBLIC_HOST"):
         return f"refused: this server is {u.val('BN_PUBLIC_HOST')}; write --confirm {u.val('BN_PUBLIC_HOST')} if that is the one you mean"
+    if u.other_kind():
+        return f"refused: {OTHER_KIND}"
     if u.git("status", "--porcelain", "--untracked-files=no"):
         return "refused: files of the release folder were changed by hand"
+    for x in STATE.glob("own-*"):   # the proof of the release that runs is told again: after a switch of the rules it is another server for the application
+        x.unlink()
     put_program(repo, str(trust))
     keep(CONF / "config.json", json.dumps(u.conf, indent=1) + "\n")
     f = STATE / "journal.jsonl"

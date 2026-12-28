@@ -109,6 +109,9 @@ POLICY_EXCEPTIONS = {
     # Mission 47 (0131; PROPOSED ADR-0082): an open critical incident of any client holds the releases of the whole server. Owner-role only SELECT used
     # solely inside the SECURITY DEFINER function release_incidents: it returns whether one is open and when the newest began, never a row or a client.
     ("guardian_incidents", "guardian_incidents_release"): ("SELECT", "{" + OWNER_ROLE + "}", "app.release_look"),
+    # Mission 47 (0126): one Cloudinary account and one record of its limits serve the installation. Owner-role only SELECTs, switched on
+    # solely inside the SECURITY DEFINER functions media_store_used and media_store_problems: two sums or refusal codes, never rows.
+    **{(t, "media_store_total"): ("SELECT", "{" + OWNER_ROLE + "}", "app.media_store_total") for t in ("media_store_activations", "staging_usage_records")},
 }
 # Mission 45 (0067): the one RESTRICTIVE policy. PostgreSQL ANDs it with the permissive ones, so it can only hide rows (brands
 # that are not open to a person), never show one of another client. Value: (cmd, roles, a fragment that must be in USING).

@@ -385,9 +385,16 @@ def piece_checks(add: Add, brief: StructuredCreativeBrief, production: dict[str,
     said = {u.unit_id: timed_text(u, True) for u in brief.units}
     want = brief.audience.language
     if brief.audience.language != "en":
+        named = [d.text for d in brief.disclaimers if d.kind == "source"]  # names stay as they are; the label is in the language
+
+        def ours(shown_text: str) -> str:
+            for n in named:
+                shown_text = shown_text.replace(n, " ") if n.startswith(lang.label(brief.audience.language, "source")) else shown_text  # type: ignore[arg-type]
+            return shown_text.strip()
+
         missing = sorted({str(t["text"]).strip() for _t, _k, m, _v, _r in _surf(production) for t in m.get("texts") or []
                           if t["id"] in ("disclaimer", "source") and str(t.get("text") or "").strip()
-                          and not lang.matches(str(t["text"]), brief.audience.language)})
+                          and not lang.matches(ours(str(t["text"])), brief.audience.language)})
         draft = lang.drafts(brief.audience.language)
         used = sorted({draft[w] for _t, _k, m, _v, _r in _surf(production) for t in m.get("texts") or [] for w in draft
                        if t["id"] in ("disclaimer", "source") and w in str(t.get("text") or "")})

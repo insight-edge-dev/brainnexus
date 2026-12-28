@@ -121,23 +121,23 @@ Check: after sign-in the session shows `platform_admin` and `mfa: true`. [tried 
 | What happened | What to do | |
 |---|---|---|
 | Forgotten password, e-mail works | "Forgot password" on the sign-in page. The authenticator is still asked for | [tried] |
-| Forgotten password, no e-mail service | `sudo -E idp_admin.sh reset-password EMAIL` | [verify] |
-| Lost phone | `sudo -E idp_admin.sh reset-authenticator EMAIL`, only after checking by voice or in person who is asking. It renews password and authenticator together | [tried with e-mail] |
-| Lost Super Admin (both) | the same `reset-authenticator`. The account keeps its `sub`, so the application still knows the person. No second bootstrap is needed or possible | [tried with e-mail] |
+| Lost phone, or forgotten password without e-mail service, of anybody who is not a Super Admin | team page of the client (reviewer: **People & Access**) → the person → **Check sign-in** → **Lost phone or password**, after speaking with the person. It renews both together and signs the person out everywhere. No command | |
+| Forgotten password of a Super Admin, no e-mail service | `sudo -E idp_admin.sh reset-password EMAIL` | [verify] |
+| Super Admin's lost phone, or both lost | `sudo -E idp_admin.sh reset-authenticator EMAIL`, only after checking by voice or in person who is asking. The account keeps its `sub`, so the application still knows the person. No second bootstrap is needed or possible | [tried with e-mail] |
 | Super Admin's mailbox is gone | in the console change the address of the **existing** account, then `reset-authenticator` | [verify] |
 
 - **Never delete the Super Admin's account in Keycloak.** A new account has a new `sub`, and the application refuses a second bootstrap for ever.
   Then only the recovery below, or a restore of the database `keycloak`, helps. This is why that database must be in the backup.
 - **Make a second Super Admin soon after the first** (Mission 45; the way is a proposed decision). With only one, a loss costs a day and two people.
 
-  1. Make the person's account at the sign-in provider, in the group for `platform_admin`, and note its `sub`.
-  2. On the server, somebody asks for them. This gives nothing yet:
+  1. `sudo -E idp_admin.sh add EMAIL bn-platform-admins`. It prints the next command with everything but the names and the reason.
+  2. Somebody types that command. This gives nothing yet:
 
      ```bash
      bn run --rm --no-deps backend python scripts/deploy_identity.py request-admin --issuer <issuer> --subject <sub> --actor <id> \
        --person "Full Name" --requested-by "Full Name" --reason "second administrator"
      ```
-  3. The present Super Admin opens **Administrators** (`/admin`), speaks with the person, and confirms or refuses. Nobody can confirm themselves.
+  3. The present Super Admin opens **People & Access** (`/admin`), speaks with the person, and confirms or refuses. Nobody can confirm themselves.
 - **The only Super Admin is lost for good:** the same request, then a **second person** confirms it on the server. That person did not ask and is
   not the new administrator. While an administrator exists who could still answer in the app, this opens 24 hours after the request; a request
   is open for 7 days:
@@ -146,24 +146,25 @@ Check: after sign-in the session shows `platform_admin` and `mfa: true`. [tried 
   bn run --rm --no-deps backend python scripts/deploy_identity.py confirm-admin --request <request id> --confirmed-by "Full Name"
   ```
   The names are what the people at the server type; they are written into the audit log, not proven. Keep access to the server with people you trust.
-- **A Super Admin's computer or phone was stolen:** another Super Admin ends all their sessions under **Administrators**, or on the server:
+- **A Super Admin's computer or phone was stolen:** another Super Admin ends all their sessions under **People & Access**, or on the server:
   `deploy_identity.py end-sessions --actor <id> --by "Full Name" --reason "..."`. Then lock or reset the account at the provider.
-- **If a Super Admin leaves:** another one removes them under **Administrators**. The last one can never be removed: add the successor first.
+- **If a Super Admin leaves:** another one removes them under **People & Access**. The last one can never be removed: add the successor first.
 
 ## 6. Clients and invitations
 
-1. The Super Admin creates the client and its brands: **Platform → Clients**. [tried at the API]
-2. Make the person's account, in the group for the role: `sudo -E idp_admin.sh add EMAIL bn-client-admins`. They get the one-time link, or you get
-   a one-time password (then add `--address-checked`). [tried with e-mail]
-3. In the application: the client's team page → **Invitations** → the same e-mail address, the matching role. Copy the link shown there. It is shown
-   once: `https://console.example.com/invitation#client=<client>&token=<token>`. Send it through a trusted channel. It lasts 72 hours unless changed.
-4. The person first uses the one-time link of step 2, then opens the invitation and signs in. [tried at the API; the page: verify]
+1. The Super Admin creates the client and its brands: **Platform → Clients**.
+2. The client's team page → **Invitations**: name, e-mail address, role. The application makes the account at the sign-in provider in the same step, in the right group. With an e-mail
+   service the person gets a link to choose a password (24 hours). Without one the page shows the Super Admin a password that works once; the box "I checked this e-mail address with the
+   person" comes first, because nothing else proves the address.
+3. The page shows the invitation link once: `https://console.example.com/invitation#client=<client>&token=<token>`. Send it through a trusted channel. It lasts 72 hours unless changed.
+4. The person first chooses the password, then opens the invitation and signs in.
 
-The invitation fails with `IDP_ROLES_MISSING` if the group does not fit the role, with `EMAIL_MISMATCH` for another address, and with
-`EMAIL_NOT_VERIFIED` if the address was never confirmed. After 5 mismatches it is locked: revoke it and invite again.
+The invitation fails with `EMAIL_MISMATCH` for another address, and with `EMAIL_NOT_VERIFIED` if the address was never confirmed. After 5 mismatches it is locked: revoke it and invite again.
 
-**Changing a role:** set the group with `idp_admin.sh groups EMAIL GROUP…` [tried] and change the role in the application. The team page can only take
-rights away from an existing membership. For more rights, remove the member and invite again with a new actor id; an old id is never reused. [verify]
+**Changing a role:** team page → **Edit**. Both sides change, more rights as well as fewer; it counts from the next sign-in. Nobody changes their own rights, and the last administrator stays.
+If the provider did not answer, the page says that only one side is done; **Repeat** finishes it.
+
+**Who the application never touches:** the accounts of platform administrators. They cannot be made, changed or renewed from a page.
 
 ## 7. Keeping clients apart
 
@@ -172,18 +173,15 @@ list of clients, and `403 NO_MEMBERSHIP` when signing in to client A. Repeat it 
 
 ## 8. Deactivating a person
 
-Do **both**, in this order:
+Team page → **Suspend** (can be undone) or **Remove** (final). The application ends every open session at once, then switches the account off at the provider. No command.
 
-1. Application: client's team page → **Suspend** (can be undone) or **Remove** (final). This ends open sessions at once.
-2. Server: `sudo -E idp_admin.sh disable EMAIL`. This stops every new sign-in.
-
-Step 2 alone leaves an open session working until it ends: 30 minutes without use, 8 hours at most. [tried]
+Somebody who works for two clients keeps the sign-in while the other client still needs it, with that client's roles only.
 
 **The only administrator of a client** cannot be suspended or removed (`409 LAST_ADMIN`), not even by the Super Admin [tried]. Invite a second
 `tenant_admin` first. In an emergency suspend the whole client under **Platform → Clients**: by the code that ends every session of that client at
-once. [verify] Then run step 2 and reactivate the client.
+once. [verify] Then `sudo -E idp_admin.sh disable EMAIL` on the server, and reactivate the client.
 
-**Super Admin account misused:** nobody else can end that session in the application. Run `idp_admin.sh disable EMAIL`, then `bn stop proxy`,
+**Super Admin account misused:** another Super Admin ends the sessions and removes the person under **People & Access**. If there is no other one, run `idp_admin.sh disable EMAIL`, then `bn stop proxy`,
 which closes the site for everybody. Keep it closed for more than 30 minutes: an unused session ends by itself after that time.
 
 ## 9. What was tried, and what was not
