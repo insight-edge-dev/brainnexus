@@ -226,6 +226,14 @@ def forget_ai_use(c) -> None:
             c.execute(text(f"UPDATE {t} SET ai_use = 'unknown', ai_use_by = NULL, ai_use_at = NULL, ai_use_note = NULL WHERE ai_use <> 'unknown'"))
 
 
+def forget_decisions(c, of: str = "shared-test-fixture") -> None:
+    """The same for 0124 (records of the shared fixture ``of`` only) and 0126. Their guards are proven with a decision of ``guard-...``, which stays."""
+    c.execute(text("SET LOCAL session_replication_role = replica"))
+    for t, whose in (("work_exceptions", "actor_id = :a"), ("media_store_activations", "actor_id NOT LIKE 'guard-%'"), ("compliance_notices", "actor_id NOT LIKE 'guard-%'")):
+        if c.execute(text("SELECT to_regclass(:t)"), {"t": t}).scalar():
+            c.execute(text(f"DELETE FROM {t} WHERE {whose}"), {"a": of} if ":a" in whose else {})
+
+
 def drop_guarded_rows(c) -> None:
     """The remaining rows that a way down between 0119 and 0050 refuses to lose. ``c``: a transaction whose triggers are off."""
     for t in ("interface_key_days", "interface_messages", "interface_targets", "interface_keys",  # 0103, 0096
