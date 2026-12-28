@@ -78,7 +78,6 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/platform/release", label: "Release Origin", icon: "shield" },
       { href: "/platform/readiness", label: "Integration Readiness", icon: "plug" },
       { href: "/platform/decisions", label: "Owner Decisions", icon: "approvals" },
-      { href: "/platform/finance", label: "Financial Content", icon: "shield" }, // Mission 47 (PROPOSED ADR-0081)
       { href: "/platform/provider-selection", label: "Provider Selection", icon: "settings" },
       { href: "/avatar-studio", label: "Avatar & Voice Studio", icon: "users" },
       { href: "/workspace", label: "Client Workspace", icon: "brand" },
@@ -152,6 +151,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/lifecycle", label: "Asset Lifecycle", icon: "globe" },
       { href: "/approvals", label: "Approvals", icon: "approvals" },
       { href: "/policy", label: "Policy & Rights", icon: "shield" },
+      { href: "/platform/finance", label: "Financial Content", icon: "shield" }, // Mission 47 (PROPOSED ADR-0081)
       { href: "/handoffs", label: "Context Handoffs", icon: "layers" },
       { href: "/evidence", label: "Manual Evidence", icon: "file" },
       { href: "/think-tank", label: "Creative Think Tank", icon: "users" },

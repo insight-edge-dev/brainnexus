@@ -115,7 +115,7 @@ const signal = (over: Partial<TradingSignal> = {}): TradingSignal => ({
   reasons: [{ code: "AMENDMENT_NOT_ACCEPTED", country: null, text: "The change of the specification for financial content is not accepted.", who: "owner" }, { code: "COUNTRY_NOT_VERIFIED", country: "IN", text: "The rules of this country are not on record.", who: "platform" }],
   may_check: true, may_approve: false, may_correct: true, may_recall: true, ...over,
 });
-const signals = (items: TradingSignal[], over = {}) => ({ brand_id: "fx-brand-a", items, may_write: true, why_not: null, asset_classes: ["commodities", "forex"], real_data: false, ...over });
+const signals = (items: TradingSignal[], over = {}) => ({ brand_id: "fx-brand-1", items, may_write: true, why_not: null, asset_classes: ["commodities", "forex"], real_data: false, ...over });
 
 test("a signal is written as values, held with every reason in words, corrected and recalled", async ({ page }) => {
   let items: TradingSignal[] = [];
@@ -148,7 +148,7 @@ test("a signal is written as values, held with every reason in words, corrected 
   const row = page.getByTestId("signal");
   await expect(row).toContainText("Target 2: 2450.5, gain to risk 2.52");
   await expect(page.getByTestId("signal-reasons")).toContainText("India: The rules of this country are not on record. Comes from the platform.");
-  expect(posts(log.calls, "finance/signals").at(-1)!.body).toMatchObject({ brand_id: "fx-brand-a", signal: { currency: "USD", targets: ["2430", "2450.5"], stop_loss: "2380", countries: ["IN"], direction: "long", texts: { en: { invalidation: "A close below 2380 ends this idea." } } } });
+  expect(posts(log.calls, "finance/signals").at(-1)!.body).toMatchObject({ brand_id: "fx-brand-1", signal: { currency: "USD", targets: ["2430", "2450.5"], stop_loss: "2380", countries: ["IN"], direction: "long", texts: { en: { invalidation: "A close below 2380 ends this idea." } } } });
   await usable(page, "a held signal");
   await row.getByTestId("signal-correct").click();
   await page.getByTestId("signal-stop").fill("2379");
@@ -181,7 +181,7 @@ test("a qualified person approves the words on the page, and the test source is 
   await usable(page, "the approval of a signal");
   await page.getByTestId("approve-send").click();
   await expect(page.getByTestId("signal-done")).toContainText("Approved in your name.");
-  expect(posts(log.calls, `finance/signals/${now.signal_id}/approve`)[0].body).toEqual({ version: 1, brand_id: "fx-brand-a", full_name: "Rita Reviewer", qualification_stated: "analyst", words_sha256: ["a".repeat(64)] });
+  expect(posts(log.calls, `finance/signals/${now.signal_id}/approve`)[0].body).toEqual({ version: 1, brand_id: "fx-brand-1", full_name: "Rita Reviewer", qualification_stated: "analyst", words_sha256: ["a".repeat(64)] });
 });
 
 test("a text can be tried: its kind, why, and what it would need", async ({ page }) => {

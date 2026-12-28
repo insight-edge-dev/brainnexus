@@ -40,14 +40,14 @@ function catalog(): Map<string, NavEntry> {
 // brand of the signed-in account's own organization ("Tools of a brand's team") have nothing to show to an administrator
 // of the platform, so they come last.
 const SUPER_ADMIN: Layout = [
-  { label: "Platform", items: ["/", "/universe", "/platform", "/platform/clients", "/platform/guardian", "/platform/plans", "/platform/decisions", "/platform/finance", "/settings/content", "/avatar-studio"] },
+  { label: "Platform", items: ["/", "/universe", "/platform", "/platform/clients", "/platform/guardian", "/platform/plans", "/platform/decisions", "/settings/content", "/avatar-studio"] },
   { label: "Content", items: ["/operations", "/activity", "/content", "/content/requests", "/content/posts", "/approvals", "/content/corrections", "/quality", "/calendar", "/media/library", "/content/published", "/content/playlists"] },
   { label: "Automation", items: ["/automations", "/executions", "/intelligence/brain"] },
   { label: "Results", items: ["/analytics", "/search-figures", "/cockpit"] },
   { label: "Commercial", items: ["/platform/commercial", "/platform/commercial/prices", "/platform/commercial/costs", "/platform/commercial/rates", "/platform/commercial/supplier-bills", "/platform/commercial/applications", "/platform/commercial/data"] },
   { label: "Installation", folded: true, items: ["/spending", "/health", "/platform/readiness", "/platform/provider-selection", "/providers", "/readiness", "/platform/release", "/security", "/recovery", "/continuity", "/lifecycle", "/factory", "/prompts", "/benchmark", "/spend"] },
   { label: "Subjects & knowledge", folded: true, items: ["/platform/feed", "/platform/library", "/platform/sources", "/platform/guides", "/platform/taxonomy", "/platform/taxonomy/authorizations", "/platform/knowledge", "/platform/strategies", "/workspace/niches", "/workspace/strategy", "/intelligence/center", "/intelligence/competitors", "/intelligence/playground", "/intelligence/knowledge", "/intelligence/claims", "/intelligence/withdrawn", "/intelligence/why", "/intelligence/agents", "/intelligence/work", "/intelligence/feedback", "/learning"] },
-  { label: "Tools of a brand's team", folded: true, items: ["/workspace", "/workspace/watch", "/signals", "/client-studio", "/studio", "/production", "/runs", "/platforms", "/media", "/creative/briefs", "/creative/qc", "/creative/references", "/creative/ratings", "/creative/dna", "/intelligence", "/intelligence/feed", "/intelligence/library", "/intelligence/sources", "/intelligence/guides", "/research", "/memory", "/articles", "/pipeline", "/onboarding", "/policy", "/evidence", "/handoffs", "/think-tank", "/usage", "/credits", "/budget", "/demo"] },
+  { label: "Tools of a brand's team", folded: true, items: ["/workspace", "/workspace/watch", "/signals", "/client-studio", "/studio", "/production", "/runs", "/platforms", "/media", "/creative/briefs", "/creative/qc", "/creative/references", "/creative/ratings", "/creative/dna", "/intelligence", "/intelligence/feed", "/intelligence/library", "/intelligence/sources", "/intelligence/guides", "/research", "/memory", "/articles", "/pipeline", "/onboarding", "/policy", "/platform/finance", "/evidence", "/handoffs", "/think-tank", "/usage", "/credits", "/budget", "/demo"] },
   { label: "Administration", items: ["/session", "/admin"] },
 ];
 
