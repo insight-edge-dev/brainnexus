@@ -19,6 +19,8 @@ import { sandboxApi } from "../../lib/sandbox-client";
 import { usageApi, type CreditReservationRow } from "../../lib/usage-client";
 import { useRetryAll, type SandboxErrorInfo, type SandboxState } from "../../lib/use-sandbox";
 import { pickBrand, useConsoleResource } from "../../lib/use-workflow";
+import { portalKind } from "../../lib/portal";
+import { ROLE_REQUIREMENTS, roleBlock } from "../../lib/roles";
 import { formatInt, formatUtc, humanize, shortId } from "../../lib/format";
 import { OwnRecordsOnly } from "../ClientReadGate";
 import { ConnectionError } from "../ConnectionError";
@@ -26,9 +28,10 @@ import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
 import { EmptyState, LoadingState, Notice, PageHeader } from "../ui/primitives";
 import { ItemList, OfflineSampleNotice, RunCard } from "../ui/workflow";
-import { BrandSelect, useActor } from "../forms/shared";
+import { BrandSelect, useActor, useActorRoles } from "../forms/shared";
 import { ClientLedger } from "../m45/commercial/ClientLedger";
 import { RealFigures } from "../m45/commercial/RealFigures";
+import { useShellStatus } from "../shell/ShellStatus";
 import { CreditRunForm } from "./UsageForms";
 import { Opt } from "./UsageView";
 
@@ -258,8 +261,8 @@ function spreadText(g: Record<string, unknown> | null | undefined): string | nul
   return typeof g.status === "string" ? g.status : null;
 }
 
-function PriceBook({ b }: { b: CreditPriceBookOut }) {
-  const internal = b.audience === "internal";
+function PriceBook({ b, client }: { b: CreditPriceBookOut; client: boolean }) {
+  const internal = b.audience === "internal" && !client;
   const def = b.credit_definition;
   return (
     <section className="card" data-testid="w30-price-book" data-audience={b.audience}>
@@ -397,6 +400,10 @@ function Section<T>({ s, onRetry, children }: { s: SandboxState<T>; onRetry: () 
 export function CreditsView({ mode }: { mode: ApiMode }) {
   const offline = mode === "offline-demo";
   const actorId = useActor(mode);
+  const block = roleBlock(useActorRoles(mode), ROLE_REQUIREMENTS.creditRun);
+  const { portal } = useShellStatus();
+  const kind = portalKind(portal.status === "ok" ? portal.data : null);
+  const client = kind === "client" || kind === "client_viewer";
   const brands = useConsoleResource<BrandList>(mode, sandboxApi.brands, MOCK_WORKFLOW_BRANDS);
   const [chosen, setChosen] = useState("");
   const brand = pickBrand(brands.state.data?.items, chosen);
@@ -439,8 +446,15 @@ export function CreditsView({ mode }: { mode: ApiMode }) {
         <Header onRefresh={refresh} client />
         <div className="stack">
           <BrandSelect id="w30-brand" brands={brands.state.data.items} value={brand} onChange={setChosen} />
-          <ClientLedger key={brand} w={wallet.state.data} ledger={ledger.state.data} recon={recon.state.data} runs={runs.state.data?.items ?? []} unread={([[ledger, "entries"], [recon, "the check of the balance"], [runs, "earlier records"]] as const).filter(([x]) => x.state.status === "error").map(([, name]) => name)} onDone={refresh} />
+          <ClientLedger key={brand} w={wallet.state.data} ledger={ledger.state.data} recon={recon.state.data} runs={runs.state.data?.items ?? []} unread={([[ledger, "entries"], [recon, "the check of the balance"], [runs, "earlier records"]] as const).filter(([x]) => x.state.status === "error").map(([, name]) => name)} block={block} totals={!wallet.state.data.wallet_exists || typeof wallet.state.data.available_microcredits === "number"} onDone={refresh} />
         </div>
+      </>
+    );
+  if (client && !wallet.state.data && wallet.state.status !== "error")
+    return (
+      <>
+        <Header onRefresh={refresh} client />
+        <LoadingState label="Reading your credits…" rows={3} />
       </>
     );
   return (
@@ -449,16 +463,27 @@ export function CreditsView({ mode }: { mode: ApiMode }) {
       <div className="stack">
         {offline ? null : <RealFigures what="credits" />}
         {offline && <OfflineSampleNotice what="wallet, ledger entries, reservations, price-book entries and runs" />}
-        <Notice tone="info">
-          Test credits are not money. What was used stands under <Link href="/usage">Usage Metering</Link>; what was really spent is on{" "}
-          <Link href="/spend">Spend &amp; Usage</Link>.
-        </Notice>
+        {!client ? (
+          <Notice tone="info">
+            Test credits are not money. What was used stands under <Link href="/usage">Usage Metering</Link>; what was really spent is on{" "}
+            <Link href="/spend">Spend &amp; Usage</Link>.
+          </Notice>
+        ) : wallet.state.data ? (
+          <Notice tone="info">
+            <span data-testid="credits-none-yet">
+              Your organization has no credits of its own yet. They come with a subscription, which the platform team starts; then they stand here. Until then a piece needs no credits, and this page
+              keeps test credits, which are not money.
+            </span>
+          </Notice>
+        ) : null}
         <BrandSelect id="w30-brand" brands={brands.state.data.items} value={brand} onChange={setChosen} />
         <Section s={wallet.state} onRetry={wallet.retry}>{(w) => <Wallet w={w} />}</Section>
         <Section s={recon.state} onRetry={recon.retry}>{(r) => <Reconciliation r={r} />}</Section>
         <Section s={ledger.state} onRetry={ledger.retry}>{(l) => <LedgerHistory l={l} />}</Section>
-        <Section s={book.state} onRetry={book.retry}>{(b) => <PriceBook b={b} />}</Section>
-        <OwnRecordsOnly><CreditRunForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} /></OwnRecordsOnly>
+        <Section s={book.state} onRetry={book.retry}>{(b) => <PriceBook b={b} client={client} />}</Section>
+        <OwnRecordsOnly>
+          {block ? <Notice tone="info"><span data-testid="credits-missing">{block}</span></Notice> : <CreditRunForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} />}
+        </OwnRecordsOnly>
         <Section s={runs.state} onRetry={runs.retry}>
           {(d) =>
             d.items.length === 0 ? (

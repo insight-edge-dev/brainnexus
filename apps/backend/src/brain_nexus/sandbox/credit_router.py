@@ -27,9 +27,10 @@ from brain_nexus.agents.central_brain import credit_client as cc
 from brain_nexus.agents.central_brain import credit_ledger as cl
 from brain_nexus.agents.central_brain.contracts import CreditLedgerParams
 from brain_nexus.agents.central_brain.skills_credit import CREDIT_DEFINITION
+from brain_nexus.core.access_scope import whole_client
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.client_read import client_scope, is_client_owner, is_reader
-from brain_nexus.core.clients import ClientError
+from brain_nexus.core.clients import ClientError, is_client_person
 from brain_nexus.core.commercial import subscriptions
 from brain_nexus.core.commercial.common import WORK_UNITS
 from brain_nexus.core.contracts import format_utc
@@ -92,7 +93,7 @@ def build_credit_router(svc: SandboxService) -> APIRouter:
 
     def of_client(tenant: str) -> bool:
         """The client has credits of its own (the same question as ``credit_client.snapshot`` asks)."""
-        with svc.db.scoped(tenant) as conn:
+        with whole_client(), svc.db.scoped(tenant) as conn:
             try:
                 return subscriptions.allowed(conn, tenant) is not None or cl.get_wallet(conn, tenant, None) is not None
             except ClientError:  # suspended or ended
@@ -142,8 +143,13 @@ def build_credit_router(svc: SandboxService) -> APIRouter:
     def wallet(brand_id: str | None = None, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = internal(authorization)
         b = brand_of(p, brand_id)
-        if (s := cc.snapshot(svc.db, p.scope.tenant_id, b, [])) is not None:
-            return {"brand_id": b, "wallet_of": "client", "wallet_exists": s["wallet"] is not None, **(s["wallet"] or {}),
+        with whole_client():  # the wallet belongs to the whole client; only the holds of this brand are shown, and the totals as below
+            s = cc.snapshot(svc.db, p.scope.tenant_id, b, [])
+        if s is not None:
+            totals = s["wallet"] or {}
+            if p.brands is not None:  # like /my-plan: no total may count what a person of chosen brands cannot open
+                totals = dict.fromkeys(totals)
+            return {"brand_id": b, "wallet_of": "client", "wallet_exists": s["wallet"] is not None, **totals,
                     "open_reservations": len(s["open"]), "stop": s["stop"], "price_version": s["price_version"],
                     "work": [{"unit": u, "name": WORK_UNITS[u], "microcredits": n} for u, n in s["charges"].items()],
                     "open_holds": [{k: v for k, v in o.items() if k != "key"} for o in s["open"]], "synthetic": True}
@@ -165,7 +171,7 @@ def build_credit_router(svc: SandboxService) -> APIRouter:
 
         n = max(1, min(limit, 1000))
         client = of_client(p.scope.tenant_id)
-        with svc.db.scoped(p.scope.tenant_id, None if client else b) as conn:
+        with whole_client(), svc.db.scoped(p.scope.tenant_id, None if client else b) as conn:
             es = cl.entries(conn, p.scope.tenant_id, None, used_by=b, limit=n) if client else cl.entries(conn, p.scope.tenant_id, b, limit=n)
             rs = cl.reservations(conn, p.scope.tenant_id, None, used_by=b) if client else cl.reservations(conn, p.scope.tenant_id, b)
         items = [{"transaction_id": str(e["transaction_id"]), "kind": e["kind"],
@@ -181,16 +187,19 @@ def build_credit_router(svc: SandboxService) -> APIRouter:
         p = internal(authorization)
         b = brand_of(p, brand_id)
         client = of_client(p.scope.tenant_id)
-        with svc.db.scoped(p.scope.tenant_id, None if client else b) as conn:
+        with whole_client(), svc.db.scoped(p.scope.tenant_id, None if client else b) as conn:
             rec = cl.reconciliation(conn, p.scope.tenant_id, None if client else b)
+            if client and p.brands is not None:  # whether it adds up is said, the sums of the whole client are not
+                own = cl.entries(conn, p.scope.tenant_id, None, used_by=b, limit=1000)
+                rec = {**rec, "entry_count": len(own), "sums": {}, "discrepancies": []}
         return {"brand_id": b, "state": rec["state"], "entry_count": rec["entry_count"], "sums": rec["sums"],
                 "discrepancies": rec["discrepancies"], "auto_fixed": False, "synthetic": True}
 
     @r.get("/price-book", response_model=m.CreditPriceBookOut)
     def price_book(brand_id: str | None = None, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = svc.principal(authorization, client_ok=True)
-        # the most restrictive role wins; a client's own administrator never sees our supplier costs or spread
-        client = bool(p.roles & CLIENT_ROLES) or is_client_owner(p)
+        # the most restrictive role wins; nobody signed in for a client sees our supplier costs or spread
+        client = bool(p.roles & CLIENT_ROLES) or is_client_owner(p) or is_client_person(p)
         if not client and not (p.roles & READ_ROLES) and not is_reader(p):
             raise SandboxError(403, "FORBIDDEN", "no price-book view for the authenticated roles (deny by default)")
         b = brand_of(p, brand_id)

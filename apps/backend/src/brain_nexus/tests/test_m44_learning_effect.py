@@ -278,7 +278,7 @@ def test_only_real_approved_numbers_are_scored(c, db, settings):
     node = A.ok(c.get(f"{A.C}/{TWO}/client-intelligence", headers=W.h(f"{TWO}:admin1")))["items"][0]["node_id"]
     for title, content in (("Oven steam timing", "Oven steam helps bread rolls for the first ten minutes."),
                            ("Pizza dough hydration", "Pizza dough hydration is often lower than bread dough hydration.")):
-        iid = A.ok(c.post(f"{A.C}/{TWO}/client-intelligence", headers=W.h(f"{TWO}:admin1"), json={
+        iid = A.ok(c.post(f"{A.C}/{TWO}/client-intelligence", headers=W.h(f"{TWO}:admin1"), json={"ai_use": "allowed",
             "title": title, "content": content, "node_id": node, "source_label": "synthetic notes", "synthetic": True}),
             201)["item_id"]
         A.ok(c.post(f"{A.C}/{TWO}/client-intelligence/{iid}/review", headers=W.h(f"{TWO}:admin2"),
