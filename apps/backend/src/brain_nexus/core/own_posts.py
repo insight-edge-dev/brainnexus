@@ -20,6 +20,7 @@ from typing import Any
 
 from sqlalchemy import Connection, text
 
+from brain_nexus.agents.central_brain import signal_piece
 from brain_nexus.core import day_digest
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.content_items import ContentError
@@ -315,7 +316,7 @@ def live(conn: Connection, tenant: str, n: dict[str, Any]) -> Any:
     elif corrections.open_for(conn, tenant, n["brand_id"], cid):
         checks = [*checks[:-1], CP.check("delivery", "fail", "A correction is open for this post.")]
     return CP.Live(cid, f.platform, f.key, n["brand_id"], n["property_id"], None, parts, checks, ended=gone[0] if gone else None,
-                   ended_code=CP.TAKEN_BACK if gone and gone[1] else CP.ENDED)
+                   ended_code=signal_piece.TAKEN_BACK if gone and gone[1] else CP.ENDED)
 
 
 def origin(n: dict[str, Any]) -> str:
@@ -361,7 +362,7 @@ class OwnPosts(PieceStore):
             n = latest(conn, tid, i)
             assert n is not None
             b = n["body"]
-            posts.append({**NativeVersions(self.db, self.settings)._one(conn, tid, n), "content_id": n["content_id"], "week": b.get("week"),
+            posts.append({**NativeVersions(self.db, self.settings)._one(conn, p, tid, n), "content_id": n["content_id"], "week": b.get("week"),
                           "intro": b.get("intro"), "closing": b.get("closing"), "purpose": b.get("purpose"), "poll_multiple": bool(b.get("poll_multiple")),
                           "poll_ends_on": b.get("poll_ends_on"), "pages": b.get("pages") or [],
                           "day": b.get("day"), "news": b.get("news") or [],

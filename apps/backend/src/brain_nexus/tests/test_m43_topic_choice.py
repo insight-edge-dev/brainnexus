@@ -65,7 +65,7 @@ def c(db, settings, admin_engine, tmp_path_factory):
 
 
 def note(c, title: str, content: str, *, approve: bool = True) -> str:
-    iid = _ok(c.post(f"{C}/{A}/client-intelligence", headers=W.h(f"{A}:admin1"), json={
+    iid = _ok(c.post(f"{C}/{A}/client-intelligence", headers=W.h(f"{A}:admin1"), json={"ai_use": "allowed",
         "title": title, "content": content, "node_id": c.node, "source_label": "bakery notes (synthetic)",
         "synthetic": True}), 201)["item_id"]
     if approve:

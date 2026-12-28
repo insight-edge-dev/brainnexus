@@ -193,6 +193,8 @@ class ProductionRunCreate(_In):
     text_only: bool = False
     # Mission 45 (C012, C097): the approved observation this piece is made from; what it says is read from the stored run
     from_signal: SignalRef | None = None
+    # Mission 45 (T015): what this piece is for although one about nearly the same subject is planned; a person says it
+    other_purpose: str | None = Field(default=None, min_length=3, max_length=300)
 
     @model_validator(mode="after")
     def _made_by_pipeline(self) -> "ProductionRunCreate":
@@ -564,7 +566,7 @@ _STATE_KEYS = ("channel", "tenant_id", "entry", "run", "approval_id", "payload_s
                "knowledge", "spend_baseline", "title", "storyboard_ready",
                "package", "image_asset", "image_request",  # home lane C
                "selected_topic", "topic_choice",  # Mission 43: a resumed run keeps the topic it chose
-               "delegation", "pass", "planned_on", "language_hold",  # Mission 44: run by a worker, resumable without duplicates
+               "delegation", "pass", "planned_on", "near", "language_hold",  # Mission 44: run by a worker, resumable without duplicates
                "draft_wording",  # sentences no named person has approved: such a piece can never be published
                "design",  # Mission 43: brief, quality report and score of the designed media
                "script", "real_hold",  # Mission 44: the words of a real run, or why it stopped
@@ -792,6 +794,8 @@ class ProductionCoordinator:
             drop |= {"text_only"}
         if body.from_signal is None:
             drop |= {"from_signal"}
+        if not body.other_purpose:
+            drop |= {"other_purpose"}
         if body.studio is None:
             drop |= {"studio"}
         drop |= {k for k in ("design",) if body.design is None} | ({"ai_scope"} if body.ai_scope == "all" else set())
@@ -976,14 +980,13 @@ class ProductionCoordinator:
             code, full = api.get(f"/sandbox/v1/brain/executions/{st['run']['execution_id']}", who)
             if code == 200:
                 st["full"] = full
-        from brain_nexus.connectors.provider_setup import in_force
         from brain_nexus.media.piece_limits import SCRIPTS
 
         asks: dict[str, Any] = {}
         most = req.get("max_microcredits")
         if req.get("ai_scope") == "script":  # the run's ceiling pays for its media too: the words get their own part of it
             asks, most = {"tasks": frozenset({"script"})}, min(int(most or 0), SCRIPTS * 100_000) or None
-        gateway = in_force(self.svc.brain.gateway)
+        gateway = self.svc.brain.gateway
         if st.get("paid"):  # Mission 45: only the client's own money pays for the orders of this run
             gateway = client_spend.for_run(gateway, rid)
         ai = self.ai_factory(gateway, self._orders_as(p, row, req), _scope(p, row), run_id=rid,
@@ -1754,11 +1757,14 @@ class _Ctx:
             rec.reason = f"{len(out['pillars'])} pillar(s) suggested; the brand has no approved content strategy"
         return prov
 
-    def _free_calendar_slot(self, rec: StageRecord) -> None:
+    def _free_calendar_slot(self, rec: StageRecord) -> str | None:
         """Batch 9 integration: a long-lived sandbox already holds earlier runs' entries. A topic may be active only
         once per channel (calendar policy), so a planned topic holds the run with guidance (topics go into the copy
         verbatim and are never altered here; nothing is cancelled). Without a requested date, the first free date
-        for the slot is used (the runner's negative check also probes date + 1, refused before insert)."""
+        for the slot is used (the runner's negative check also probes date + 1, refused before insert). Returns a planned
+        subject that has many of the same words: no reason to stop, the stage names it for the person who decides."""
+        from brain_nexus.agents.central_brain import topic_choice
+        from brain_nexus.core.plain_reasons import NEARLY_PLANNED
         from brain_nexus.publishing.calendar import topic_key
 
         rows = self.api.all_items("/sandbox/v1/calendar/entries", self.who,
@@ -1769,8 +1775,17 @@ class _Ctx:
             raise _Held(f"TOPIC_ALREADY_PLANNED: '{topic}' already has an active entry on {self.st['channel']}; "
                         "start a run with another topic (nothing was cancelled or changed)",
                         {"channel_id": self.st["channel"], "topic": topic})
+        near = next((str(r["topic"]) for r in rows if topic_choice.same_topic(str(r.get("topic") or ""), topic)), None)
+        if near:  # Mission 45 (T015): asked before anything is written; an automation waits here for a person
+            why = self.req.get("other_purpose")
+            rec.evidence["nearly_same_subject"] = {"planned": near, "other_purpose": why}
+            self.remember("near", rec.evidence["nearly_same_subject"])
+            if not why:
+                raise _Held(f"{NEARLY_PLANNED}: Nearly the same subject is already planned on this channel: \"{near[:200]}\". "
+                            "Nothing was written yet.", {"channel_id": self.st["channel"], "topic": topic, **rec.evidence})
         if not self.req.get("planned_date"):
             self.runner.planned_date = self._free_day(rows, self.runner.planned_date, step=2)
+        return None if near else next((str(r["topic"]) for r in rows if topic_choice.alike(str(r.get("topic") or ""), topic)), None)
 
     def _free_day(self, rows: list[dict[str, Any]], d: date, *, step: int = 1) -> date:
         slots = {(r.get("planned_date"), r.get("slot_local")) for r in rows}
@@ -1800,16 +1815,22 @@ class _Ctx:
     def s_agent_delegation(self, rec: StageRecord) -> dict[str, Any]:
         self._need_topic(rec)
         self._wording_exists(rec)
+        similar = None
         if self.req.get("test"):  # in no calendar: it takes no slot or topic from the client
             pass
         elif self.st.get("planned_on"):  # Mission 44: this stage was interrupted; its own entry is not a conflict
             self.runner.planned_date = date.fromisoformat(self.st["planned_on"])
         else:
-            self._free_calendar_slot(rec)
+            similar = self._free_calendar_slot(rec)
             self.remember("planned_on", self.runner.planned_date.isoformat())
         with self._plan_words(rec):
             self.runner._s3_plan(self.spec, self.st, rec)
         rec.evidence["planned_date"] = self.runner.planned_date.isoformat()
+        if self.st.get("near"):  # the record of the plan replaced what was noted before it
+            rec.evidence["nearly_same_subject"] = self.st["near"]
+        if similar:
+            rec.evidence["similar_subject"] = similar
+            rec.reason = f"{rec.reason or ''}; a similar subject is planned on this channel: \"{similar[:200]}\"".lstrip("; ")
         full = self.st["full"]
         self.st["entry"] = {"entry_id": self.st["entry"]["entry_id"]}
         self.st["run"] = {"execution_id": full["execution_id"]}
@@ -2612,12 +2633,12 @@ def _presenter_identity(ctx: Any) -> tuple[str, str, str]:
     if getattr(ctx.ai, "requested_mode", "mock") != "real":
         return "mock", video_tasks.MOCK_AVATAR, video_tasks.MOCK_VOICE
     use = "short_presenter" if ctx.spec.key == "shorts" else "long_form_intro"
-    cons = pv.load_consents_safe("heygen", None)
+    cons = pv.consents_for(ctx.co.svc.db, ctx.p.scope.tenant_id, ctx.runner.brand_id, "heygen")
     who = studio_choice(ctx.co.svc, ctx.p, ctx.runner.out_dir.name, ctx.req)
     if who is not None and who["avatar_provider"] == "heygen":
         c = cons.get(who["avatar_id"])
         return "heygen", who["avatar_id"], sorted(c.voice_ids)[0] if c and c.voice_ids else "no-approved-voice"
-    for aid in sorted(cons):
+    for aid in sorted(set(cons) & set(pv.load_consents_safe("heygen", None))):  # unasked only a presenter of the owner's registry
         c = cons[aid]
         if ctx.runner.brand_id in c.brands and use in c.allowed_uses and c.voice_ids:
             return "heygen", aid, sorted(c.voice_ids)[0]
@@ -2694,7 +2715,7 @@ def presenter_pipeline_b(ctx: Any, evidence: dict[str, Any]) -> None:
 
         if minors.among(ctx.co.svc.db, (avatar,)):
             return [f"{minors.CODE}: {minors.SAY}"]
-        cons = pv.load_consents_safe(provider, None)
+        cons = pv.consents_for(ctx.co.svc.db, ctx.p.scope.tenant_id, ctx.runner.brand_id, provider)
         return [f"segment {it['index']}: {prob[0]}" for it in items
                 if (prob := video_tasks.consent_problem(it["task"], ctx.runner.brand_id, cons)) is not None]
 

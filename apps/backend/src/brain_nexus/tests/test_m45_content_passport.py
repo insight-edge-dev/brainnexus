@@ -9,6 +9,8 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 from brain_nexus.core import approval_decision as AD
+from brain_nexus.core import content_passport as CP
+from brain_nexus.media.rights import Provenance, rights_decision
 from brain_nexus.tests import m45_content_support as S
 from brain_nexus.tests.conftest import T1
 
@@ -18,6 +20,37 @@ def c(db, settings, tmp_path_factory, admin_engine):
     with S.app(db, settings, tmp_path_factory) as client:
         yield client
     S.wipe(admin_engine)
+
+
+def test_the_reasons_about_rights_are_plain_words_and_each_one_once():
+    test = "synthetic sandbox media: never publishable"
+    assert CP.rights_words([test, "no real source asset with a rights decision", test], "youtube") == [
+        "it is test material, which can never be published", "no original file with a decision about its rights is recorded"]
+    # every reason the rule for one file can give, as ``rights_records`` writes it down
+    at, base = "2026-12-28T00:00:00.000Z", {"source": "provider_generated", "synthetic": False}
+    cleared = {**base, "license_status": "CLEARED", "provider_id": "p", "request_id": "r"}
+    said = []
+    for prov in (None, {"source": "synthetic", "synthetic": True, "license_status": "SYNTHETIC"}, {**base, "license_status": "EXPIRED"}, {**base, "license_status": "PENDING"},
+                 cleared, {**cleared, "license_evidence_ref": "doc-1", "uses": ("whatsapp",), "expires_at": "2026-01-01T00:00:00.000Z"},
+                 {**cleared, "license_evidence_ref": "doc-1", "uses": ("youtube",), "expires_at": "soon"}):
+        why = rights_decision("a" * 64, Provenance(**prov) if prov else None, use="youtube", as_of=at).reasons
+        assert why
+        said += CP.rights_words([f"source {'a' * 12}: {'; '.join(why)}"], "youtube")
+    said += CP.rights_words(["2 source asset(s) are not registered (rights unknown)", "too many source assets to check", "the sources are not cleared for a common platform"], "youtube")
+    assert "a licence does not cover YouTube" in said and "a licence has ended" in said and "2 of the files it is made of are not recorded" in said
+    for bad in ("sandbox", "asset", "synthetic", "licence status", "UNKNOWN", "CLEARED", "source a"):
+        assert not [x for x in said if bad in x], bad
+    assert CP.rights_words(["something new"], "youtube") == ["something new"]
+    assert (CP.platform_name("youtube"), CP.platform_name("whatsapp"), CP.platform_name("telegram")) == ("YouTube", "WhatsApp", "Telegram")
+
+
+def test_a_client_reads_no_technical_word_about_test_material(c, admin_engine):
+    p = S.finished(admin_engine, pipeline="shorts", real=False)  # two files, both of them stand-ins
+    v = passport(c, p)
+    rules = next(k for k in v["checks"] if k["key"] == "rules")
+    words = " ".join([*rules["reasons"], *(k["summary"] for k in v["components"])])
+    assert rules["state"] == "fail" and rules["reasons"][-1].count("test material") == 1 and "YouTube" in words, words
+    assert not [w for w in ("sandbox", "synthetic", "Whatsapp", "Youtube") if w in words], words
 
 
 def passport(c, piece, who="maker"):

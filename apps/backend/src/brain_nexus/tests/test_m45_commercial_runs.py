@@ -205,7 +205,7 @@ def test_the_lines_of_real_orders_are_metered_without_a_price_of_a_supplier(db, 
     out = usage(client, since)
     assert (out["status"], out["problems"]) == ("AWAITING_APPROVAL", []), out
     assert out["unique_lines"] >= 4 and out["incomplete_lines"] == 1 and out["unknown_lines"] == out["unique_lines"]
-    assert out["total_inr"] == "UNKNOWN" and out["client_credits_used_microcredits"] is None
+    assert out["total_inr"] is None and out["client_credits_used_microcredits"] is None
     billing = Principal(actor_id="billing-human-1", roles=frozenset({"billing_approver"}), scope=Scope(tenant_id=T1, brand_id=None, property_id=None), human=True)
     assert gw.reconcile(billing, lost.idempotency_key, actual_cost_microcredits=33, evidence_ref="invoice line of this test").decision.value == "ALLOW"
     after = usage(client, since)

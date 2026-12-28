@@ -92,7 +92,7 @@ test.describe("request helpers", () => {
   test("error hints cover the Lane D codes and keep the backend message", () => {
     const e = ldExplain(new SandboxApiError("the node is not inside", 403, "NICHE_NOT_AUTHORIZED", "cid-1", false));
     expect(e).toEqual({ code: "NICHE_NOT_AUTHORIZED", message: "the node is not inside", hint: LD_ERROR_TEXT.NICHE_NOT_AUTHORIZED, correlationId: "cid-1" });
-    for (const code of ["SELF_APPROVAL", "COLLECTOR_DISABLED", "URL_REFUSED", "EVALUATION_FAILED", "CONSENT_REQUIRED", "RLS_DENIED"]) expect(LD_ERROR_TEXT[code]).toBeTruthy();
+    for (const code of ["SELF_APPROVAL", "COLLECTOR_DISABLED", "URL_REFUSED", "EVALUATION_FAILED", "CONSENT_REQUIRED", "SHARED_BEFORE", "RLS_DENIED"]) expect(LD_ERROR_TEXT[code]).toBeTruthy();
     expect(ldExplain(new Error("boom"))).toEqual({ code: "UNKNOWN", message: "boom", hint: null, correlationId: null });
   });
 });

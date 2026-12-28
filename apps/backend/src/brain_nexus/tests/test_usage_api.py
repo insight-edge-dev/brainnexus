@@ -29,7 +29,7 @@ from brain_nexus.tests.test_m41_lb_cloudinary_store import png
 from brain_nexus.tests.wire_rules import wire_errors
 
 B = "brand-use29"
-ED, APPR, BOTH, WHOLE = (secrets.token_urlsafe(32) for _ in range(4))
+ED, APPR, BOTH, WHOLE, BILL, BILL_B = (secrets.token_urlsafe(32) for _ in range(6))
 TABLE = {
     **TOKEN_TABLE,
     ED: {"actor_id": "actor-use-editor", "roles": ["brand_editor"], "tenant_id": T1, "brand_id": B},
@@ -38,7 +38,9 @@ TABLE = {
     BOTH: {"actor_id": "actor-use-both", "roles": ["brand_editor", "sandbox_approver"], "tenant_id": T1,
            "brand_id": B},
 }
-H, H_APP, H_BOTH, H_WHOLE = ({"Authorization": f"Bearer {t}"} for t in (ED, APPR, BOTH, WHOLE))
+for _t, _b in ((BILL, None), (BILL_B, B)):  # what the suppliers cost is not for everybody (Mission 46)
+    TABLE[_t] = {"actor_id": f"actor-use-billing-{_b}", "roles": ["billing_approver"], "tenant_id": T1, "brand_id": _b, "human": True}
+H, H_APP, H_BOTH, H_WHOLE, H_BILL, H_BILL_B = ({"Authorization": f"Bearer {t}"} for t in (ED, APPR, BOTH, WHOLE, BILL, BILL_B))
 H1 = {"Authorization": f"Bearer {TOKENS['publisher']}"}  # T1 / brand-a1
 U = "/sandbox/v1/usage"
 EXE = "77777777-7777-4777-8777-777777777777"
@@ -68,6 +70,13 @@ def _line(req: str, **over):
 
 def _post(client, path, body, headers=H):
     return client.post(f"{U}{path}", headers={**headers, **_idem()}, json=body)
+
+
+def _priced(client, run: dict, headers) -> dict:
+    """The same run as a person reads it who may see what the suppliers cost; whoever started it got no amount."""
+    assert run["total_inr"] is None and run["shares"] == [] and all(e["invoiced"] is None and e["metered"] is None for e in run["escalations"])
+    r = client.get(f"{U}/runs", headers=headers, params={"brand_id": B})
+    return next(x for x in r.json()["items"] if x["execution_id"] == run["execution_id"])
 
 
 def _decide(client, approval_id: str, headers, decision="approve"):
@@ -154,7 +163,7 @@ def test_run_ends_pending_independent_human_and_escalates_discrepancy(client, ad
     out = r.json()
     assert not wire_errors(out)
     assert out["status"] == "AWAITING_APPROVAL" and out["spec_workflow_id"] == "W29", out
-    assert out["failed_lines"] >= 1 and out["unique_lines"] >= 3 and out["total_inr"] == "UNKNOWN"  # unknown line
+    assert out["failed_lines"] >= 1 and out["unique_lines"] >= 3 and _priced(client, out, H_BILL)["total_inr"] == "UNKNOWN"  # unknown line
     assert out["spend_committed"] is False and out["published"] is False and out["synthetic"] is True
     assert out["escalations"] and all(e["owner_role"] == "billing_owner" and e["status"] == "OPEN"
                                       for e in out["escalations"])
@@ -209,15 +218,17 @@ def test_a_shared_cost_is_shared_by_what_each_brand_stores(client, db, admin_eng
     out = made.json()
     assert out["status"] == "AWAITING_APPROVAL" and out["allocation_decision"] == "ALLOCATED" and out["allocation_balanced"] is True, out
     assert out["allocation_basis_from"] == "stored_size" and out["allocation_basis_measured_at"]
-    share = {x["brand_id"]: Decimal(x["share_inr"]) for x in out["shares"]}
+    share = {x["brand_id"]: Decimal(x["share_inr"]) for x in _priced(client, out, H_BILL)["shares"]}
     assert sum(share.values()) == Decimal("100") and set(share) == {b for b, n in size.items() if n}  # nothing stored, nothing carried
-    assert abs(share[b2] / share[B] - Decimal(size[b2]) / Decimal(size[B])) < Decimal("0.0001")
+    whole = sum(size.values())  # every share is the exact part of the cost, to the last kept digit (six places of a rupee)
+    assert {b: abs(v - Decimal(100) * size[b] / whole) < Decimal("0.000001") for b, v in share.items()} == dict.fromkeys(share, True)
     # the same record, read by a person of one brand: the other brands' sizes and shares are not in it, wherever it is read
-    mine = next(x for x in client.get(f"{U}/runs", headers=H).json()["items"] if x["execution_id"] == out["execution_id"])
+    mine = _priced(client, out, H_BILL_B)
     assert [x["brand_id"] for x in mine["shares"]] == [B] and mine["others_redacted"] is True
     full = client.get(f"/sandbox/v1/brain/executions/{out['execution_id']}", headers=H)
     assert full.status_code == 200 and b2 not in full.text
-    assert b2 in client.get(f"/sandbox/v1/brain/executions/{out['execution_id']}", headers=H_WHOLE).text
+    assert " INR" not in full.text and "share_inr" not in full.text and "rate_per_unit" not in full.text
+    assert b2 in client.get(f"/sandbox/v1/brain/executions/{out['execution_id']}", headers=H_BILL).text
     typed = _post(client, "/runs", {**month, "allocation_basis": [{"brand_id": B, "weight": "1"}]}, H_WHOLE).json()
     assert typed["allocation_basis_from"] == "supplied" and typed["allocation_basis_measured_at"] is None
 

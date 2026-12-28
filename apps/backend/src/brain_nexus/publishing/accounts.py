@@ -13,6 +13,9 @@ Authorized administrators add any number of accounts under a brand without code 
 * Connection: ``draft -> pending_authorization`` (needs a credential reference) ``-> connected_synthetic`` (synthetic
   authorization: WhatsApp via the manual-administrator receipt path, YouTube OAuth exchange stays disabled). Any state
   ``-> disabled``; ``disabled -> draft``; ``archived`` is terminal.
+* Property: one of the same brand that is not archived. It is never chosen by the system. It cannot change while a publication
+  of the account still waits (that one was approved for the property it was planned for), nor while another property posts
+  through the account.
 * Every change is optimistic (``expected_version``) and audited in the client's chain in the same transaction.
 """
 
@@ -109,6 +112,37 @@ class AccountStore:
             status=EventStatus.accepted)
         audit.append(conn, self.settings.audit_hmac_key, self.settings.audit_key_id, env, detail)
 
+    @staticmethod
+    def _property(conn: Connection, p: Principal, tenant: str, brand: str, pid: str | None) -> None:
+        """An account belongs to a property of its own brand that is in use and open to this person, or to none."""
+        if p.scope.property_id not in (None, pid):
+            raise ClientError(403, "SCOPE_DENIED", "property is outside the authenticated scope")
+        if pid is None:
+            return
+        status = conn.execute(text("SELECT status FROM properties WHERE property_id=:p AND brand_id=:b AND tenant_id=:t"),
+                              {"p": pid, "b": brand, "t": tenant}).scalar()
+        if status is None:
+            raise ClientError(422, "VALIDATION_FAILED", "property does not belong to the brand")
+        if status == "archived":
+            raise ClientError(409, "PROPERTY_ARCHIVED", "an archived property cannot take an account")
+
+    @staticmethod
+    def _may_move(conn: Connection, tenant: str, account_id: str, pid: str | None) -> None:
+        """Called with the account locked. A publication keeps the property it was approved for, so none may be under way."""
+        from brain_nexus.publishing.engine.service import CLOSED
+
+        waits = conn.execute(text("SELECT count(*) FROM publication_jobs WHERE tenant_id=:t AND account_id=:a AND property_id IS NOT NULL"
+                                  " AND property_id IS DISTINCT FROM CAST(:p AS text) AND NOT state = ANY(:c)"),
+                             {"t": tenant, "a": account_id, "p": pid, "c": list(CLOSED)}).scalar_one()
+        if waits:
+            raise ClientError(409, "PUBLICATION_WAITS", "a publication of this account still waits and was approved for the present"
+                              " property: finish or cancel it first", {"waiting": waits})
+        other = pid and conn.execute(text(
+            "SELECT coalesce(p.name, p.slug) FROM property_routes r JOIN properties p ON p.property_id=r.property_id WHERE r.tenant_id=:t"
+            " AND r.account_id=:a AND r.mode<>'off' AND r.property_id<>:p LIMIT 1"), {"t": tenant, "a": account_id, "p": pid}).scalar()
+        if other:
+            raise ClientError(409, "OTHER_PROPERTY_USES_ACCOUNT", f"“{other}” still works through this account: switch that off first")
+
     def _get(self, conn: Connection, tenant: str, account_id: str) -> dict[str, Any]:
         r = conn.execute(text("SELECT * FROM social_accounts WHERE tenant_id=:t AND account_id=:a"),
                          {"t": tenant, "a": account_id}).mappings().first()
@@ -193,10 +227,7 @@ class AccountStore:
             if lim is not None and have >= lim:
                 raise ClientError(422, "LIMIT_EXCEEDED", "account limit reached", {"max_accounts": lim})
             if body.get("property_id"):
-                ok = conn.execute(text("SELECT 1 FROM properties WHERE property_id=:p AND brand_id=:b AND"
-                                       " tenant_id=:t"), {"p": body["property_id"], "b": brand, "t": tid}).first()
-                if ok is None:
-                    raise ClientError(422, "VALIDATION_FAILED", "property does not belong to the brand")
+                self._property(conn, p, tid, brand, body["property_id"])
             try:
                 with conn.begin_nested():
                     conn.execute(text(
@@ -239,6 +270,9 @@ class AccountStore:
             changes = {k: body[k] for k in EDITABLE if k in body and body[k] != cur[k]}
             if "credential_ref" in changes and cur["status"] == "connected_synthetic":
                 raise ClientError(409, "RECONNECT_REQUIRED", "disable the account before changing its credential")
+            if "property_id" in changes:
+                self._property(conn, p, tid, cur["brand_id"], changes["property_id"])
+                self._may_move(conn, tid, account_id, changes["property_id"])
             sets = []
             args: dict[str, Any] = {"t": tid, "a": account_id}
             for k, v in changes.items():
@@ -252,7 +286,8 @@ class AccountStore:
                 conn.execute(text(f"UPDATE social_accounts SET {', '.join(sets)}, version=version+1, updated_at=now()"
                                   f" WHERE tenant_id=:t AND account_id=:a"), args)
                 self._audit(conn, tid, cur["brand_id"], p.actor_id, "account.updated", account_id,
-                            {"fields": sorted(changes), "credential_ref_changed": "credential_ref" in changes})
+                            {"fields": sorted(changes), "credential_ref_changed": "credential_ref" in changes,
+                             **({"property_from": cur["property_id"], "property_to": changes["property_id"]} if "property_id" in changes else {})})
             return self._get(conn, tid, account_id)
 
     def transition(self, p: Principal, tenant_id: str | None, account_id: str, to: str, expected_version: int,
