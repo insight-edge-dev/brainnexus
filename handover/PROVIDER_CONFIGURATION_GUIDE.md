@@ -150,17 +150,17 @@ Every provider file starts as "rights not decided". An approver who did not crea
 3. The configuration check reports each provider's credential as present and real execution as `disabled`.
 4. A production run in the normal (not real) mode finishes; its files are marked as synthetic.
 
-## 9. What is missing for real generation on a server
+## 9. Real generation on a server
 
-Built, and closed until people decide (M45, PROPOSED ADR-0076): client budgets, the server mode of the `generation` worker, its overlay and secrets file.
+Built and closed until people decide (M45, PROPOSED ADR-0076). Who signs what, with every command: [REAL_CONTENT_ACTIVATION.md](REAL_CONTENT_ACTIVATION.md).
 
-1. The owner accepts ADR-0076 after a named independent security review.
-2. The owner registers the public keys of the people who sign (`config/generation_gate_signers.json`, a reviewed change). The list is empty now.
-3. A named independent tester signs T19, a named independent reviewer T47, a named approver T50.
-4. These people sign the gate record for exactly this environment and release. It is valid for at most 92 days.
-5. The host or provider firewall lets the worker reach only the providers. Docker cannot do this.
-6. `generation.env` with the three existing keys, and these names taken out of `app.env`; the provider settings files are mounted (`compose.generation.yml`).
-7. A billing approver allows a budget for the client on the page "Spending approvals". Another person starts the piece.
+| Kind of server | Needs |
+|---|---|
+| `staging` | an independent security review, ADR-0076 accepted, two registered keys, a record signed by the owner and the independent reviewer for exactly this release |
+| `production` | the same, a third signature (`release_human`) and the signed evidence of T19, T47 and T50 |
+| both | the owner's judgement and the reviewer's on the way out to the internet (Docker cannot limit it to the providers); an approved budget; another person who starts the piece |
+
+The older activation of section 4 is not used for this.
 
 **In development** the same pages work with `BN_CLIENT_SPENDING_ENABLED=1` for the API and the workers and `BN_GENERATION_WORKER_ENABLED=1`. The person proves to be one with a
 code: `./dev.sh paid-starts code`, in their own terminal; the page shows the whole line. Start the API and the workers from that terminal too: a program that an AI session started

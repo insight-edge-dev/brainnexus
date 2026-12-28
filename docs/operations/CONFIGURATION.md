@@ -80,7 +80,7 @@ S = secret (never logged, never returned by the API, never in an image, document
 | `BN_PUBLISHER_LOOKUP_EVERY_S` | | | Publisher worker: seconds between receipt lookups of unknown outcomes (default 60, 5 to 3600) |
 | `BN_GENERATION_WORKER_ENABLED` | | | `1` switches the generation worker on (default off, PROPOSED ADR-0073 and ADR-0076): the one worker with provider keys. With the same switch the API queues real runs for it. On a server it is refused without a signed gate record |
 | `BN_CLIENT_SPENDING_ENABLED` | | | `1` lets approved client budgets and standing approvals count (default off, PROPOSED ADR-0076). It needs the same value in the API, the core worker and the generation worker. It approves nothing |
-| `BN_GENERATION_GATE_FILE` | | | Staging and production only: the signed record that opens real content for clients on this server. No signer is registered, so every record is refused today |
+| `BN_GENERATION_GATE_FILE` | | | Staging and production only: the signed record that opens real content for clients on this server. No signer is registered, so every record is refused today. On a server the installer sets it from `BN_REAL_CONTENT_ENABLED=1` in the form ([guide](../../handover/REAL_CONTENT_ACTIVATION.md)) |
 | `BN_PROVIDER_ACCOUNTS` | | | What was read of the provider accounts (plans, voices, presenters); no secret. Development default in `.local/` |
 | `BN_STUDIO_PREVIEW_CACHE` | | | Folder for previews already loaded in the Avatar & Voice Studio (development only, PROPOSED ADR-0074). Default: `.local/studio_previews`. Safe to delete; the files are loaded again on demand while reading is switched on |
 | `BN_TEMPORAL_GENERATION_QUEUE` | | | Generation task queue (default `proto-generation`); must differ from the other queues |

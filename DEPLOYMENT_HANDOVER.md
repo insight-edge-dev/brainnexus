@@ -7,7 +7,9 @@ developer's computer and no earlier conversation. Written on 28 December 2026.
 outside services. Read sections 2 to 7 in this order. Section 8 is not needed.
 
 **What you get:** the complete application behind https on one Linux server, with sign-in, roles, database, workflow server, two workers, nightly encrypted
-backups and a watchdog. **What stays closed:** paid AI calls and publishing. No setting in this guide opens them (section 11).
+backups and a watchdog. **What stays closed at first:** real AI content and publishing. Content runs end as marked test pieces until the two signatures of
+[handover/REAL_CONTENT_ACTIVATION.md](handover/REAL_CONTENT_ACTIVATION.md) exist. Then an update and two switches in the same form open real content on this
+server, without a new installation. Publishing is a separate matter (section 11).
 
 | | |
 |---|---|
@@ -129,7 +131,8 @@ The form explains every line. The names are the ones that the application reads.
 | 3 Record of deletions | `BN_TOMBSTONE_S3_ENDPOINT`, `BN_TOMBSTONE_S3_BUCKET`, `BN_TOMBSTONE_S3_REGION`, `BN_TOMBSTONE_S3_ACCESS_KEY_ID`, `BN_TOMBSTONE_S3_SECRET_ACCESS_KEY` | all five, or none (staging) |
 | 4 E-mail | `BN_IDP_SMTP_HOST`, `BN_IDP_SMTP_PORT`, `BN_IDP_SMTP_FROM`, `BN_IDP_SMTP_USER`, `BN_IDP_SMTP_PASSWORD` | recommended |
 | 5 Internal secrets | `BN_PROTO_AUDIT_HMAC_KEY`, `BN_PROTO_AUDIT_KEY_ID`, `BN_YOUTUBE_TOKEN_KEY`, `BN_MEDIA_ACCESS_SIGNING_KEY`, `BN_METRICS_TOKEN`, `BN_PROTO_APP_PASSWORD`, `BN_IDP_CLIENT_SECRET_VALUE`, `KC_DB_PASSWORD`, `KC_BOOTSTRAP_ADMIN_CLIENT_SECRET`, `POSTGRES_PASSWORD`, `POSTGRES_PWD` | **leave empty**: made once by the installer |
-| 6 Outside services | `OPENAI_API_KEY`, `ELEVENLABS_API_KEY`, `HEYGEN_API_KEY`, `HEYGEN_WEBHOOK_SECRET`, `ELEVENLABS_VOICE_ID_EN`, `ELEVENLABS_VOICE_ID_HI`, `ELEVENLABS_MODEL_ID`, `GOOGLE_PROJECT_ID`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `YOUTUBE_API_KEY`, `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`, `BN_ALERT_SENDER`, `BN_ALERT_CHAT` | optional, filled by the step above; nothing uses them yet |
+| 6 What is switched on | `BN_REAL_CONTENT_ENABLED`, `BN_CLIENT_SPENDING_ENABLED`, `BN_MANUAL_RELEASE_ENABLED`, `BN_YOUTUBE_CONNECT_ENABLED` | all `0` at the first installation. The first two: [handover/REAL_CONTENT_ACTIVATION.md](handover/REAL_CONTENT_ACTIVATION.md) |
+| 7 Outside services | `OPENAI_API_KEY`, `ELEVENLABS_API_KEY`, `HEYGEN_API_KEY`, `HEYGEN_WEBHOOK_SECRET`, `ELEVENLABS_VOICE_ID_EN`, `ELEVENLABS_VOICE_ID_HI`, `ELEVENLABS_MODEL_ID`, `GOOGLE_PROJECT_ID`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `YOUTUBE_API_KEY`, `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`, `BN_ALERT_SENDER`, `BN_ALERT_CHAT` | optional, filled by the step above; nothing uses them yet |
 
 - **`HEYGEN_WEBHOOK_SECRET` stays empty.** Finished clips are asked for (polled), so no notice from HeyGen is needed, and the proxy answers 404 on
   every `/webhooks/…` address. It would matter only after a reviewed change of the proxy and a webhook registered at HeyGen.
@@ -368,6 +371,9 @@ $I files /root/brain-nexus-setup/server.env && $I build && $I check
 $I backup && $I migrate && $I start && $I health                # with production: new digests in the form instead of `build`
 ```
 
+**With real AI content switched on,** the signed record belongs to one release only. Put the record of the new release into `activation/` before `files`; without it,
+`files` refuses. If it is not signed yet, set `BN_REAL_CONTENT_ENABLED` and `BN_CLIENT_SPENDING_ENABLED` to `0` for the time being.
+
 Each release has its own images, named after its commit; the earlier ones stay on the server for the way back.
 
 **Rollback** to the release before:
@@ -381,7 +387,7 @@ $I files /root/brain-nexus-setup/server.env && $I start && $I health     # with 
 Migrations only go forward: then restore, on the same server, the backup that `$I backup` made just before the update (section 9), or correct the fault in a newer release. Never change
 the database by hand.
 
-**Stop:** visitors only `sudo bn stop proxy`; automation only `sudo bn stop worker-core worker-media`; everything `sudo bn stop`. Start again: `$I start`.
+**Stop:** paid AI orders only `sudo bn stop worker-generation`; visitors only `sudo bn stop proxy`; automation only `sudo bn stop worker-core worker-media`; everything `sudo bn stop`. Start again: `$I start`.
 
 **Once a year:** the internal certificates between the services are valid for 365 days. Before that:
 
@@ -395,10 +401,11 @@ $I files /root/brain-nexus-setup/server.env && sudo bn up -d --force-recreate --
 | Closed | Why | Opened by |
 |---|---|---|
 | `BN_DEPLOY_ENV=production` | the release gates are not signed. The program starts, but nobody has allowed it | **T19** staging test signed by an independent tester → **T47** independent review → **T50** GO of a named person, in this order |
-| Paid AI calls (OpenAI, ElevenLabs, HeyGen) | the compose files fix `BN_PROVIDER_REAL_ENABLED=0`, and production refuses any other value. Content runs end as marked test pieces | acceptance of ADR-0076, registered signers, a signed gate record, a firewall rule for the way out, then `topology/compose.generation.yml`. [Provider guide](handover/PROVIDER_CONFIGURATION_GUIDE.md) |
+| Real AI content (OpenAI, ElevenLabs, HeyGen) | the switches are `0`, and a server refuses `1` without a signed record. Content runs end as marked test pieces | **On `staging`: an independent review and two signatures. Not T19, T47 or T50.** Step by step: [handover/REAL_CONTENT_ACTIVATION.md](handover/REAL_CONTENT_ACTIVATION.md). On `production` also a third signature and the evidence of T19, T47 and T50 |
+| Spending | no client has a budget | the Super Admin, for each client and provider, in the dashboard (same guide, step 9) |
 | Publishing | `BN_LIVE_PUBLISHING` is refused everywhere; no live upload to YouTube exists | the gates above, then **T51** one single post. [Publishing guide](handover/PUBLISHING_ACTIVATION_GUIDE.md) |
-| Connecting YouTube channels | built, switched off | a security review, then `BN_YOUTUBE_CONNECT_ENABLED=1` with `topology/compose.youtube-connect.yml` |
-| Cloudinary | the server keeps media on its own disk | a security review of the way out, then `topology/compose.media-egress.yml` |
+| Connecting YouTube channels | built, switched off | a security review, then `BN_YOUTUBE_CONNECT_ENABLED=1` in the form |
+| Cloudinary | the server keeps media on its own disk | a security review of the way out, then `topology/compose.media-egress.yml`. Together with real AI content it does not work yet |
 | Alerts to people | need a way out and a receiver | `topology/compose.guardian-egress.yml`; monitoring: [docs/operations/MONITORING.md](docs/operations/MONITORING.md) |
 | The media image outside the project | the H.264 licence question (**D-9**) is not decided | the owner, with legal advice |
 
@@ -429,6 +436,8 @@ First `sudo bn ps`, then `sudo bn logs --tail 100 <service>`. Messages name the 
 | `build` is killed | not enough memory | 16 GB, or add swap for the build; `sudo bn stop` during an update |
 | `the application refuses these settings` | the names are printed above it | correct the form, `files`, `check` |
 | `no backup` | rclone remote, bucket or key | `sudo rclone lsd offsite: --config /etc/brain-nexus/rclone.conf` |
+| `GATE_…` at `check` or `files` | the signed record does not fit this server or release, or a signature is missing | [guide](handover/REAL_CONTENT_ACTIVATION.md), step 5 |
+| A real presenter or voice is refused although it worked last week | the reading of the provider accounts is older than 7 days | `read-accounts` (guide, step 8) |
 | `BACKUP_REQUIRED` or "refusing to migrate" | no checked backup younger than 180 minutes | `backup`, then `migrate` |
 | No certificate | DNS, port 80, or a `CAA` record | section 5, SSL |
 | Keycloak not healthy at the first start | it needs 2 to 4 minutes and about 1 GB | wait, repeat `start`; `sudo bn logs idp` |
@@ -447,4 +456,4 @@ More cases: [AI_DEPLOYMENT_HANDOVER.md](AI_DEPLOYMENT_HANDOVER.md), section J.
 ## 14. Report back to the owner
 
 Commit installed, result of each step of section 7, what was not tried, where the backup key and the two secret files are kept, and who is Super Admin. "Installed" is
-not "live": the gates of section 11 are still closed.
+not "live": what section 11 lists is still closed.

@@ -306,9 +306,13 @@ def test_the_approval_ends_by_itself(paid):
 @needs_renderer
 def test_a_staging_server_with_the_signed_record_makes_a_real_piece_between_two_signed_in_people(paid, admin_engine, monkeypatch):
     """The rules of a server, with stand-in providers: no terminal code, and whoever allowed the money cannot start the piece."""
-    from brain_nexus.config import generation_gate
+    from brain_nexus.config import generation_gate, settings
+    from brain_nexus.workflows import worker
 
     x = paid("srv")
+    here = settings.load_runtime_config()  # the test's own workflow server has no certificates: only its address stays that of a test
+    for m in (settings, worker):
+        monkeypatch.setattr(m, "load_runtime_config", lambda sources=None: here)
     monkeypatch.setenv("BN_ENV", "staging")
     assert x.missing(x.offer(x.piece())) >= {"CLIENT_SPENDING_NOT_HERE"}  # no record: closed
     assert x.allow(code=None, status=409)["error_code"] == "CLIENT_SPENDING_NOT_HERE"
