@@ -59,6 +59,11 @@ export function MemberAccessPanel({ mode, tid, actor, self, onClose, onChanged }
         ) : (
           <>
             <Now m={m} />
+            {m.only_property ? (
+              <p className="small" data-testid="access-only-property" style={{ margin: 0 }}>
+                This account itself is limited to {pageOf(data.l, m.only_property.property_id)}. Whatever is given here counts only there, also when it is given for a whole brand.
+              </p>
+            ) : null}
             {m.roles.includes("tenant_admin") ? (
               <p className="small muted" data-testid="access-admin" style={{ margin: 0 }}>An administrator works for the whole client. To limit this person, change the team role first.</p>
             ) : self ? (
@@ -95,7 +100,8 @@ function Form({ m, l, busy, onSave }: { m: Access; l: ClientLaunch; busy: boolea
   const id = useId();
   const roles = m.possible_roles;
   const first: Role = roles.includes("full") ? "full" : (roles[0] ?? "viewer");
-  const brands = l.brands.filter((b) => b.status !== "archived");
+  const only = m.only_property;
+  const brands = l.brands.filter((b) => b.status !== "archived" && (!only || b.brand_id === only.brand_id));
   const [rows, setRows] = useState<Rows>(() => {
     if (m.access_mode === "all") return Object.fromEntries(brands.filter((b) => m.brand_id === null || b.brand_id === m.brand_id).map((b) => [b.brand_id, { role: first, until: "", iso: null }]));
     return Object.fromEntries(m.grants.filter((g) => g.state === "active").map((g) => [g.property_id ? `${g.brand_id}|${g.property_id}` : g.brand_id, { role: g.role, until: dayOf(g.expires_at), iso: g.expires_at }]));
@@ -153,7 +159,7 @@ function Form({ m, l, busy, onSave }: { m: Access; l: ClientLaunch; busy: boolea
         {brands.map((b) => (
           <div key={b.brand_id} className="stack" style={{ gap: "0.35rem" }}>
             {line(b.brand_id, b.name)}
-            {l.properties.filter((p) => p.brand_id === b.brand_id && p.status !== "archived" && (!rows[b.brand_id] || rows[`${b.brand_id}|${p.property_id}`])).map((p) => line(`${b.brand_id}|${p.property_id}`, `only ${withKind(p.name, p.kind)}`, true))}
+            {l.properties.filter((p) => p.brand_id === b.brand_id && (!only || p.property_id === only.property_id) && p.status !== "archived" && (!rows[b.brand_id] || rows[`${b.brand_id}|${p.property_id}`])).map((p) => line(`${b.brand_id}|${p.property_id}`, `only ${withKind(p.name, p.kind)}`, true))}
           </div>
         ))}
         <ul className="small muted" style={{ margin: 0 }}>{roles.map((r) => <li key={r}><strong>{ACCESS_ROLE[r].label}:</strong> {ACCESS_ROLE[r].what}</li>)}</ul>

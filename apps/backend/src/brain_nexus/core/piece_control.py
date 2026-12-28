@@ -265,6 +265,7 @@ class PieceControl:
         own = not is_platform_admin(p) and p.scope.tenant_id == d.tid and p.scope.brand_id in (None, s["brand_id"]) and p.human \
             and bool(p.roles & TK.TAKEOVER_ROLES)
         role = None if own else "Only the client's own editors, publishers and administrators do this."
+        role = role or self.center.not_theirs(p, d, versions)
         gone = self._untakeable(versions, ctx)
         busy = f"{called.get(t['holder'], t['holder'])} has it." if active else None
         why = {"take": role or (busy if active else gone[1] if gone else None),
@@ -304,6 +305,8 @@ class PieceControl:
     def _mine(self, p: Principal, cid: str, expected: int | None) -> tuple[Any, list[Any], dict[str, Any], dict[str, Any]]:
         d, versions, s = self._piece(p, cid)
         TK._authorize(p, d.tid, s["brand_id"])
+        if (why := self.center.not_theirs(p, d, versions)) is not None:
+            raise ClientError(403, "SCOPE_DENIED", why)
         if expected is not None and expected != len(versions):
             raise ClientError(409, "VERSION_CHANGED", f"the piece is now at version {len(versions)}; look at it again first",
                               {"version": len(versions)})

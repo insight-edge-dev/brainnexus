@@ -19,7 +19,7 @@ from sqlalchemy import Connection, text
 from brain_nexus.core.access_grants import IN_FORCE, roles_of
 from brain_nexus.core.access_scope import READING
 from brain_nexus.core.approval_decision import DECIDER_ROLES, properties_of
-from brain_nexus.core.authz import Principal, is_client
+from brain_nexus.core.authz import Principal, is_client, why_not_property
 from brain_nexus.core.clients import ClientError, ClientStore, claim, is_platform_admin, operator_tenant, row, target_tenant
 
 WORK_ROLES = frozenset({"tenant_admin", "brand_editor", "publisher", "sandbox_approver", "financial_reviewer"})
@@ -202,6 +202,26 @@ class Assignments:
             raise ClientError(404, "NOT_FOUND", "this work was not found")
         return brand
 
+    @staticmethod
+    def not_theirs(conn: Connection, p: Principal, tenant: str, kind: str, ref: str) -> str | None:
+        """Mission 46: why somebody limited to one property may not hand out this work. An incident and an alert are about the whole brand,
+        a held piece that has no run yet about the account its automation works for."""
+        if why_not_property(p, None) is None:
+            return None
+        if kind == "approval":
+            props = {x for _, of in properties_of(conn, tenant, [ref]).values() for x in of}
+        else:
+            sql = ("SELECT property_id FROM properties WHERE tenant_id=:t AND 'launch:' || property_id = :r" if ref.startswith("launch:") else
+                   "SELECT coalesce(h.property_id, c.property_id, e.property_id) FROM context_handoffs h LEFT JOIN content_calendar_entries c ON"
+                   " c.tenant_id=h.tenant_id AND h.subject_kind='calendar_entry' AND c.entry_id::text=h.subject_id LEFT JOIN brain_executions e ON"
+                   " e.tenant_id=h.tenant_id AND h.subject_kind='execution' AND e.execution_id::text=h.subject_id WHERE h.tenant_id=:t AND"
+                   " h.task_id::text=:r") if kind == "task" else (
+                   "SELECT coalesce(i.property_id, (SELECT a.property_id FROM automation_runs r JOIN social_accounts a ON a.tenant_id=r.tenant_id AND"
+                   " a.account_id=r.account_id WHERE r.tenant_id=:t AND 'ar-' || r.run_id::text = i.content_id)) FROM content_index i WHERE"
+                   " i.tenant_id=:t AND i.content_id=:r") if kind == "hold" else None
+            props = set(conn.execute(text(sql), {"t": tenant, "r": ref}).scalars()) if sql else set()
+        return next((why for x in props or {None} if (why := why_not_property(p, x)) is not None), None)
+
     def _platform(self, p: Principal, kind: str) -> list[dict[str, Any]]:
         """The people who run the platform handle the incidents and alerts of every client. Only they see each other."""
         if kind not in ("incident", "alert") or not is_platform_admin(p):
@@ -220,7 +240,7 @@ class Assignments:
             hist = [{**row(r), "assignee_name": called.get(r["assignee"], r["assignee"])} for r in conn.execute(text(
                 f"SELECT {COLS} FROM work_assignments WHERE tenant_id=:t AND kind=:k AND ref=:r ORDER BY assigned_at DESC LIMIT 50"),
                 {"t": tid, "k": kind, "r": ref}).mappings()]
-            return {"kind": kind, "ref": ref, "current": next((h for h in hist if h["ended_at"] is None), None),
+            return {"kind": kind, "ref": ref, "not_yours": self.not_theirs(conn, p, tid, kind, ref), "current": next((h for h in hist if h["ended_at"] is None), None),
                     "history": [h for h in hist if h["ended_at"] is not None], "same_subject": same_subject(conn, tid, brand, kind, ref),
                     "people": [{k: x[k] for k in ("actor_id", "name", "roles")} for x in self._able(conn, tid, brand, kind, own)]}
 
@@ -260,6 +280,8 @@ class Assignments:
         with self.db.scoped(tid) as conn:
             claim(conn, tid, platform=is_platform_admin(p))
             brand = self._open(conn, p, tid, kind, ref)
+            if (why := self.not_theirs(conn, p, tid, kind, ref)) is not None:
+                raise ClientError(403, "SCOPE_DENIED", why)
             if assignee not in {x["actor_id"] for x in self._able(conn, tid, brand, kind, own)}:
                 raise ClientError(409, "PERSON_NOT_AVAILABLE", "this person is not an active member of the team with the needed role")
             conn.execute(text("SELECT pg_advisory_xact_lock(hashtext('work:' || :t || :k))"), {"t": tid, "k": kind})  # all of a kind: the same subject
@@ -275,6 +297,8 @@ class Assignments:
             if twice and same == "separate" and len((note or "").strip()) < 10:
                 raise ClientError(422, "REASON_REQUIRED", "say in the note why two people work on this subject (at least 10 characters)")
             together = twice if same == "together" else []
+            if (why := next((w for x in together if (w := self.not_theirs(conn, p, tid, kind, x["ref"])) is not None), None)) is not None:
+                raise ClientError(403, "SCOPE_DENIED", why)
             if not (cur and cur[1] == assignee and due_at is None and not note):
                 self._give(conn, p, tid, brand, kind, ref, assignee, due_at, note, cur, "separate" if twice and not together else None)
             elif not together:

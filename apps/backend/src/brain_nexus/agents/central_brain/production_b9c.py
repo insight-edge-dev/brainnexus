@@ -59,6 +59,7 @@ from brain_nexus.agents.central_brain.signal_piece import SignalRef
 from brain_nexus.agents.central_brain.skills_analytics import beyond_reporting
 from brain_nexus.connectors import client_spend
 from brain_nexus.core import brand_words, content_strategy, property_gate, work_control
+from brain_nexus.core.authz import why_not_property
 from brain_nexus.media.provider_pipeline import PipelineOverride
 from brain_nexus.scenarios.api import ApiError, Identity
 from brain_nexus.scenarios.records import StageRecord, StageStatus
@@ -768,8 +769,10 @@ class ProductionCoordinator:
 
         if p.scope.brand_id is not None and p.scope.brand_id != body.brand_id:
             raise ProductionError(403, "SCOPE_DENIED", "brand outside the caller's scope")
-        if p.scope.property_id is not None and body.property_id not in (None, p.scope.property_id):
-            raise ProductionError(403, "SCOPE_DENIED", "property outside the caller's scope")
+        if p.scope.property_id is not None and body.property_id is None:  # Mission 46: their own property
+            body = body.model_copy(update={"property_id": p.scope.property_id})
+        if (why := why_not_property(p, body.property_id)) is not None:
+            raise ProductionError(403, "SCOPE_DENIED", why)
         if "topic" not in body.model_fields_set:
             theme = brand_theme(self.svc.db, p.scope.tenant_id, body.brand_id)
             if theme and len(theme.strip()) >= 3:

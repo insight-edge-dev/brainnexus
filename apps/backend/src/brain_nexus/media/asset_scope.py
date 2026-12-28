@@ -8,9 +8,12 @@ open and is shown as not named until a person says it. Only a person says that a
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from typing import Any
 
 from sqlalchemy import text
+
+from brain_nexus.core.authz import Principal, why_not_property
 
 SYSTEM = "system:media-registry"
 _RUN = re.compile(r"production-run:([0-9a-f-]{36})")
@@ -75,4 +78,26 @@ def is_open(conn: Any, t: str, b: str, property_id: str) -> bool:
                         {"p": property_id, "t": t, "b": b}).first() is not None
 
 
-__all__ = ["COLUMN", "is_open", "name", "settle"]
+def not_theirs(db: Any, p: Principal, brand: str, sha: str) -> str | None:
+    """Mission 46: why somebody limited to one property may not change this file. An unknown file is the caller's "not found"."""
+    if p.scope.property_id is None:
+        return None
+    with db.scoped(p.scope.tenant_id, brand) as conn:
+        r = conn.execute(text("SELECT (SELECT s.property_id FROM media_asset_scopes s WHERE s.asset_id = a.asset_id ORDER BY s.seq DESC LIMIT 1)"
+                              " FROM media_assets a WHERE a.tenant_id = :t AND a.brand_id = :b AND a.sha256 = :s"),
+                         {"t": p.scope.tenant_id, "b": brand, "s": sha}).first()
+    return None if r is None else why_not_property(p, r[0])
+
+
+def job_not_theirs(db: Any, p: Principal, brand: str, job: Mapping[str, Any]) -> str | None:
+    """Mission 46: the same for a job that makes a file. It belongs to the property of its production run; what somebody limited to one
+    property ordered alone is for their own."""
+    if p.scope.property_id is None or job.get("created_by") == p.actor_id:
+        return None
+    tag = next((m.group(1) for k in ("run_id", "correlation_id") if (m := _TAG.match(str(job.get(k) or "")))), None)
+    with db.scoped(p.scope.tenant_id, brand) as conn:
+        found = _of_run(conn, p.scope.tenant_id, brand, [], tag) if tag else []
+    return why_not_property(p, found[0] if len(found) == 1 else None)
+
+
+__all__ = ["COLUMN", "is_open", "job_not_theirs", "name", "not_theirs", "settle"]

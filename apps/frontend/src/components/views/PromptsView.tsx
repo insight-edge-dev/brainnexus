@@ -14,11 +14,11 @@ import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Icon } from "../ui/Icon";
 import { EmptyState, KpiCard, LoadingState, Notice, PageHeader, StatusBadge } from "../ui/primitives";
 import { PromptOptimizationForm } from "../forms/PromptOptimizationForm";
-import { ScopeBar, useWorkspaceScope } from "../m37/common";
+import { RoleNote, ScopeBar, useWorkspaceScope } from "../m37/common";
 import { NoBrandInScope } from "../m41ld/common";
 import { PromptStudio, VersionPieces } from "../m45/PromptStudio";
 import { PromptTrials, VersionActions } from "../m45/PromptTrials";
-import { useActor } from "../forms/shared";
+import { useActor, usePropertyLimit, WHOLE_BRAND } from "../forms/shared";
 import { ItemList, OfflineSampleNotice, RunCard } from "../ui/workflow";
 
 function newKey(): string {
@@ -180,6 +180,7 @@ function RegistryCard({ reg, name, brandId, tenant, offline, onDone }: { reg: Pr
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<PromptRollbackResult | null>(null);
+  const limit = usePropertyLimit(offline ? "offline-demo" : "connected-sandbox", WHOLE_BRAND);
 
   async function rollback() {
     if (!target) return;
@@ -242,13 +243,13 @@ function RegistryCard({ reg, name, brandId, tenant, offline, onDone }: { reg: Pr
                     <td data-testid="w21-used-by">{r.used_by_runs ?? 0} {r.used_by_runs === 1 ? "run" : "runs"}</td>
                     <td>
                       {r.state === "APPROVED" ? (
-                        <button type="button" className="btn btn-sm btn-danger" disabled={offline || busy} onClick={() => setTarget(r.execution_id)} data-testid="w21-rollback-button">
+                        <button type="button" className="btn btn-sm btn-danger" disabled={offline || busy || !!limit} onClick={() => setTarget(r.execution_id)} data-testid="w21-rollback-button">
                           Roll back
                         </button>
                       ) : (
                         <span className="muted">{r.state === "PENDING_APPROVAL" ? "Decide in Approvals" : "none"}</span>
                       )}
-                      <VersionActions release={r} brand={brandId} tenant={tenant} disabled={offline || busy} onChanged={onDone} />
+                      <VersionActions release={r} brand={brandId} tenant={tenant} disabled={offline || busy} limited={!!limit} onChanged={onDone} />
                     </td>
                   </tr>
                 ))}
@@ -256,6 +257,7 @@ function RegistryCard({ reg, name, brandId, tenant, offline, onDone }: { reg: Pr
             </table>
           </div>
         )}
+        <RoleNote reason={reg.releases.length ? limit : null} testId="w21-limit" />
         <p className="muted">
           Before a version can be approved: {reg.gates.join("; ")}.
         </p>

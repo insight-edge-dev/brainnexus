@@ -431,7 +431,7 @@ class NativeVersions(PieceStore):
         piece = CP.of_run(conn, it.tid, run) if run else None
         files = _with_cut(conn, it.tid, it.brand, it.cid, run, _files(conn, it.tid, it.brand, piece)) if piece and run else {}
         link = related_content.next_step(conn, it.tid, it.brand, it.cid)["link"]
-        why = self.may(p)
+        why = self.may(p) or it.not_theirs
         out = []
         for i in conn.execute(text("SELECT DISTINCT native_id FROM native_versions WHERE tenant_id = :t AND brand_id = :b AND content_id = :c"),
                               {"t": it.tid, "b": it.brand, "c": it.cid}).scalars().all():

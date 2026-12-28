@@ -210,13 +210,14 @@ class RelatedContent(PieceStore):
     def view(self, p: Principal, content_id: str, tenant_id: str | None = None) -> dict[str, Any]:
         it = self.reads(p, content_id, tenant_id)
         with self.db.scoped(it.tid, it.brand) as conn:
-            return self._view(conn, p, it.tid, it.brand, it.cid)
+            return self._view(conn, p, it)
 
-    def _view(self, conn: Connection, p: Principal, tid: str, brand: str, cid: str) -> dict[str, Any]:
+    def _view(self, conn: Connection, p: Principal, it: Any) -> dict[str, Any]:
         from brain_nexus.core.native_versions import format_label
 
+        tid, brand, cid = it.tid, it.brand, it.cid
         known = {x["content_id"]: x for x in _pieces(conn, tid, brand)}
-        why = self.may(p)
+        why = self.may(p) or it.not_theirs
         step = next_step(conn, tid, brand, cid)
         return {"content_id": cid, "link": {k: step[k] for k in ("to", "link", "label")},
                 "relations": described(conn, tid, brand, cid, known),
@@ -230,7 +231,7 @@ class RelatedContent(PieceStore):
             made = propose(conn, it.tid, it.brand, it.cid, p.actor_id)
             if made:
                 self.audit(conn, p, it.tid, it.brand, "content.relations_proposed", it.cid, {"content_id": it.cid, "proposed": made})
-            return self._view(conn, p, it.tid, it.brand, it.cid)
+            return self._view(conn, p, it)
 
     def add(self, p: Principal, content_id: str, to_content: str, kind: str, reason: str) -> dict[str, Any]:
         """A relation a person makes is accepted at once; it takes the place of the accepted one of its kind."""
@@ -252,7 +253,7 @@ class RelatedContent(PieceStore):
             except IntegrityError:
                 raise ContentError(409, "ALREADY_RELATED", "This relation exists already.") from None
             self.audit(conn, p, it.tid, it.brand, "content.relation_added", it.cid, {"to": to_content, "kind": kind})
-            return self._view(conn, p, it.tid, it.brand, it.cid)
+            return self._view(conn, p, it)
 
     @staticmethod
     def _make_room(conn: Connection, p: Principal, tid: str, from_content: str, kind: str, to_content: str) -> None:
@@ -283,7 +284,7 @@ class RelatedContent(PieceStore):
                                                               "i": r["relation_id"]})
             self.audit(conn, p, it.tid, it.brand, "content.relation_accepted" if accept else "content.relation_removed", it.cid,
                        {"from": r["from_content"], "to": r["to_content"], "kind": r["kind"]})
-            return self._view(conn, p, it.tid, it.brand, it.cid)
+            return self._view(conn, p, it)
 
 
 __all__ = ["FORMAT_LABELS", "KINDS", "RelatedContent", "approved_link", "broken", "link_line", "next_step", "propose", "public_places",
