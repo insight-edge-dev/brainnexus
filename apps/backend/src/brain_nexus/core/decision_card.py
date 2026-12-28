@@ -310,7 +310,8 @@ class DecisionCards:
                 "It was signed for publication and waits for a financial reviewer." if st.for_publication else None))
         if it is not None:
             ms = it["media_status"]
-            barred = refusal or ("Sign in with an account of your own for this." if not AD.is_personal(p) else None) or (
+            article = "Publishing on a website is switched off, so an article is approved in the rehearsal only." if it["format"] == "article" else None
+            barred = refusal or article or ("Sign in with an account of your own for this." if not AD.is_personal(p) else None) or (
                 (ms["reason"] if ms["code"] else None) if ms else "No finished file is recorded.")
             fin = " It counts when a financial reviewer has signed too." if AD.needs_financial(st) and AD.FINANCIAL_ROLE not in p.roles else ""
             add("approve_for_publication", "Approve for publication", "A person may then plan a post with exactly these words and"
@@ -328,6 +329,8 @@ class DecisionCards:
     def _effect(it: dict[str, Any] | None, planned: str | None) -> str:
         if it is None:
             return "The approval lets the next step of this work start. It publishes and buys nothing."
+        if it["format"] == "article":
+            return "With an approval this article counts as finished, with exactly these words. It is not posted: publishing on a website is switched off."
         where = (it["destination"] or {}).get("label") or it["platform"] or "the channel"
         day = f" It is planned for {planned}." if planned else ""
         return f"With an approval this {it['format_label'] or 'piece'} can be planned for {where}.{day} Nothing is posted by it."

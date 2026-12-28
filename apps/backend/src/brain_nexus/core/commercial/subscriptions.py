@@ -27,7 +27,7 @@ from brain_nexus.core.access_scope import whole_client
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import PLAN_LIMIT_MAX, ClientError, ClientStore, _json, require_platform_admin, row
 from brain_nexus.core.commercial import invoices, prices, wallet, work_exceptions
-from brain_nexus.core.commercial.common import PIPELINES, audit_both, client_of, known_client, now_utc, sees_documents, words
+from brain_nexus.core.commercial.common import ARTICLE, PIPELINES, audit_both, client_of, known_client, now_utc, sees_documents, words
 from brain_nexus.core.notifications import notify
 
 CLOCK = "system:subscription-clock"
@@ -238,8 +238,24 @@ def hold_piece(conn: Connection, tenant: str, brand: str, key: str, pipeline: st
     sub = allowed(conn, tenant)
     if sub is None:
         return None
+    sub = with_article(conn, sub)
     n = check_piece(sub, pipeline, platform)
-    return wallet.hold(conn, tenant, brand, key, n, actor, work_kind=work_kind, pipeline=pipeline, price_version=sub["price_version"])
+    return wallet.hold(conn, tenant, brand, key, n, actor, work_kind=work_kind, pipeline=pipeline,
+                       price_version=sub.get("article_price_version", sub["price_version"]) if pipeline in ARTICLE else sub["price_version"])
+
+
+def with_article(conn: Connection, sub: dict[str, Any]) -> dict[str, Any]:
+    """The subscription with the credits of an article, also when it had no price yet as the period began: the rule of ``work_credits.price_of``.
+    Without an approved price nothing is added, and the piece is refused."""
+    from brain_nexus.core.commercial import work_credits
+
+    if "article" in sub["charges"]:
+        return sub
+    try:
+        n, version = work_credits.price_of(conn, sub, "article")
+    except ClientError:
+        return sub
+    return {**sub, "charges": {**sub["charges"], "article": n}, "article_price_version": version}
 
 
 # ---- a payment was verified (called by ``payments`` in its transaction) ------------------------------------------------------
@@ -286,7 +302,7 @@ def _view(conn: Connection, sub: dict[str, Any] | None, *, client: bool) -> dict
     out |= {"plan_name": t.get("plan_name") or sub["plan_id"], "price_paisa": price,
             "credits_per_period_microcredits": t[f"credits_{sub['billing_period']}_microcredits"], "unused_credits": t.get("unused_credits", "end"),
             "grace_days": t["grace_days"], "pipelines": t.get("pipelines"), "platforms": t.get("platforms"),
-            "charges": {k: sub["charges"].get(k) for k in PIPELINES}, "terms_status": t.get("status"),
+            "charges": {k: n for k, n in {k: with_article(conn, sub)["charges"].get(k) for k in PIPELINES | ARTICLE}.items() if n or k in PIPELINES}, "terms_status": t.get("status"),
             "offered_add_ons": t.get("add_ons") or [],
             "works": sub["state"] in WORKS,
             "next_plan": sub["next_plan"] and {"plan_id": sub["next_plan"]["plan_id"], "plan_name": sub["next_plan"]["terms"].get("plan_name"),

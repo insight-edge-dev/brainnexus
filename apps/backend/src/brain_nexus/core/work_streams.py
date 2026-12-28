@@ -32,7 +32,7 @@ STREAMS: dict[str, tuple[str, str]] = {
 }
 RUNS = 200  # the newest research runs of a client that are read
 # the ability that makes a format; its owner in the registry is the role in charge
-MAKES = {"shorts": "C051", "longform": "C052", "whatsapp": "C096", "static": "C083", "carousel": "C082"}
+MAKES = {"shorts": "C051", "longform": "C052", "whatsapp": "C096", "static": "C083", "carousel": "C082", "article": "C065"}
 
 _FOUND = text(
     "SELECT r.brand_id, o->>'topic' AS topic, o->>'stream' AS stream, o->>'expires_at' AS expires_at, o->>'synthetic' AS practice FROM (SELECT brand_id,"

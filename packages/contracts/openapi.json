@@ -77969,7 +77969,8 @@
               "shorts",
               "longform",
               "static",
-              "carousel"
+              "carousel",
+              "article"
             ],
             "title": "Pipeline",
             "type": "string"
@@ -78022,7 +78023,7 @@
           },
           "text_only": {
             "default": false,
-            "description": "a WhatsApp update of words only: no picture is ordered",
+            "description": "a WhatsApp update of words only: no picture is ordered. An article is always words only",
             "title": "Text Only",
             "type": "boolean"
           },
@@ -78111,7 +78112,8 @@
               "shorts",
               "longform",
               "static",
-              "carousel"
+              "carousel",
+              "article"
             ],
             "title": "Pipeline",
             "type": "string"
@@ -78164,7 +78166,7 @@
           },
           "text_only": {
             "default": false,
-            "description": "a WhatsApp update of words only: no picture is ordered",
+            "description": "a WhatsApp update of words only: no picture is ordered. An article is always words only",
             "title": "Text Only",
             "type": "boolean"
           },
@@ -92579,7 +92581,8 @@
               "shorts",
               "longform",
               "static",
-              "carousel"
+              "carousel",
+              "article"
             ],
             "title": "Pipeline",
             "type": "string"
@@ -92786,7 +92789,8 @@
               "shorts",
               "longform",
               "static",
-              "carousel"
+              "carousel",
+              "article"
             ],
             "title": "Pipeline",
             "type": "string"
@@ -92994,7 +92998,8 @@
               "shorts",
               "longform",
               "static",
-              "carousel"
+              "carousel",
+              "article"
             ],
             "title": "Pipeline",
             "type": "string"

@@ -184,7 +184,7 @@ class CentralBrain:
                 extra, knowledge = standard_pipeline.w06_context(self, p, req)
             extra = tuple(extra) + (policy_pipeline.policy_context(self, tenant_id, brand_id),)
             if req.article is not None:  # W11: approved knowledge, existing content, the request
-                extra = extra + article_pipeline.article_context(self, p, req)
+                extra = extra + article_pipeline.article_context(self, p, req, row.get("correlation_id"))
             ctx = self.context_engine.assemble(p, req, obj, self.workflow_capabilities(), self.limits.model_dump(),
                                                extra_items=extra, knowledge=knowledge, correlation_id=row.get("correlation_id"))
             plan = self.planner.plan(obj, ctx)

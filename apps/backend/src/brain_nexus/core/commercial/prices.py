@@ -18,7 +18,7 @@ from sqlalchemy import Connection, text
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import PLAN_LIMIT_MAX, ClientError, ClientStore, _json, claim, operator_tenant, require_platform_admin, row
 from brain_nexus.core.commercial import second
-from brain_nexus.core.commercial.common import EXTRA, PIPELINES, WORK_UNITS, WORK_UNITS_AND_EXTRA, as_operator, audit_row, now_utc, words
+from brain_nexus.core.commercial.common import ARTICLE, EXTRA, PIPELINES, WORK_UNITS, WORK_UNITS_AND_EXTRA, as_operator, audit_row, now_utc, words
 
 SPREAD_NOTE = "price less our own cost basis of one credit; not a profit: overheads, taxes, fees and refunds are not in it"
 MAX_CREDITS = 10**15
@@ -53,7 +53,7 @@ class PlanTerms(BaseModel):
 
     @model_validator(mode="after")
     def _known(self) -> "PlanTerms":
-        if self.pipelines is not None and (not self.pipelines or set(self.pipelines) - set(PIPELINES)):
+        if self.pipelines is not None and (not self.pipelines or set(self.pipelines) - set(PIPELINES | ARTICLE)):
             raise ValueError("pipelines must name at least one known kind of content")
         if self.platforms is not None and (not self.platforms or any(not 1 <= len(x) <= 40 for x in self.platforms)):
             raise ValueError("platforms must name at least one platform")
@@ -171,7 +171,7 @@ class Prices:
                                        " FROM plan_terms ORDER BY version DESC")).mappings():
                 history.setdefault(r["plan_id"], []).append({**row(r), "second": by[f"{r['plan_id']}:{r['version']}"]})
         return {"items": [{**x, "terms": next((h for h in history.get(x["plan_id"], []) if h["second"]["state"] in ("not_needed", "approved")), None),
-                           "history": history.get(x["plan_id"]) or []} for x in plans], "pipelines": PIPELINES}
+                           "history": history.get(x["plan_id"]) or []} for x in plans], "pipelines": PIPELINES | ARTICLE}
 
     def set_terms(self, p: Principal, plan_id: str, body: dict[str, Any]) -> dict[str, Any]:
         """Terms for new subscriptions and for the next period of running ones that change to this plan."""

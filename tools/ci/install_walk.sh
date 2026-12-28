@@ -101,15 +101,15 @@ media make; media file before; media refused STORE_NOT_ACTIVATED; state STORE_NO
 # the command is for a person at a terminal, and nobody plays one here; the invented Super Admin uses what stands behind the page Media storage
 no_c INTERACTIVE_TERMINAL_REQUIRED cloudinary --name "Olga Owner"; state STORE_NOT_ACTIVATED
 media connect; state '"ready": true'; health 'ok    finished media also goes to Cloudinary'
-media again before; media file one; media wait 2; [ "$(there)" = 2 ] || fail "two files are not there"; media look 2 0 before one
-say "opened by the Super Admin only; the API sent a finished file by itself; both files here and there, read back and compared"
+media again before; [ "$(there)" = 1 ] || fail "the file is not there"; media look 1 0 before; media file one   # still open when the update begins
+say "opened by the Super Admin only; the file is here and there, read back and compared"
 git -C "$ROOT" -c user.name=ci -c user.email=ci@bn.test commit -q --allow-empty -m newer; images; files_c; i check; i backup; i migrate; i start; health 'ok    finished media also goes to Cloudinary'
-media file two; media wait 3; media look 3 0 before one two; say "a newer release: still open, nobody confirmed again"
+media file two; media wait 3; media look 3 0 before one two; say "a newer release: still open, nobody confirmed again; the API sent both waiting files by itself"
 docker volume create brain-nexus-staging-generation-paid >/dev/null; docker run --rm --user 0 -v brain-nexus-staging-generation-paid:/v --entrypoint python "brain-nexus-backend:$first_release" \
   -c 'import os; os.mkdir("/v/paid-media"); open("/v/paid-media/one", "w").write("paid"); [os.chown(p, 10001, 10001) for p in ("/v", "/v/paid-media", "/v/paid-media/one")]'
 i backup; tar -tf <(age -d -i $w/key.txt "$(ls -t /srv/other-provider/backups/staging/*.tar.age | head -1)") | grep -c 'volumes/brain-nexus-staging-generation-paid.tar$' >/dev/null || fail "paid files are not in the backup"
 journalctl -u brain-nexus-backup.service -o cat --no-pager | grep 'media files are also at Cloudinary' | tail -1 | tee $w/out; grep -q '3 media files are also at Cloudinary (not read by this backup); 0 of them have no copy' $w/out || fail "the backup does not say what of the media it holds"
-media file late; media wait 4   # after the backup: the restored server cannot know of it
+media file late; media now   # after the backup: the restored server cannot know of it
 install -d -m 0750 /var/backups/brain-nexus-drill
 echo "::group::restore"; RCLONE_CONFIG=/etc/brain-nexus/rclone.conf BN_RESTORE_DRILL_DRY_RUN=0 BN_RESTORE_DRILL_AGE_IDENTITY_FILE=$w/key.txt \
   bash "$ROOT/infra/deploy/backup/restore_drill.example.sh" /etc/brain-nexus/backup.env >$w/drill 2>&1 || { tail -40 $w/drill; fail "restore"; }; tail -1 $w/drill; echo "::endgroup::"
@@ -127,7 +127,7 @@ i backup; i migrate; move finish; i start; i health
 [ "$(person)" = "$sub" ] || fail "the Super Admin is another person now"; first "$sub" >/dev/null 2>&1 && fail "a second first administrator after the restore"
 docker run --rm -v brain-nexus-staging-generation-paid:/v --entrypoint python "brain-nexus-backend:$first_release" -c 'assert open("/v/paid-media/one").read() == "paid"' || fail "paid files"
 say "restored on the same server: healthy, same Super Admin, paid files there"
-state '"ready": true'; media look 3 1 before one two; media file late; media wait 4; media look 4 0 before one two late; [ "$(there)" = 4 ] || fail "a file was stored twice"
+state '"ready": true'; media look 3 1 before one two; media file late; media now; media look 4 0 before one two late; [ "$(there)" = 4 ] || fail "a file was stored twice"
 say "restored with Cloudinary: still open, every file here and there; a file sent after the backup was found there and not stored twice"
 no_c INTERACTIVE_TERMINAL_REQUIRED cloudinary-stop --name "Olga Owner"; state '"ready": true'; media disconnect; state STORE_STOPPED; health 'LOOK  nothing goes to Cloudinary'
 media file after; media refused STORE_STOPPED; media look 4 0 before one two late after; [ "$(there)" = 4 ] || fail "something was sent after the stop"

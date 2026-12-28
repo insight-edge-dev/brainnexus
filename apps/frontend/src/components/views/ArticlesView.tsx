@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useId, useState } from "react";
 import type { ApiMode } from "../../lib/mode";
 import type { ArticleCreate, ArticleList, ArticleResult, ArticleRulesOut, BrandList } from "../../contracts/generated";
@@ -9,6 +10,7 @@ import { sandboxApi } from "../../lib/sandbox-client";
 import { useRetryAll } from "../../lib/use-sandbox";
 import { pickBrand, useConsoleResource } from "../../lib/use-workflow";
 import { platformName } from "../../lib/command";
+import { createHref } from "../../lib/create-content";
 import { humanize } from "../../lib/format";
 import { OwnRecordsOnly } from "../ClientReadGate";
 import { ConnectionError } from "../ConnectionError";
@@ -328,6 +330,9 @@ export function ArticlesView({ mode }: { mode: ApiMode }) {
             <ItemList testId="w11-not-run" none="None." items={r.not_run_checks.map((c) => `${c.status} ${humanize(c.check)} (${c.capability_id}): ${c.detail}`)} />
           </div>
         </section>
+        <p className="small" style={{ margin: 0 }} data-testid="w11-by-ai">
+          This page builds an article from the exact sentences of approved knowledge. <Link href={createHref("article", "", null, null)}>Have an article written by AI</Link> instead: you read and approve it on its own page. Its plan is listed here as well, with sample words.
+        </p>
         <OwnRecordsOnly><ArticleForm brandId={brand} offline={offline} rules={r} actorId={actorId} onDone={runs.refresh} /></OwnRecordsOnly>
         {items.length === 0 ? (
           <EmptyState icon="file" title="No article runs yet" testId="w11-empty">

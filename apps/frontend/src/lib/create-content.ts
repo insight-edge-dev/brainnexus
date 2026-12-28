@@ -5,10 +5,10 @@ export interface Piece {
   v: string;
   t: string;
   pipeline: ProductionRunCreate["pipeline"];
-  /** The format the creative engine makes. Always sent, so the piece that starts is the piece that was picked. */
-  design: NonNullable<DesignAsk["format"]>;
-  /** The kind of piece the studio works out people and cost for. */
-  ask: string;
+  /** The format the creative engine makes. Always sent, so the piece that starts is the piece that was picked. None: words only. */
+  design?: NonNullable<DesignAsk["format"]>;
+  /** The kind of piece the studio works out people and cost for. None: words only, so nobody presents or speaks. */
+  ask?: string;
   /** Fixed by the kind of piece; undefined: a person or the settings decide. */
   presenter?: boolean;
 }
@@ -22,6 +22,7 @@ export const PIECES: readonly Piece[] = [
   { v: "educational_graphic", t: "Picture that explains", pipeline: "static", design: "educational_graphic", ask: "static", presenter: false },
   { v: "youtube_thumbnail", t: "YouTube thumbnail", pipeline: "static", design: "youtube_thumbnail", ask: "static", presenter: false },
   { v: "carousel", t: "Carousel", pipeline: "carousel", design: "carousel", ask: "carousel", presenter: false },
+  { v: "article", t: "Article", pipeline: "article" },
 ];
 export const DEFAULT_PIECE = "faceless_short";
 export const pieceOf = (v: string | null | undefined): Piece | undefined => PIECES.find((p) => p.v === v);

@@ -1,5 +1,5 @@
 """Finished media for the rehearsal of a server (tools/ci/install_walk.sh, part recover), written and read by the application's own code in the
-container of the API: python - make | file NAME | wait N | connect | disconnect | look MANAGED UNKNOWN NAME... Invented client, invented Super
+container of the API: python - make | file NAME | refused CODE | again NAME | now | wait N | connect | disconnect | look MANAGED UNKNOWN NAME... Invented client, invented Super
 Admin, throwaway machine only. connect and disconnect are what the page Media storage does for a signed-in Super Admin."""
 import hashlib
 import json
@@ -46,6 +46,10 @@ elif cmd == "refused":  # the same work at once, before anybody opened the store
 elif cmd == "again":  # the button of the page: try the upload once more
     deliverables.retry(db, T, B, sha(more[0]))
     assert deliverables.run(db, store, T, B, actor_id=WHO, actor_human=True)["stored"] == 1
+elif cmd == "now":  # one open upload at once; the walk waits for the API only once, because each such wait takes two minutes
+    got = deliverables.run(db, store, T, B, actor_id=WHO, actor_human=True)
+    with db.scoped(T, B) as c:  # the API may have been faster
+        assert not c.execute(text("SELECT count(*) FROM media_upload_tasks WHERE state <> 'STORED'")).scalar_one(), got
 elif cmd == "wait":  # the API that runs sends by itself; this program only looks
     for _ in range(100):
         with db.scoped(T, B) as c:

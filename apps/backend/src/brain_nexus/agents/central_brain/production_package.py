@@ -28,13 +28,15 @@ import math
 import re
 from typing import Any, Literal
 
-ContentType = Literal["whatsapp", "shorts", "longform", "static", "carousel", "presenter"]
+ContentType = Literal["whatsapp", "shorts", "longform", "static", "carousel", "presenter", "article"]
 CONTENT_TYPES: tuple[str, ...] = ("whatsapp", "shorts", "longform", "static", "carousel", "presenter")
+WORDS_ONLY = ("article",)                          # C065: a package without a file; no demonstration of it is rendered
 RULES_VERSION = "home-c-1"
 DISCLAIMER_MARK = "not financial advice"           # contained in compliance.FINANCE_DISCLAIMER and the render footer
 ASPECT_TOLERANCE = 0.02
 MIN_CHAPTER_S = 10                                 # SANDBOX assumption (YouTube-style chapter list), PENDING_OWNER
 YT_TAGS_TOTAL_MAX = 500                            # SANDBOX assumption, PENDING_OWNER
+ARTICLE_TEXT_MAX = 8000                            # characters; SANDBOX assumption (about twice the longest order), PENDING_OWNER
 PRESENTER_SCRIPT_MAX = 5000                        # media.video_tasks.MAX_SCRIPT_CHARS
 _CHAPTER = re.compile(r"^(\d{1,2}):(\d{2})(?::(\d{2}))?\s+(\S.*)$")
 
@@ -45,7 +47,7 @@ def _limits() -> dict[str, int]:
 
     return {"whatsapp_text_max": int(SANDBOX_FORMAT_LIMITS["whatsapp"]),
             "youtube_description_max": int(SANDBOX_FORMAT_LIMITS["youtube"]), "youtube_title_max": int(TITLE_MAX),
-            "youtube_hashtag_max": int(HASHTAG_MAX), "youtube_tags_total_max": YT_TAGS_TOTAL_MAX,
+            "article_text_max": ARTICLE_TEXT_MAX, "youtube_hashtag_max": int(HASHTAG_MAX), "youtube_tags_total_max": YT_TAGS_TOTAL_MAX,
             "min_chapter_s": MIN_CHAPTER_S, "presenter_script_max": PRESENTER_SCRIPT_MAX}
 
 
@@ -214,7 +216,7 @@ def build_package(content_type: str, *, title: str = "", text: str = "", files: 
     it is reported but not required, so a fitness or real-estate package is never "incomplete" for lacking it.
 
     ``text_only`` (Mission 45): a WhatsApp update that is meant to have no picture."""
-    if content_type not in CONTENT_TYPES:
+    if content_type not in CONTENT_TYPES + WORDS_ONLY:
         raise ValueError(f"unknown content type {content_type!r}")
     files = list(files or [])
     lim = _limits()
@@ -228,7 +230,22 @@ def build_package(content_type: str, *, title: str = "", text: str = "", files: 
                      detail=f"educational disclaimer in the {where}" + ("" if financial else
                                                                          " (not required: non-financial content)"))
 
-    if content_type == "whatsapp":
+    if content_type == "article":
+        from brain_nexus.agents.central_brain.skills_article import META_DESCRIPTION_MAX, META_TITLE_MAX, MIN_SECTIONS, MIN_WORDS, SLUG
+
+        n, meta = len(txt.split()), metadata or {}
+        parts = [x for x in re.split(r"\n\s*\n", txt) if "\n" in x.strip()]  # a heading with its text under it
+        items.append(_item("article_text", present=bool(txt.strip()), ok=n >= MIN_WORDS and len(txt) <= lim["article_text_max"],
+                           detail=f"{n} words (at least {MIN_WORDS})"))
+        items.append(_item("article_sections", present=bool(parts), ok=len(parts) >= MIN_SECTIONS,
+                           detail=f"{len(parts)} sections with a heading (at least {MIN_SECTIONS})"))
+        for key, name, most in (("search_title", "title", META_TITLE_MAX), ("search_description", "description", META_DESCRIPTION_MAX)):
+            said = str(meta.get(name) or "")
+            items.append(_item(key, present=bool(said.strip()), ok=len(said) <= most, detail=f"{said} ({len(said)}/{most} characters)", group="metadata"))
+        slug = str(meta.get("slug") or "")
+        items.append(_item("page_address", present=bool(slug), ok=bool(SLUG.match(slug)), detail=f"proposed: /articles/{slug}", group="metadata"))
+        items.append(disclaimer("article", txt))
+    elif content_type == "whatsapp":
         items.append(_item("message_text", present=bool(txt.strip()), ok=len(txt) <= lim["whatsapp_text_max"],
                            detail=f"{len(txt)}/{lim['whatsapp_text_max']} chars (SANDBOX format limit)"))
         cards = [f for f in _files(files, mimes=images)
@@ -446,7 +463,7 @@ PIPELINE_STAGES: tuple[tuple[int, str, str, tuple[int, ...]], ...] = (
 )
 _PRECEDENCE = ("FAILED", "BLOCKED", "HELD", "WAITING", "PENDING", "PASS", "NOT_APPLICABLE")
 _PACKAGE_GROUPS = {"subtitles": ("subtitles",), "metadata": ("metadata",), "quality_checks": ("quality",)}
-_NO_SUBTITLES = ("whatsapp", "static", "carousel")
+_NO_SUBTITLES = ("whatsapp", "static", "carousel", "article")
 _NO_METADATA = ("whatsapp", "static", "carousel")
 
 

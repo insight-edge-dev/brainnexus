@@ -12326,12 +12326,12 @@ export interface PaidPiece {
   "brand_id": string;
   "design"?: DesignAsk | null;
   "language"?: "en" | "hi" | null;
-  "pipeline": "whatsapp" | "shorts" | "longform" | "static" | "carousel";
+  "pipeline": "whatsapp" | "shorts" | "longform" | "static" | "carousel" | "article";
   "planned_date"?: string | null;
   "property_id"?: string | null;
   "slot_local"?: string | null;
   "studio"?: StudioRun | null;
-  /** a WhatsApp update of words only: no picture is ordered */
+  /** a WhatsApp update of words only: no picture is ordered. An article is always words only */
   "text_only"?: boolean;
   "topic"?: string | null;
 }
@@ -12346,12 +12346,12 @@ export interface PaidStartBody {
   "language"?: "en" | "hi" | null;
   /** exactly the highest cost that was shown */
   "max_microcredits": number;
-  "pipeline": "whatsapp" | "shorts" | "longform" | "static" | "carousel";
+  "pipeline": "whatsapp" | "shorts" | "longform" | "static" | "carousel" | "article";
   "planned_date"?: string | null;
   "property_id"?: string | null;
   "slot_local"?: string | null;
   "studio"?: StudioRun | null;
-  /** a WhatsApp update of words only: no picture is ordered */
+  /** a WhatsApp update of words only: no picture is ordered. An article is always words only */
   "text_only"?: boolean;
   "topic"?: string | null;
 }
@@ -14704,7 +14704,7 @@ export interface ProductionRunCreate {
   "narration_voice_id"?: string | null;
   "on_no_topic"?: "hold" | "use_requested";
   "other_purpose"?: string | null;
-  "pipeline": "whatsapp" | "shorts" | "longform" | "static" | "carousel";
+  "pipeline": "whatsapp" | "shorts" | "longform" | "static" | "carousel" | "article";
   "planned_date"?: string | null;
   "property_id"?: string | null;
   "slot_local"?: string | null;
@@ -14733,7 +14733,7 @@ export interface ProductionRunOut {
   "invariants": Record<string, unknown>;
   "language"?: string | null;
   "package"?: Record<string, unknown> | null;
-  "pipeline": "whatsapp" | "shorts" | "longform" | "static" | "carousel";
+  "pipeline": "whatsapp" | "shorts" | "longform" | "static" | "carousel" | "article";
   "pipeline_stages"?: ProductionPipelineStage[];
   "property_id": string | null;
   "published"?: false;
@@ -14761,7 +14761,7 @@ export interface ProductionRunSummary {
   "created_at": string;
   "language"?: string | null;
   "package_complete"?: boolean | null;
-  "pipeline": "whatsapp" | "shorts" | "longform" | "static" | "carousel";
+  "pipeline": "whatsapp" | "shorts" | "longform" | "static" | "carousel" | "article";
   "run_id": string;
   "run_status": "QUEUED" | "RUNNING" | "AWAITING_APPROVAL" | "AWAITING_EVIDENCE" | "AWAITING_REVIEW" | "COMPLETED" | "COMPLETED_WITH_HOLDS" | "REJECTED" | "FAILED";
   "status_counts"?: ProductionStatusCount[];

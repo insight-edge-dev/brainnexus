@@ -19,12 +19,16 @@ from brain_nexus.agents.central_brain import brand_voice
 
 MADE_WITH_AI = {"en": "Made with AI.", "hi": "AI की मदद से बनाया गया।"}  # the last line under every real piece
 ASSET_GONE = "REAL_ASSET_MISSING"
+ARTICLE = "article"  # the format of an article for the website (C065)
 HOLD = "real_hold"  # state: why this real run stopped; every later stage is BLOCKED with it
 
 
 def text_of(s: dict[str, Any]) -> str:
     if s.get("post_text"):  # Mission 45: a person wrote the words that go out with the piece
         return "\n\n".join(x for x in (s["title"], s["post_text"], s.get("cta"), s.get("notice")) if x)
+    if s.get("format") == ARTICLE:  # read on a page: every heading stands on its own line
+        return "\n\n".join([s["title"], s["hook"], s["key_message"], *(f"{p['heading']}\n{p['text']}" for p in s["points"]),
+                            s["closing"], *(s[k] for k in ("cta", "notice") if s.get(k))])
     return "\n\n".join([s["title"], s["hook"], s["key_message"], *(f"{p['heading']}. {p['text']}" for p in s["points"]),
                         s["closing"], *(s[k] for k in ("cta", "notice") if s.get(k))])
 
@@ -70,6 +74,16 @@ def description(s: dict[str, Any], chapters: list[tuple[int, str]]) -> str:
     return "\n\n".join(x for x in (s["key_message"], "\n".join(rows), s["closing"], s.get("cta"), s.get("notice"), ai) if x)
 
 
+def search_view(s: dict[str, Any]) -> dict[str, str]:
+    """Title, text and address of an article for a search engine, from its own words. The limits are those of W11; an address
+    has Latin letters only, so a Hindi title gets a neutral one that a person may change with the website."""
+    from brain_nexus.agents.central_brain.skills_article import META_DESCRIPTION_MAX, META_TITLE_MAX, _clip, slugify
+
+    slug = slugify(s["title"]) if str(s.get("language") or "en") == "en" else ""
+    return {"title": _clip(s["title"], META_TITLE_MAX), "description": _clip(s["key_message"], META_DESCRIPTION_MAX),
+            "slug": slug or f"article-{hashlib.sha256(s['title'].encode('utf-8')).hexdigest()[:8]}"}
+
+
 def outgoing(s: dict[str, Any], chapters: list[tuple[int, str]], *, video: bool) -> str:
     """What a person edits: the text of the post without its title, its link, the notice and the line about AI."""
     if s.get("post_text"):
@@ -94,6 +108,9 @@ def _linked(ctx: Any, s: dict[str, Any], platform: str) -> dict[str, Any]:
     from brain_nexus.publishing import measured_link
 
     s = {k: v for k, v in s.items() if k not in ("cta", "link", "sha256")}  # words of an earlier try carry its link
+    if platform == "website":  # the links of an article belong to its page, and no website is connected
+        got = measured_link.none("WEBSITE")
+        return {**s, "link": {k: got[k] for k in ("code", "text", "page")}, "sha256": hashlib.sha256(text_of(s).encode()).hexdigest()}
     with ctx.co.svc.db.scoped(ctx.p.scope.tenant_id, ctx.runner.brand_id) as conn:
         got = measured_link.choose(conn, ctx.p.scope.tenant_id, ctx.runner.brand_id, platform=platform, topic=str(ctx.req["topic"]),
                                    piece=ctx.runner.out_dir.name, language=str(s.get("language") or "en"),
@@ -228,4 +245,4 @@ def _take(ctx: Any, rec: Any, s: dict[str, Any], prov: dict[str, Any], head: str
     return prov
 
 
-__all__ = ["HOLD", "MADE_WITH_AI", "copy_of", "description", "outgoing", "overlay", "piece_sha", "text_of", "unused", "write", "written_by"]
+__all__ = ["HOLD", "MADE_WITH_AI", "copy_of", "description", "outgoing", "overlay", "piece_sha", "search_view", "text_of", "unused", "write", "written_by"]

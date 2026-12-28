@@ -91,7 +91,10 @@ def request_item(req: ObjectiveRequest) -> ContextItem:
                  Trust.UNTRUSTED)
 
 
-def article_context(brain: CentralBrain, p: Principal, req: ObjectiveRequest) -> tuple[ContextItem, ...]:
+def article_context(brain: CentralBrain, p: Principal, req: ObjectiveRequest, correlation_id: str | None = None) -> tuple[ContextItem, ...]:
+    """``correlation_id``: a production run of an article asked for this. It looked for another article on the same subject itself, and only
+    the frame of this text is used: its sample sentences are the brand's own notes, which its other pieces quote as well."""
+    from brain_nexus.agents.central_brain.brand_voice import _run_of
     from brain_nexus.agents.central_brain.context import _instruction_like
 
     tenant, brand = p.scope.tenant_id, req.brand_id
@@ -106,7 +109,10 @@ def article_context(brain: CentralBrain, p: Principal, req: ObjectiveRequest) ->
         kept.append({"item_id": str(r["item_id"]), "brand_id": r["brand_id"], "kind": r["kind"],
                      "title": r["title"] or r["content"][:60], "text": r["content"], "source_ref": r["source_ref"],
                      "version": int(r["version"] or 1)})
-    existing = [{"item_id": str(h["item_id"]), "title": h["title"] or "", "text": (h["content"] or "")[:4000]}
+    with brain.db.scoped(tenant, brand) as conn:
+        made_by = _run_of(conn, brand, correlation_id).get("pipeline")
+    existing = [] if made_by == "article" else [
+        {"item_id": str(h["item_id"]), "title": h["title"] or "", "text": (h["content"] or "")[:4000]}
                 for h in brain.memory.content_history(agent, brand, limit=EXISTING_LIMIT)]
     items = [request_item(req),
              _item("article_knowledge", kept or None, "db:memory_items (brand-scoped, RLS)", Trust.TRUSTED,

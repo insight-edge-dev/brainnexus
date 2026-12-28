@@ -252,12 +252,12 @@ def of_run(conn: Connection, tenant: str, row: dict[str, Any], *, bound: dict[st
     """The passport of a production run as its records are now. ``bound``: the passport its approval is about. A link that
     could be added since then is an offer, not a change: nobody's approved words change by themselves."""
     from brain_nexus.core import related_content
-    from brain_nexus.core.content_items import FORMAT_PLATFORM
+    from brain_nexus.core.content_items import PIECE_PLATFORM
     from brain_nexus.media import rights_records
 
     run, brand = _read(row), str(row["brand_id"])
     fmt = str((_obj(row["objective"]) or {}).get("pipeline") or "piece")
-    platform = str(FORMAT_PLATFORM.get(fmt) or "unknown")
+    platform = str(PIECE_PLATFORM.get(fmt) or "unknown")
     cid = content_id_of(conn, tenant, row)
     link, offers = related_content.next_step(conn, tenant, brand, cid), []
     was = next((c["detail"] for c in (bound or {}).get("components") or [] if c["key"] == "cta"), None)

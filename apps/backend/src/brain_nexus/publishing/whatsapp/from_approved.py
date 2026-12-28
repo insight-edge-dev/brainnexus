@@ -73,6 +73,8 @@ def refusal(conn: Connection, tenant: str, brand: str, approval_id: Any, text_sh
         return "SAMPLE_WORDS", "The words of this piece are sample text. Only words written for a real piece can be posted."
     approved = conn.execute(text("SELECT asset_sha256 FROM approvals WHERE approval_id=:a"),
                             {"a": uuid.UUID(str(approval_id))}).scalar()
+    if (p.get("script") or {}).get("format") == "article":
+        return "WEBSITE_OFF", "This is an article for the website. It is not a post, and publishing on a website is switched off."
     if p.get("by_hand"):
         return "POSTED_BY_HAND", "A person posts this kind of update by hand. It is never planned here."
     if text_sha != p["post_sha256"] or p["sha256"] != approved:

@@ -32,6 +32,7 @@ import { PersonDialog, PickDialog } from "./PeopleBrowser";
 import { useConsole } from "./desk";
 import { Reasons, WideDialog, type Desk } from "./parts";
 import { RealRun } from "../m45/RealRun";
+import { WordsPiece } from "../m47/WordsPiece";
 
 const WHO: Record<Kind, string> = { avatar: "Presenter", voice: "Voice" };
 
@@ -305,12 +306,13 @@ export function PlanSection({ desk, start: given }: { desk: Desk; start?: { topi
   if (!brand) return <EmptyState icon="users" title="This client has no brand yet">A presenter is chosen for a brand.</EmptyState>;
   const set = (x: Partial<typeof f>) => setF((o) => ({ ...o, ...x }));
   const piece = pieceOf(f.format) ?? PIECES[0];
+  const wordsOnly = !piece.ask;
   const presenter = piece.presenter ?? (f.presenter ? f.presenter === "yes" : null);
   const secs = f.seconds ? Math.round(Number(f.seconds)) : null;
   const money = f.budget ? Math.round(Number(f.budget) * 1_000_000) : null;
   const bad = (secs !== null && !(secs >= 1 && secs <= 3600)) || (money !== null && !(money >= 1));
   const askOf = (pref: StudioChanges): StudioAsk => ({
-    brand_id: brand, content_format: piece.ask, language: f.language, simulated: !f.real,
+    brand_id: brand, content_format: piece.ask ?? piece.v, language: f.language, simulated: !f.real,
     ...(presenter !== null ? { presenter } : {}), ...(secs ? { seconds: secs } : {}), ...(money ? { max_microcredits: money } : {}),
     ...(f.category.trim() ? { category: f.category.trim() } : {}), ...(f.audience.trim() ? { audience: f.audience.trim() } : {}),
     ...(f.account ? { account_id: f.account } : {}), ...(f.automation ? { automation_id: f.automation } : {}), ...(Object.keys(pref).length ? { preferences: pref } : {}),
@@ -328,7 +330,7 @@ export function PlanSection({ desk, start: given }: { desk: Desk; start?: { topi
   /** The piece as it is started, simulated or real, with the kept choice of people. */
   const pieceNow = (selection: string) => ({
     brand_id: brand, pipeline: result!.piece.pipeline, topic: topic.trim(), language: result!.ask.language,
-    design: { format: result!.piece.design, ...(background !== "auto" ? { background } : {}) },
+    design: { format: result!.piece.design!, ...(background !== "auto" ? { background } : {}) },
     studio: { selection_id: selection, ...(result!.ask.presenter !== undefined ? { presenter: result!.ask.presenter } : {}), ...(result!.ask.category ? { category: result!.ask.category } : {}), ...(result!.ask.account_id ? { account_id: result!.ask.account_id } : {}) },
   });
   const start = () =>
@@ -356,6 +358,7 @@ export function PlanSection({ desk, start: given }: { desk: Desk; start?: { topi
             <div className="form-grid">
               <div className="field"><label htmlFor={`${id}-f`}>What is made</label><select id={`${id}-f`} className="select" value={f.format} onChange={(e) => set({ format: e.target.value })} data-testid="plan-format">{PIECES.map((x) => (<option key={x.v} value={x.v}>{x.t}</option>))}</select></div>
               <div className="field"><label htmlFor={`${id}-l`}>Language</label><select id={`${id}-l`} className="select" value={f.language} onChange={(e) => (set({ language: e.target.value as "en" | "hi" }), setOwn((o) => (o.avatar ? { mode: "manual", avatar: o.avatar } : {})))} data-testid="plan-language"><option value="en">English</option><option value="hi">Hindi</option></select></div>
+              {wordsOnly ? null : <>
               <div className="field"><label htmlFor={`${id}-p`}>Presenter</label><select id={`${id}-p`} className="select" value={presenter === null ? "" : presenter ? "yes" : "no"} disabled={piece.presenter !== undefined} title={piece.presenter !== undefined ? "Follows from what is made" : undefined} onChange={(e) => set({ presenter: e.target.value })} data-testid="plan-presenter"><option value="">The settings decide</option><option value="yes">With a presenter</option><option value="no">Without a presenter</option></select></div>
               <BackgroundField value={background} onChange={setBackground} testId="plan-background" />
               <div className="field"><label htmlFor={`${id}-s`}>Length in seconds</label><input id={`${id}-s`} className="input" type="number" min={1} max={3600} value={f.seconds} placeholder="usual length" onChange={(e) => set({ seconds: e.target.value })} data-testid="plan-seconds" /></div>
@@ -364,15 +367,20 @@ export function PlanSection({ desk, start: given }: { desk: Desk; start?: { topi
               <div className="field"><label htmlFor={`${id}-a`}>Audience</label><input id={`${id}-a`} className="input" maxLength={300} value={f.audience} onChange={(e) => set({ audience: e.target.value })} /></div>
               <div className="field"><label htmlFor={`${id}-ch`}>Channel</label><select id={`${id}-ch`} className="select" value={f.account} onChange={(e) => set({ account: e.target.value })}><option value="">None in particular</option>{(places.state.data?.channels ?? []).map((x) => (<option key={x.id} value={x.id}>{x.name}</option>))}</select></div>
               <div className="field"><label htmlFor={`${id}-au`}>Automation</label><select id={`${id}-au`} className="select" value={f.automation} onChange={(e) => set({ automation: e.target.value })}><option value="">None</option>{(places.state.data?.automations ?? []).map((x) => (<option key={x.id} value={x.id}>{x.name}</option>))}</select></div>
+              </>}
             </div>
+            {wordsOnly ? null : <>
             <label className="check-row"><input type="checkbox" checked={f.real} onChange={(e) => set({ real: e.target.checked })} data-testid="plan-real" /> Take only people who have everything real generation needs</label>
             {people.length ? <p className="small">Named for this piece: {people.map((k) => (k === "avatar" ? "presenter" : "voice")).join(" and ")}. <button type="button" className="btn btn-sm btn-ghost" onClick={() => work({})} data-testid="plan-automatic">Back to the settings</button></p> : null}
             <span className="btn-row"><button type="submit" className="btn btn-primary" disabled={a.busy || bad} data-testid="plan-work">{a.busy ? "Working it out…" : result ? "Work it out again" : "Show choice and cost"}</button></span>
+            </>}
           </form>
-          {result && !a.error ? null : <ActionStatus a={a} testId="plan" />}
+          {wordsOnly || (result && !a.error) ? null : <ActionStatus a={a} testId="plan" />}
         </div>
       </section>
-      {result ? (
+      {wordsOnly ? (
+        <WordsPiece desk={desk} piece={piece} language={f.language} topic={topic} onTopic={setTopic} />
+      ) : result ? (
         <>
           <section className="card" aria-label="Who presents and speaks" data-testid="plan-result">
             <div className="card-head"><h2>Who presents and speaks</h2></div>
