@@ -6,7 +6,7 @@ import Link from "next/link";
 import type { ContentItemSummary } from "../../contracts/generated";
 import { LifecycleBadge } from "../m44/LifecycleBadge";
 import { contentHref, contentMediaUrl } from "../../lib/content-client";
-import { formatUtc, relativeTime, shortId } from "../../lib/format";
+import { formatUtc, platformLabel, relativeTime, shortId } from "../../lib/format";
 import { MediaBadge } from "../m44/MediaBadge";
 import { ProgressBadge } from "../m44/ProgressBadge";
 import { Icon } from "../ui/Icon";
@@ -132,7 +132,7 @@ export function ContentItems({ items, admin, view, onQuick }: { items: readonly 
                 ) : null}
                 <td data-label="Brand"><div>
                   <div className="cell-title">{it.brand_name ?? it.brand_id ?? "not reported"}</div>
-                  <div className="cell-sub">{it.destination ? `${it.destination.label ?? it.destination.id} (${it.destination.platform ?? "platform not reported"})` : "destination not reported"}</div>
+                  <div className="cell-sub">{it.destination ? `${it.destination.label ?? it.destination.id} (${it.destination.platform ? platformLabel(it.destination.platform) : "platform not reported"})` : "destination not reported"}</div>
                 </div></td>
                 <td data-label="Status" style={{ maxWidth: 340 }}><div>
                   <Status it={it} />

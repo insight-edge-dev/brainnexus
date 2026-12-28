@@ -522,7 +522,25 @@ class SandboxService:
         for i in items:  # an approval decided or withdrawn since the list was read is closed
             i["why_not"] = why.get(i["approval_id"], "CLOSED") if i["decision"] == "PENDING" else "CLOSED"
             i["why_not_publish"] = why_not_publish(p, i["why_not"])
-        return deciding(self.db, p, tid, p.scope.brand_id, may=may)
+        return deciding(self.db, p, tid, p.scope.brand_id, may=may, about=lambda: why)
+
+    def stopped_approvals(self, p: Principal, items: list[dict[str, Any]]) -> int:
+        """How many of the pending requests belong to a piece whose work stopped (Mission 46), counted as the content list counts it."""
+        from brain_nexus.core import content_index
+        from brain_nexus.core.access_scope import whole_client
+        from brain_nexus.core.content_items import ContentCenter
+
+        tid = p.scope.tenant_id
+        asked = [i["about"]["content_id"] for i in items if i["decision"] == "PENDING" and i["about"]["content_id"]
+                 and not i["subject_ref"].startswith("native:")]
+        if not asked:
+            return 0
+        with whole_client():  # the index is kept for the whole client; ``asked`` is what this person may see
+            content_index.refresh(ContentCenter(self.db, self.settings), tid)
+        with self.db.scoped(tid) as conn:
+            stopped = set(conn.execute(text("SELECT content_id FROM content_index WHERE tenant_id = :t AND content_id = ANY(:c)"
+                                            " AND status IN ('held', 'failed', 'cancelled')"), {"t": tid, "c": asked}).scalars())
+        return sum(1 for c in asked if c in stopped)
 
     def approval_previews(self, p: Principal, items: list[dict[str, Any]]) -> None:
         from brain_nexus.core.content_items import ContentCenter
@@ -1090,10 +1108,10 @@ class SandboxService:
         client no price, and neither does this way to it."""
         from brain_nexus.agents.central_brain.usage_pipeline import for_reader
         from brain_nexus.media.benchmark.runner import KIND
-        from brain_nexus.sandbox.benchmark_router import stored_for_client
+        from brain_nexus.sandbox.benchmark_router import for_client
 
         v = for_reader(self.brain.view(row, **kw), p)
-        return stored_for_client(v) if is_client_person(p) and (v["objective"] or {}).get("kind") == KIND else v
+        return for_client(v) if is_client_person(p) and (v["objective"] or {}).get("kind") == KIND else v
 
     def brain_list(self, p: Principal) -> list[dict[str, Any]]:
 

@@ -10,12 +10,15 @@ channels, go to one person (``same_subject``); two people have them only with a 
 from __future__ import annotations
 
 import uuid
+from collections.abc import Callable, Iterable
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy import Connection, text
 
-from brain_nexus.core.approval_decision import DECIDER_ROLES
+from brain_nexus.core.access_grants import IN_FORCE, roles_of
+from brain_nexus.core.access_scope import READING
+from brain_nexus.core.approval_decision import DECIDER_ROLES, properties_of
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import ClientError, ClientStore, claim, is_platform_admin, operator_tenant, row, target_tenant
 
@@ -46,15 +49,55 @@ def people(conn: Connection, tenant: str, brand: str | None, roles: frozenset[st
         {"t": tenant, "b": brand, "r": sorted(roles), "own": tenant == operator_tenant()}).mappings()]
 
 
-def deciding(db: Any, p: Principal, tenant: str | None, brand: str | None, *, may: bool,
-             roles: frozenset[str] = DECIDER_ROLES) -> dict[str, Any]:
+def _places(conn: Connection, tenant: str, team: list[dict[str, Any]], roles: frozenset[str]) -> dict[str, list[set[tuple[str | None, str | None]]]]:
+    """Where these people may use one of ``roles``: the (brand, property) of their accounts and, with chosen access, of the grants in
+    force. ``None``: every one of them. Somebody without such a limit is not in it."""
+    actors = [x["actor_id"] for x in team]
+    q = {"t": tenant, "a": actors, "r": sorted(roles)}
+    out: dict[str, list[set[tuple[str | None, str | None]]]] = {}
+    acc: dict[str, set[tuple[str | None, str | None]]] = {}
+    for a, b, prop in conn.execute(text("SELECT actor_id, brand_id, property_id FROM tenant_memberships WHERE tenant_id=:t AND active AND human AND"
+                                        " kind='internal' AND actor_id = ANY(:a) AND roles && CAST(:r AS text[])"), q):
+        acc.setdefault(a, set()).add((b, prop))
+    given: dict[str, set[tuple[str | None, str | None]]] = {}
+    for a, own, b, prop, role in conn.execute(text(
+            "SELECT m.actor_id, m.roles, g.brand_id, g.property_id, g.role FROM client_team_members m LEFT JOIN member_access_grants g ON"
+            f" g.tenant_id = m.tenant_id AND g.actor_id = m.actor_id AND {IN_FORCE} WHERE m.tenant_id=:t AND m.actor_id = ANY(:a) AND"
+            " m.access_mode='selected'"), q):
+        given.setdefault(a, set())
+        if role and roles_of(role, frozenset(own)) & roles:
+            given[a].add((b, prop))
+    for a in actors:
+        if where := [x[a] for x in (acc, given) if a in x]:
+            out[a] = where
+    return out
+
+
+def able(conn: Connection, tenant: str, brand: str | None, team: list[dict[str, Any]], roles: frozenset[str],
+         about: Callable[[], Iterable[Any]]) -> list[dict[str, Any]]:
+    """Mission 46: those of the team who may decide at least one of these approvals: somebody limited to another property is not
+    counted. ``about`` is asked only when somebody is limited; without an open approval all of them stay."""
+    where = _places(conn, tenant, team, roles)
+    if not any(not s or any(prop is not None or b not in (None, brand) for b, prop in s) for w in where.values() for s in w):
+        return team
+    of = list(properties_of(conn, tenant, about()).values())
+
+    def may(actor: str) -> bool:
+        return any(all(any(b in (None, its) and (prop is None or props == {prop}) for b, prop in s) for s in where.get(actor, ())) for its, props in of)
+    return [x for x in team if may(x["actor_id"])] if of else team
+
+
+def deciding(db: Any, p: Principal, tenant: str | None, brand: str | None, *, may: bool, roles: frozenset[str] = DECIDER_ROLES,
+             about: Callable[[], Iterable[Any]] | None = None) -> dict[str, Any]:
     """For a page that shows approvals, or another action that needs a role: whether this account may, which roles can, and
-    how many of the team have one (not told to a client's reader, nor for several clients at once)."""
+    how many of the team have one (not told to a client's reader, to somebody with chosen access, nor for several clients at once). ``about``: the open approvals of
+    the page; then only people who may decide one of them are counted."""
     n = None
-    if tenant and not is_client(p):
+    if tenant and not is_client(p) and READING.get() is None:  # with chosen access they do not see everybody of the team: no wrong number
         with db.scoped(tenant) as conn:
             claim(conn, tenant, platform=is_platform_admin(p))
-            n = len(people(conn, tenant, brand, roles))
+            team = people(conn, tenant, brand, roles)
+            n = len(team if about is None else able(conn, tenant, brand, team, roles, about))
     return {"may_decide": may, "roles": sorted(roles, reverse=True), "people": n}
 
 

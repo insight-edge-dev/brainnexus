@@ -12,6 +12,7 @@ import { formatUtc } from "../../lib/format";
 import { useSandbox } from "../../lib/use-sandbox";
 import { pollMs, usePoll } from "../../lib/use-poll";
 import { SectionGate } from "../m41/common";
+import { StoredReason } from "../m45/StoredReason";
 
 export const PHASE_STATE_LABEL: Record<ContentLifecyclePhase["state"], string> = {
   done: "done",
@@ -103,7 +104,7 @@ export function LifecycleStrip({
                   </span>
                 )}
               </span>
-              {shown.note ? <span className="small" data-testid="lifecycle-note">{shown.note}</span> : null}
+              {shown.note ? <div className="small"><StoredReason text={shown.note} testId="lifecycle-note" /></div> : null}
               {shown.outputs.length && onOutput ? (
                 <span className="btn-row">
                   {shown.outputs.map((o, i) => (

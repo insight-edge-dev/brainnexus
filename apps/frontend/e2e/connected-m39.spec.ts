@@ -605,6 +605,31 @@ test.describe("Approvals: independent sign-offs", () => {
     expect(posts(log.calls, path)[0].body).toEqual({ expected_content_version: 2, reason: "The release needs it" });
   });
 
+  test("somebody limited to one property reads why another person decides, and has no decision to press", async ({ page }) => {
+    const gets = m39Gets(CTX_APPROVER), list = gets.approvals as { items: object[] };
+    await installM37(page, { ...gets, approvals: { ...list, deciding: { may_decide: true, people: 2, roles: ["sandbox_approver", "financial_reviewer"] }, items: list.items.map((i, n) => (n ? i : { ...i, why_not: "OTHER_PROPERTY", why_not_publish: "OTHER_PROPERTY" })) } });
+    for (const [width, height] of [[1440, 900], [390, 844]] as const) {
+      await page.setViewportSize({ width, height });
+      await page.goto("/approvals");
+      const row = page.getByRole("row", { name: /Fixture pending draft/ });
+      await expect(row).toContainText("You work for one property, and this is not only about that property: somebody who works for the whole brand decides about it");
+      await expect(row.getByTestId("approve-button")).toBeDisabled();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+    }
+  });
+
+  test("somebody limited to one property reads why they cannot ask for the review or record a change", async ({ page }) => {
+    const said = "you work for one property, and this approval is not only about that property: somebody who works for the whole brand decides about it";
+    const old = { ...SIGNOFFS, not_yours: said, decision: "GO", requirement: { ...SIGNOFFS.requirement, policy: "single_independent", min_signers: 1, financial_review_required: false, client_regulated: false, satisfied: true, missing: [], publication_missing: ["the sign-off of a financial reviewer"] } };
+    await installM37(page, { ...m39Gets(CTX_EDITOR), "approvals/fx-approval-0001/signoffs": old });
+    await page.goto("/approvals");
+    await page.getByRole("button", { name: /Details for .*Fixture pending draft/ }).click();
+    await expect(page.getByTestId("missing-review-role-note")).toContainText("You work for one property");
+    await expect(page.getByTestId("missing-review-open")).toBeDisabled();
+    await expect(page.getByTestId("revision-role-note")).toContainText("You work for one property");
+    await expect(page.getByTestId("revision-hash")).toBeDisabled();
+  });
+
   test("a first sign-off under a dual policy reads 'still pending', never 'Rejected'", async ({ page }) => {
     const gets = m39Gets(CTX_APPROVER), list = gets.approvals as { items: object[] };
     await installM37(page, { ...gets, approvals: { ...list, deciding: { may_decide: true, people: 2, roles: ["sandbox_approver", "financial_reviewer"] }, items: list.items.map((i, n) => (n ? i : { ...i, why_not: null })) } }, (c) =>

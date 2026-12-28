@@ -54,3 +54,24 @@ def test_a_client_reads_in_words_what_stopped_a_piece_and_what_comes_next():
     assert seen[0]["required_action"] == nxt == "approve the plan, then ask for a new version"
     assert RAW in json.dumps(ContentCenter._timeline(stages, {}, version))
     assert [s["reason"] for s in stages if s["reason"]] == [RAW]  # the record is as it was
+
+
+@pytest.mark.parametrize(("note", "said"), [
+    ("W02 AWAITING_APPROVAL, W03 HELD (NO_CANDIDATE_SIGNAL) (synthetic records); research plan 3 question(s) (mock, advisory); 5 opportunity(ies), mock output (advisory)",
+     "3 questions for the research were planned. 5 ideas for subjects were found."),
+    ("Selected 'Storing bread': 'Storing bread' scored 0.4 from client knowledge (relevance 0.1; freshness 1.0); 3 advisory idea(s)", "Subject chosen: Storing bread."),
+    ("10 claim(s) mapped {'SUPPORTED': 8, 'UNSUPPORTED': 2} by deterministic code; SUPPORTED means approved evidence found, never independently verified; human approval still required",
+     "8 of 10 statements have an approved note behind them. That is a match with a note, not a proof that it is true. A person still has to approve it."),
+    ("Script written by some-model-1 from 3 approved fact(s): 3 points; every claim UNVERIFIED until a person has read it",
+     "An AI service wrote the text from 3 approved facts. A person has to read every statement."),
+    ("An independent approver decides via POST /sandbox/v1/approvals/ef976593/decision (the requester is refused SELF_APPROVAL)", "Another person has to approve this piece."),
+    ("Needs full from an earlier stage; Needs full from an earlier stage", "An earlier step gave no result, so this one could not work."),
+    ("NEW_CODE: something (w_x)", "This step left technical notes only. The platform's people can read them."),
+    ("The words were changed by a person; the files stay", "The words were changed by a person; the files stay"),  # a sentence stays as it was written
+    ("4 pillar(s) suggested; " + "the brand has no approved content strategy; " * 6 + "its last words are cu", "4 main themes were suggested. The brand has no approved content strategy yet."),
+])
+def test_the_notes_of_a_step_are_sentences_for_a_client(note, said):
+    """Found in the running application: a client's timeline showed numbers of our parts, states in capitals and names of engines."""
+    stages = _norm_stages([{"index": 1, "key": "research", "name": "Research", "status": "PASS", "reason": note}])
+    assert next(s["reason"] for s in stages_for_client(stages) if s["reason"]) == said
+    assert next(s["reason"] for s in stages if s["reason"]) == note  # the record, and what the platform reads, stays

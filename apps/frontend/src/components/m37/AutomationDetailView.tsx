@@ -486,7 +486,7 @@ export function Schedules({ mode, scope, a, accounts, onChanged }: { mode: ApiMo
               <li className="list-row" data-testid="sched-row" data-schedule={s.schedule_id} data-status={s.status}>
                 <div className="grow">
                   <div className="list-title">
-                    <StatusBadge value={s.status} label={humanize(s.status)} /> {humanize(s.kind)} · {s.timezone} <span className="badge badge-info">starts by itself</span>
+                    <StatusBadge value={s.status} label={humanize(s.status)} /> {humanize(s.kind)} · {s.timezone} {a.status === "active" ? <span className="badge badge-info">starts by itself</span> : <span className="badge badge-warn" data-testid="sched-waits">{a.status === "paused" ? "waits: the automation is paused" : "waits: the automation is not active"}</span>}
                   </div>
                   <div className="list-sub">
                     {describeSpec(s.kind, s.spec)} · next {s.next_run_at ? formatUtc(s.next_run_at) : NOT_REPORTED} · if a time was missed: {s.missed_policy ? humanize(s.missed_policy).toLowerCase() : NOT_REPORTED}

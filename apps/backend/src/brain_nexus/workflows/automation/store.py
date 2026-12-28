@@ -1508,10 +1508,10 @@ class AutomationStore:
         brand-scoped principal (least privilege): a tenant-wide principal may configure, never execute."""
         if executor is not None and p.scope.brand_id is None:
             raise ClientError(409, "BRAND_SCOPED_PRINCIPAL_REQUIRED",
-                              "execution needs a brand-scoped principal (sign in to the brand, or use its runner)")
+                              "A run is carried out for one brand only, and this account works for the whole client")
 
     @classmethod
-    def _who_executes(cls, p: Principal, tid: str, brand_id: str, executor: Executor | None
+    def _who_executes(cls, p: Principal, tid: str, brand_id: str | None, executor: Executor | None
                       ) -> tuple[Executor | None, bool]:
         """(executor, worker). A person who works for the whole client (owner, manager) and the Super Admin start a run of
         a brand (Mission 44), but it never runs with their wide rights: the core worker carries it out as the workload
@@ -1751,19 +1751,21 @@ class AutomationStore:
                 raise ClientError(404, "NOT_FOUND", "run not found")
             self._author(p, tid, r["brand_id"])
             self._own_property(conn, p, tid, {*self._named(conn, self._automation(conn, tid, str(r["automation_id"]))), r["account_id"]})
-            self._require_brand_principal(p, executor)
+            executor, worker = self._who_executes(p, tid, r["brand_id"], executor)
             if r["status"] not in ("failed", "held"):
                 raise ClientError(409, "NOT_RETRYABLE", "only failed or held runs can be retried")
             piece_control.require_free(conn, tid, automation_run_id=r["run_id"])  # Mission 45
             if r["attempt"] >= MAX_ATTEMPTS:
                 raise ClientError(409, "RETRY_EXHAUSTED", f"at most {MAX_ATTEMPTS} attempts; escalate to a human")
             a = self._automation(conn, tid, str(r["automation_id"]))
-            run, _ = self._guard_and_queue(conn, p, tid, a, trigger=r["trigger"] if r["trigger"] != "schedule"
+            run, created = self._guard_and_queue(conn, p, tid, a, trigger=r["trigger"] if r["trigger"] != "schedule"
                                            else "manual", idem=f"{r['idempotency_key']}:retry:{r['attempt'] + 1}",
                                            account_id=r["account_id"], schedule_id=r["schedule_id"],
                                            scheduled_for=r["scheduled_for"], attempt=r["attempt"] + 1)
         if executor is not None and run["status"] == "queued":
             run = self.execute(p, tid, run["run_id"], executor)
+        elif created and worker:
+            self._to_worker(tid, run)
         return run
 
     # ---- scheduler -------------------------------------------------------------------------------------------
@@ -1776,8 +1778,8 @@ class AutomationStore:
         human_admin = p.human and "tenant_admin" in p.roles and not is_client(p)
         if RUNNER_ROLE not in p.roles and not human_admin:
             raise ClientError(403, "RUNNER_REQUIRED", "role 'automation_runner' (or a human tenant_admin) required")
-        self._require_brand_principal(p, executor)
         brand = p.scope.brand_id
+        executor, worker = self._who_executes(p, tid, brand, executor)
         now = now or _now()
         out: dict[str, Any] = {"tenant_id": tid, "brand_id": brand, "now": now.isoformat(), "queued": [], "skipped": [],
                                "missed": 0, "executed": [], "refused": None}
@@ -1823,7 +1825,7 @@ class AutomationStore:
             queued = conn.execute(text(
                 "SELECT run_id, automation_id, priority FROM automation_runs WHERE tenant_id=:t AND status='queued'"
                 " AND (CAST(:b AS text) IS NULL OR brand_id = :b) ORDER BY priority, created_at"), {"t": tid, "b": brand}).all()
-        if executor is None:
+        if executor is None and not worker:
             return out
         # fairness inside a client: urgent work first (Mission 45, T09), then round-robin across automations; the client's
         # own concurrency cap bounds it
@@ -1838,6 +1840,9 @@ class AutomationStore:
                     if by_auto[k]:
                         order.append(by_auto[k].pop(0))
         for rid in order[: max_execute if max_execute is not None else len(order)]:
+            if worker:  # each run goes to the workload identity of its own brand; the answer names them as queued
+                self._to_worker(tid, {"run_id": rid, "status": "queued"})
+                continue
             r = self.execute(p, tid, rid, executor)
             out["executed"].append({"run_id": rid, "status": r.get("status")})
         return out
