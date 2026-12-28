@@ -106,6 +106,19 @@ class PaidFileStore(MockAssetStore):
             logging.getLogger(__name__).error("a paid file could not be kept on disk (%s)", type(e).__name__)
         return ref
 
+    @staticmethod
+    def orders(folder: Path) -> dict[str, str | None]:
+        """Every file below ``folder`` (content and note, by its path) with the supplier's reference of the order that brought it; None when
+        no readable note says it. Hidden files at the top (the id of the storage) are not files of an order."""
+        found: dict[str, str | None] = {}
+        for p in sorted(folder.rglob("*")) if folder.is_dir() else ():
+            if p.is_file() and not (p.parent == folder and p.name.startswith(".")):
+                note, ref = p if p.suffix == ".json" else p.with_suffix(".json"), None
+                with contextlib.suppress(OSError, ValueError, AttributeError):
+                    ref = json.loads(note.read_text(encoding="utf-8")).get("request_id")
+                found[p.relative_to(folder).as_posix()] = str(ref) if ref else None
+        return found
+
     def reader(self, ref: MediaAssetRef) -> bytes:
         with contextlib.suppress(LookupError):
             return super().reader(ref)

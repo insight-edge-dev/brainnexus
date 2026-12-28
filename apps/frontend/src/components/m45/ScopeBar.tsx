@@ -11,6 +11,7 @@ import { sandboxApi } from "../../lib/sandbox-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import { PERIOD_DAYS, useChosen, usePeriod, type Chosen, type PeriodDays } from "../../lib/view-choice";
 import { rememberScope } from "../m37/common";
+import { useShellStatus } from "../shell/ShellStatus";
 import { Segments } from "../ui/surface";
 
 type Named = { id: string; name: string };
@@ -31,14 +32,17 @@ export function ScopeBar({ mode, admin, period = true, brand: withBrand = true }
     if (admin && next.tenant) rememberScope(next.tenant, next.brand ?? null);
   };
   const [days, setDays] = usePeriod();
+  // an account of one brand has nothing to choose, and one that only reads is not given the list
+  const me = useShellStatus().portal.data;
+  const noChoice = !withBrand || (!admin && (!!me?.brand_id || me?.client_role === "client_viewer"));
   const tenant = admin ? chosen.tenant : null;
   const clients = useSandbox<Named[]>(mode, useCallback(() => (admin ? loadClients() : Promise.resolve([])), [admin]));
   const brands = useSandbox<Named[]>(mode, useCallback(async () => {
-    if (!withBrand || (admin && !tenant)) return [];
+    if (noChoice || (admin && !tenant)) return [];
     return tenant
       ? (await clientsApi.get(tenant)).brands.map((b) => ({ id: b.brand_id, name: b.name }))
       : (await sandboxApi.brands()).items.map((b) => ({ id: b.brand_id, name: b.name }));
-  }, [admin, tenant, withBrand]));
+  }, [admin, tenant, noChoice]));
   const c = clients.state.data ?? [], b = brands.state.data ?? [];
   // a chosen client that is not in the list (yet) keeps its name, so the choice never looks like "all"
   const own = (list: Named[], id: string | null, name: string | null) => (id && !list.some((x) => x.id === id) ? [{ id, name: name ?? id }, ...list] : list);

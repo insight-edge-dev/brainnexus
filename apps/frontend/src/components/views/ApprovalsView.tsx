@@ -489,10 +489,10 @@ function ConnectedApprovals() {
                               <Thumb item={item} />
                               <span className="cell-title">
                                 <button type="button" className="btn btn-ghost btn-sm" style={{ padding: 0, textAlign: "left", whiteSpace: "normal", justifyContent: "flex-start" }} onClick={() => setSelected(selected === item.approval_id ? null : item.approval_id)} data-testid="approval-title">
-                                  {req ? `${platformLabel(req.platform)} ${humanize(req.format).toLowerCase()} draft` : titleOf(item)}
+                                  {titleOf(item)}
                                 </button>
                                 <span className="cell-sub">
-                                  {[item.group && item.group !== "content" ? GROUP[item.group] : null, item.about?.format_label ?? item.about?.workflow, item.about?.status_label, item.brand_name ?? item.brand_id ?? "no brand"].filter(Boolean).join(" · ")}
+                                  {[item.group && item.group !== "content" ? GROUP[item.group] : null, req ? `${platformLabel(req.platform)} ${humanize(req.format).toLowerCase()}` : item.about?.format_label ?? item.about?.workflow, item.about?.status_label, item.brand_name ?? item.brand_id ?? "no brand"].filter(Boolean).join(" · ")}
                                 </span>
                                 {item.decision === "PENDING" && item.urgent_until ? (
                                   <span className={`badge ${new Date(item.urgent_until) > new Date() ? "badge-warn" : "badge-bad"}`} data-testid="approval-urgent">

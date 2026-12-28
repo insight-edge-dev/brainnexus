@@ -115,7 +115,7 @@ function Spending({ mode, scope }: { mode: ApiMode; scope: WorkspaceScope }) {
           <section className="card" aria-label="Real pieces">
             <div className="card-head"><h2>Real pieces</h2></div>
             <div className="card-body stack">
-              {d.runs.length === 0 ? <EmptyState icon="layers" title="No real piece yet" testId="paid-runs-empty">Pieces that were made for money appear here.</EmptyState> : (
+              {d.runs.length === 0 ? <EmptyState icon="layers" title="Nothing was ordered here yet" testId="paid-runs-empty">Pieces that a person starts for money appear here. Pieces of the platform&apos;s own tests stand under Content.</EmptyState> : (
                 <div className="table-wrap" tabIndex={0} role="region" aria-label="Real pieces">
                   <table data-testid="paid-runs">
                     <thead><tr><th scope="col">Piece</th><th scope="col">Started</th><th scope="col">In the name of</th><th scope="col">Confirmed at most</th><th scope="col">Ordered</th><th scope="col">State</th></tr></thead>

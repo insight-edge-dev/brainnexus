@@ -79,3 +79,16 @@ test("connected /media: no storage register endpoint is shown as unavailable, ne
   await expect(st).toContainText("GET /sandbox/v1/creative/lifecycle");
   await expect(page.getByTestId("media-storage-usage")).toHaveCount(0);
 });
+
+test("connected /media: a service without the program for film and sound says so in words, and what that means for new speech", async ({ page }) => {
+  const caps = {
+    capabilities: { status: "RENDERER_UNAVAILABLE", reason: "no FFmpeg: BN_FFMPEG_PATH unset", path_source: "none", policy: "any" },
+    env: {}, owner_decision: "PENDING_OWNER", production_image_ffmpeg: "NOT_INCLUDED",
+  };
+  await installBackend(page, { ...baseFixtures(), "creative/renderer/capabilities": caps });
+  await page.goto("/media");
+  const said = page.getByTestId("media-renderer-caps");
+  await expect(said).toContainText("not part of this service. That is intended.");
+  await expect(said).toContainText("New speech that arrives here is stored, but its length is not measured");
+  for (const raw of ["RENDERER_UNAVAILABLE", "BN_FFMPEG_PATH"]) await expect(said).not.toContainText(raw);
+});

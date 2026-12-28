@@ -289,3 +289,20 @@ for (const [w, h] of [[1920, 1080], [1366, 768], [1024, 768], [768, 1024], [390,
     await fits();
     if (w === 1366) await usable(page, "/intelligence/competitors");
   });
+
+test("somebody limited to one property reads guides, competitors and the knowledge; the pages say why nothing can be changed", async ({ page }) => {
+  const b = backend({ may: false });
+  const library = { entries: [], total: 0, counts: {}, brands_without_access: [], level: "client", tenant_id: "fx-client-a", may_feed: { all: false, brand_id: null } };
+  await installM37(page, { ...b.gets, context: { ...CTX_EDITOR, limited_to_property: "fx-prop-a" } }, (c) => (c.path === "clients/fx-client-a/library" && c.method === "GET" ? { body: library } : b.handler(c)));
+  const why = page.getByTestId("knowledge-limit");
+  await page.goto("/intelligence/competitors");
+  await expect(why).toContainText("This belongs to the whole brand.");
+  await expect(page.getByTestId("rival-new")).toHaveCount(0);
+  await page.goto("/intelligence/guides");
+  await page.getByTestId("guide-node").selectOption(NODE);
+  await expect(why).toContainText("This belongs to the whole brand.");
+  await expect(page.getByTestId("guide-write")).toHaveCount(0);
+  await page.goto("/intelligence/feed");
+  await expect(why).toContainText("This belongs to the whole brand.");
+  await expect(page.getByTestId("feed-form")).toHaveCount(0);
+});

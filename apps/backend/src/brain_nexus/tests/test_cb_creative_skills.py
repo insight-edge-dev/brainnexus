@@ -3,6 +3,7 @@ accessibility QA, ready package, exact-version rights review. Pure handler tests
 rendering) plus W10 planning and the per-workflow implementation variants of the registry."""
 
 import json
+import re
 from types import SimpleNamespace
 
 import pytest
@@ -381,3 +382,25 @@ def test_parse_visual_style_never_invents_brand_values():
     partial = c.parse_visual_style(("Brand colours: primary #112233.",))
     assert partial["brand_approved_roles"] == ["primary"] and "text" in partial["defaulted_roles"]
     assert json.dumps(partial)  # serializable
+
+
+@pytest.mark.parametrize("voice", [None, "formal", "friendly", "energetic", "calm", "plain"])
+@pytest.mark.parametrize("language", ["en", "hi"])
+def test_a_carousel_does_not_claim_an_order_that_nobody_recorded(voice, language):
+    """The points stand by how near they are to the topic: "in order" would tell a reader to follow steps that are none."""
+    from brain_nexus.agents.central_brain import brand_voice, wording
+
+    house = brand_voice.HouseVoice(manner=voice) if voice else None
+    token = wording.LANGUAGE.set(language)
+    try:
+        deck = c.copy_deck(_rt("C026"), c.CopyInput(title=TITLE, topic=TOPIC, platform="whatsapp", format="carousel", points=PTS, financial=True,
+                                                    slide_plan=_concept().output.slide_plan, caption_limit_chars=1000, voice=house)).output
+    finally:
+        wording.LANGUAGE.reset(token)
+    said = " ".join([deck.caption, *(f"{s.headline} {s.body} {s.alt_text}" for s in deck.slides)])
+    assert not re.search(r"\bin order\b|\bin sequence\b|\bstep by step\b|क्रम", said, re.I), said
+    cover = next(s for s in deck.slides if s.role == "cover")
+    if language == "en":
+        assert "Swipe through the images." in cover.body and "Swipe through them." in deck.caption
+    else:  # no English template line in a Hindi piece: the cover carries its topic
+        assert cover.body == TOPIC and "Swipe" not in said

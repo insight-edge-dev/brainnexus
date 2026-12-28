@@ -141,3 +141,25 @@ test("live broadcasts belong to the brand: read, no button, and the reason", asy
   await expect(page.getByTestId("broadcasts-why-not")).toHaveText(BRAND);
   await expect(page.getByTestId("broadcast-new")).toHaveCount(0);
 });
+
+const OFF = { tenant_id: "fx-client-a", brand_id: "fx-brand-a", active: false, fence: 3, version: 4, reason: null, taken_at: null, taken_by: null, released_at: null, released_by: null, runs_held: null, approvals_revoked: null };
+const EVERY_ROLE = { ...CTX_EDITOR, roles: [...CTX_EDITOR.roles, "tenant_admin"] };
+
+test("manual control and the start of all due runs belong to the whole brand", async ({ page }) => {
+  const mine = automation({ not_yours: null, names_accounts: true });
+  for (const state of [OFF, { ...OFF, active: true, taken_by: "fx-editor", taken_at: T, reason: "A check" }]) {
+    await installM37(page, { ...m37Gets({ ...EVERY_ROLE, limited_to_property: MINE }), accounts, "automations/fx-auto-1": mine, "automations/takeovers/fx-brand-a": state });
+    await page.goto("/automations/fx-auto-1");
+    await closed(page, [state.active ? "takeover-release" : "takeover-take", "run-tick"]);
+    for (const id of ["takeover-role-note", "runner-note"]) await expect(page.getByTestId(id), id).toContainText("This belongs to the whole brand.");
+    await expect(page.getByTestId("run-test")).toBeEnabled(); // a run of an automation of their own property stays theirs
+  }
+  await usable(page, "takeover-of-one-property");
+});
+
+test("somebody of the whole brand takes control and starts the due runs", async ({ page }) => {
+  await installM37(page, { ...m37Gets(EVERY_ROLE), accounts, "automations/fx-auto-1": automation(), "automations/takeovers/fx-brand-a": OFF });
+  await page.goto("/automations/fx-auto-1");
+  for (const id of ["takeover-take", "run-tick"]) await expect(page.getByTestId(id), id).toBeEnabled();
+  for (const id of ["takeover-role-note", "runner-note"]) await expect(page.getByTestId(id), id).toHaveCount(0);
+});
