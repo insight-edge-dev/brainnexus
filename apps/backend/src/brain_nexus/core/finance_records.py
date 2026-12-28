@@ -56,7 +56,7 @@ class _Value(BaseModel):
         return self
 
 
-class Source(_Value):
+class OfficialSource(_Value):
     title: str = Field(min_length=3, max_length=200)
     url: str = Field(max_length=500, pattern=r"^https://[^\s@]+$")
     looked_on: date
@@ -77,10 +77,10 @@ class CountryRules(_Value):
     publishing_limits: Words = ""
     reaches_viewers_elsewhere: Answer = Field(default="not_known", description="its rules also count for a piece that somebody can see there although it is aimed elsewhere, or the other way round")
     limited_audience: Answer = Field(default="not_known", description="its rules ask that only certain people can see the piece")
-    sources: list[Source] = Field(default_factory=list, max_length=20)
+    sources: list[OfficialSource] = Field(default_factory=list, max_length=20)
 
 
-class DataSource(_Value):
+class PriceSource(_Value):
     provider: str = Field(min_length=2, max_length=120)
     licence: str = Field(min_length=3, max_length=300, description="contract or licence, by its number or name")
     may_show: Answer = Field(default="not_known", description="the licence allows showing the prices to the public")
@@ -111,7 +111,7 @@ class Adviser(_Value):
     confirmation: str = Field(min_length=10, max_length=2000, description="which letter or message, of which day, and what it confirms")
 
 
-MODELS: dict[str, type[_Value]] = {"jurisdiction": CountryRules, "market_data": DataSource, "asset_class": InstrumentKind, "licence": Licence}
+MODELS: dict[str, type[_Value]] = {"jurisdiction": CountryRules, "market_data": PriceSource, "asset_class": InstrumentKind, "licence": Licence}
 
 
 def sha(value: dict[str, Any]) -> str:
@@ -349,5 +349,5 @@ class FinanceRecords:
         return self.view(p, kind, tenant_id)
 
 
-__all__ = ["Adviser", "AssetClass", "CountryRules", "DataSource", "FinanceRecords", "Group", "InstrumentKind", "Kind", "Licence", "STATEMENT", "STATES", "Source", "countries", "data_source", "freshness", "key_of",
+__all__ = ["Adviser", "AssetClass", "CountryRules", "PriceSource", "FinanceRecords", "Group", "InstrumentKind", "Kind", "Licence", "STATEMENT", "STATES", "OfficialSource", "countries", "data_source", "freshness", "key_of",
            "licences", "missing", "named_person", "of_platform_team", "refused", "sha"]

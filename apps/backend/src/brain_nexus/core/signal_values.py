@@ -19,7 +19,7 @@ from typing import Annotated, Any, Literal
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from brain_nexus.agents.central_brain.financial_classes import classify, plain
-from brain_nexus.core.finance_records import AssetClass, Source
+from brain_nexus.core.finance_records import AssetClass, OfficialSource
 from brain_nexus.core.market_data import AHEAD_S, FRESH_S, Ask, Quote
 
 MAX_LIFE = timedelta(days=30)  # PROPOSED
@@ -52,7 +52,7 @@ class SignalIn(BaseModel):
     stop_loss: Price
     targets: list[Price] = Field(min_length=1, max_length=5)
     texts: dict[Literal["en", "hi"], SignalTexts] = Field(min_length=1)
-    sources: list[Source] = Field(min_length=1, max_length=10)
+    sources: list[OfficialSource] = Field(min_length=1, max_length=10)
     confidence: Literal["low", "medium", "high"]
     expires_at: AwareDatetime
     countries: list[Annotated[str, Field(pattern=r"^[A-Z]{2}$")]] = Field(min_length=1, max_length=60)

@@ -251,6 +251,8 @@ export const PUBLISHING_ERROR_TEXT: Record<string, string> = {
   LIMITS_UNKNOWN: "Nothing goes out here by itself until a person has set the shortest gap, the quiet hours and the most posts on one day in the calendar.",
   AUDIENCE_UNKNOWN: "Nothing goes out here by itself until a person has looked at the audience of this channel and another one approved it, on the results page.",
   PLATFORM_RULES_UNKNOWN: "Nothing goes out for real on this platform until a person has read its official rules and another one approved that, on the policy page.",
+  TRADING_SIGNAL_HELD: "This is a trading signal, and something it needs is missing. The page of the trading signals names it.",
+  TRADING_SIGNAL_OVER: "This trading signal has ended, was corrected or was recalled.",
   PLATFORM_RULES_TOO_OLD: "The last look at the official rules of this platform is too old. Read them again on the policy page.",
   PLATFORM_RULES_CHANGED: "What the official rules ask for changed after this piece was approved. It has to be approved again.",
   PAGE_NOTICE_NOT_REGISTERED: "Nobody has registered which notice stands on the page this piece leads to. Record it with the page on the policy page.",

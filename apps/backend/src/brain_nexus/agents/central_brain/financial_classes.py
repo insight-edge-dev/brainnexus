@@ -219,7 +219,7 @@ def _sentence(s: str, money: bool) -> tuple[str, str] | None:
     low, about = s.lower(), about_markets(s)
     rest = neutralize_disclosures(s)
     if _promise(s) or _any("prohibited", rest):
-        return "prohibited", "a promise, an invented result or a false role"
+        return "prohibited", "makes a promise, invents a result or takes a false role"
     if personalised_advice(s) or _any("personal_advice", s):
         return "personal_advice", "speaks about the reader's own money"
     if (about or money) and _any("promotion", s):
@@ -233,7 +233,7 @@ def _sentence(s: str, money: bool) -> tuple[str, str] | None:
     if T._lesson(s):
         return "education", "names a lesson"
     if T._only_reports([s]):  # "The exchange is closed on Friday"
-        return "market_news", "an exchange reports about itself"
+        return "market_news", "is a report of an exchange about itself"
     if call or near:
         priced = near or any(p.search(s) for r in RULES.values() for p in r.level)
         return ("trading_signal", "names a trade and a price") if priced else ("recommendation", "tells somebody to buy, sell or hold")
@@ -254,7 +254,7 @@ def _sentence(s: str, money: bool) -> tuple[str, str] | None:
         return "market_analysis", "speaks of causes in a market"
     if not named and not dated and not re.search(r"\d", s) and not T._DEAL.search(s) and not T._DEAL_HI.search(s) and not T._SAID.search(s):
         return "education", "speaks of money in general, of nothing traded, no price and no day"
-    return "recommendation", "speaks of something traded and no rule knows the sentence"
+    return "recommendation", "speaks of something traded in words that no rule knows"
 
 
 @dataclass(frozen=True)
@@ -295,15 +295,15 @@ def classify(text: str, *, language: str | None = None, model: str | None = None
         body = body.replace(n, " ") if n else body
     body = plain(body)
     if not _readable(body, language):
-        return Classified("prohibited", frozenset({"prohibited"}), (("prohibited", "the rules do not cover this language yet", " ".join(body.split())[:200]),), True, readable=False)
+        return Classified("prohibited", frozenset({"prohibited"}), (("prohibited", "is in a language the rules do not cover yet", " ".join(body.split())[:200]),), True, readable=False)
     said = [sanitize(p)[0] for p in parts(body)]
     money = financial or any(about_markets(s) for s in said)
     why = [(k[0], k[1], s[:200]) for s in said if s and (k := _sentence(s, money))]
     if {"recommendation", "commentary"} & {w[0] for w in why} and any(p.search(s) for s in said for r in RULES.values() for p in r.level[:1]):  # the price stands in another sentence
-        why.append(("trading_signal", "a call and the price of a trade in one text", " / ".join(said)[:200]))
+        why.append(("trading_signal", "holds a call and the price of a trade", " / ".join(said)[:200]))
     doubtful = any("no rule knows" in w[1] for w in why)
     if not why:
-        why, doubtful = [("commentary", "nothing shows which kind it is", " ".join(said)[:200])] if financial else [("education", "says nothing about money", "")], financial
+        why, doubtful = [("commentary", "shows no sign of its kind", " ".join(said)[:200])] if financial else [("education", "says nothing about money", "")], financial
     why.sort(key=lambda w: -RANK[w[0]])
     out = Classified(why[0][0], frozenset(w[0] for w in why), tuple(why[:20]), doubtful)
     return tighten(out, model) if model is not None else out
@@ -319,7 +319,7 @@ def tighten(c: Classified, model: str) -> Classified:
         return replace(c, doubtful=True)
     if RANK[model] <= RANK[c.group]:
         return c
-    return replace(c, group=model, found=c.found | {model}, why=((model, "the model asked for the stricter kind", ""), *c.why), by_model=model)
+    return replace(c, group=model, found=c.found | {model}, why=((model, "was called this stricter kind", ""), *c.why), by_model=model)
 
 
 __all__ = ["BY_COUNTRY", "Classified", "GROUPS", "LanguageRules", "NEVER", "RANK", "REGULATED", "ROUTINE", "RULES", "about_markets", "add_language", "classify", "plain", "stricter", "tighten"]

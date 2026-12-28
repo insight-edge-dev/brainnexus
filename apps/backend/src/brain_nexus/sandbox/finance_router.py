@@ -23,7 +23,7 @@ from brain_nexus.agents.central_brain import financial_checks
 from brain_nexus.agents.central_brain.financial_classes import GROUPS, classify
 from brain_nexus.core import financial_eligibility as E
 from brain_nexus.core.contracts import AnswerTimestamp
-from brain_nexus.core.finance_records import Adviser, AssetClass, CountryRules, DataSource, FinanceRecords, Group, InstrumentKind, Kind, Licence
+from brain_nexus.core.finance_records import Adviser, AssetClass, CountryRules, PriceSource, FinanceRecords, Group, InstrumentKind, Kind, Licence
 from brain_nexus.core.signal_values import SignalIn, SignalTexts, Timeframe
 from brain_nexus.core.trading_signals import TradingSignals
 from brain_nexus.sandbox.category_router import STANDARD_ERRORS
@@ -49,7 +49,7 @@ class CountrySave(_Save):
 
 
 class SourceSave(_Save):
-    value: DataSource
+    value: PriceSource
 
 
 class InstrumentSave(_Save):
@@ -86,7 +86,7 @@ class FinanceRecord(BaseModel):
     version: int
     state: Literal["draft", "authorized", "ended", "withdrawn"]
     state_label: str
-    value: dict[str, Any] = Field(description="CountryRules, DataSource, InstrumentKind or Licence")
+    value: dict[str, Any] = Field(description="CountryRules, PriceSource, InstrumentKind or Licence")
     for_brand: str | None
     written_at: AnswerTimestamp
     decision: RecordDecision | None

@@ -4761,7 +4761,7 @@ export interface CountryRules {
   /** its rules also count for a piece that somebody can see there although it is aimed elsewhere, or the other way round */
   "reaches_viewers_elsewhere"?: "yes" | "no" | "not_known";
   "requirements"?: string;
-  "sources"?: Source[];
+  "sources"?: OfficialSource[];
 }
 
 export interface CountrySave {
@@ -5562,7 +5562,7 @@ export interface DataRequest {
   "measure": string;
   "rows": DataRow[];
   "shape": "trend" | "compare" | "snapshot";
-  "source": brain_nexus__media__creative__dataset__DataSource;
+  "source": DataSource;
   "title": string;
   "unit": "INR" | "percent" | "points" | "count";
 }
@@ -5571,6 +5571,14 @@ export interface DataRow {
   "label": string;
   "previous"?: number | null;
   "value": number;
+}
+
+export interface DataSource {
+  "as_of": string;
+  "as_of_time"?: string;
+  "basis": "licensed_feed" | "official_publication" | "client_records" | "sample";
+  "name": string;
+  "reference"?: string;
 }
 
 export interface DataUseIn {
@@ -7078,7 +7086,7 @@ export interface FinanceRecord {
   "record_id": string;
   "state": "draft" | "authorized" | "ended" | "withdrawn";
   "state_label": string;
-  /** CountryRules, DataSource, InstrumentKind or Licence */
+  /** CountryRules, PriceSource, InstrumentKind or Licence */
   "value": Record<string, unknown>;
   "version": number;
   "written_at": UtcTimestamp;
@@ -11567,6 +11575,12 @@ export interface OfferedPlan {
   "trial_days": number;
 }
 
+export interface OfficialSource {
+  "looked_on": string;
+  "title": string;
+  "url": string;
+}
+
 export interface OnboardingCheckOut {
   "check_id": string;
   "detail": string;
@@ -14230,6 +14244,18 @@ export interface PriceIn {
   "reason": string;
   "rolls_back_to"?: number | null;
   "status"?: "EXAMPLE" | "OWNER_SET";
+}
+
+export interface PriceSource {
+  "asset_classes": string[];
+  /** the words the licence asks for beside a price */
+  "attribution"?: string | null;
+  "exchanges": string[];
+  /** contract or licence, by its number or name */
+  "licence": string;
+  /** the licence allows showing the prices to the public */
+  "may_show"?: "yes" | "no" | "not_known";
+  "provider": string;
 }
 
 export interface PriceVersion {
@@ -18921,7 +18947,7 @@ export interface SignalIn {
   "platform": string;
   /** the licensed person or company that answers for it */
   "responsible"?: string | null;
-  "sources": Source[];
+  "sources": OfficialSource[];
   /** as text, with a point: 2400.50 */
   "stop_loss": string;
   "targets": string[];
@@ -19165,12 +19191,6 @@ export interface SmokePlanRequestOut {
   "worst_case_microcredits": number | null;
 }
 
-export interface Source {
-  "looked_on": string;
-  "title": string;
-  "url": string;
-}
-
 export interface SourceBulkCreate {
   "sources": SourceCreate[];
 }
@@ -19279,7 +19299,7 @@ export interface SourceSave {
   "confirm": boolean;
   "ends_on"?: string | null;
   "full_name"?: string | null;
-  "value": brain_nexus__core__finance_records__DataSource;
+  "value": PriceSource;
 }
 
 export interface SourceUpdate {
@@ -23201,26 +23221,6 @@ export interface _Body {
 export interface brain_nexus__core__contracts__Provenance {
   "permission_ref": string;
   "source_id": string;
-}
-
-export interface brain_nexus__core__finance_records__DataSource {
-  "asset_classes": string[];
-  /** the words the licence asks for beside a price */
-  "attribution"?: string | null;
-  "exchanges": string[];
-  /** contract or licence, by its number or name */
-  "licence": string;
-  /** the licence allows showing the prices to the public */
-  "may_show"?: "yes" | "no" | "not_known";
-  "provider": string;
-}
-
-export interface brain_nexus__media__creative__dataset__DataSource {
-  "as_of": string;
-  "as_of_time"?: string;
-  "basis": "licensed_feed" | "official_publication" | "client_records" | "sample";
-  "name": string;
-  "reference"?: string;
 }
 
 export interface brain_nexus__media__rights__Provenance {

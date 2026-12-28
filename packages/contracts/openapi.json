@@ -30440,7 +30440,7 @@
           },
           "sources": {
             "items": {
-              "$ref": "#/components/schemas/Source"
+              "$ref": "#/components/schemas/OfficialSource"
             },
             "maxItems": 20,
             "title": "Sources",
@@ -35484,7 +35484,7 @@
             "type": "string"
           },
           "source": {
-            "$ref": "#/components/schemas/brain_nexus__media__creative__dataset__DataSource"
+            "$ref": "#/components/schemas/DataSource"
           },
           "title": {
             "maxLength": 70,
@@ -35544,6 +35544,52 @@
           "value"
         ],
         "title": "DataRow",
+        "type": "object"
+      },
+      "DataSource": {
+        "additionalProperties": false,
+        "properties": {
+          "as_of": {
+            "format": "date",
+            "title": "As Of",
+            "type": "string"
+          },
+          "as_of_time": {
+            "default": "",
+            "maxLength": 20,
+            "pattern": "^$|^\\d{2}:\\d{2}( [A-Z]{2,4})?$",
+            "title": "As Of Time",
+            "type": "string"
+          },
+          "basis": {
+            "enum": [
+              "licensed_feed",
+              "official_publication",
+              "client_records",
+              "sample"
+            ],
+            "title": "Basis",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 90,
+            "minLength": 2,
+            "title": "Name",
+            "type": "string"
+          },
+          "reference": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Reference",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "basis",
+          "as_of"
+        ],
+        "title": "DataSource",
         "type": "object"
       },
       "DataUseIn": {
@@ -44767,7 +44813,7 @@
           },
           "value": {
             "additionalProperties": true,
-            "description": "CountryRules, DataSource, InstrumentKind or Licence",
+            "description": "CountryRules, PriceSource, InstrumentKind or Licence",
             "title": "Value",
             "type": "object"
           },
@@ -73288,6 +73334,35 @@
         "title": "OfferedPlan",
         "type": "object"
       },
+      "OfficialSource": {
+        "additionalProperties": false,
+        "properties": {
+          "looked_on": {
+            "format": "date",
+            "title": "Looked On",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 3,
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "maxLength": 500,
+            "pattern": "^https://[^\\s@]+$",
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "url",
+          "looked_on"
+        ],
+        "title": "OfficialSource",
+        "type": "object"
+      },
       "OnboardingCheckOut": {
         "additionalProperties": false,
         "properties": {
@@ -89734,6 +89809,77 @@
           "expected_version"
         ],
         "title": "PriceIn",
+        "type": "object"
+      },
+      "PriceSource": {
+        "additionalProperties": false,
+        "properties": {
+          "asset_classes": {
+            "items": {
+              "pattern": "^[a-z][a-z_]{1,39}$",
+              "type": "string"
+            },
+            "maxItems": 40,
+            "minItems": 1,
+            "title": "Asset Classes",
+            "type": "array"
+          },
+          "attribution": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the words the licence asks for beside a price",
+            "title": "Attribution"
+          },
+          "exchanges": {
+            "items": {
+              "maxLength": 80,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 60,
+            "minItems": 1,
+            "title": "Exchanges",
+            "type": "array"
+          },
+          "licence": {
+            "description": "contract or licence, by its number or name",
+            "maxLength": 300,
+            "minLength": 3,
+            "title": "Licence",
+            "type": "string"
+          },
+          "may_show": {
+            "default": "not_known",
+            "description": "the licence allows showing the prices to the public",
+            "enum": [
+              "yes",
+              "no",
+              "not_known"
+            ],
+            "title": "May Show",
+            "type": "string"
+          },
+          "provider": {
+            "maxLength": 120,
+            "minLength": 2,
+            "title": "Provider",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "licence",
+          "asset_classes",
+          "exchanges"
+        ],
+        "title": "PriceSource",
         "type": "object"
       },
       "PriceVersion": {
@@ -119003,7 +119149,7 @@
           },
           "sources": {
             "items": {
-              "$ref": "#/components/schemas/Source"
+              "$ref": "#/components/schemas/OfficialSource"
             },
             "maxItems": 10,
             "minItems": 1,
@@ -120483,35 +120629,6 @@
         "title": "SmokePlanRequestOut",
         "type": "object"
       },
-      "Source": {
-        "additionalProperties": false,
-        "properties": {
-          "looked_on": {
-            "format": "date",
-            "title": "Looked On",
-            "type": "string"
-          },
-          "title": {
-            "maxLength": 200,
-            "minLength": 3,
-            "title": "Title",
-            "type": "string"
-          },
-          "url": {
-            "maxLength": 500,
-            "pattern": "^https://[^\\s@]+$",
-            "title": "Url",
-            "type": "string"
-          }
-        },
-        "required": [
-          "title",
-          "url",
-          "looked_on"
-        ],
-        "title": "Source",
-        "type": "object"
-      },
       "SourceBulkCreate": {
         "description": "Register several sources at once (pasted rows). All or nothing: one invalid row refuses the whole request.",
         "properties": {
@@ -121227,7 +121344,7 @@
             "title": "Full Name"
           },
           "value": {
-            "$ref": "#/components/schemas/brain_nexus__core__finance_records__DataSource"
+            "$ref": "#/components/schemas/PriceSource"
           }
         },
         "required": [
@@ -145857,123 +145974,6 @@
           "permission_ref"
         ],
         "title": "Provenance",
-        "type": "object"
-      },
-      "brain_nexus__core__finance_records__DataSource": {
-        "additionalProperties": false,
-        "properties": {
-          "asset_classes": {
-            "items": {
-              "pattern": "^[a-z][a-z_]{1,39}$",
-              "type": "string"
-            },
-            "maxItems": 40,
-            "minItems": 1,
-            "title": "Asset Classes",
-            "type": "array"
-          },
-          "attribution": {
-            "anyOf": [
-              {
-                "maxLength": 200,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "the words the licence asks for beside a price",
-            "title": "Attribution"
-          },
-          "exchanges": {
-            "items": {
-              "maxLength": 80,
-              "minLength": 1,
-              "type": "string"
-            },
-            "maxItems": 60,
-            "minItems": 1,
-            "title": "Exchanges",
-            "type": "array"
-          },
-          "licence": {
-            "description": "contract or licence, by its number or name",
-            "maxLength": 300,
-            "minLength": 3,
-            "title": "Licence",
-            "type": "string"
-          },
-          "may_show": {
-            "default": "not_known",
-            "description": "the licence allows showing the prices to the public",
-            "enum": [
-              "yes",
-              "no",
-              "not_known"
-            ],
-            "title": "May Show",
-            "type": "string"
-          },
-          "provider": {
-            "maxLength": 120,
-            "minLength": 2,
-            "title": "Provider",
-            "type": "string"
-          }
-        },
-        "required": [
-          "provider",
-          "licence",
-          "asset_classes",
-          "exchanges"
-        ],
-        "title": "DataSource",
-        "type": "object"
-      },
-      "brain_nexus__media__creative__dataset__DataSource": {
-        "additionalProperties": false,
-        "properties": {
-          "as_of": {
-            "format": "date",
-            "title": "As Of",
-            "type": "string"
-          },
-          "as_of_time": {
-            "default": "",
-            "maxLength": 20,
-            "pattern": "^$|^\\d{2}:\\d{2}( [A-Z]{2,4})?$",
-            "title": "As Of Time",
-            "type": "string"
-          },
-          "basis": {
-            "enum": [
-              "licensed_feed",
-              "official_publication",
-              "client_records",
-              "sample"
-            ],
-            "title": "Basis",
-            "type": "string"
-          },
-          "name": {
-            "maxLength": 90,
-            "minLength": 2,
-            "title": "Name",
-            "type": "string"
-          },
-          "reference": {
-            "default": "",
-            "maxLength": 200,
-            "title": "Reference",
-            "type": "string"
-          }
-        },
-        "required": [
-          "name",
-          "basis",
-          "as_of"
-        ],
-        "title": "DataSource",
         "type": "object"
       },
       "brain_nexus__media__rights__Provenance": {
