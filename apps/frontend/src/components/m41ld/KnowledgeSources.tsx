@@ -36,6 +36,8 @@ import { RoleNote, useAction } from "../m37/common";
 import { DocumentImport } from "../m43/KnowledgeOps";
 import { EmptyState } from "../ui/primitives";
 import { LdError, LdStatus, SyntheticMark, ToneBadge } from "./common";
+import { NO_AI_ANSWER, aiUseBody } from "../../lib/library-client";
+import { AiUseField } from "../m45/AiUse";
 
 type Target = { level: "shared" } | { level: "client"; tenantId: string };
 type Api = ReturnType<typeof sourcesApi>;
@@ -392,6 +394,7 @@ function SourceCreateForm({ level, nodes, blocked, onCreate }: { level: "shared"
     terms_reviewed: false,
     robots_policy: "not_applicable",
   });
+  const [ai, setAi] = useState(NO_AI_ANSWER);
   const [interval, setInterval_] = useState(1440);
   const [backfill, setBackfill] = useState(30);
   const [check, setCheck] = useState<UrlCheckOut | null>(null);
@@ -419,6 +422,7 @@ function SourceCreateForm({ level, nodes, blocked, onCreate }: { level: "shared"
           robots_policy: f.robots_policy,
           fetch_interval_minutes: interval,
           backfill_days: backfill,
+          ...aiUseBody(ai),
           ...(f.compliance_notes?.trim() ? { compliance_notes: f.compliance_notes.trim() } : {}),
           ...(f.competitor_label?.trim() ? { source_type: "competitor" as const, competitor_label: f.competitor_label.trim() } : {}),
         });
@@ -461,6 +465,7 @@ function SourceCreateForm({ level, nodes, blocked, onCreate }: { level: "shared"
             ))}
           </select>
         </div>
+        <AiUseField value={ai} onChange={setAi} />
         <div className="field span-2">
           <label htmlFor={`${id}-url`}>URL (optional for the fixture collector)</label>
           <div className="row" style={{ gap: "0.5rem" }}>

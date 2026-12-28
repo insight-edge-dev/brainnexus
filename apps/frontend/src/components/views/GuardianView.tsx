@@ -20,7 +20,7 @@ import { humanize } from "../../lib/format";
 import { PlainRecord } from "../ui/PlainRecord";
 import { MOCK_CONTINUITY_RUNS, MOCK_LIFECYCLE_RUNS } from "../../mock/guardian";
 import { MOCK_WORKFLOW_BRANDS } from "../../mock/workflows";
-import { OwnRecordsOnly } from "../ClientReadGate";
+import { PlatformStart } from "../ClientReadGate";
 import { BrandSelect, FormErrors, errText, lenErr, newKey, SubmissionOutcome, useActor } from "../forms/shared";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
@@ -219,7 +219,7 @@ export function GuardianView({ mode, workflow }: { mode: ApiMode; workflow: Guar
             <div className="stack" data-testid="guardian-console" data-workflow={workflow}>
               {offline && <OfflineSampleNotice what="checks" />}
               <BrandSelect id={`${workflow}-brand`} brands={brands.state.data?.items ?? []} value={brand} onChange={setChosen} />
-              <OwnRecordsOnly><CheckForm wf={workflow} brandId={brand} offline={offline} actorId={actorId} onDone={runs.refresh} /></OwnRecordsOnly>
+              <PlatformStart><CheckForm wf={workflow} brandId={brand} offline={offline} actorId={actorId} onDone={runs.refresh} /></PlatformStart>
               {items.length === 0 ? (
                 <EmptyState icon="shield" title="Nothing was checked yet" testId="guardian-empty">
                   What was never recorded counts as not known, never as good.

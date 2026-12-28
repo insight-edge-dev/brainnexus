@@ -40,7 +40,7 @@ async function open(page: Page, ctx: Parameters<typeof m37Gets>[0] = CTX_EDITOR,
     const b = c.body as { subject_key: string; action: string; value: { title: string; about: string; account_id: string; videos: string[] } };
     const rest = lists.filter((p) => p.key !== b.subject_key);
     const videos = b.action === "RECORD" ? b.value.videos.map((j) => VIDEOS.find((v) => v.job_id === j)!) : [];
-    view = { ...view, playlists: b.action === "RECORD" ? [list({ ...b.value, key: b.subject_key, entry_id: "e-2", author_id: "fx-editor", status: "PENDING_REVIEW", in_force: false, decided_by: null, videos, active_videos: videos.length, practice: videos[0].practice }), ...rest] : rest };
+    view = { ...view, playlists: b.action === "RECORD" ? [list({ ...b.value, key: b.subject_key, entry_id: "e-2", author_id: "fx-editor", may_decide: false, why_not: "OWN_WORK", status: "PENDING_REVIEW", in_force: false, decided_by: null, videos, active_videos: videos.length, practice: videos[0].practice }), ...rest] : rest };
     return { status: 201, body: ENTRY({ subject_key: b.subject_key, action: b.action, value: b.value, status: b.action === "RECORD" ? "PENDING_REVIEW" : "REVOCATION" }) };
   });
   await page.goto(path);
@@ -98,7 +98,7 @@ test("only active videos of the channel can be chosen, practice and real ones ne
 });
 
 test("another person approves it; a refusal of the backend is shown and nothing counts", async ({ page }) => {
-  const waiting = VIEW({ playlists: [list({ status: "PENDING_REVIEW", in_force: false, decided_by: null, entry_id: "e-9" })] });
+  const waiting = VIEW({ playlists: [list({ may_decide: true, status: "PENDING_REVIEW", in_force: false, decided_by: null, entry_id: "e-9" })] });
   await open(page, CTX_APPROVER, waiting, { status: 409, body: { error_code: "VIDEO_NOT_ACTIVE", message: "\"Fixture video 2\" is not active", retryable: false, correlation_id: "c", synthetic: true } });
   await page.getByTestId("playlist-approve").click();
   await expect(page.getByTestId("playlist-review-error")).toContainText("is not active");
@@ -106,7 +106,7 @@ test("another person approves it; a refusal of the backend is shown and nothing 
 });
 
 test("approved by another person, the list counts, also after a reload", async ({ page }) => {
-  const log = await open(page, CTX_APPROVER, VIEW({ playlists: [list({ status: "PENDING_REVIEW", in_force: false, decided_by: null, entry_id: "e-9" })] }));
+  const log = await open(page, CTX_APPROVER, VIEW({ playlists: [list({ may_decide: true, status: "PENDING_REVIEW", in_force: false, decided_by: null, entry_id: "e-9" })] }));
   await page.getByTestId("playlist-approve").click();
   await expect(lists(page)).toHaveAttribute("data-force", "true");
   expect(posts(log.calls, "registries/playlist/entries/e-9/review")[0].body).toMatchObject({ decision: "approve" });

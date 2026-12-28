@@ -28,6 +28,8 @@ import { SyntheticLabel } from "../SyntheticLabel";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Icon } from "../ui/Icon";
 import { EmptyState, LoadingState, Notice, StatusBadge } from "../ui/primitives";
+import { NO_AI_ANSWER, aiUseBody } from "../../lib/library-client";
+import { AiUseField } from "../m45/AiUse";
 
 export function FreshnessBadge({ value }: { value: string | null | undefined }) {
   const t = freshnessTone(value);
@@ -70,6 +72,7 @@ function RegisterSource({ brandId, disabled, onDone }: { brandId: string; disabl
   const [backfill, setBackfill] = useState("14");
   const [retention, setRetention] = useState("180");
   const [cadence, setCadence] = useState<"" | "30" | "60">("");
+  const [ai, setAi] = useState(NO_AI_ANSWER);
   const act = useAction<SourceOut>();
   const manual = MANUAL_TYPES.includes(type);
   const policy = sourcePolicyError(type, basis);
@@ -92,6 +95,7 @@ function RegisterSource({ brandId, disabled, onDone }: { brandId: string; disabl
       backfill_days: bf,
       retention_days: rt,
       sandbox_interval_seconds: cadence ? (Number(cadence) as 30 | 60) : null,
+      ...aiUseBody(ai),
     };
     if (await act.run(() => sandboxApi.createSource(brandId, body, newKey()))) {
       setName("");
@@ -142,6 +146,7 @@ function RegisterSource({ brandId, disabled, onDone }: { brandId: string; disabl
             </select>
             <span className="field-hint">{PERMISSION_BASES.find((b) => b.value === basis)?.help ?? "Collection without a recorded basis is refused."}</span>
           </div>
+          <AiUseField value={ai} onChange={setAi} />
           <div className="field">
             <label htmlFor={`${id}-bf`}>Backfill window (days, 1–90)</label>
             <input id={`${id}-bf`} className="input" inputMode="numeric" value={backfill} onChange={(e) => setBackfill(e.target.value)} />

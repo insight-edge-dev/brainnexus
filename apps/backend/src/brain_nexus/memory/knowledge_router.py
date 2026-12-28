@@ -3,7 +3,7 @@
 Thin HTTP surface over the **existing** memory services; every rule stays where it already lives:
 
 * ``POST /documents``   a human, brand-scoped writer ingests a document into ``memory_chunks`` through
-  ``MemoryIntelligence.ingest`` (chunked, hashed, provenance, embedded). Human-origin chunks start ``PENDING``.
+  ``MemoryIntelligence.ingest`` (chunked, hashed, provenance, embedded). Human-origin chunks start ``PENDING``, those of an editor of the brand ``APPROVED``.
 * ``POST /chunks/{chunk_id}/review``  an **independent** human ``brand_editor`` approves/rejects a chunk
   (``MemoryIntelligence.review`` refuses self-review and machine reviewers). Only APPROVED chunks support claims.
 * ``POST /items``       a human ``brand_editor`` adds a trusted brand knowledge item (guideline, tone, audience,
@@ -108,7 +108,7 @@ def _tags(topic: str | None, tags: list[str]) -> tuple[str, ...]:
 
 def build_knowledge_router(svc: Any) -> APIRouter:
     from brain_nexus.memory.brand_memory import BrandMemory, Facts
-    from brain_nexus.memory.intelligence import MemoryIntelligence
+    from brain_nexus.memory.intelligence import EDITOR_ROLE, MemoryIntelligence
 
     # a Super Admin reads one client's brand here (GET only, audited: core/client_read.py)
     r = APIRouter(prefix="/sandbox/v1/knowledge", tags=["knowledge-base"], dependencies=[Depends(client_scope)])
@@ -139,7 +139,8 @@ def build_knowledge_router(svc: Any) -> APIRouter:
                   source_kind="brand_document", source_ref=body.source_ref, origin="human", domain=body.domain,
                   tags=_tags(body.topic, body.tags))
         return {"brand_id": body.brand_id, "chunk_ids": [str(c) for c in res.chunk_ids],
-                "duplicates": len(res.duplicates) if hasattr(res, "duplicates") else 0, "approval_state": "PENDING"}
+                "duplicates": len(res.duplicates) if hasattr(res, "duplicates") else 0,
+                "approval_state": "APPROVED" if EDITOR_ROLE in p.roles else "PENDING"}  # as ``ingest`` stores it
 
     @r.post("/chunks/{chunk_id}/review", response_model=ReviewOut)
     def review(chunk_id: str, body: ReviewIn, authorization: str | None = Header(default=None)):
@@ -197,6 +198,7 @@ def build_knowledge_router(svc: Any) -> APIRouter:
                 " WHERE r.chunk_id=c.chunk_id ORDER BY r.created_at DESC LIMIT 1) AS review_decision FROM"
                 " memory_chunks c WHERE c.brand_id=:b ORDER BY c.created_at DESC LIMIT :l OFFSET :o"),
                 {"b": brand_id, "l": lim, "o": off}).mappings()]
+            MemoryIntelligence.say(conn, p, chunks)
         return {"brand_id": brand_id, "items": items, "chunks": chunks, "chunks_total": total or 0,
                 "pending_review": pending or 0}
 

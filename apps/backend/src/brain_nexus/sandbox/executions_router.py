@@ -252,7 +252,7 @@ class ExecutionGraphOut(ExecutionHead):
     duration_ms: int | None
     files: list[RunFile]
     totals: RunTotals | None  # operators only
-    costs_visible: bool       # amounts are for the platform and the client's owner, as on the content page
+    costs_visible: bool       # amounts are for the platform, as on the content page
     media_status: MediaStatus | None  # the strictest true answer for the files of this run
 
 
