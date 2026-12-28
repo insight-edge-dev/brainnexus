@@ -25,7 +25,7 @@ from brain_nexus.connectors.provider_gateway import ProviderGateway
 from brain_nexus.core import audit
 from brain_nexus.core import approval_subjects
 from brain_nexus.core.access_scope import ASKED, READING, whole_client
-from brain_nexus.core.authz import AuthError, DevTokenAuthenticator, Principal, require_role
+from brain_nexus.core.authz import AuthError, DevTokenAuthenticator, Principal, is_client, require_role
 from brain_nexus.core.build_info import running_build
 from brain_nexus.core.clients import BRAND_REQUIRED, is_platform_admin, operator_tenant
 from brain_nexus.core.contracts import EventStatus, Scope, format_utc, utc_now_ms
@@ -498,6 +498,10 @@ class SandboxService:
                 item["brand_name"], item["property_name"] = brands.get(r["brand_id"]), pages.get(r["property_id"])
                 out.append(item)
             approval_subjects.groups(conn, p.scope.tenant_id, out)  # Mission 44: what each one is about
+            if is_client(p):  # the record of a working step is for the people who decide, not for a reader of the client
+                for i in out:
+                    if i["group"] == "working_step" and i["about"]:
+                        i["about"]["words"] = None
             ends = urgent.until(conn, p.scope.tenant_id, [i["approval_id"] for i in out if i["decision"] == "PENDING"])
         for i in out:
             i["urgent_until"] = ends.get(i["approval_id"])

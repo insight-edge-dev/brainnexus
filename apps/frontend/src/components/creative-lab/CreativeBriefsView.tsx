@@ -43,6 +43,7 @@ import {
 } from "../../lib/creative-lab-client";
 import { NOT_REPORTED, reported } from "../../lib/reported";
 import { formatUtc, reviewWord, shortId } from "../../lib/format";
+import { practiceText } from "../../lib/plain-text";
 import { useSandbox } from "../../lib/use-sandbox";
 import { pickBrand } from "../../lib/use-workflow";
 import { OwnRecordsOnly } from "../ClientReadGate";
@@ -59,7 +60,7 @@ import { Card, Field, LabHeader, LaneNotice, OfflineLab, TextList, VerdictBadge,
 const EMPTY: CreativeLabBriefList = { label: "", items: [], synthetic: true };
 const o = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
-const txt = (v: unknown): string => (typeof v === "string" && v ? v : typeof v === "number" || typeof v === "boolean" ? String(v) : NOT_REPORTED);
+const txt = (v: unknown): string => (typeof v === "string" && v ? practiceText(v) : typeof v === "number" || typeof v === "boolean" ? String(v) : NOT_REPORTED);
 const strs = (v: unknown): string[] | null => (Array.isArray(v) ? v.map((x) => (typeof x === "string" ? x : Array.isArray(x) ? x.join(": ") : JSON.stringify(x))) : null);
 
 const newRow = (): BatchRow => ({ topic: "", topicKey: "", formatKey: "social_static", platform: "whatsapp", aspect: "" });
@@ -348,7 +349,7 @@ function BatchResult({ r }: { r: CreativeLabBatchOut }) {
       <div className="stack" style={{ gap: "0.35rem" }}>
         <span>
           Batch <code>{r.batch_id}</code>: {r.stored.length} stored, {r.existing.length} already stored (same digest). Status {r.status ?? NOT_REPORTED}; approval effect{" "}
-          {r.approval_effect ?? NOT_REPORTED}.
+          {r.approval_effect ? practiceText(r.approval_effect) : NOT_REPORTED}.
         </span>
         <span className="small">
           Variation: {Object.entries(r.variation).map(([k, v]) => `${k.replace(/_/g, " ")} ${v}`).join(" · ") || NOT_REPORTED}. Near-duplicate designs (similarity ≥ {r.threshold}):{" "}
@@ -467,7 +468,7 @@ function BriefDetail({ brand, out, onProduced }: { brand: string; out: CreativeL
           <dl className="kv">
             <Field label="Integrity">{reported(out.integrity)} (digest re-verified on read)</Field>
             <Field label="Approval effect">
-              {s.approval_effect} · human review {txt(b.human_review)}
+              {practiceText(s.approval_effect)} · human review {txt(b.human_review)}
             </Field>
             <Field label="Latest QC">
               {s.latest_report_id ? (

@@ -21,6 +21,7 @@ export function RequestTable({ items, action, empty }: { items: PrivacyRequest[]
         const left = Object.entries((x.left as Record<string, number> | undefined) ?? {});
         const kept = (x.kept as { what: string; records: number }[] | undefined) ?? [];
         const n = (k: string) => (typeof x[k] === "number" ? (x[k] as number) : null);
+        const gone = ((x.places as { place: string; records: number; not_found: number }[] | undefined) ?? []).filter((p) => p.not_found > 0);
         const files = n("files_left") ?? 0; // the files go last: the records are erased by then
         const open = r.kind === "DELETION" && (x.finished === false || left.length > 0);
         return {
@@ -55,6 +56,11 @@ export function RequestTable({ items, action, empty }: { items: PrivacyRequest[]
                 ) : (
                   <div className="cell-sub">counted again afterwards: nothing left</div>
                 )}
+                {gone.length ? (
+                  <div className="cell-sub" data-testid="deletion-not-found">
+                    On record but not found, so not erased: {gone.map((p) => `${p.place} (${formatInt(p.not_found)} of ${formatInt(p.records)})`).join(", ")}
+                  </div>
+                ) : null}
                 {kept.length ? (
                   <details className="cell-sub" data-testid="deletion-kept">
                     <summary>What stays by rule</summary>

@@ -231,7 +231,7 @@ class ApprovalAbout(ResponseModel):
     status_label: str | None
     thumbnail_sha256: str | None
     media_status: MediaStatus | None
-    words: str | None  # the first part of a draft's text
+    words: str | None  # the first part of a draft's text; of a working step what was found and what an approval does
 
 
 class ApprovalCounts(ResponseModel):

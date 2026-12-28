@@ -15,6 +15,7 @@ import { NOT_REPORTED } from "../../lib/reported";
 import { sandboxApi } from "../../lib/sandbox-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import { shortId } from "../../lib/format";
+import { practiceText } from "../../lib/plain-text";
 import { MediaBadge } from "../m44/MediaBadge";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
@@ -98,7 +99,7 @@ export function TextList({ items, empty = "none" }: { items: readonly string[] |
   return (
     <ul style={{ margin: 0, paddingLeft: "1.1rem", display: "grid", gap: "0.2rem" }}>
       {items.map((t, i) => (
-        <li key={`${i}-${t.slice(0, 24)}`}>{t}</li>
+        <li key={`${i}-${t.slice(0, 24)}`}>{practiceText(t)}</li>
       ))}
     </ul>
   );
