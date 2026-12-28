@@ -2738,6 +2738,193 @@
         "title": "Agreement",
         "type": "object"
       },
+      "AiResponsibility": {
+        "properties": {
+          "agent": {
+            "title": "Agent",
+            "type": "string"
+          },
+          "capability_id": {
+            "title": "Capability Id",
+            "type": "string"
+          },
+          "checks": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "checks_failed": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Checks Failed",
+            "type": "array"
+          },
+          "checks_known": {
+            "title": "Checks Known",
+            "type": "boolean"
+          },
+          "does": {
+            "title": "Does",
+            "type": "string"
+          },
+          "done": {
+            "title": "Done",
+            "type": "integer"
+          },
+          "given": {
+            "title": "Given",
+            "type": "string"
+          },
+          "gives": {
+            "title": "Gives",
+            "type": "string"
+          },
+          "held": {
+            "title": "Held",
+            "type": "integer"
+          },
+          "instructions": {
+            "description": "name and version of the instructions; none: fixed rules only",
+            "items": {
+              "type": "string"
+            },
+            "title": "Instructions",
+            "type": "array"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "knows": {
+            "title": "Knows",
+            "type": "string"
+          },
+          "last_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last At"
+          },
+          "may": {
+            "title": "May",
+            "type": "string"
+          },
+          "passes_on": {
+            "title": "Passes On",
+            "type": "string"
+          },
+          "role_id": {
+            "title": "Role Id",
+            "type": "string"
+          },
+          "simulated": {
+            "description": "made by a stand-in model: no real check",
+            "title": "Simulated",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "works",
+              "problem",
+              "no_record"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "role_id",
+          "capability_id",
+          "agent",
+          "does",
+          "may",
+          "given",
+          "gives",
+          "knows",
+          "passes_on",
+          "instructions",
+          "done",
+          "held",
+          "simulated",
+          "last_at",
+          "checks",
+          "checks_known",
+          "checks_failed",
+          "state"
+        ],
+        "title": "AiResponsibility",
+        "type": "object"
+      },
+      "AiResponsibilityList": {
+        "properties": {
+          "checks": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "counts_as_check": {
+            "description": "verdicts take the place of the individual look at a routine piece",
+            "title": "Counts As Check",
+            "type": "boolean"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "disagreements": {
+            "title": "Disagreements",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AiResponsibility"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "never_decided_by_ai": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Never Decided By Ai",
+            "type": "array"
+          },
+          "releases_count": {
+            "description": "the three agents take the place of a person for a routine release",
+            "title": "Releases Count",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "days",
+          "items",
+          "disagreements",
+          "never_decided_by_ai",
+          "counts_as_check",
+          "releases_count",
+          "checks"
+        ],
+        "title": "AiResponsibilityList",
+        "type": "object"
+      },
       "AiReviewCheck": {
         "properties": {
           "id": {
@@ -3029,23 +3216,23 @@
       },
       "AiReviewStatements": {
         "properties": {
-          "OFF": {
+          "off": {
             "title": "Off",
             "type": "string"
           },
-          "REVIEW": {
+          "review": {
             "title": "Review",
             "type": "string"
           },
-          "ROUTINE": {
+          "routine": {
             "title": "Routine",
             "type": "string"
           }
         },
         "required": [
-          "OFF",
-          "REVIEW",
-          "ROUTINE"
+          "off",
+          "review",
+          "routine"
         ],
         "title": "AiReviewStatements",
         "type": "object"
@@ -4364,33 +4551,33 @@
       },
       "AmendmentStatements": {
         "properties": {
-          "DECISION": {
+          "decision": {
             "title": "Decision",
             "type": "string"
           },
-          "EVIDENCE": {
+          "evidence": {
             "title": "Evidence",
             "type": "string"
           },
-          "L00": {
+          "l00": {
             "title": "L00",
             "type": "string"
           },
-          "L06": {
+          "l06": {
             "title": "L06",
             "type": "string"
           },
-          "WITHDRAWN": {
+          "withdrawn": {
             "title": "Withdrawn",
             "type": "string"
           }
         },
         "required": [
-          "DECISION",
-          "L00",
-          "L06",
-          "EVIDENCE",
-          "WITHDRAWN"
+          "decision",
+          "l00",
+          "l06",
+          "evidence",
+          "withdrawn"
         ],
         "title": "AmendmentStatements",
         "type": "object"
@@ -106183,6 +106370,114 @@
         "title": "RelationIn",
         "type": "object"
       },
+      "ReleaseAgentLook": {
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/AiReviewCheck"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "evidence": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "findings": {
+            "title": "Findings",
+            "type": "string"
+          },
+          "found": {
+            "items": {
+              "$ref": "#/components/schemas/AiReviewFinding"
+            },
+            "title": "Found",
+            "type": "array"
+          },
+          "result": {
+            "enum": [
+              "pass",
+              "hold",
+              "block",
+              "no_answer",
+              "missing"
+            ],
+            "title": "Result",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "reviewer",
+              "verifier",
+              "security"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "role_id": {
+            "title": "Role Id",
+            "type": "string"
+          },
+          "simulated": {
+            "description": "made by a stand-in model: no real look",
+            "title": "Simulated",
+            "type": "boolean"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "uncertainty": {
+            "title": "Uncertainty",
+            "type": "string"
+          },
+          "until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Until"
+          }
+        },
+        "required": [
+          "role",
+          "title",
+          "role_id",
+          "result",
+          "simulated",
+          "at",
+          "until",
+          "evidence",
+          "findings",
+          "uncertainty",
+          "checks",
+          "found"
+        ],
+        "title": "ReleaseAgentLook",
+        "type": "object"
+      },
       "ReleaseDecision": {
         "additionalProperties": false,
         "properties": {
@@ -106410,6 +106705,68 @@
           "expected_fence"
         ],
         "title": "ReleaseIn",
+        "type": "object"
+      },
+      "ReleaseLooks": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+            "title": "At",
+            "type": "string"
+          },
+          "change_id": {
+            "title": "Change Id",
+            "type": "string"
+          },
+          "commit": {
+            "title": "Commit",
+            "type": "string"
+          },
+          "files": {
+            "title": "Files",
+            "type": "integer"
+          },
+          "kinds": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Kinds",
+            "type": "array"
+          },
+          "reviews": {
+            "items": {
+              "$ref": "#/components/schemas/ReleaseAgentLook"
+            },
+            "title": "Reviews",
+            "type": "array"
+          }
+        },
+        "required": [
+          "change_id",
+          "commit",
+          "at",
+          "files",
+          "kinds",
+          "reviews"
+        ],
+        "title": "ReleaseLooks",
+        "type": "object"
+      },
+      "ReleaseLooksList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReleaseLooks"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ReleaseLooksList",
         "type": "object"
       },
       "ReleaseMissing": {
@@ -106808,11 +107165,18 @@
         "additionalProperties": false,
         "properties": {
           "builder": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "description": "sign-in name of who built it",
-            "maxLength": 128,
-            "minLength": 1,
-            "title": "Builder",
-            "type": "string"
+            "title": "Builder"
           },
           "expires_at": {
             "format": "date-time",
@@ -106820,11 +107184,18 @@
             "type": "string"
           },
           "human": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "description": "sign-in name of the independent person",
-            "maxLength": 128,
-            "minLength": 1,
-            "title": "Human",
-            "type": "string"
+            "title": "Human"
           },
           "name": {
             "maxLength": 160,
@@ -106846,11 +107217,18 @@
             "type": "string"
           },
           "qa": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "description": "sign-in name of who checks it on the test server",
-            "maxLength": 128,
-            "minLength": 1,
-            "title": "Qa",
-            "type": "string"
+            "title": "Qa"
           },
           "scope_brand": {
             "maxLength": 64,
@@ -106877,9 +107255,6 @@
           "scope_brand",
           "scope_property",
           "platform",
-          "builder",
-          "qa",
-          "human",
           "expires_at"
         ],
         "title": "ReleaseRecordIn",
@@ -123248,6 +123623,190 @@
           "brand_id"
         ],
         "title": "StandingAllow",
+        "type": "object"
+      },
+      "StandingRole": {
+        "properties": {
+          "account": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account"
+          },
+          "duty": {
+            "enum": [
+              "builder",
+              "first_check",
+              "second_check",
+              "release_go"
+            ],
+            "title": "Duty",
+            "type": "string"
+          },
+          "looked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Looked At"
+          },
+          "person_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Person Name"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
+          },
+          "state": {
+            "enum": [
+              "open",
+              "active",
+              "suspended"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "why": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Why",
+            "type": "array"
+          }
+        },
+        "required": [
+          "duty",
+          "title",
+          "state",
+          "account",
+          "person_name",
+          "since",
+          "looked_at",
+          "why"
+        ],
+        "title": "StandingRole",
+        "type": "object"
+      },
+      "StandingRoleIn": {
+        "additionalProperties": false,
+        "properties": {
+          "accept": {
+            "title": "Accept",
+            "type": "boolean"
+          },
+          "account": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "only to appoint: an account of the platform's team",
+            "title": "Account"
+          },
+          "action": {
+            "enum": [
+              "appoint",
+              "confirm",
+              "withdraw"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "own_name": {
+            "description": "who decides this",
+            "maxLength": 120,
+            "minLength": 3,
+            "title": "Own Name",
+            "type": "string"
+          },
+          "person_name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 3,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "only to appoint",
+            "title": "Person Name"
+          }
+        },
+        "required": [
+          "action",
+          "own_name",
+          "accept"
+        ],
+        "title": "StandingRoleIn",
+        "type": "object"
+      },
+      "StandingRoleList": {
+        "properties": {
+          "duties": {
+            "items": {
+              "$ref": "#/components/schemas/StandingRole"
+            },
+            "title": "Duties",
+            "type": "array"
+          },
+          "in_force": {
+            "description": "false: people are named for each release, as before",
+            "title": "In Force",
+            "type": "boolean"
+          },
+          "people": {
+            "items": {
+              "type": "string"
+            },
+            "title": "People",
+            "type": "array"
+          }
+        },
+        "required": [
+          "in_force",
+          "people",
+          "duties"
+        ],
+        "title": "StandingRoleList",
         "type": "object"
       },
       "StartingFigures": {
@@ -224552,6 +225111,373 @@
         ]
       }
     },
+    "/sandbox/v1/platform/ai-responsibilities": {
+      "get": {
+        "operationId": "ai_responsibilities_sandbox_v1_platform_ai_responsibilities_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiResponsibilityList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Ai Responsibilities",
+        "tags": [
+          "ai-governance"
+        ]
+      }
+    },
+    "/sandbox/v1/platform/ai-reviews/releases": {
+      "get": {
+        "operationId": "release_looks_sandbox_v1_platform_ai_reviews_releases_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseLooksList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Release Looks",
+        "tags": [
+          "ai-governance"
+        ]
+      }
+    },
+    "/sandbox/v1/platform/ai-reviews/releases/{change_id}/look": {
+      "post": {
+        "operationId": "release_look_now_sandbox_v1_platform_ai_reviews_releases__change_id__look_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "change_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-fA-F-]{36}$",
+              "title": "Change Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseLooksList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Release Look Now",
+        "tags": [
+          "ai-governance"
+        ]
+      }
+    },
     "/sandbox/v1/platform/amendments": {
       "get": {
         "operationId": "amendment_state_sandbox_v1_platform_amendments_get",
@@ -244914,6 +245840,269 @@
         "summary": "Set Search Terms",
         "tags": [
           "category-intelligence-platform"
+        ]
+      }
+    },
+    "/sandbox/v1/platform/standing-roles": {
+      "get": {
+        "operationId": "standing_roles_sandbox_v1_platform_standing_roles_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandingRoleList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Standing Roles",
+        "tags": [
+          "ai-governance"
+        ]
+      }
+    },
+    "/sandbox/v1/platform/standing-roles/{duty}": {
+      "post": {
+        "operationId": "standing_role_change_sandbox_v1_platform_standing_roles__duty__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "duty",
+            "required": true,
+            "schema": {
+              "enum": [
+                "builder",
+                "first_check",
+                "second_check",
+                "release_go"
+              ],
+              "title": "Duty",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StandingRoleIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandingRoleList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Standing Role Change",
+        "tags": [
+          "ai-governance"
         ]
       }
     },

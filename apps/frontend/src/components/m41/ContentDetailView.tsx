@@ -50,6 +50,7 @@ import { CorrectionPanel } from "../m45/Corrections";
 import { DerivedPanel } from "../m45/DerivedPanel";
 import { FeedbackPanel } from "../m45/FeedbackPanel";
 import { NativePanel } from "../m45/NativePanel";
+import { PieceReview } from "../m47/PieceReview";
 import { ApprovalChecks, PassportPanel } from "../m45/PassportPanel";
 import { RelatedPanel } from "../m45/RelatedPanel";
 import { openChecks, passportApi } from "../../lib/passport-client";
@@ -212,7 +213,12 @@ function Detail({ mode, contentId, tenant, initialVersion, startTab }: { mode: A
                 ) : null}
                 {tab === "timeline" ? <TimelinePanel d={d} /> : null}
                 {tab === "quality" ? <QualityPanel d={d} /> : null}
-                {tab === "passport" ? <PassportPanel mode={mode} contentId={d.content_id} tenant={tenant} stamp={`${d.versions_count}:${d.status}`} /> : null}
+                {tab === "passport" ? (
+                  <div className="stack">
+                    <PassportPanel mode={mode} contentId={d.content_id} tenant={tenant} stamp={`${d.versions_count}:${d.status}`} />
+                    {d.production_run_id ? <PieceReview mode={mode} run={d.production_run_id} tenant={tenant} stamp={`${d.versions_count}:${d.status}`} /> : null}
+                  </div>
+                ) : null}
                 {tab === "platforms" ? <NativePanel mode={mode} contentId={d.content_id} brandId={d.brand_id} tenant={tenant} /> : null}
                 {tab === "languages" ? <DerivedPanel mode={mode} contentId={d.content_id} tenant={tenant} /> : null}
                 {tab === "related" ? <RelatedPanel mode={mode} contentId={d.content_id} tenant={tenant} /> : null}

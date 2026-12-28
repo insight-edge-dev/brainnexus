@@ -52,6 +52,7 @@ import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { EmptyState, Notice, PageHeader, StatusBadge } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
 import { SettingsCard } from "../m38/AutomationSettings";
+import { ReviewMode } from "../m47/PieceReview";
 import { SchedulePanel } from "../m38/ScheduleDetail";
 import { VersionHistoryDiff } from "../m38/VersionDiff";
 import { WHOLE_BRAND } from "../forms/shared";
@@ -226,6 +227,7 @@ function Body({ mode, scope, a, refresh }: { mode: ApiMode; scope: WorkspaceScop
       ) : null}
       <Versions scope={scope} a={a} onChanged={refresh} />
       <SettingsCard key={`settings-${a.latest_version}`} mode={mode} scope={scope} a={a} act={settingsSave} onSaved={refresh} />
+      <ReviewMode mode={mode} brand={a.brand_id} tenant={tp} />
       <div className="grid grid-2 mt-2">
         <Schedules mode={mode} scope={scope} a={a} accounts={eligible} onChanged={refresh} />
         <RunNow scope={scope} a={a} accounts={eligible} onStarted={refreshAll} />

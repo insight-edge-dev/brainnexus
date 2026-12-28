@@ -14,6 +14,9 @@ newer decision ends the one before it at once and needs its own reviews and evid
 ``ai_routine_releases``       a routine piece went on to its scheduling preparation without an individual person.
 ``compliance_policies``       versions of the rules per category, language and brand; ``compliance_policy_events`` what a named person said.
 ``ai_release_reports``        the evidence for the two people who check a release. It decides nothing.
+``ai_release_changes``        the changed files of one exact release, word for word, as the agents read them.
+``standing_roles``            a person holds a duty of the release until somebody ends it; every check, suspension and confirmation is a line.
+``ai_release_reviews``        what the reviewer, the verifier and the security agent said about exactly that release.
 
 The rules are here, so no application code can pass them: whoever made a piece never judges it, each verdict comes from another role and run, a verdict
 counts for one hash, nothing passes while a mandatory check is missing, and verdicts replace the look of a person only while part 4 is in force.
@@ -176,9 +179,9 @@ END $$;
 
 
 CLIENT = ("ai_review_settings", "ai_review_cases", "ai_verdicts", "ai_routine_releases")
-OWN = ("compliance_policies", "compliance_policy_events", "ai_release_reports")
+OWN = ("compliance_policies", "compliance_policy_events", "ai_release_reports", "ai_release_changes", "ai_release_reviews", "standing_roles")
 TABLES = (*CLIENT, *OWN)
-GUARDED = ("ai_review_cases", "ai_verdicts", "ai_routine_releases", "compliance_policy_events")
+GUARDED = ("ai_review_cases", "ai_verdicts", "ai_routine_releases", "compliance_policy_events", "ai_release_reviews", "standing_roles")
 FUNCS = ("ai_required_checks(text)", "ai_routine_problems(uuid, text)")
 WHERE = "tenant_id text NOT NULL REFERENCES tenants(tenant_id),\n  brand_id text NOT NULL"
 PERSON = "person_name text NOT NULL CHECK (length(btrim(person_name)) BETWEEN 3 AND 120)"
@@ -329,12 +332,81 @@ CREATE TABLE ai_release_reports (
 );
 CREATE INDEX ai_release_reports_of ON ai_release_reports (tenant_id, release_id, gate, seq DESC);
 
+CREATE TABLE ai_release_changes (
+  seq bigserial UNIQUE,
+  change_id uuid PRIMARY KEY,
+  tenant_id text NOT NULL REFERENCES tenants(tenant_id),
+  commit_sha text NOT NULL CHECK (commit_sha ~ '^[0-9a-f]{{40}}$'),
+  package_sha256 text NOT NULL CHECK (package_sha256 ~ {SHA}),
+  base_commit text NOT NULL CHECK (base_commit ~ '^[0-9a-f]{{40}}$'),
+  kinds jsonb NOT NULL CHECK (jsonb_typeof(kinds) = 'array'),
+  makers text[] NOT NULL,
+  files jsonb NOT NULL CHECK (jsonb_typeof(files) = 'array'),
+  checks jsonb NOT NULL CHECK (jsonb_typeof(checks) = 'array'),
+  changes_sha256 text NOT NULL CHECK (changes_sha256 ~ {SHA}),
+  {AT},
+  UNIQUE (tenant_id, commit_sha, package_sha256, base_commit)
+);
+
+CREATE TABLE ai_release_reviews (
+  seq bigserial UNIQUE,
+  review_id uuid PRIMARY KEY,
+  tenant_id text NOT NULL REFERENCES tenants(tenant_id),
+  change_id uuid NOT NULL REFERENCES ai_release_changes(change_id),
+  commit_sha text NOT NULL,
+  package_sha256 text NOT NULL,
+  role text NOT NULL CHECK (role IN ('reviewer', 'verifier', 'security')),
+  identity text NOT NULL CHECK (identity ~ '^agent:A[0-9]{{2}}@release-[a-z]+$'),
+  role_id text NOT NULL CHECK (role_id ~ '^A[0-9]{{2}}$'),
+  run_id text NOT NULL UNIQUE,
+  answered boolean NOT NULL,   -- false: the agent could not look (no model, no budget). That is no review, it can be asked again
+  verdict text NOT NULL CHECK (verdict IN ('pass', 'hold', 'block')),
+  checks jsonb NOT NULL CHECK (jsonb_typeof(checks) = 'array'),
+  evidence jsonb NOT NULL CHECK (jsonb_typeof(evidence) = 'array'),
+  findings text NOT NULL CHECK (length(btrim(findings)) BETWEEN 3 AND 4000),
+  uncertainty text NOT NULL CHECK (length(btrim(uncertainty)) BETWEEN 3 AND 2000),
+  passages jsonb NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(passages) = 'array'),
+  trail jsonb NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(trail) = 'array'),
+  provider_id text NOT NULL,
+  model_id text NOT NULL,
+  request_refs jsonb NOT NULL CHECK (jsonb_typeof(request_refs) = 'array'),
+  synthetic boolean NOT NULL,
+  valid_until timestamptz NOT NULL,
+  {AT},
+  CHECK (starts_with(identity, 'agent:' || role_id || '@')),
+  CHECK (valid_until > created_at AND valid_until <= created_at + interval '31 days'),
+  CHECK (answered OR verdict <> 'pass'),
+  CHECK (synthetic OR provider_id = 'none' OR (jsonb_array_length(request_refs) > 0 AND provider_id NOT IN ('mock', 'local'))),
+  CHECK (verdict <> 'pass' OR provider_id <> 'none')
+);
+CREATE INDEX ai_release_reviews_of ON ai_release_reviews (tenant_id, commit_sha, package_sha256, role, seq DESC);
+
+CREATE TABLE standing_roles (
+  seq bigserial PRIMARY KEY,
+  tenant_id text NOT NULL REFERENCES tenants(tenant_id),
+  duty text NOT NULL CHECK (duty IN ('builder', 'first_check', 'second_check', 'release_go')),
+  event text NOT NULL CHECK (event IN ('APPOINTED', 'CHECKED', 'SUSPENDED', 'CONFIRMED', 'WITHDRAWN')),
+  user_id uuid NOT NULL REFERENCES users(user_id),
+  account text NOT NULL CHECK (length(btrim(account)) BETWEEN 1 AND 200 AND account !~ {WORKLOAD}),
+  {PERSON},
+  why jsonb NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(why) = 'array'),
+  given_by text NOT NULL CHECK (length(btrim(given_by)) BETWEEN 1 AND 200),
+  given_name text NULL,
+  {AT},
+  CHECK (event IN ('CHECKED', 'SUSPENDED') OR (given_by !~ {WORKLOAD} AND length(btrim(given_name)) BETWEEN 3 AND 120)),  -- a program may only check and suspend
+  CHECK ((event = 'SUSPENDED') = (jsonb_array_length(why) > 0))
+);
+CREATE INDEX standing_roles_last ON standing_roles (tenant_id, duty, seq DESC);
+
 -- what has to be there and passed, by kind. ``core.ai_governance`` holds the same list; a test compares them
 CREATE FUNCTION ai_required_checks(p_kind text) RETURNS text[] LANGUAGE sql IMMUTABLE AS $$
   SELECT CASE p_kind
     WHEN 'REVIEW' THEN ARRAY['piece_unchanged', 'whole_text_read', 'no_hidden_orders', 'language', 'quality', 'sources_named', 'model_answer']
     WHEN 'VERIFY' THEN ARRAY['independent', 'evidence_unchanged', 'sources_in_force', 'trail_matches', 'model_answer']
     WHEN 'COMPLIANCE' THEN ARRAY['built_in_rules', 'policy_in_force', 'policy_claims', 'required_notice', 'no_regulated_claim', 'model_answer']
+    WHEN 'reviewer' THEN ARRAY['change_known', 'read_whole', 'kinds_named', 'no_hidden_orders', 'tests_ran', 'model_answer']
+    WHEN 'verifier' THEN ARRAY['independent', 'same_change', 'checks_ran', 'tests_not_fewer', 'review_fits', 'model_answer']
+    WHEN 'security' THEN ARRAY['security_checks', 'no_secret', 'no_dangerous_line', 'model_answer']
   END $$;
 
 CREATE FUNCTION ai_review_cases_guard() RETURNS trigger LANGUAGE plpgsql {SAFE} AS $$
@@ -432,6 +504,51 @@ BEGIN
   RETURN NEW;
 END $$;
 
+CREATE FUNCTION standing_roles_guard() RETURNS trigger LANGUAGE plpgsql {SAFE} AS $$
+DECLARE last standing_roles%ROWTYPE;
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtext('bn-standing-roles:' || NEW.tenant_id));
+  SELECT * INTO last FROM standing_roles x WHERE x.tenant_id = NEW.tenant_id AND x.duty = NEW.duty ORDER BY x.seq DESC LIMIT 1;
+  IF (NEW.event = 'APPOINTED') IS DISTINCT FROM (last.seq IS NULL OR last.event = 'WITHDRAWN')
+      OR (NEW.event <> 'APPOINTED' AND (last.user_id <> NEW.user_id OR last.account <> NEW.account))
+      OR (NEW.event = 'CONFIRMED' AND last.event <> 'SUSPENDED') OR (NEW.event IN ('CHECKED', 'SUSPENDED') AND last.event = 'SUSPENDED') THEN
+    RAISE EXCEPTION 'ROLE_CHANGED: somebody changed this duty at the same moment' USING ERRCODE = 'check_violation'; END IF;
+  -- who builds does not check, who checks first does not check second, who checks second does not give the GO (T19, T47, T50)
+  IF NEW.event IN ('APPOINTED', 'CONFIRMED') AND EXISTS (SELECT 1 FROM (SELECT DISTINCT ON (x.duty) x.* FROM standing_roles x WHERE x.tenant_id = NEW.tenant_id AND x.duty <> NEW.duty
+      ORDER BY x.duty, x.seq DESC) o WHERE o.event <> 'WITHDRAWN' AND (o.user_id = NEW.user_id OR {_same("o.person_name", "NEW.person_name")})
+      AND NOT (NEW.duty IN ('first_check', 'release_go') AND o.duty IN ('first_check', 'release_go'))) THEN
+    RAISE EXCEPTION 'ROLE_CONFLICT: these two duties belong to two different people' USING ERRCODE = 'check_violation'; END IF;
+  RETURN NEW;
+END $$;
+
+CREATE FUNCTION ai_release_reviews_guard() RETURNS trigger LANGUAGE plpgsql {SAFE} AS $$
+DECLARE c ai_release_changes%ROWTYPE; missing text[];
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtext('bn-ai-release:' || NEW.change_id::text));
+  SELECT * INTO c FROM ai_release_changes x WHERE x.change_id = NEW.change_id AND x.tenant_id = NEW.tenant_id;
+  IF NOT FOUND OR c.commit_sha <> NEW.commit_sha OR c.package_sha256 <> NEW.package_sha256 THEN
+    RAISE EXCEPTION 'AI_RELEASE_OTHER: a review counts for exactly the release it was asked about' USING ERRCODE = 'check_violation'; END IF;
+  IF EXISTS (SELECT 1 FROM unnest(c.makers) m WHERE lower(btrim(m)) IN (lower(NEW.identity), lower(NEW.role_id)) OR lower(m) LIKE 'agent:' || lower(NEW.role_id) || '@%') THEN
+    RAISE EXCEPTION 'AI_SELF_APPROVAL: whoever worked on a release does not review it' USING ERRCODE = 'check_violation'; END IF;
+  IF EXISTS (SELECT 1 FROM ai_release_reviews v WHERE v.tenant_id = NEW.tenant_id AND v.commit_sha = NEW.commit_sha AND v.package_sha256 = NEW.package_sha256 AND v.role <> NEW.role
+      AND (v.role_id = NEW.role_id OR v.identity = NEW.identity)) THEN
+    RAISE EXCEPTION 'AI_SELF_APPROVAL: each of the three looks comes from another agent' USING ERRCODE = 'check_violation'; END IF;
+  -- asking again does not undo an answer
+  IF EXISTS (SELECT 1 FROM ai_release_reviews v WHERE v.tenant_id = NEW.tenant_id AND v.commit_sha = NEW.commit_sha AND v.package_sha256 = NEW.package_sha256 AND v.role = NEW.role
+      AND v.answered AND v.synthetic = NEW.synthetic AND (v.verdict <> 'pass' OR v.valid_until > clock_timestamp())) THEN
+    RAISE EXCEPTION 'AI_RELEASE_ANSWERED: this agent already said what it found about this release' USING ERRCODE = 'check_violation'; END IF;
+  IF NEW.verdict = 'pass' THEN
+    IF jsonb_array_length(NEW.evidence) = 0 THEN
+      RAISE EXCEPTION 'AI_NO_EVIDENCE: a yes that names no evidence counts as missing' USING ERRCODE = 'check_violation'; END IF;
+    SELECT array_agg(r) INTO missing FROM unnest(ai_required_checks(NEW.role)) r
+     WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements(NEW.checks) k WHERE k->>'id' = r AND k->>'state' = 'pass');
+    IF missing IS NOT NULL OR EXISTS (SELECT 1 FROM jsonb_array_elements(NEW.checks) k WHERE k->>'state' IS DISTINCT FROM 'pass')
+        OR EXISTS (SELECT 1 FROM jsonb_array_elements(c.checks) k WHERE k->>'result' IS DISTINCT FROM 'success') OR jsonb_array_length(c.checks) = 0 THEN
+      RAISE EXCEPTION 'AI_CHECK_MISSING: no agent passes a fixed check that failed or did not run' USING ERRCODE = 'check_violation'; END IF;
+  END IF;
+  RETURN NEW;
+END $$;
+
 -- a program is named for no check of a release and decides none (T19, T47)
 CREATE FUNCTION release_people_guard() RETURNS trigger LANGUAGE plpgsql {SAFE} AS $$
 BEGIN
@@ -457,8 +574,8 @@ BEGIN
   SELECT * INTO p FROM compliance_policies x WHERE x.policy_id = NEW.policy_id AND x.tenant_id = NEW.tenant_id;
   IF NOT FOUND OR p.policy_sha256 <> NEW.policy_sha256 OR p.for_tenant IS DISTINCT FROM NEW.for_tenant THEN
     RAISE EXCEPTION 'POLICY_OTHER_TEXT: the decision is not about exactly this version' USING ERRCODE = 'check_violation'; END IF;
-  IF NEW.event = 'approved' AND lower(p.actor_id) = lower(NEW.actor_id) THEN
-    RAISE EXCEPTION 'POLICY_SAME_PERSON: whoever wrote a version does not approve it' USING ERRCODE = 'check_violation'; END IF;
+  IF NEW.event = 'approved' AND p.category = 'financial' AND lower(p.actor_id) = lower(NEW.actor_id) THEN
+    RAISE EXCEPTION 'POLICY_SAME_PERSON: whoever wrote a financial version does not approve it' USING ERRCODE = 'check_violation'; END IF;
   SELECT x.event INTO last FROM compliance_policy_events x WHERE x.policy_id = NEW.policy_id ORDER BY x.seq DESC LIMIT 1;
   IF (NEW.event = 'ended') IS DISTINCT FROM (last IS NOT DISTINCT FROM 'approved') OR last IN ('refused', 'ended') THEN
     RAISE EXCEPTION 'POLICY_NOT_OPEN: this version was decided already, or there is nothing to end' USING ERRCODE = 'check_violation'; END IF;
@@ -542,7 +659,7 @@ def _reviews_away() -> None:
     for t, f in (("release_records", "release_people_guard"), ("release_decisions", "release_decider_guard")):
         op.execute(f"DROP TRIGGER {f} ON {t}")
         op.execute(f"DROP FUNCTION {f}()")
-    op.execute("DROP TABLE ai_release_reports, compliance_policy_events, compliance_policies, ai_routine_releases, ai_verdicts, ai_review_cases, ai_review_settings")
+    op.execute("DROP TABLE standing_roles, ai_release_reviews, ai_release_changes, ai_release_reports, compliance_policy_events, compliance_policies, ai_routine_releases, ai_verdicts, ai_review_cases, ai_review_settings")
     for t in GUARDED:
         op.execute(f"DROP FUNCTION {t}_guard()")
     for f in reversed(FUNCS):

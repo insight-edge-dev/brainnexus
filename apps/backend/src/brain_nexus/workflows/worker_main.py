@@ -722,6 +722,9 @@ async def _run(role: str, env: Mapping[str, str], health: _Health, stop: asyncio
             from brain_nexus.media.account_reading import start_loop
 
             start_loop(getattr(workers[0], "_bn_db", None), load_settings(), env, pulse_stop)  # a server only (PROPOSED ADR-0078)
+            from brain_nexus.core.release_ai_reviews import start_loop as start_release_reviews
+
+            start_release_reviews(getattr(workers[0], "_bn_db", None), load_settings(), pulse_stop)  # Mission 47: a server only
         runs = [asyncio.create_task(w.run()) for w in workers]
         health.set_state("polling")
         stopper = asyncio.create_task(stop.wait())

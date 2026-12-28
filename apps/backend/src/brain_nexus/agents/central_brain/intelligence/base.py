@@ -223,10 +223,11 @@ def task_purpose(task_kind: str) -> str | None:
     tasks); None for an unknown kind (generic routing). Lazy import: ``evaluation`` imports this module."""
     from brain_nexus.agents.central_brain.intelligence.claims_tasks import CLAIMS_TASK_PURPOSE
     from brain_nexus.agents.central_brain.intelligence.evaluation import TASK_PURPOSE
+    from brain_nexus.agents.central_brain.intelligence.release_tasks import RELEASE_TASK_PURPOSE
     from brain_nexus.agents.central_brain.intelligence.review_tasks import REVIEW_TASK_PURPOSE
     from brain_nexus.agents.central_brain.intelligence.script_task import SCRIPT_TASK_PURPOSE
 
-    return {**TASK_PURPOSE, **CLAIMS_TASK_PURPOSE, **SCRIPT_TASK_PURPOSE, **REVIEW_TASK_PURPOSE}.get(task_kind)
+    return {**TASK_PURPOSE, **CLAIMS_TASK_PURPOSE, **SCRIPT_TASK_PURPOSE, **REVIEW_TASK_PURPOSE, **RELEASE_TASK_PURPOSE}.get(task_kind)
 
 
 # ---- helpers shared by task definitions -------------------------------------------------------------------

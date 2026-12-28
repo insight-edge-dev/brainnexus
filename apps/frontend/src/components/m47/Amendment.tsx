@@ -166,7 +166,7 @@ function Decide({ d, once: { sha, setSha, name, setName }, onDone }: { d: Amendm
         <div className="field"><label htmlFor={`${id}-l06`}>Account of the independent person (L06)</label><input id={`${id}-l06`} className="input" list={`${id}-people`} required maxLength={200} value={f.l06} onChange={(e) => set({ l06: e.target.value })} data-testid="amendment-l06" /></div>
         <NameField id={`${id}-n`} value={name} onChange={setName} testId="amendment-name" />
       </div>
-      <Sentence text={d.statements.DECISION} checked={f.accept} onChange={(accept) => set({ accept })} testId="amendment-accept" />
+      <Sentence text={d.statements.decision} checked={f.accept} onChange={(accept) => set({ accept })} testId="amendment-accept" />
       <span className="btn-row">
         <button type="submit" className="btn btn-primary" disabled={!ready || a.busy} data-testid="amendment-submit">{a.busy ? "Recording…" : "Decide in my name"}</button>
         <button type="button" className="btn" disabled={a.busy} onClick={() => setOpen(false)}>Close</button>
@@ -204,7 +204,7 @@ function Review({ role, d, once: { sha, setSha, name, setName }, onDone }: { rol
       </span>
       <div className="field"><label htmlFor={`${id}-m`}>Your remarks</label><textarea id={`${id}-m`} className="textarea" required minLength={5} maxLength={2000} value={f.remarks} onChange={(e) => set({ remarks: e.target.value })} data-testid={`review-${role}-remarks`} /></div>
       <NameField id={`${id}-n`} value={name} onChange={setName} testId={`review-${role}-name`} />
-      <Sentence text={d.statements[role]} checked={f.accept} onChange={(accept) => set({ accept })} testId={`review-${role}-accept`} />
+      <Sentence text={d.statements[role === "L00" ? "l00" : "l06"]} checked={f.accept} onChange={(accept) => set({ accept })} testId={`review-${role}-accept`} />
       <span className="btn-row"><button type="submit" className="btn btn-primary" disabled={!ready || a.busy} data-testid={`review-${role}-submit`}>{a.busy ? "Recording…" : "Record my review"}</button></span>
       <ActionStatus a={a} testId={`review-${role}`} />
     </form>
@@ -233,7 +233,7 @@ function Evidence({ p, d, name, setName, onDone, onClose }: { p: AmendmentPart; 
         <div className="field" key={e.item}><label htmlFor={`${id}-${e.item}`}>{e.title}. Where can it be seen?</label><input id={`${id}-${e.item}`} className="input" required maxLength={500} value={added[e.item] ?? ""} onChange={(v) => setAdded((o) => ({ ...o, [e.item]: v.target.value }))} data-testid={`evidence-place-${e.item}`} /></div>
       ))}
       <NameField id={`${id}-n`} value={name} onChange={setName} testId="evidence-name" />
-      <Sentence text={d.statements.EVIDENCE} checked={accept} onChange={setAccept} testId="evidence-accept" />
+      <Sentence text={d.statements.evidence} checked={accept} onChange={setAccept} testId="evidence-accept" />
       <span className="btn-row">
         <button type="submit" className="btn btn-primary" disabled={!ready || a.busy} data-testid="evidence-submit">{a.busy ? "Recording…" : "Confirm in my name"}</button>
         <button type="button" className="btn" disabled={a.busy} onClick={onClose}>Close</button>

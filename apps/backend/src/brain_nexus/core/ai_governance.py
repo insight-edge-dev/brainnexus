@@ -94,6 +94,12 @@ def mode(conn: Connection, tenant_id: str, brand_id: str) -> str:
     return "OFF" if s is None else "REVIEW" if s["mode"] == "ROUTINE" and s["valid_until"] and s["valid_until"] <= datetime.now(timezone.utc) else s["mode"]
 
 
+def requests_of(conn: Connection, tenant_id: str, brand_id: str) -> int:
+    """How many requests to a language model the agents need for one piece of this brand.
+    To join: ``ClientSpending.highest`` (the budgets lane) sets the money for them aside before a real run starts. Until then a real piece without room waits."""
+    return 0 if mode(conn, tenant_id, brand_id) == "OFF" else len(KINDS)
+
+
 # ---- the verdict -----------------------------------------------------------------------------------------------------------------------
 def check(cid: str, state: str, said: str) -> dict[str, str]:
     """``state``: pass, not_needed, hold or block."""
@@ -218,7 +224,7 @@ class AiGovernance:
             s, now = setting(conn, tid, brand), mode(conn, tid, brand)
         last = {"mode": s["mode"], "person_name": s["person_name"], "since": s["created_at"], "until": s["valid_until"]} if s else None
         return {"brand_id": brand, "mode": now, "ended": bool(s and s["mode"] == "ROUTINE" and now != "ROUTINE"), "last": last, "may_change": self._may_set(p, tid),
-                "statements": STATEMENT}
+                "statements": {k.lower(): v for k, v in STATEMENT.items()}}
 
     def set_mode(self, p: Principal, tenant_id: str | None, brand: str, *, mode: str, person_name: str, accept: bool, days: int | None) -> dict[str, Any]:
         from brain_nexus.connectors.activation_b91 import valid_full_name

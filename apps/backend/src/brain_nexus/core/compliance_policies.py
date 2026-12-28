@@ -1,7 +1,7 @@
 """Rules for the words of a piece, by subject, language and brand (Mission 47, PROPOSED ADR-0080; migration 0129).
 
-* A Super Admin writes a version; another named person of the platform's team approves exactly this version, with role, reason and an end date.
-  Only then it is in force. The newest approved version counts; when it is ended or over, nothing takes its place by itself.
+* A Super Admin writes a version; a named person of the platform's team approves exactly this version, with role and reason. For financial content that is
+  another person than the author. Only then it is in force. The newest approved version counts; when it is ended or over, nothing takes its place by itself.
 * Rules for everybody, for a client and for a brand add up. The strictest answer counts.
 * What the program always refuses (hints to trade, promised results, personal advice) is checked on the original words and never loosened: an
   allowed phrase of a policy only makes an exception from a forbidden phrase of a policy.
@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import hashlib
+import importlib
 import json
 import os
 import re
@@ -62,13 +63,42 @@ def _spans(said: str, phrase: str, *, whole: bool) -> list[tuple[int, int]]:
     return [m.span() for m in re.finditer(pat, said)]
 
 
+def _other_lane(name: str) -> Any:
+    """A module that is developed beside this one, or None. A module that is there and broken is an error, not a missing one."""
+    try:
+        return importlib.import_module(name)
+    except ModuleNotFoundError as e:
+        if e.name != name:
+            raise
+        return None
+
+
+# ---- the kind of a financial text: a seam -----------------------------------------------------------------------------------------
+ROUTINE_KINDS = frozenset({"education", "market_news"})
+
+
+def kind_of_text(words_: str, *, language: str, financial: bool, notices: tuple[str, ...] = ()) -> tuple[bool, list[dict[str, Any]]]:
+    """(may go on without the qualified person, what was seen). ``financial_classes`` (PROPOSED ADR-0081) names the kind. Only general education and market
+    news go on; every other kind, a doubt and an unknown language wait. Without that module the kind of a financial text is unknown, so it waits."""
+    own = _other_lane("brain_nexus.agents.central_brain.financial_classes")
+    if own is None:
+        return not financial, []
+    c = own.classify(words_, language=language, financial=financial, notices=notices)
+    if c.readable and not c.doubtful and not c.regulated and c.found <= ROUTINE_KINDS:
+        return True, []
+    return False, [{"excerpt": said[:240], "rule": own.GROUPS[kind], "what": why, "action": "PERSON"} for kind, why, said in c.why if kind not in ROUTINE_KINDS or c.doubtful][:10]
+
+
 # ---- the required sentence: a seam ------------------------------------------------------------------------------------------------
 def required_notice(conn: Connection, *, tenant_id: str, brand_id: str, category: str, language: str) -> tuple[str, ...]:
     """The approved words of the required sentence; any one of them has to stand in the piece. Empty: nobody approved any, so the piece waits.
-    To join: the notices of ``core.compliance_notices`` (migration 0126) answer here. They are never copied into this module."""
+    The notices of ``core.compliance_notices`` (migration 0126) answer as soon as that module is there. They are never copied into this module."""
     from brain_nexus.agents.central_brain.compliance import FINANCE_DISCLAIMER
     from brain_nexus.media.creative.language import approved
 
+    if (own := _other_lane("brain_nexus.core.compliance_notices")) is not None:
+        n = own.notice_in_force(conn, tenant_id, brand_id, category, language)
+        return (n.text,) if n.text else ()
     if category != FINANCIAL:
         return ()
     said = approved(language, FINANCE_DISCLAIMER)
@@ -182,7 +212,7 @@ class CompliancePolicies:
             if st == "approved" and r["version"] < newest[(r["for_tenant"], r["for_brand"], r["category"], r["language"])]:
                 st = "replaced"
             out.append({**{k: v for k, v in row(r).items() if k not in ("seq", "tenant_id", "event", "actor_id")}, "state": st, "written_by": r["actor_id"],
-                        "may_decide": st == "draft" and r["actor_id"].lower() != p.actor_id.lower(), "may_end": st in ("approved", "replaced")})
+                        "may_decide": st == "draft" and (r["category"] != FINANCIAL or r["actor_id"].lower() != p.actor_id.lower()), "may_end": st in ("approved", "replaced")})
         return {"items": out, "you": role, "may_write": role == "platform_admin", "always_refused": [BUILT_IN[k] for k in ("signal", "guarantee", "personal_advice")]}
 
     def draft(self, p: Principal, *, for_tenant: str | None, for_brand: str | None, category: str, language: str, title: str, allowed: list[str],
@@ -225,7 +255,7 @@ class CompliancePolicies:
 
     def decide(self, p: Principal, policy_id: str, *, decision: str, policy_sha256: str, person_name: str, person_role: str, reason: str, days: int | None,
                qualification_stated: str | None = None, qualification_stated_by: str | None = None) -> dict[str, Any]:
-        """Approve, refuse or end exactly the version that was read. A stated qualification is recorded with who stated it; it was not verified."""
+        """Approve, refuse or end exactly the version that was read. A financial version needs another person than its author. A stated qualification is recorded with who stated it; it was not verified."""
         from brain_nexus.connectors.activation_b91 import valid_full_name
         from brain_nexus.core import generation_activation as ga
         from brain_nexus.core.approval_decision import human_key
@@ -253,8 +283,8 @@ class CompliancePolicies:
                                    {"i": uuid.UUID(policy_id), "t": op}).mappings().first()
                 if pol is None:
                     raise ClientError(404, "NOT_FOUND", "this version does not exist")
-                if decision == "approved" and human_key(conn, op, pol["actor_id"]) == human_key(conn, op, p.actor_id):  # also under another sign-in
-                    raise ClientError(409, "POLICY_SAME_PERSON", "you wrote this version yourself; another person has to approve it")
+                if decision == "approved" and pol["category"] == FINANCIAL and human_key(conn, op, pol["actor_id"]) == human_key(conn, op, p.actor_id):  # also under another sign-in
+                    raise ClientError(409, "POLICY_SAME_PERSON", "you wrote this version yourself; another person has to approve rules for financial content")
                 conn.execute(text(
                     "INSERT INTO compliance_policy_events (tenant_id, for_tenant, policy_id, policy_sha256, event, person_name, person_role, qualification_stated,"
                     " qualification_stated_by, reason, valid_until, actor_id) VALUES (:t, :ft, :i, :sha, :e, :n, :ro, :q, :qb, :r, :u, :by)"),
@@ -264,7 +294,7 @@ class CompliancePolicies:
                                   {"category": pol["category"], "language": pol["language"], "version": pol["version"], "name": v["n"], "days": days})
         except DBAPIError as e:
             said = str(getattr(e, "orig", e))
-            for code, msg in (("POLICY_SAME_PERSON", "you wrote this version yourself; another person has to approve it"),
+            for code, msg in (("POLICY_SAME_PERSON", "you wrote this version yourself; another person has to approve rules for financial content"),
                               ("POLICY_OTHER_TEXT", "this version is not the one you read; load the page again"),
                               ("POLICY_NOT_OPEN", "this version was decided already; load the page again")):
                 if code in said:
@@ -273,4 +303,4 @@ class CompliancePolicies:
         return self.view(p)
 
 
-__all__ = ["BUILT_IN", "CompliancePolicies", "FINANCIAL", "GENERAL", "against", "built_in", "covers", "in_force", "lines", "plain", "regulated_claims", "required_notice"]
+__all__ = ["BUILT_IN", "CompliancePolicies", "FINANCIAL", "GENERAL", "against", "built_in", "covers", "in_force", "kind_of_text", "lines", "plain", "regulated_claims", "required_notice"]

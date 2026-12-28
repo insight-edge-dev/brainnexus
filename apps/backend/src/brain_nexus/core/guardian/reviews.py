@@ -12,7 +12,7 @@ from sqlalchemy import text
 from brain_nexus.core.clients import operator_tenant
 from brain_nexus.core.guardian import alerts as AL
 
-SOURCE, POLICIES = "ai_review", "ai_policy"
+SOURCE, POLICIES, DUTIES = "ai_review", "ai_policy", "standing_role"
 PILE, SOON = 3, timedelta(days=30)
 LINK = "/platform/ai-governance"
 # the newest case of every piece that still waits for a person, with its verdicts
@@ -73,10 +73,16 @@ def check_platform(db: Any, settings: Any, now: datetime) -> int:
                                     f"The content rules \"{p['title']}\" {'are over' if over else 'end soon'}", f"Version {p['version']}, until {p['valid_until']:%Y-%m-%d}. Without rules in force "
                                     "every piece they are for waits for a person.", "Write a new version and have another person approve it.", "/platform/content-rules", level="over" if over else "soon"))
         AL.settle(conn, op, POLICIES, found)
+    from brain_nexus.core import standing_roles as SR
+
+    off = SR.check_all(db, now)
+    with db.scoped(op) as conn:
+        AL.settle(conn, op, DUTIES, [AL.Finding(DUTIES, "standing_role.suspended", f"standing_role:{r['duty']}", "warning", f"A duty is suspended: {SR.DUTIES[r['duty']]}",
+                                                f"{r['person_name']}: {' '.join(SR.WHY[w] for w in r['why'])}", "Put it right, then confirm the duty or give it to somebody else.", LINK) for r in off])
     ready = ReleaseReadiness(db, settings)
     for r in ready.open_ones():
         ready.write(r, now)
-    return len(found)
+    return len(found) + len(off)
 
 
 __all__ = ["check", "check_platform"]

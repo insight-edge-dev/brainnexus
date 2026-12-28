@@ -3,6 +3,9 @@
 * ``/sandbox/v1/ai-review/brands/{brand_id}``   what a named person set for a brand: off, review, routine
 * ``/sandbox/v1/ai-review/pieces/{run_id}``     who made a piece, who checked it, what was found
 * ``/sandbox/v1/platform/content-rules``        versions of the rules; written by a Super Admin, approved by another person
+* ``/sandbox/v1/platform/ai-reviews/releases``     what the three agents said about each exact release; a Super Admin can ask them on a development computer
+* ``/sandbox/v1/platform/ai-responsibilities``     the twelve responsibilities, which agent has each, and what it did in the last 30 days
+* ``/sandbox/v1/platform/standing-roles``           who builds, checks and lets go of a release until somebody ends it (counts with part 5 of the amendment)
 * ``/sandbox/v1/platform/releases/{id}/readiness`` the evidence for the two people who check a release
 
 Nothing here approves a piece, publishes, or decides a check of a release. No verdict can be written over this API.
@@ -16,9 +19,12 @@ from fastapi import APIRouter, Header, Path, Query
 from pydantic import BaseModel, ConfigDict, Field
 
 from brain_nexus.core.ai_governance import AiGovernance
+from brain_nexus.core.ai_responsibilities import AiResponsibilities
 from brain_nexus.core.compliance_policies import CompliancePolicies
 from brain_nexus.core.contracts import AnswerTimestamp
+from brain_nexus.core.release_ai_reviews import ReleaseReviews
 from brain_nexus.core.release_readiness import ReleaseReadiness
+from brain_nexus.core.standing_roles import StandingRoles
 from brain_nexus.sandbox.category_router import STANDARD_ERRORS
 from brain_nexus.sandbox.owner_decision_router import _call
 
@@ -49,9 +55,9 @@ class AiReviewLast(BaseModel):
 
 
 class AiReviewStatements(BaseModel):
-    OFF: str
-    REVIEW: str
-    ROUTINE: str
+    off: str
+    review: str
+    routine: str
 
 
 class AiReviewSetting(BaseModel):
@@ -193,6 +199,95 @@ class ReleaseReadinessOut(BaseModel):
     reports: list[ReadinessReport]
 
 
+class ReleaseAgentLook(BaseModel):
+    role: Literal["reviewer", "verifier", "security"]
+    title: str
+    role_id: str
+    result: Literal["pass", "hold", "block", "no_answer", "missing"]
+    simulated: bool = Field(description="made by a stand-in model: no real look")
+    at: AnswerTimestamp | None
+    until: AnswerTimestamp | None
+    evidence: list[str]
+    findings: str
+    uncertainty: str
+    checks: list[AiReviewCheck]
+    found: list[AiReviewFinding]
+
+
+class ReleaseLooks(BaseModel):
+    change_id: str
+    commit: str
+    at: AnswerTimestamp
+    files: int
+    kinds: list[str]
+    reviews: list[ReleaseAgentLook]
+
+
+class ReleaseLooksList(BaseModel):
+    items: list[ReleaseLooks]
+
+
+class AiResponsibility(BaseModel):
+    key: str
+    title: str
+    role_id: str
+    capability_id: str
+    agent: str
+    does: str
+    may: str
+    given: str
+    gives: str
+    knows: str
+    passes_on: str
+    instructions: list[str] = Field(description="name and version of the instructions; none: fixed rules only")
+    done: int
+    held: int
+    simulated: int = Field(description="made by a stand-in model: no real check")
+    last_at: AnswerTimestamp | None
+    checks: list[str]
+    checks_known: bool
+    checks_failed: list[str]
+    state: Literal["works", "problem", "no_record"]
+
+
+class AiResponsibilityList(BaseModel):
+    days: int
+    items: list[AiResponsibility]
+    disagreements: int
+    never_decided_by_ai: list[str]
+    counts_as_check: bool = Field(description="verdicts take the place of the individual look at a routine piece")
+    releases_count: bool = Field(description="the three agents take the place of a person for a routine release")
+    checks: list[str]
+
+
+Duty = Literal["builder", "first_check", "second_check", "release_go"]
+
+
+class StandingRoleIn(_In):
+    action: Literal["appoint", "confirm", "withdraw"]
+    account: str | None = Field(default=None, min_length=1, max_length=200, description="only to appoint: an account of the platform's team")
+    person_name: str | None = Field(default=None, min_length=3, max_length=120, description="only to appoint")
+    own_name: str = Field(min_length=3, max_length=120, description="who decides this")
+    accept: bool
+
+
+class StandingRole(BaseModel):
+    duty: Duty
+    title: str
+    state: Literal["open", "active", "suspended"]
+    account: str | None
+    person_name: str | None
+    since: AnswerTimestamp | None
+    looked_at: AnswerTimestamp | None
+    why: list[str]
+
+
+class StandingRoleList(BaseModel):
+    in_force: bool = Field(description="false: people are named for each release, as before")
+    people: list[str]
+    duties: list[StandingRole]
+
+
 def build_ai_governance_router(svc: Any) -> APIRouter:
     r = APIRouter(prefix="/sandbox/v1", tags=["ai-governance"], responses=STANDARD_ERRORS)
     ai, rules, ready = AiGovernance(svc.db, svc.settings), CompliancePolicies(svc.db, svc.settings), ReleaseReadiness(svc.db, svc.settings)
@@ -228,6 +323,32 @@ def build_ai_governance_router(svc: Any) -> APIRouter:
     @r.post("/platform/releases/{release_id}/readiness", response_model=ReleaseReadinessOut, status_code=201)
     def release_readiness_prepare(release_id: Id, authorization: Auth = None) -> dict[str, Any]:
         return _call(ready.prepare, svc.principal(authorization), release_id)
+
+    looks = ReleaseReviews(svc.db, svc.settings)
+
+    @r.get("/platform/ai-reviews/releases", response_model=ReleaseLooksList)
+    def release_looks(authorization: Auth = None) -> dict[str, Any]:
+        return _call(looks.view, svc.principal(authorization))
+
+    @r.post("/platform/ai-reviews/releases/{change_id}/look", response_model=ReleaseLooksList, status_code=201)
+    def release_look_now(change_id: Id, authorization: Auth = None) -> dict[str, Any]:
+        return _call(looks.ask_now, svc.principal(authorization), change_id)
+
+    duties = StandingRoles(svc.db, svc.settings)
+
+    @r.get("/platform/standing-roles", response_model=StandingRoleList)
+    def standing_roles(authorization: Auth = None) -> dict[str, Any]:
+        return _call(duties.view, svc.principal(authorization))
+
+    @r.post("/platform/standing-roles/{duty}", response_model=StandingRoleList, status_code=201)
+    def standing_role_change(duty: Duty, body: StandingRoleIn, authorization: Auth = None) -> dict[str, Any]:
+        return _call(duties.change, svc.principal(authorization), duty, **body.model_dump())
+
+    twelve = AiResponsibilities(svc.db, svc.settings)
+
+    @r.get("/platform/ai-responsibilities", response_model=AiResponsibilityList)
+    def ai_responsibilities(authorization: Auth = None) -> dict[str, Any]:
+        return _call(twelve.view, svc.principal(authorization))
 
     return r
 

@@ -164,7 +164,7 @@ class Amendments:
                           "evidence_confirmed_at": row(done)["created_at"] if done else None})
         ours = self._one_of_us(p, d)
         return {
-            "parts": parts, "people": people, "statements": STATEMENTS,
+            "parts": parts, "people": people, "statements": {k.lower(): v for k, v in STATEMENTS.items()},
             "decision": None if d is None else {
                 **{k: row(d)[k] for k in ("seq", "document_sha256", "decision_sha256", "person_name", "created_at", "l00_actor", "l06_actor")},
                 "withdrawn": None in gone, "reviews": [

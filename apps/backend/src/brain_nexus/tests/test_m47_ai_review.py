@@ -13,6 +13,7 @@ from brain_nexus.agents.central_brain import ai_review as AR
 from brain_nexus.agents.central_brain import skills_schedule as SS
 from brain_nexus.agents.central_brain.intelligence import review_tasks as RT
 from brain_nexus.agents.central_brain.intelligence.base import run_brain_task
+from brain_nexus.agents.central_brain.intelligence.release_tasks import RELEASE_TASK_PURPOSE
 from brain_nexus.agents.central_brain.model_tasks import ModelTaskHeld
 from brain_nexus.connectors import model_routing as MR
 from brain_nexus.connectors.provider_types import ErrorKind, ProviderError, ProviderRequest
@@ -162,7 +163,7 @@ def test_the_time_of_a_routine_piece_is_prepared_and_the_record_says_that_nobody
 
 
 def test_a_checker_gets_its_own_verified_model_or_says_that_it_is_the_writers():
-    assert set(MR.REVIEW_PURPOSES) == set(RT.REVIEW_TASK_PURPOSE.values()) and set(MR.REVIEW_PURPOSES) <= set(MR._ALL_PURPOSES)
+    assert set(MR.REVIEW_PURPOSES) == {*RT.REVIEW_TASK_PURPOSE.values(), *RELEASE_TASK_PURPOSE.values()} and set(MR.REVIEW_PURPOSES) <= set(MR._ALL_PURPOSES)
 
     def route(purpose: str, model: str) -> MR.PurposeRoute:
         op, complexity = MR._ALL_PURPOSES[purpose]
@@ -177,6 +178,48 @@ def test_a_checker_gets_its_own_verified_model_or_says_that_it_is_the_writers():
 
 
 # ---- the release agent -----------------------------------------------------------------------------------------------------------------
+def test_only_education_and_market_news_go_on_without_the_qualified_person(monkeypatch):
+    import types
+
+    from brain_nexus.core import compliance_policies as CP
+
+    seen = {}
+
+    def lane(found, *, doubtful=False, readable=True):
+        def classify(words, **kw):
+            seen.update(kw)
+            return types.SimpleNamespace(found=frozenset(found), why=tuple((k, "why", words) for k in found), doubtful=doubtful, readable=readable, regulated="recommendation" in found)
+        return types.SimpleNamespace(classify=classify, GROUPS={"education": "General education", "commentary": "Commentary", "recommendation": "Recommendation"})
+
+    def ask(module, financial=True):
+        monkeypatch.setattr(CP, "_other_lane", lambda name: module)
+        return CP.kind_of_text("words", language="hi", financial=financial, notices=("a notice",))
+    assert ask(None) == (False, []) and ask(None, financial=False) == (True, [])  # the kind is unknown: a financial text waits
+    assert ask(lane(["education"]))[0] and seen == {"language": "hi", "financial": True, "notices": ("a notice",)}
+    assert not ask(lane(["education"], doubtful=True))[0] and not ask(lane(["education"], readable=False))[0]
+    ok, found = ask(lane(["commentary", "education"]))
+    assert not ok and [f["rule"] for f in found] == ["Commentary"]
+    assert not ask(lane(["recommendation"]), financial=False)[0]  # a trade call in a piece about bread
+
+
+def test_the_twelve_responsibilities_belong_to_registered_agents_with_their_own_limits():
+    from brain_nexus.agents.central_brain.service import default_registry
+    from brain_nexus.core import ai_responsibilities as T
+    from brain_nexus.core import release_ai_reviews as R
+    from brain_nexus.core.guardian.checks import NAMES
+
+    reg = default_registry()
+    assert len(T.DUTIES) == len({d.key for d in T.DUTIES}) == len({d.role_id for d in T.DUTIES}) == 12
+    for d in T.DUTIES:
+        agent = reg.agents[d.role_id]
+        assert agent and reg.capabilities[d.capability_id].owner_id == d.role_id and set(d.checks) <= set(NAMES), d.key
+        assert d.verdicts or d.releases or d.reports or d.steps or d.checks  # each has a record somewhere
+        assert len(T._instructions(d)) == len(d.tasks)
+    who = {d.key: (d.role_id, d.capability_id) for d in T.DUTIES}
+    assert (who["reviewer"], who["verifier"], who["compliance"]) == (AG.ROLES["REVIEW"], AG.ROLES["VERIFY"], AG.ROLES["COMPLIANCE"])
+    assert (who["reviewer"], who["verifier"], who["security"]) == tuple(R.ROLES[k] for k in ("reviewer", "verifier", "security"))
+
+
 def test_the_release_agent_has_no_way_to_a_decision():
     src = inspect.getsource(RR)
     tree = ast.parse(src)

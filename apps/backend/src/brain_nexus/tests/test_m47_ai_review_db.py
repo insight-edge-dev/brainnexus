@@ -312,12 +312,13 @@ def test_a_rule_needs_two_people_and_the_newest_approved_version_counts(c, db):
             return [(p["version"], p["forbidden"]) for p in CP.in_force(x, BK, f"{BK}-one", "food", lang)]
     d = G.rule(c, W, category="food", for_tenant=BK, forbidden=("miracle bread",), approve=False)
     assert ([1, ["miracle bread"]] not in [list(x) for x in now_()]) and d["state"] == "draft"
-    assert G.decide(c, W, d, who="padmin1", code=409)["error_code"] == "POLICY_SAME_PERSON"
+    money = G.rule(c, W, category="financial", for_tenant=BK, forbidden=("sure gain",), approve=False)
+    assert G.decide(c, W, money, who="padmin1", code=409)["error_code"] == "POLICY_SAME_PERSON"  # rules for financial content need a second person
     assert G.decide(c, W, {**d, "policy_sha256": "0" * 64}, code=409)["error_code"] == "POLICY_OTHER_TEXT"
     assert G.decide(c, W, d)["state"] == "approved" and (1, ["miracle bread"]) in now_()
     two = G.rule(c, W, category="food", for_tenant=BK, forbidden=("magic bread",), approve=False)
     assert (1, ["miracle bread"]) in now_()  # a draft changes nothing
-    G.decide(c, W, two)
+    G.decide(c, W, two, who="padmin1")  # rules for other content do not
     assert (2, ["magic bread"]) in now_() and (1, ["miracle bread"]) not in now_()
     G.decide(c, W, two, decision="ended")
     assert not [x for x in now_() if x[1] == ["magic bread"] or x[1] == ["miracle bread"]]  # the older one does not come back
@@ -329,13 +330,22 @@ def test_a_rule_needs_two_people_and_the_newest_approved_version_counts(c, db):
     err(bad, 422, "ALWAYS_REFUSED")
 
 
-def test_a_hindi_piece_is_checked_against_a_hindi_rule_and_waits_while_there_is_none(c, store):
-    def rules(run):
-        return {k["id"]: k["state"] for k in G.piece(c, W, BK, run)["checks"][2]["checks"]}
-    first = G.scheduled(c, W, store, BK, "Feed the starter", "Hindi without a rule", language="hi")
-    assert rules(first)["policy_in_force"] == "hold" and first["status"] == "awaiting_approval"
+def test_a_hindi_piece_is_checked_against_a_hindi_rule_and_waits_while_there_is_none(c, db):
+    """The compliance agent itself, on Hindi words, with the rules as they are stored. An English rule never stands in for a missing Hindi one."""
+    from brain_nexus.agents.central_brain.ai_review import Look
+
+    def look(words, category="general"):
+        me = object.__new__(Look)
+        me.db, me.tenant, me.brand, me.words, me.language, me.subject = db, BK, f"{BK}-one", words, "hi", category
+        checks, found, _rules = me._compliance({"regulated": False})
+        return {k["id"]: k["state"] for k in checks}, [f["what"] for f in found]
+    bread, miracle = "रोटी का आटा धीरे धीरे गूंथें और ढककर रखें।", "यह चमत्कारी आटा है।"
+    assert look(bread)[0]["policy_in_force"] == "hold"
     G.rule(c, W, language="hi", forbidden=("चमत्कारी",))
-    assert rules(G.scheduled(c, W, store, BK, "Bread dough hydration", "Hindi with a rule", language="hi"))["policy_in_force"] == "pass"
+    assert look(bread)[0] == {"built_in_rules": "pass", "policy_in_force": "pass", "policy_claims": "pass", "required_notice": "not_needed", "no_regulated_claim": "pass"}
+    got, found = look(miracle)
+    assert got["policy_claims"] == "hold" and found == ["uses the phrase 'चमत्कारी'"]
+    assert look("इस शेयर में 20% मुनाफा मिला।", "financial")[0]["no_regulated_claim"] == "hold"
 
 
 def test_down_and_up_again_and_a_verdict_stops_the_way_down(settings, admin_engine):

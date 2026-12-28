@@ -16,5 +16,5 @@ export const decision = (sha: string, over: Partial<AmendmentDecision> = {}): Am
 });
 export const amendment = (over: Partial<AmendmentState> = {}): AmendmentState => ({
   parts: [1, 2, 3, 4, 5, 6].map((n) => part(n)), decision: null, history: [], people: ["fx-lead", "fx-independent"], may_decide: false, may_review: [], may_confirm_evidence: false, may_withdraw: false,
-  statements: { DECISION: "I am the founder.", L00: "I am the integration lead.", L06: "I took no part in the work.", EVIDENCE: "I looked at this list.", WITHDRAWN: "I withdraw this." }, ...over,
+  statements: { decision: "I am the founder.", l00: "I am the integration lead.", l06: "I took no part in the work.", evidence: "I looked at this list.", withdrawn: "I withdraw this." }, ...over,
 });

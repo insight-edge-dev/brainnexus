@@ -474,6 +474,43 @@ export interface Agreement {
   "within_one_point": number;
 }
 
+export interface AiResponsibility {
+  "agent": string;
+  "capability_id": string;
+  "checks": string[];
+  "checks_failed": string[];
+  "checks_known": boolean;
+  "does": string;
+  "done": number;
+  "given": string;
+  "gives": string;
+  "held": number;
+  /** name and version of the instructions; none: fixed rules only */
+  "instructions": string[];
+  "key": string;
+  "knows": string;
+  "last_at": UtcTimestamp | null;
+  "may": string;
+  "passes_on": string;
+  "role_id": string;
+  /** made by a stand-in model: no real check */
+  "simulated": number;
+  "state": "works" | "problem" | "no_record";
+  "title": string;
+}
+
+export interface AiResponsibilityList {
+  "checks": string[];
+  /** verdicts take the place of the individual look at a routine piece */
+  "counts_as_check": boolean;
+  "days": number;
+  "disagreements": number;
+  "items": AiResponsibility[];
+  "never_decided_by_ai": string[];
+  /** the three agents take the place of a person for a routine release */
+  "releases_count": boolean;
+}
+
 export interface AiReviewCheck {
   "id": string;
   "state": "pass" | "not_needed" | "hold" | "block";
@@ -534,9 +571,9 @@ export interface AiReviewSetting {
 }
 
 export interface AiReviewStatements {
-  "OFF": string;
-  "REVIEW": string;
-  "ROUTINE": string;
+  "off": string;
+  "review": string;
+  "routine": string;
 }
 
 export interface AiReviewVerdict {
@@ -757,11 +794,11 @@ export interface AmendmentState {
 }
 
 export interface AmendmentStatements {
-  "DECISION": string;
-  "EVIDENCE": string;
-  "L00": string;
-  "L06": string;
-  "WITHDRAWN": string;
+  "decision": string;
+  "evidence": string;
+  "l00": string;
+  "l06": string;
+  "withdrawn": string;
 }
 
 export interface AmendmentWithdrawalIn {
@@ -16874,6 +16911,22 @@ export interface RelationIn {
   "to_content": string;
 }
 
+export interface ReleaseAgentLook {
+  "at": UtcTimestamp | null;
+  "checks": AiReviewCheck[];
+  "evidence": string[];
+  "findings": string;
+  "found": AiReviewFinding[];
+  "result": "pass" | "hold" | "block" | "no_answer" | "missing";
+  "role": "reviewer" | "verifier" | "security";
+  "role_id": string;
+  /** made by a stand-in model: no real look */
+  "simulated": boolean;
+  "title": string;
+  "uncertainty": string;
+  "until": UtcTimestamp | null;
+}
+
 export interface ReleaseDecision {
   "actor_id": string;
   "created_at": string;
@@ -16919,6 +16972,19 @@ export interface ReleaseGateDecisionIn {
 
 export interface ReleaseIn {
   "expected_fence": number;
+}
+
+export interface ReleaseLooks {
+  "at": UtcTimestamp;
+  "change_id": string;
+  "commit": string;
+  "files": number;
+  "kinds": string[];
+  "reviews": ReleaseAgentLook[];
+}
+
+export interface ReleaseLooksList {
+  "items": ReleaseLooks[];
 }
 
 export interface ReleaseMissing {
@@ -16998,14 +17064,14 @@ export interface ReleaseRecord {
 
 export interface ReleaseRecordIn {
   /** sign-in name of who built it */
-  "builder": string;
+  "builder"?: string | null;
   "expires_at": UtcTimestamp;
   /** sign-in name of the independent person */
-  "human": string;
+  "human"?: string | null;
   "name": string;
   "platform": "youtube" | "whatsapp" | "facebook" | "instagram" | "linkedin" | "x" | "telegram";
   /** sign-in name of who checks it on the test server */
-  "qa": string;
+  "qa"?: string | null;
   "scope_brand": string;
   "scope_property": string;
   "scope_tenant": string;
@@ -19600,6 +19666,35 @@ export interface StandingAllow {
   "reason": string;
   /** the client; needed for a platform administrator only */
   "tenant_id"?: string | null;
+}
+
+export interface StandingRole {
+  "account": string | null;
+  "duty": "builder" | "first_check" | "second_check" | "release_go";
+  "looked_at": UtcTimestamp | null;
+  "person_name": string | null;
+  "since": UtcTimestamp | null;
+  "state": "open" | "active" | "suspended";
+  "title": string;
+  "why": string[];
+}
+
+export interface StandingRoleIn {
+  "accept": boolean;
+  /** only to appoint: an account of the platform's team */
+  "account"?: string | null;
+  "action": "appoint" | "confirm" | "withdraw";
+  /** who decides this */
+  "own_name": string;
+  /** only to appoint */
+  "person_name"?: string | null;
+}
+
+export interface StandingRoleList {
+  "duties": StandingRole[];
+  /** false: people are named for each release, as before */
+  "in_force": boolean;
+  "people": string[];
 }
 
 export interface StartingFigures {

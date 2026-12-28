@@ -164,7 +164,8 @@ class Look:
             claims = [c for c in claims if c["excerpt"] not in n]
         have, needed = CP.covers(rules, self.subject), money or any(p["notice_required"] for p in rules)
         shown = any(CP.plain(n) in CP.plain(self.words) for n in notice)
-        by_hand = bool(claims) or case["regulated"]
+        routine, kinds = CP.kind_of_text(self.words, language=self.language, financial=money, notices=notice)
+        by_hand = bool(claims) or case["regulated"] or not routine
         worst = "block" if any(a["action"] == "BLOCK" for a in against) else "hold" if against or not have else "pass"
         checks = [ok("built_in_rules", "block" if never else "pass", "It says something that is never allowed." if never else "No hint to trade, no promise, no personal advice."),
                   ok("policy_in_force", "pass" if have else "hold", f"{len(rules)} approved policies apply." if have
@@ -173,7 +174,7 @@ class Look:
                   ok("required_notice", "not_needed" if not needed else "pass" if shown else "hold", "This subject needs no required sentence." if not needed
                      else "The required sentence is there." if shown else "The required sentence is missing, or nobody has approved its words in this language."),
                   ok("no_regulated_claim", "hold" if by_hand else "pass", "A qualified person decides about this piece." if by_hand else "No regulated claim was found.")]
-        return checks, [*never, *against, *claims], CP.lines(rules)
+        return checks, [*never, *against, *claims, *kinds], CP.lines(rules)
 
     # ---- the model ---------------------------------------------------------------------------------------------------------------------
     def _ask(self, kind: str, run_id: str, more: dict[str, Any]) -> tuple[dict[str, Any] | None, dict[str, Any], str]:

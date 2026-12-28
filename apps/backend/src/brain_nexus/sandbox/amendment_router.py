@@ -137,11 +137,11 @@ class AmendmentEvent(BaseModel):
 
 
 class AmendmentStatements(BaseModel):
-    DECISION: str
-    L00: str
-    L06: str
-    EVIDENCE: str
-    WITHDRAWN: str
+    decision: str
+    l00: str
+    l06: str
+    evidence: str
+    withdrawn: str
 
 
 class AmendmentState(BaseModel):
