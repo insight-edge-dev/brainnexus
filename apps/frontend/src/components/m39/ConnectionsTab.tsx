@@ -38,6 +38,7 @@ import { useShellStatus } from "../shell/ShellStatus";
 import { ActionStatus, ReasonDialog, RoleNote, useAction, type WorkspaceScope } from "../m37/common";
 import { ScopeTable } from "./ScopeTable";
 import { ChannelProfiles } from "../m45/ChannelProfile";
+import { ChannelPolicies } from "../m47/ChannelPolicies";
 import { WhatsAppPanel } from "./WhatsAppPanel";
 
 function avail<T>(p: Promise<T>) {
@@ -70,6 +71,7 @@ export function ConnectionsTab({ mode, scope, brandId }: { mode: ApiMode; scope:
         <YouTubeConnections mode={mode} scope={scope} brandId={brandId} under={under} />
       )}
       {foreign || scope.roles?.some((r) => r.startsWith("client_")) ? null : <ChannelProfiles mode={mode} brandId={brandId} under={under} />}
+      {foreign || scope.roles?.some((r) => r.startsWith("client_")) ? null : <ChannelPolicies mode={mode} brandId={brandId} roles={scope.roles} under={under} />}
       {foreign || reader ? null : own ? (
         <details className="card fold" data-testid="ws-connections-more">
           <summary>What each platform can do, and WhatsApp test accounts</summary>
@@ -314,7 +316,7 @@ function HealthPanel({ h }: { h: YouTubeHealthView }) {
         <dd>{transportText(h.transport)}</dd>
         <dt>Live</dt>
         <dd>
-          <span className="badge badge-hold">OFF</span>
+          {h.readiness === "CONNECTED_RELEASE_NEEDED" ? "Only what people released" : <span className="badge badge-hold">OFF</span>}
         </dd>
       </dl>
       {h.blockers.length ? (

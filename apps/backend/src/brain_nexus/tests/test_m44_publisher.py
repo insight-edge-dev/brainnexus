@@ -383,7 +383,8 @@ def test_publications_are_registered_on_the_publisher_only():
 
 def test_real_publishing_is_impossible_with_every_switch_on(env, db, settings, admin_engine, monkeypatch):  # noqa: F811
     """Negative proof: all flags on, a transport that is not a mock, and still not one request."""
-    for k in ("BN_LIVE_PUBLISHING", "BN_PROVIDER_REAL_ENABLED", "BN_YOUTUBE_REAL_TRANSPORT", "BN_PUBLISHER_WORKER_ENABLED"):
+    for k in ("BN_LIVE_PUBLISHING", "BN_PROVIDER_REAL_ENABLED", "BN_YOUTUBE_REAL_TRANSPORT", "BN_PUBLISHER_WORKER_ENABLED", "BN_YOUTUBE_PUBLISH_ENABLED",
+              "BN_YOUTUBE_CONNECT_ENABLED", "BN_MANUAL_RELEASE_ENABLED"):  # Mission 47: with the switches for uploads by the application
         monkeypatch.setenv(k, "1")
     calls: list[str] = []
 

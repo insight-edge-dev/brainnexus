@@ -13,6 +13,7 @@ Refusals (make ``config.check`` exit 1) - insecure combinations:
 * staging/production without ``BN_MEDIA_ACCESS_SIGNING_KEY``, or with one under 32 characters (no protected media opens);
 * ``BN_YOUTUBE_CONNECT_ENABLED`` neither 0 nor 1; or 1 outside staging/production, or without the Google client, its redirect
   address and the key for the stored grants (Mission 45);
+* ``BN_YOUTUBE_PUBLISH_ENABLED`` neither 0 nor 1; or 1 outside staging/production (Mission 47, PROPOSED);
 * a provider whose real execution is enabled (``BN_PROVIDER_REAL_ENABLED=1``) without its credential
   ("present-or-disabled"); production with real execution enabled at all (Production HOLD).
 
@@ -140,6 +141,14 @@ def check(env: Mapping[str, str]) -> dict[str, Any]:
             refusals.append("BN_YOUTUBE_CONNECT_ENABLED=1 is only for a staging or production server")
         if missing:
             refusals.append("BN_YOUTUBE_CONNECT_ENABLED=1 needs " + ", ".join(missing))
+
+    # uploads to YouTube by the application (Mission 47, PROPOSED): the switch alone opens nothing (``publishing.live_upload``)
+    publish = (env.get("BN_YOUTUBE_PUBLISH_ENABLED") or "0").strip()
+    out["youtube_publish"] = {"enabled": publish == "1"}
+    if publish not in ("0", "1"):
+        refusals.append("BN_YOUTUBE_PUBLISH_ENABLED must be 0 or 1")
+    elif publish == "1" and name not in DEPLOYED:
+        refusals.append("BN_YOUTUBE_PUBLISH_ENABLED=1 is only for a staging or production server")
 
     # Mission 47: accounts of people at the sign-in service (core/sign_in_accounts.py)
     people = _present(env, "BN_IDP_PEOPLE_URL")

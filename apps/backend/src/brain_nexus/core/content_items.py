@@ -50,7 +50,7 @@ from brain_nexus.publishing.progress import WORDS as PROGRESS
 # Alembic head (Mission 41 central merges: 0041 Cloudinary store -> 0042 content items -> 0043 category intelligence).
 # Single constant read by the
 # migration tip tests; the orchestrator updates it when a later migration lands.
-SCHEMA_REVISION = "0132_provider_keys"
+SCHEMA_REVISION = "0127_application_uploads"
 
 
 def run_root(key: str) -> str:
@@ -223,8 +223,9 @@ class Facts:
 
 
 # what has to happen before a planned publication goes out (publishing.progress)
-NEXT_STEP = {"PLANNED": "people release it by hand", "WAITING_FOR_RELEASE": "people release it by hand",
+NEXT_STEP = {"PLANNED": "people release it", "WAITING_FOR_RELEASE": "people release it",
              "RELEASED": "the publisher posts it once and records the link",
+             "WILL_BE_SENT": "the application uploads it at its time",
              "PLAN_AGAIN": "a person plans this publication again"}
 
 
@@ -283,8 +284,8 @@ def derive(f: Facts) -> tuple[str, str, str | None]:
     for state, synthetic, verified in f.publications:
         if state == "PUBLISHED" and not synthetic and verified:
             return "published", "a verified platform receipt is recorded", None
-    if f.progress == "UPLOADED_PRIVATE":
-        return "publishing", PROGRESS["UPLOADED_PRIVATE"][1], "a person makes the video public on YouTube and records its link"
+    if f.progress in ("UPLOADED_PRIVATE", "UPLOADED_BY_APP", "KEPT_PRIVATE"):
+        return "publishing", PROGRESS[f.progress][1], "a person makes the video public on YouTube and records its link"
     for state, synthetic, _ in f.publications:
         if state in ("PENDING", "DELIVERING", "RECONCILE_REQUIRED") and not synthetic:
             return "publishing", PROGRESS[f.progress][1] if f.progress else f"publication job {state}", None

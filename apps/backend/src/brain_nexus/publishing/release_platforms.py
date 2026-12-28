@@ -28,7 +28,7 @@ class ReleasePath(Protocol):
     platform: str
 
     def channel(self, conn: Connection, job: dict[str, Any], url: str) -> str: ...
-    def check(self, conn: Connection, job: dict[str, Any]) -> None: ...
+    def check(self, conn: Connection, job: dict[str, Any], way: str = "by_hand") -> None: ...
     def placement(self, conn: Connection, r: dict[str, Any], url: str, visibility: str | None
                   ) -> tuple[str, str, dict[str, Any]]: ...
     def ledger(self, conn: Connection, ctx: Any, state: str, code: str, detail: dict[str, Any], ref: str | None = None) -> None: ...
@@ -47,7 +47,7 @@ class WhatsAppPath:
             raise ReleaseError(422, "CHANNEL_URL_INVALID", "give the link of the channel: https://whatsapp.com/channel/…")
         return url
 
-    def check(self, conn: Connection, job: dict[str, Any]) -> None:
+    def check(self, conn: Connection, job: dict[str, Any], way: str = "by_hand") -> None:
         if (k := self.adapter.store.killed(conn, job["tenant_id"], job["account_id"])):
             raise ReleaseError(409, "ACCOUNT_KILL_SWITCH", f"a kill switch is on ({k})")
         self._material(conn, job)
@@ -129,13 +129,17 @@ class YouTubePath:
             raise ReleaseError(409, "OTHER_CHANNEL", "this is not the channel of the account of this video")
         return f"https://www.youtube.com/channel/{cid}"
 
-    def check(self, conn: Connection, job: dict[str, Any]) -> None:
+    def check(self, conn: Connection, job: dict[str, Any], way: str = "by_hand") -> None:
+        """``way`` application (Mission 47): the visibility is a part of the release itself; the first upload of a place stays private
+        (``live_upload``). The time is always the one planned here, never one YouTube keeps."""
         c = job["content"]
         if (bad := yt_approved.refusal(conn, job["tenant_id"], job["brand_id"], job["approval_id"], job["asset_sha256"], c)):
             raise ReleaseError(409, *bad)
         if not c.get("media_sha256"):
             raise ReleaseError(409, "APPROVAL_REQUIRED", "the job names no approved video")
-        if c.get("privacy_status", "private") != "private" or c.get("publish_at"):
+        if way == "application" and c.get("publish_at"):
+            raise ReleaseError(409, "TIME_AT_YOUTUBE", "plan the time here, not a time at which YouTube makes the video public")
+        if way == "by_hand" and (c.get("privacy_status", "private") != "private" or c.get("publish_at")):
             raise ReleaseError(409, "NOT_PRIVATE", "only a video that is uploaded as private can be released; plan it again as"
                                " private and without a time at which YouTube makes it public")
         if not isinstance(c.get("paid_promotion"), bool):

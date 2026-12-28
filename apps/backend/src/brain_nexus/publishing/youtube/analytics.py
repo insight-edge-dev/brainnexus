@@ -316,10 +316,12 @@ class YouTubeAnalytics:
         from brain_nexus.agents.central_brain.contracts import MetricObservationIn
 
         out = []
-        for s in self.snapshots(p, account_id, 100):
-            # W16's sources are recorded_export / manual_evidence / synthetic: a native-API snapshot is not yet a
-            # W16 source (contract extension PENDING), so only synthetic snapshots are exported today.
-            if s["level"] != "channel" or not s["synthetic"] or s["superseded"]:
+        found = self.snapshots(p, account_id, 100)
+        real = any(not s["synthetic"] for s in found)  # once the channel is really read, its practice figures do not count
+        for s in found:
+            # W16's sources are recorded_export / manual_evidence / synthetic. A stored answer of YouTube is a recorded export (Mission 47):
+            # it is kept unchanged with its time and its hash, and ``evidence_ref`` names it.
+            if s["level"] != "channel" or s["superseded"] or (real and s["synthetic"]):
                 continue
             for m in ANALYTICS_METRICS:
                 k = SNAKE[m]
@@ -328,7 +330,7 @@ class YouTubeAnalytics:
                      "channel_id": account_id, "metric": k, "value": v, "unit": UNITS[m],
                      "window_start_at": f"{s['period_start']}T00:00:00.000Z",
                      "window_end_at": f"{s['period_end']}T23:59:59.000Z", "observed_at": s["fetched_at"],
-                     "source": "synthetic",
+                     "source": "synthetic" if s["synthetic"] else "recorded_export",
                      "evidence_ref": f"youtube_analytics_snapshots:{s['snapshot_id']}", "synthetic": s["synthetic"],
                      "missing_reason": None if v is not None else "not reported by the YouTube Analytics API"}
                 out.append(MetricObservationIn.model_validate(o).model_dump(mode="json"))

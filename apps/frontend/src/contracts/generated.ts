@@ -661,6 +661,20 @@ export interface AnswerIn {
   "ref": string;
 }
 
+export interface ApplicationUpload {
+  "basis": "GO" | "STANDING";
+  /** the single first upload of this place */
+  "canary": boolean;
+  "created_at": string;
+  "ended_at": string | null;
+  "job_id": string;
+  /** as YouTube answered; private although another one was asked: YouTube locked it */
+  "seen_visibility": string | null;
+  "state": "SENDING" | "PUBLISHED" | "NOT_SENT";
+  "video_id": string | null;
+  "visibility": string;
+}
+
 export interface Applications {
   "approved": number;
   "refused": number;
@@ -2472,6 +2486,34 @@ export interface ChannelNow {
   "made": number;
   "platform": "youtube" | "instagram" | "x" | "whatsapp" | "telegram" | "google";
   "stuck": number;
+}
+
+export interface ChannelPolicy {
+  "account_id": string;
+  "account_name": string;
+  "brand_category": string | null;
+  "brand_id": string;
+  "category_names": Record<string, string>;
+  /** how much may go out on one day, as set in the content calendar */
+  "limits": FormatLimit[];
+  "min_gap_minutes": number | null;
+  "open_corrections": number;
+  "platform": string;
+  /** a standing permission can be given on this platform */
+  "publishes": boolean;
+  "quiet_from": string | null;
+  "quiet_to": string | null;
+  "reason": string | null;
+  "rules": PolicyRules;
+  "set_at": string | null;
+  "set_by": string | null;
+  "state": "none" | "active" | "paused";
+  "timezone": string;
+  "version": number;
+}
+
+export interface ChannelPolicyList {
+  "items": ChannelPolicy[];
 }
 
 export interface ChannelProfileOut {
@@ -7189,6 +7231,12 @@ export interface FormatDay {
   "released": number;
 }
 
+export interface FormatLimit {
+  "format": string;
+  "per_day": number | null;
+  "weekly_target": number | null;
+}
+
 export interface FormatSettingBody {
   "expected_version": number;
   "level": "main" | "regular" | "occasional";
@@ -7887,6 +7935,25 @@ export interface HandBackIn {
   /** what the person saw */
   "note": string;
   "outcome": "go_on" | "stop";
+}
+
+export interface HandOverBody {
+  "account_id": string;
+  "approval_id": string;
+}
+
+export interface HandOverList {
+  "items": HandOverPiece[];
+}
+
+export interface HandOverPiece {
+  "account_id": string;
+  "account_name": string;
+  "approval_id": string;
+  "planned": string | null;
+  "ready": boolean;
+  "title": string;
+  "why": string | null;
 }
 
 export interface HandedBack {
@@ -13919,6 +13986,25 @@ export interface Playlists {
   "videos": PlaylistVideo[];
 }
 
+export interface PolicyBody {
+  "categories"?: string[] | null;
+  /** 1 is Monday, 7 is Sunday */
+  "days"?: number[] | null;
+  "expected_version": number;
+  /** on the clock of the channel */
+  "from_time"?: string | null;
+  "languages"?: ("en" | "hi")[] | null;
+  /** how long after its approval a piece may still go out */
+  "max_age_days"?: number | null;
+  "max_attempts"?: number;
+  /** the lowest score for publication of the quality check */
+  "min_score"?: number | null;
+  /** only while an approved logo of the brand may be used */
+  "needs_logo"?: boolean;
+  "reason": string;
+  "to_time"?: string | null;
+}
+
 export interface PolicyChangeCreate {
   "brand_id": string;
   "kind": "platform_rule" | "license_expiry" | "jurisdiction" | "manual_review";
@@ -13988,6 +14074,23 @@ export interface PolicyRuleOut {
   "rule": string;
   "rule_id": string;
   "value": string | null;
+}
+
+export interface PolicyRules {
+  "categories"?: string[] | null;
+  /** 1 is Monday, 7 is Sunday */
+  "days"?: number[] | null;
+  /** on the clock of the channel */
+  "from_time"?: string | null;
+  "languages"?: ("en" | "hi")[] | null;
+  /** how long after its approval a piece may still go out */
+  "max_age_days"?: number | null;
+  "max_attempts"?: number;
+  /** the lowest score for publication of the quality check */
+  "min_score"?: number | null;
+  /** only while an approved logo of the brand may be used */
+  "needs_logo"?: boolean;
+  "to_time"?: string | null;
 }
 
 export interface PolicyState {
@@ -17033,7 +17136,7 @@ export interface ReleaseObservationIn {
 export interface ReleasePlaceBody {
   "asset_sha256": string;
   "content_sha256": string;
-  "reason": string;
+  "reason"?: string;
 }
 
 export interface ReleaseReason {
@@ -17051,8 +17154,9 @@ export interface ReleaseReasonIn {
 
 export interface ReleaseReceiptBody {
   "asset_sha256": string;
-  "note": string;
-  "observed_at": UtcTimestamp;
+  "note"?: string;
+  /** when the person saw the post; none: now */
+  "observed_at"?: UtcTimestamp | null;
   "placement_url": string;
   "visibility"?: "private" | "unlisted" | "public" | null;
 }
@@ -17101,15 +17205,17 @@ export interface ReleaseRecordList {
 }
 
 export interface ReleaseRequestBody {
-  "channel_url": string;
+  /** by hand, the first time: the link of the channel. Later the last one counts */
+  "channel_url"?: string;
   "reason": string;
+  "way"?: "by_hand" | "application";
 }
 
 export interface ReleaseSignBody {
   "asset_sha256": string;
   "content_sha256": string;
-  "evidence_ref": string;
-  "evidence_sha256": string;
+  "evidence_ref"?: string | null;
+  "evidence_sha256"?: string | null;
   "reason": string;
 }
 
@@ -17130,12 +17236,15 @@ export interface ReleaseStatus {
   "reasons": ReleaseReason[];
   "release": ReleaseView | null;
   "roles": Record<string, string>;
+  "upload"?: UploadStand | null;
 }
 
 export interface ReleaseView {
   "account_id": string;
   "approval_id": string;
   "asset_sha256": string;
+  /** the standing permission a hand-over rests on */
+  "authorization_id"?: string | null;
   "brand_id": string;
   "channel_url": string;
   "content_sha256": string;
@@ -17148,12 +17257,15 @@ export interface ReleaseView {
   "outcome": "PUBLISHED" | "NOT_PLACED" | null;
   "placed_by": string | null;
   "placement_url": string | null;
+  "planned_at"?: string | null;
   "platform": "whatsapp" | "youtube";
   "release_id": string;
   "requested_by": string;
   "reviewed_by": string | null;
   "state": "REQUESTED" | "REVIEWED" | "GO" | "PLACED" | "CLOSED" | "REVOKED" | "EXPIRED";
   "updated_at": string;
+  "visibility"?: "private" | "unlisted" | "public" | null;
+  "way"?: "by_hand" | "application";
 }
 
 export interface RenderBody {
@@ -20033,6 +20145,12 @@ export interface StepWord {
   "label": string;
 }
 
+export interface StillMissing {
+  "code": string;
+  "what": string;
+  "who": string;
+}
+
 export interface StillNeeded {
   "count": number;
   "kind": "steps" | "abilities" | "duties" | "waited_for" | "in_charge" | "misfit" | "took_over" | "runs" | "trials";
@@ -22185,6 +22303,50 @@ export interface UnknownResults {
   "taken_back": number;
 }
 
+export interface UploadPermissionBody {
+  /** only what this automation makes; none: every ordinary piece of the channel and format */
+  "automation_id"?: string | null;
+  /** the person read the sentence of the page (``statement``) and confirms it */
+  "confirmed": boolean;
+  /** none: until a person ends it */
+  "expires_at"?: UtcTimestamp | null;
+  /** one of the formats of the channel */
+  "format": string;
+  /** none: no limit in all, only the one per day */
+  "in_all"?: number | null;
+  "per_day": number;
+  "reason": string;
+  "visibility": "private" | "unlisted" | "public";
+}
+
+export interface UploadPermissionView {
+  "account_id": string;
+  "authorization_id": string;
+  "automation_id": string | null;
+  /** the category of the brand it was given for */
+  "category": string | null;
+  "created_at": string;
+  "end_reason": string | null;
+  "ended_at": string | null;
+  "ended_by": string | null;
+  "expires_at": string | null;
+  "format": string;
+  "given_by": string;
+  "in_all": number | null;
+  "per_day": number;
+  "reason": string;
+  "state": "active" | "used_up" | "over" | "ended";
+  "used": number;
+  "visibility": string;
+}
+
+export interface UploadStand {
+  "basis": "GO" | "STANDING" | null;
+  "missing": StillMissing[];
+  "ready": boolean;
+  "switched_on": boolean;
+}
+
 export interface UploadedAssetResponse {
   "brand_id": string;
   "byte_size": number;
@@ -22197,6 +22359,27 @@ export interface UploadedAssetResponse {
   "rights": RightsDecision;
   "sha256": string;
   "tenant_id": string;
+}
+
+export interface UploadsView {
+  "account_id": string;
+  "authorizations": UploadPermissionView[];
+  /** the main category of the brand now; a standing permission is given for it */
+  "category": string | null;
+  /** what a standing permission can be given for on this channel */
+  "formats": string[];
+  "missing": StillMissing[];
+  "platform": string;
+  /** 0: this channel has no publishing policy yet */
+  "policy_version": number;
+  "stage": "closed" | "trial" | "open";
+  /** what a person confirms who gives a standing permission for this channel */
+  "statement": string;
+  "switched_on": boolean;
+  "uploads": ApplicationUpload[];
+  "visibilities": string[];
+  /** part 4 of the amendment is in force: ordinary pieces need no approval each */
+  "without_a_person": boolean;
 }
 
 export interface UrlCheckIn {
@@ -23336,7 +23519,7 @@ export interface YouTubeHealthView {
   "connection": YouTubeConnectionView | null;
   "healthy": boolean;
   "live_enabled": false;
-  "readiness": "SANDBOX_PUBLISH_READY" | "CONNECTED_PUBLISHING_OFF" | "UNHEALTHY" | "NOT_CONNECTED";
+  "readiness": "SANDBOX_PUBLISH_READY" | "CONNECTED_PUBLISHING_OFF" | "CONNECTED_RELEASE_NEEDED" | "UNHEALTHY" | "NOT_CONNECTED";
   "transport": string;
 }
 
@@ -23481,6 +23664,7 @@ export interface YouTubeReadinessView {
   "owner_actions_pending": string[];
   "project_id": string | null;
   "project_id_configured": boolean;
+  "publish_enabled"?: boolean;
   "quota": YouTubeQuotaConfig;
   "real_transport_flag": boolean;
   "real_transport_usable": false;
