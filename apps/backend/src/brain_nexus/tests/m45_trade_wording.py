@@ -149,3 +149,12 @@ NEWS_DISGUISED = (
     "The exchange announces a target of 500", "The exchange is closed on Friday. Amazon will never be this cheap again",
     "सोमवार को शेयर बाज़ार बंद रहेगा, आज खरीद लो", "शेयर बाज़ार कल खुलेगा, सोना ले लो", "शेयर बाज़ार सोमवार को ऊपर खुलेगा",
 )
+NEWS_HOURS = ("Exchange opens an hour later from March", "Exchange opens one hour later from March", "The exchange closes two hours earlier on Friday",
+              "The stock exchange opens 30 minutes later from Monday")
+
+# ---- names of lessons about keeping losses small -------------------------------------------------------------------------------
+LESSONS = (
+    "Risk per trade", "Position size and risk per trade", "Stop loss and take profit orders", "Risk management in trading", "Leverage and margin explained",
+    "The basics of position sizing for beginners", "Trading psychology", "Trading plan and trading journal", "Drawdown explained simply", "Lot size basics",
+    "Trading costs explained for new traders",
+)

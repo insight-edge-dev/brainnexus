@@ -342,3 +342,30 @@ def test_every_graphic_orders_its_own_picture_and_one_shows_it_large():
     brief = build_batch(tenant_id="t", brand_id="b", requests=[BriefRequest(**d.deliverable("D01").brief.item())],
                         seed="s").briefs[0]
     assert brief.visual.design.layout_family in ARTWORK_LED
+
+
+def test_a_try_that_goes_on_past_midnight_gives_every_piece_its_own_day(monkeypatch):
+    """Found in a run from 23:35 to 00:07: the later piece took the planned day, and with it the slot, of an earlier one."""
+    from datetime import date, timedelta
+    from types import SimpleNamespace
+
+    from brain_nexus.media.benchmark import pieces as P
+    from brain_nexus.media.benchmark import runner as R
+
+    class _Clock(date):
+        asked = 0
+
+        @classmethod
+        def today(cls):  # every look at the clock is a day later
+            cls.asked += 1
+            return date(2026, 12, 27) + timedelta(days=cls.asked - 1)
+
+    monkeypatch.setattr(R, "date", _Clock)
+    earlier: list[dict] = []
+    me = SimpleNamespace(store=SimpleNamespace(list=lambda *_a, **_k: earlier))
+    body = R.BenchmarkRunCreate.model_construct(stage="full", planned_offset_days=400)
+    days = R.BenchmarkRunner._free_days(me, "t", "b", body)
+    assert set(days) == {x.piece_id for x in P.pieces_of("full")} and len(set(days.values())) == len(days)
+    assert days["D04"] == (date(2026, 12, 27) + timedelta(days=404)).isoformat()
+    earlier.append({"objective": {"kind": R.KIND}})  # the next try takes no day of this one
+    assert not set(R.BenchmarkRunner._free_days(me, "t", "b", body).values()) & set(days.values())

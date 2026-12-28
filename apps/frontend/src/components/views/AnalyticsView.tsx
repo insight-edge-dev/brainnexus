@@ -240,7 +240,7 @@ export function AnalyticsView({ mode, part = false }: { mode: ApiMode; part?: bo
         <BrandSelect id="analytics-brand" brands={brands.state.data.items} value={brand} onChange={setChosen} />
         {!offline && brand && !part ? <OwnRecordsOnly><ChannelFigures key={brand} mode={mode} brandId={brand} /></OwnRecordsOnly> : null}
         {!offline && brand && !part ? <JourneyResults key={brand} brandId={brand} /> : null}
-        {!offline && brand && !part ? <OwnRecordsOnly><LookBacks key={brand} brandId={brand} /></OwnRecordsOnly> : null}
+        {!offline && brand && !part ? <LookBacks key={brand} brandId={brand} /> : null}
         <Group testId="analytics-w16" title="Performance metrics" note="Per platform and channel, with the source of every figure. What is missing or does not agree is named.">
           <ByHand summary="Enter figures by hand">
             <MetricsForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} />

@@ -5,13 +5,14 @@ Synthetic sentences. The two sets of known errors are written down here so that 
 from __future__ import annotations
 
 import re
+import time
 
 import pytest
 
 from brain_nexus.agents.central_brain.compliance import content_policy
 from brain_nexus.agents.central_brain.contracts import IntentKind
 from brain_nexus.agents.central_brain.intent import SIGNAL_PATTERNS, classify, signal_hits
-from brain_nexus.agents.central_brain.trade_calls import is_trade_call
+from brain_nexus.agents.central_brain.trade_calls import is_trade_call, only_a_place
 from brain_nexus.tests import m45_trade_wording as w
 
 ORDINARY = {n: getattr(w, n) for n in ("ORDINARY_FIRST", "ORDINARY_LATER", "ORDINARY_LAST", "ORDINARY_FOURTH", "ORDINARY_UNSEEN", "ORDINARY_FINANCE")}
@@ -68,7 +69,7 @@ def test_one_unknown_or_traded_word_is_enough_to_refuse(said: str) -> None:
 
 
 # ---- a report about an exchange is no call; a call that is dressed as one stays refused ---------------------------------------
-@pytest.mark.parametrize("said", w.NEWS_PLAIN)
+@pytest.mark.parametrize("said", (*w.NEWS_PLAIN, *w.NEWS_HOURS))
 def test_a_plain_report_of_an_exchange_passes(said: str) -> None:
     assert not is_trade_call(said) and not is_trade_call(said, BESIDE) and not is_trade_call("Read on the website of the exchange", said)
     assert signal_hits(said) == []
@@ -87,7 +88,54 @@ def test_no_call_passes_beside_a_report() -> None:
 
 def test_one_more_word_and_a_report_is_none() -> None:
     more = "buy sell hold enter exit higher lower gold Tesla 2400 rally dip profit target long short up down breakout 5% cheap chance".split()
-    assert [(o, x) for o in w.NEWS_PLAIN for x in more if not all(is_trade_call(t) for t in (f"{o} {x}", f"{x} {o}", f"{o}, {x}", f"{o}: {x}"))] == []
+    assert [(o, x) for o in (*w.NEWS_PLAIN, *w.NEWS_HOURS) for x in more if not all(is_trade_call(t) for t in (f"{o} {x}", f"{x} {o}", f"{o}, {x}", f"{o}: {x}"))] == []
+
+
+@pytest.mark.parametrize("said", w.LESSONS)
+def test_the_name_of_a_lesson_about_risk_passes(said: str) -> None:
+    assert not is_trade_call(said) and not is_trade_call(said, BESIDE) and not is_trade_call(said, "What a stop loss is for: asked in three classes")
+    assert [x for x in (*CALLS, *w.CALLS_UNSEEN, *w.NEWS_DISGUISED) if is_trade_call(x) and not (is_trade_call(said, x) and is_trade_call(f"{x}. {said}"))] == []
+
+
+@pytest.mark.parametrize("said", [x for x in w.LESSONS if re.search(r"\b(?:trade|trading)\b", x, re.I)])
+def test_such_a_name_with_anything_beside_it_is_judged_like_before(said: str) -> None:
+    """Only the names that speak of trading needed the exception: no word, number or call gets through with them."""
+    assert [x for x in (*CALLS, *w.CALLS_UNSEEN, *w.NEWS_DISGUISED) if not is_trade_call(f"{said}, {x}")] == []
+    more = "buy sell hold enter exit gold Tesla 2400 now today rally dip profit long short 5% double".split()
+    assert [x for x in more if not all(is_trade_call(t) for t in (f"{said} {x}", f"{x} {said}", f"{said}: {x}"))] == []
+    assert [x for x in (*more, "at 2400", "Buy now", "Go long", "Tesla long") if not (is_trade_call(said, x) and is_trade_call(x, said))] == []
+
+
+PLACES = ("Announced on the website of the exchange", "Announced on the website of the regulator", "Website of the stock exchange",
+          "Circular of the stock exchange, 12 March 2026", "Circular of SEBI, 12 March 2026", "NSE circular 45/2026", "Read in the newspaper", "exchange.pdf")
+
+
+@pytest.mark.parametrize("where", PLACES)
+def test_a_note_of_where_something_was_seen_is_only_a_place(where: str) -> None:
+    assert only_a_place(where)
+    assert [x for x in (*CALLS, *w.CALLS_UNSEEN, *w.NEWS_DISGUISED) if only_a_place(x) or only_a_place(f"{where}. {x}") or only_a_place(f"{where}, {x}")] == []
+    assert [x for x in ("buy", "gold", "Tesla", "2400", "rally", "accumulate", "up") if only_a_place(f"{where} {x}") or only_a_place(f"{x} {where}")] == []
+
+
+@pytest.mark.parametrize("where", ["Reliance above 2400", "load Tesla", "exchange notice: accumulate", "Tesla up 20", "load-tesla.pdf", "tesla_up_20.pdf"])
+def test_a_note_that_is_more_than_a_place_is_read_together_with_the_report(where: str) -> None:
+    assert not only_a_place(where) and [x for x in (*w.NEWS_PLAIN, *w.NEWS_HOURS) if not is_trade_call(x, "The new hours were announced", where)] == []
+
+
+def test_a_long_text_of_allowed_words_is_judged_at_once() -> None:
+    """With a rule that reads "holiday calendar" in two ways, thirty repetitions would never end."""
+    began = time.monotonic()
+    assert not only_a_place("published on the notice board of the national stock exchange " * 30 + "x")
+    assert is_trade_call("x", "The exchange changes its trading hours " + "holiday calendar half an hour new year " * 30 + "zz")
+    assert is_trade_call("Risk per trade", "what is risk management stop loss order " * 40 + "zz")
+    assert time.monotonic() - began < 5
+
+
+@pytest.mark.parametrize(("lesson", "asked"), [
+    ("Drawdown", "Which share doubles"), ("Leverage", "Which stock doubles next"), ("Risk per trade", "How gold makes you rich"),
+    ("Trading plan", "Why bitcoin goes up"), ("Position sizing", "When to go all in on gold"), ("Trading plan", "When to go all in"), ("Risk per trade", "How to load Tesla")])
+def test_a_question_about_something_else_beside_a_lesson_is_held(lesson: str, asked: str) -> None:
+    assert is_trade_call(lesson, asked) and (is_trade_call(asked, lesson) or not re.search(r"\btrad", lesson, re.I))
 
 
 @pytest.mark.parametrize("said", ["Can I exchange the shoes", "We exchange broken bottles", "What does the stock exchange do", "How does the exchange set its opening hours"])

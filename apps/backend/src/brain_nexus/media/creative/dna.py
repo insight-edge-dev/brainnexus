@@ -31,6 +31,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from brain_nexus.core import ai_use
 from brain_nexus.media.creative import LANE
 from brain_nexus.media.creative.palette import contrast, hue_bucket
 
@@ -100,6 +101,7 @@ class Reference(_M):
     title: str = ""
     content: str = ""
     extracted: dict[str, Any] = {}
+    for_ai: bool = False  # a person recorded that AI may read the source (``core.ai_use``)
 
 
 class Eligibility(_M):
@@ -143,6 +145,8 @@ def eligibility(ref: Reference) -> Eligibility:
     reasons: list[str] = []
     if not ref.permission_basis:
         reasons.append("no permission basis recorded on the source")
+    if not ref.for_ai:
+        reasons.append("nobody recorded that AI may read this source")
     if ref.source_id is None:
         reasons.append("no research source")
     if ref.source_status == "revoked":
@@ -276,7 +280,7 @@ _REF_SQL = (
     "SELECT i.item_id, i.item_type, COALESCE(i.title, '') AS title, COALESCE(i.content, '') AS content, "
     "i.extracted_data, i.processing_status, i.revoked_at, i.synthetic, "
     "COALESCE(i.published_at, i.collected_at, i.created_at) AS at, s.source_id, s.status AS source_status, "
-    "s.permission_basis, s.source_type "
+    f"s.permission_basis, s.source_type, {ai_use.RESEARCH} AS for_ai "
     "FROM research_items i LEFT JOIN research_sources s ON s.source_id = i.source_id "
     "AND s.tenant_id = i.tenant_id AND s.brand_id = i.brand_id "
     "WHERE i.tenant_id = :t AND i.brand_id = :b ORDER BY at DESC, i.item_id LIMIT :lim")
@@ -300,7 +304,7 @@ def load_references(db: Any, tenant_id: str, brand_id: str, *, limit: int = 40) 
             permission_basis=r["permission_basis"], source_status=r["source_status"],
             item_status=r["processing_status"], revoked=r["revoked_at"] is not None, synthetic=bool(r["synthetic"]),
             platform=str(r["source_type"] or "manual"), observed_on=r["at"].date().isoformat(), title=r["title"],
-            content=r["content"], extracted=_ed(r["extracted_data"])))
+            content=r["content"], extracted=_ed(r["extracted_data"]), for_ai=bool(r["for_ai"])))
     return out
 
 
@@ -334,7 +338,7 @@ def analyse_brand(db: Any, tenant_id: str, brand_id: str, *, created_by: str, li
 
 def library(db: Any, tenant_id: str, brand_id: str, *, limit: int = 200) -> list[dict[str, Any]]:
     """Every stored profile with its read-time status (ACTIVE | SOURCE_REVOKED | REFERENCE_REVOKED |
-    REFERENCE_UNAVAILABLE). Only ACTIVE profiles may inform a brief."""
+    REFERENCE_UNAVAILABLE | AI_USE_NOT_ALLOWED). Only ACTIVE profiles may inform a brief."""
     from sqlalchemy import text
 
     from brain_nexus.core.contracts import format_utc
@@ -343,7 +347,7 @@ def library(db: Any, tenant_id: str, brand_id: str, *, limit: int = 200) -> list
         rows = conn.execute(text(
             "SELECT p.profile_id, p.reference_id, p.source_id, p.permission_basis, p.analyzer, p.insights, "
             "p.provenance, p.analysis_sha256, p.synthetic, p.created_by, p.created_at, s.status AS source_status, "
-            "i.item_id IS NOT NULL AS item_present, i.revoked_at, i.processing_status "
+            f"i.item_id IS NOT NULL AS item_present, i.revoked_at, i.processing_status, {ai_use.RESEARCH} AS for_ai "
             "FROM creative_dna_profiles p "
             "LEFT JOIN research_sources s ON s.source_id = p.source_id AND s.tenant_id = p.tenant_id "
             "AND s.brand_id = p.brand_id "
@@ -359,6 +363,8 @@ def library(db: Any, tenant_id: str, brand_id: str, *, limit: int = 200) -> list
             status = "REFERENCE_UNAVAILABLE"
         elif r["revoked_at"] is not None or r["processing_status"] in ("quarantined", "archived"):
             status = "REFERENCE_REVOKED"
+        elif not r["for_ai"]:
+            status = "AI_USE_NOT_ALLOWED"
         else:
             status = "ACTIVE"
         body = _ed(r["insights"])

@@ -9,8 +9,9 @@ Why a roster table and not ``tenant_memberships`` directly: a membership (0013) 
 * ``overlay(db, principal)`` runs on every OIDC-session request (``SandboxService.principal``). When a roster row
   exists for the session's ``(tenant, actor_id)``: ``disabled`` -> refused (``TEAM_MEMBER_DISABLED``); effective roles
   = session roles AND roster roles (empty -> ``TEAM_ROLES_EXCLUDED``); a roster brand pins a tenant-wide session to
-  that brand, and a session scoped to another brand is refused (``TEAM_SCOPE_MISMATCH``). No row -> unchanged,
-  unless the client setting ``team_roster_required`` is true (then ``TEAM_MEMBER_REQUIRED``).
+  that brand, and a session scoped to another brand is refused (``TEAM_SCOPE_MISMATCH``). No row -> what a new row
+  would start with (``access_grants.without_entry``): an administrator and a one-brand membership as they are, anybody else
+  nothing (``ACCESS_NONE``); with the client setting ``team_roster_required`` everybody is refused (``TEAM_MEMBER_REQUIRED``).
 * The roster can never add a role, a tenant or a brand: authority stays with the IdP claims AND the server-side
   membership. Dev bearer tokens (``DevTokenAuthenticator``, development/test only) are not overlaid.
 
@@ -126,7 +127,7 @@ def narrowed(db: Database, p: Principal, asked: Asked | None = None) -> tuple[Pr
     if r is None:
         if required:
             raise ClientError(403, "TEAM_MEMBER_REQUIRED", "this client requires a team roster entry")
-        return p, None
+        return access_grants.without_entry(p), None
     if r["status"] != "active":
         raise ClientError(403, STATUS_REFUSAL.get(r["status"], "TEAM_MEMBER_DISABLED"),
                           f"this team member is {r['status']} for the client")
