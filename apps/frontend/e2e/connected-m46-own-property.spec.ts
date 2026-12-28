@@ -62,7 +62,7 @@ test("calendar: own entries are changed, those of others and of the brand are re
   await expect(page.getByTestId("config-block")).toContainText("This belongs to the whole brand");
   await expect(page.getByTestId("config-row").getByRole("button", { name: "Edit" })).toBeDisabled();
   await expect(page.getByTestId("entry-page")).toHaveCount(0); // nothing to choose: the server takes theirs
-  await page.getByTestId("calendar-add-entry").getByLabel("Topic").fill("Look at the spread first");
+  await page.getByTestId("calendar-add-entry").getByLabel("Topic", { exact: true }).fill("Look at the spread first");
   await page.getByTestId("add-entry-button").click();
   await expect.poll(() => posts(log.calls, "calendar/entries").length).toBe(1);
 });

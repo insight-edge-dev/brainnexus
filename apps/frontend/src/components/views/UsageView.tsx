@@ -408,7 +408,7 @@ export function UsageView({ mode }: { mode: ApiMode }) {
         <RateCards data={rates.state.data} />
         <OwnRecordsOnly><UsageRecordForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} /></OwnRecordsOnly>
         <OwnRecordsOnly><UsageRunForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} /></OwnRecordsOnly>
-        <RunForClient brand={brands.state.data.items.find((b) => b.brand_id === brand)} actorId={actorId} onDone={refresh} />
+        {!offline && <RunForClient brand={brands.state.data.items.find((b) => b.brand_id === brand)} actorId={actorId} onDone={refresh} />}
         <UsageEvidenceForms mode={mode} />
         {runs.state.data.items.length === 0 ? (
           <EmptyState icon="activity" title="No usage metering runs yet" testId="w29-empty">

@@ -7,6 +7,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { usable } from "./fixtures/a11y";
 import { baseFixtures } from "./fixtures/connected-backend";
 import { CTX_EDITOR, CTX_VIEWER, installM37, m37Gets, posts, type Call } from "./fixtures/m37-backend";
+import { CLEARED, REAL } from "./fixtures/m41-backend";
 import { standOf } from "../src/lib/calendar-view";
 
 test.use({ timezoneId: "Asia/Kolkata" });
@@ -395,4 +396,30 @@ test("a brand with several pages plans for one of them, and the calendar says fo
   await page.getByTestId("add-entry-button").click();
   await expect.poll(() => posts(log.calls, "calendar/entries").length).toBe(1);
   expect(posts(log.calls, "calendar/entries")[0].body).toMatchObject({ property_id: "fx-p2", topic: "How to choose a kitchen knife" });
+});
+
+test("the state of a chosen entry can be read, whatever it is", async ({ page }) => {
+  test.setTimeout(120_000);
+  const items = [
+    entry("fx-1", { media_status: REAL, asset_count: 0, conflicts: ["fx-2"] }),
+    entry("fx-2", { status: "AWAITING_APPROVAL", media_status: REAL, time_passed: true }),
+    entry("fx-3", { status: "SCHEDULE_PREPARED", media_status: CLEARED, publication_progress: progress("PUBLISHED_BY_HAND", "Published by hand") }),
+    entry("fx-4", { status: "REJECTED", media_status: { ...REAL, origin: "OWN_RENDER" }, publication_progress: progress("FAILED", "Failed") }),
+    entry("fx-5", { status: "CANCELLED", media_status: { ...REAL, origin: "UPLOADED" }, publication_progress: progress("PLANNED", "Planned") }),
+    entry("fx-6", { status: "DISCARDED" }),
+  ];
+  await calendar(page, `?day=${DAY}`, CTX_EDITOR, (c) => {
+    if (c.method !== "GET") return undefined;
+    if (c.path === "calendar/entries") return { body: { items, counts: {}, next_cursor: null, synthetic: true } };
+    const e = items.find((x) => c.path === `calendar/entries/${x.entry_id}`);
+    return e ? { body: { entry: e, events: [], schedules: [], synthetic: true } } : undefined;
+  });
+  for (const view of ["week", "month", "list"]) {
+    await page.getByTestId(`calendar-${view}-tab`).click();
+    for (const e of items) {
+      await page.getByTestId("calendar-entry").filter({ hasText: e.topic }).click();
+      await expect(page.getByTestId("calendar-detail")).toHaveAttribute("data-status", e.status);
+      await usable(page, `${view} with ${e.status} chosen`);
+    }
+  }
 });
