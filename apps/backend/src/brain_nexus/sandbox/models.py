@@ -71,6 +71,7 @@ class ContextResponse(ResponseModel):
     actor_id: str
     roles: list[str]
     scopes: list[Scope]
+    limited_to_property: str | None = Field(default=None, description="the property this person is limited to; null: the whole brand or client")
     build: BuildOut | None = None
     synthetic: Literal[True] = True
 

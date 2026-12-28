@@ -146,6 +146,8 @@ def account_in_scope(principal: Principal, account_id: str | None) -> bool:
 
 NOT_YOUR_PROPERTY = "this account does not belong to your property: somebody who works for the whole brand changes it"
 
+WHOLE_BRAND = "This belongs to the whole brand; somebody with access to the whole brand changes it."
+
 
 def property_in_scope(principal: Principal, property_id: str | None) -> bool:
     """Mission 46: somebody limited to one property changes only what belongs to it. What belongs to no property (``None``) is for

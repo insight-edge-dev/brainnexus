@@ -13,7 +13,7 @@ import { growthApi, registriesApi } from "../../lib/registries-client";
 import { ROLE_REQUIREMENTS, roleBlock } from "../../lib/roles";
 import { useSandbox } from "../../lib/use-sandbox";
 import { useClientRead } from "../ClientReadGate";
-import { newKey, useActorRoles } from "../forms/shared";
+import { newKey, useActorRoles, usePropertyLimit, YOUR_PROPERTY } from "../forms/shared";
 import { ActionError, ActionStatus, RoleNote, useAction } from "../m37/common";
 import { FilterSelect } from "../ui/kit";
 import { TrendChart } from "../ui/surface";
@@ -116,6 +116,7 @@ function Audience({ a, brandId, roles, onDone }: { a: GrowthAccount; brandId: st
   const reading = useClientRead();
   const [open, setOpen] = useState(false);
   const [f, setF] = useState({ looked: "", on: "", until: "" });
+  const limit = usePropertyLimit("connected-sandbox", YOUR_PROPERTY);
   const block = roleBlock(roles, ROLE_REQUIREMENTS.registryAuthor);
   const e = a.audience;
   const missing = f.looked.trim().length < 10 || !f.on || !f.until || f.until <= f.on;
@@ -145,6 +146,7 @@ function Audience({ a, brandId, roles, onDone }: { a: GrowthAccount; brandId: st
       {e?.status === "PENDING_REVIEW" ? <RegistryReview registry="audience" brandId={brandId} entry={e} roles={roles} onDone={onDone} testId="audience" /> : null}
       {reading ? null : block ? <RoleNote reason={block} testId="audience-role" /> : open ? (
         <form className="stack" data-testid="audience-form" onSubmit={(x) => { x.preventDefault(); if (!missing && !act.busy) send("RECORD"); }}>
+          <RoleNote reason={limit} testId="audience-property" />
           <div className="grid grid-2">
             <label className="field"><span>What you looked at, and what you saw</span><input className="input" maxLength={300} value={f.looked} onChange={(x) => setF({ ...f, looked: x.target.value })} data-testid="audience-looked" /></label>
             <label className="field"><span>Day you looked</span><input className="input" type="date" value={f.on} onChange={(x) => setF({ ...f, on: x.target.value })} data-testid="audience-on" /></label>
