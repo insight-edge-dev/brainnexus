@@ -157,7 +157,7 @@ jobs:
         run: sudo -E bash tools/ci/install_walk.sh brain-nexus-backend:lane brain-nexus-frontend:lane
 
   bootstrap:
-    if: contains(github.ref_name, '-install-')
+    if: contains(github.ref_name, '-harden-')
     name: lane hardening of a new server
     runs-on: ubuntu-24.04
     timeout-minutes: 25
