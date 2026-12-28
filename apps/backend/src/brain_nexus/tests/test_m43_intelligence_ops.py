@@ -59,7 +59,7 @@ def env(c):
 
 
 def source(c, node, *, tenant=A, code=201, **body):
-    r = c.post(f"{C}/{tenant}/knowledge-sources", headers=W.h(f"{tenant}:admin1"), json={
+    r = c.post(f"{C}/{tenant}/knowledge-sources", headers=W.h(f"{tenant}:admin1"), json={"ai_use": "allowed",
         "node_id": node, "name": f"M43 {uuid.uuid4().hex[:8]}", "permission_basis": "client_supplied",
         "rate_limit_per_minute": 60, **body})
     return _ok(r, code) if code == 201 else r
@@ -210,7 +210,7 @@ def test_authorized_imports_record_provenance(c, env, db):
     r = c.post(f"{C}/{A}/knowledge-sources/{ck['source_id']}/collect", headers=W.h(f"{A}:admin1"),
                json={"entries": [{"title": "House rule", "content": "We proof overnight."}]})
     assert _ok(r)["new_count"] == 1
-    shared = c.post(f"{P}/knowledge/sources", headers=W.h("padmin1"), json={
+    shared = c.post(f"{P}/knowledge/sources", headers=W.h("padmin1"), json={"ai_use": "allowed",
         "node_id": n, "name": "x", "permission_basis": "licensed", "collector": "client_knowledge"})
     _err(shared, 422, "VALIDATION_FAILED")
 

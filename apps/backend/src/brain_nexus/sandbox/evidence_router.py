@@ -132,7 +132,7 @@ def build_evidence_router(svc: SandboxService) -> APIRouter:
             raise SandboxError(404, "NOT_FOUND", "channel not found for this brand")
         params = ManualEvidenceParams(
             access_reason=body.access_reason, method=body.method, collector_role=body.collector_role,
-            purposes=tuple(body.purposes), restricted=body.restricted, source_description=body.source_description,
+            purposes=tuple(body.purposes), restricted=body.restricted, ai_permission=body.ai_permission, source_description=body.source_description,
             window_start=body.window_start, window_end=body.window_end,
             observations=tuple(ManualObservationIn(**o.model_dump()) for o in body.observations),
             variant=body.variant)  # Mission 41 S7
