@@ -120,6 +120,7 @@ class ScenarioRunner:
                  out_dir: Path, planned_date: date | None = None, topic: str | None = None,
                  operator: Identity | None = None, run_tag: str | None = None):
         self.api, self.author, self.approver, self.operator = api, author, approver, operator
+        self.figures: Callable[[], tuple[dict[str, Any], dict[str, Any]]] | None = None
         self.brand_id, self.property_id = brand_id, property_id
         self.out_dir = Path(out_dir)
         self.planned_date = planned_date or (date.today() + timedelta(days=150))
@@ -761,25 +762,30 @@ class ScenarioRunner:
                     and sched.get("published") is not True and d["receipts_all_synthetic"])
         return self._guard("real_publishing_refused", check)
 
-    def _real_spend_totals(self) -> dict[str, int]:
-        """Real (non-mock) reserved+consumed microcredits and real calls visible to the author right now. On a shared
-        test DB other suites may legitimately exercise the gated real path with a fake adapter, so the scenario
-        checks that it ADDS none (delta 0) instead of assuming a clean database."""
+    def _installation(self) -> tuple[dict[str, Any], dict[str, Any]]:
+        """What the installation spent and its AI services. A client's own person may not read these two lists, so a
+        production run is given ``figures`` by the server and never asks for them in that person's name."""
+        if self.figures is not None:
+            return self.figures()
         code, sp = self.api.get("/sandbox/v1/spend", self.author)
         sp = self.api.ok(code, sp, 200)
         code, pv = self.api.get("/sandbox/v1/providers", self.author)
         pv = self.api.ok(code, pv, 200)
+        return sp, pv
+
+    def _real_spend_totals(self) -> dict[str, int]:
+        """Real (non-mock) reserved+consumed microcredits and real calls visible to the author right now. On a shared
+        test DB other suites may legitimately exercise the gated real path with a fake adapter, so the scenario
+        checks that it ADDS none (delta 0) instead of assuming a clean database."""
+        sp, pv = self._installation()
         return {"reserved_or_consumed": sum(p["reserved_microcredits"] + p["consumed_microcredits"]
                                             for p in sp["providers"] if p["kind"] == "real"),
                 "calls": sum(p["real_calls_total"] for p in pv["items"] if p["kind"] == "real")}
 
     def _neg_spend(self, spec, st) -> NegativeCheck:
         def check(d: dict[str, Any]) -> bool:
-            code, sp = self.api.get("/sandbox/v1/spend", self.author)
-            sp = self.api.ok(code, sp, 200)
+            sp, pv = self._installation()
             real = [p for p in sp["providers"] if p["kind"] == "real"]
-            code, pv = self.api.get("/sandbox/v1/providers", self.author)
-            pv = self.api.ok(code, pv, 200)
             real_pv = [p for p in pv["items"] if p["kind"] == "real"]
             code, t = self.api.post("/sandbox/v1/creative/tasks/prepare", self.author, {
                 "brand_id": self.brand_id, "kind": "image", "provider_id": "openai",

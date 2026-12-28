@@ -24,7 +24,7 @@ const adminGets = (over: Record<string, unknown> = {}) => ({
 const READ = "tenant=fx-client-a&brand=fx-brand-a";
 
 test.describe("a Super Admin reads a client's pages", () => {
-  const COVERED = /^(brands|channels)$|^(creative|media|platforms|analytics|cockpit)\//;
+  const COVERED = /^(brands|channels)$|^(creative|media|platforms(?!\/switches)|analytics|cockpit)\//;
 
   for (const path of ["/media", "/platforms", "/analytics", "/cockpit"]) {
     test(`${path}: every request names the client and the brand, and nothing on the page can change a record`, async ({ page }) => {
@@ -38,8 +38,8 @@ test.describe("a Super Admin reads a client's pages", () => {
       for (const c of log.calls.filter((x) => COVERED.test(x.path))) {
         expect([c.method, c.path, q(c).get("tenant_id"), q(c).get("brand_id")]).toEqual(["GET", c.path, "fx-client-a", "fx-brand-a"]);
       }
-      // the principal and the platform lists are the administrator's own
-      for (const c of log.calls.filter((x) => x.path === "context" || x.path.startsWith("platform/"))) expect(q(c).get("tenant_id")).toBeNull();
+      // the principal, the platform lists and the switches of the installation are the administrator's own
+      for (const c of log.calls.filter((x) => x.path === "context" || x.path === "platforms/switches" || x.path.startsWith("platform/"))) expect(q(c).get("tenant_id")).toBeNull();
       await expect(page.locator("main form button[type=submit]:enabled")).toHaveCount(0);
     });
   }

@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import logging
 import re
 import uuid
 from collections.abc import Collection, Iterator, Sequence
@@ -58,6 +59,7 @@ from brain_nexus.workflows.automation import routing as R
 from brain_nexus.workflows.automation import schedule as S
 from brain_nexus.workflows.automation import schedule_proposal as SP
 
+LOG = logging.getLogger("brain_nexus.automation")
 AUTHOR_ROLES = frozenset({"tenant_admin", "brand_editor", "publisher"})
 APPROVER_ROLES = frozenset({"sandbox_approver", "tenant_admin"})
 RUNNER_ROLE = "automation_runner"
@@ -1650,6 +1652,7 @@ class AutomationStore:
         except ClientError as e:
             result, status, err = {"error": e.message}, "failed", e.code
         except Exception as e:  # noqa: BLE001 - recorded, never swallowed silently
+            LOG.exception("automation run %s failed: %s", run_id, type(e).__name__)
             result, status, err = {"error": type(e).__name__}, "failed", "EXECUTION_ERROR"
         with self.db.scoped(tid) as conn:
             # Mission 38 fence: a takeover that committed while this run was in flight (stale worker) voids its

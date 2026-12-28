@@ -42,7 +42,11 @@ from brain_nexus.media import presenter_timeline_models as TM  # Mission 37 lane
 
 def told(p: Any, view: dict[str, Any]) -> dict[str, Any]:
     """A run as this person may read it: what the suppliers took, and who they are, is not for somebody signed in for a client."""
-    return record(without_amounts(view)) if is_client_person(p) else view
+    if not is_client_person(p):
+        return view
+    if view.get("invariants"):  # that nothing was published or spent is theirs to see, the platform's figures behind it are not
+        view = {**view, "invariants": {k: {"passed": v.get("passed")} for k, v in view["invariants"].items()}}
+    return record(without_amounts(view))
 
 
 def build_production_router(svc: Any) -> APIRouter:

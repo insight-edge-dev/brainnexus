@@ -41,6 +41,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_serializer
 from sqlalchemy import text
 
+from brain_nexus.core.contracts import format_utc
 from brain_nexus.media.creative.film_cut import Cut
 
 JOB_TYPES: tuple[str, ...] = ("video_render", "audio_voiceover", "subtitles", "image_static", "carousel",
@@ -458,7 +459,7 @@ class MediaJobStore:
             rows = conn.execute(text("SELECT attempt, from_state, to_state, cause, actor_id, created_at FROM"
                                      " media_job_events WHERE tenant_id=:t AND job_id=:j ORDER BY seq"),
                                 {"t": tenant_id, "j": job_id}).all()
-        return [{**dict(r._mapping), "created_at": r.created_at.isoformat()} for r in rows]
+        return [{**dict(r._mapping), "created_at": format_utc(r.created_at)} for r in rows]
 
     def mark_running(self, tenant_id: str, brand_id: str, job_id: str, attempt: int, *, activity_attempt: int,
                      worker_identity: str | None, stage: str | None, progress: int | None, actor: str) -> dict | None:

@@ -26,6 +26,8 @@ from typing import Any
 
 from sqlalchemy import Connection, text
 
+from brain_nexus.core.contracts import format_utc
+
 VERSION = "m44-words-v1"
 MODE = "words"
 SPACE = "words-and-synonyms"
@@ -192,7 +194,7 @@ def all_groups(conn: Connection) -> list[dict[str, Any]]:
     out = [{"key": g["key"], "en": list(g["en"]), "hi": list(g["hi"]), "active": True, "source": "file", "version": None,
             "updated_by": None, "updated_at": None} for g in default_groups() if g["key"] not in rows]
     out += [{"key": k, "en": list(r["en"]), "hi": list(r["hi"]), "active": r["active"], "source": "platform",
-             "version": r["version"], "updated_by": r["updated_by"], "updated_at": r["updated_at"].isoformat()} for k, r in rows.items()]
+             "version": r["version"], "updated_by": r["updated_by"], "updated_at": format_utc(r["updated_at"])} for k, r in rows.items()]
     return sorted(out, key=lambda g: g["key"])
 
 

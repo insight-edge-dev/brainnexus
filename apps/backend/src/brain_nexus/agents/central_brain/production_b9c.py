@@ -724,6 +724,12 @@ class ProductionCoordinator:
                            "provenance": s.provenance.get("kind")}, step_id=f"S{s.index}",
                           audit_type="brain.production.stage")
 
+    def _figures(self, p: Any) -> tuple[dict[str, Any], dict[str, Any]]:
+        """The installation's own spending and AI services, read by the run itself (closed to a client's people)."""
+        gw = self.svc.brain.gateway
+        return self.svc.spend(p), {"items": gw.health_report(p.scope.tenant_id),
+                                   "real_execution": "ENABLED" if gw.real_execution_enabled() else "DISABLED"}
+
     # ---- views ----------------------------------------------------------------------------------------------------
     @staticmethod
     def view(row: dict[str, Any]) -> dict[str, Any]:
@@ -1016,6 +1022,7 @@ class ProductionCoordinator:
                                 property_id=row["property_id"], out_dir=out_dir, planned_date=planned,
                                 topic=req["topic"], run_tag=rid[:8])
         runner.language, runner.test_run = req.get("language"), bool(req.get("test"))  # Mission 44
+        runner.figures = lambda: self._figures(p)
         runner._actors = {"author": row["actor_id"], "approver": "(independent approver: not this run)"}
         st: dict[str, Any] = {"spec": spec, "dir": out_dir / spec.key, **(res.get("state") or {})}
         st["pass"] = this
