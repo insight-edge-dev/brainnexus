@@ -1,7 +1,10 @@
 """Mission 46: one automation from the button to the database, in one piece: a browser, the built pages, the real API and the
 real database. The browser part is ``apps/frontend/e2e-integration/m46-automation-journey.spec.ts``; afterwards the database
 has to hold exactly what the pages said. The first run fails for a real reason (a file lies where the folder of the pieces
-belongs); no provider, no worker and nothing outside this computer is needed."""
+belongs); no provider and nothing outside this computer is needed.
+
+The second test does the same for the client's administrator: that account works for the whole client, so a real worker on a
+real Temporal carries the run out (``m46-automation-worker.spec.ts``)."""
 
 from __future__ import annotations
 
@@ -18,7 +21,10 @@ from sqlalchemy import text
 from brain_nexus.scenarios import inprocess
 from brain_nexus.tests import m41ld_support as S
 from brain_nexus.tests import m43_automation_support as M
+from brain_nexus.tests.test_m37_a2_distributed_workers import MediaWorkerProcess
+from brain_nexus.tests.test_m38_e2e_three_clients import QUEUES, RealCoreWorker
 from brain_nexus.tests.test_m45_knowledge_pages import NPX, PAGES, _port, _until
+from brain_nexus.workflows.automation.runner_identity import runner_principal
 
 W = M.world("m46auto", 1)
 A = W.clients[0]
@@ -47,12 +53,13 @@ def c(db, settings, tmp_path_factory):
     mp.undo()
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def pages(c):
-    """The API and the built pages on free ports, with three invented people; the folder of the pieces cannot be used."""
+    """The API and the built pages on free ports, with four invented people; the folder of the pieces cannot be used."""
     api, web, work, server, proc = _port(), _port(), c.work, None, None
     (work / "BN_PRODUCTION_RUNS_DIR").write_text("a file lies where a folder belongs", encoding="utf-8")
-    people = {"editor": W.tok[f"{BR}:editor"], "approver": W.tok[f"{BR}:approver"], "neighbour": W.tok[f"{A}-two:editor"]}
+    people = {"editor": W.tok[f"{BR}:editor"], "approver": W.tok[f"{BR}:approver"], "neighbour": W.tok[f"{A}-two:editor"],
+              "owner": W.tok[f"{A}:admin1"]}
     env = {**os.environ, "BN_ENV": "test", "NEXT_TELEMETRY_DISABLED": "1", "BN_NEXT_DIST_DIR": ".next-real",
            "BN_API_MODE": "connected-sandbox", "BN_SANDBOX_API_BASE": f"http://127.0.0.1:{api}",
            "BN_SANDBOX_API_TOKEN": people["editor"], "BN_SANDBOX_API_PRINCIPALS": json.dumps(people), "BN_PROTO_NAMED_APPROVER": "",
@@ -78,12 +85,16 @@ def pages(c):
         (work / "BN_PRODUCTION_RUNS_DIR").unlink(missing_ok=True) if (work / "BN_PRODUCTION_RUNS_DIR").is_file() else None
 
 
-def test_from_the_button_to_the_database(c, pages, db, admin_engine):
-    r = subprocess.run([NPX, "playwright", "test", "-c", "playwright.integration.config.ts", "m46-automation-journey.spec.ts"], cwd=PAGES,
-                       env=pages, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900)
+def _browser(spec: str, env: dict[str, str]) -> None:
+    r = subprocess.run([NPX, "playwright", "test", "-c", "playwright.integration.config.ts", spec], cwd=PAGES, env=env,
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900)
     print(r.stdout[-6000:])
     assert r.returncode == 0, r.stdout[-9000:] + r.stderr[-2000:]
     assert " skipped" not in r.stdout and " passed" in r.stdout
+
+
+def test_from_the_button_to_the_database(c, pages, db, admin_engine):
+    _browser("m46-automation-journey.spec.ts", pages)
     seen = json.loads((c.work / "seen.json").read_text(encoding="utf-8"))
     aid, bad, good = seen["automation"], seen["failed"], seen["waiting"]
     with db.scoped(A, BR) as conn:
@@ -113,6 +124,51 @@ def test_from_the_button_to_the_database(c, pages, db, admin_engine):
         steps = rows("SELECT event->'envelope'->>'event_type', count(*) FROM audit_log WHERE tenant_id=:t AND"
                      " event->'envelope'->>'event_type' IN ('automation.run_queued', 'automation.run_finished') GROUP BY 1")
         assert dict(steps) == {"automation.run_queued": 2, "automation.run_finished": 2}
+    with admin_engine.begin() as conn:
+        assert conn.execute(text("SELECT count(*) FROM publish_records WHERE tenant_id=:t"), {"t": A}).scalar() == 0
+        assert conn.execute(text("SELECT count(*) FROM provider_requests WHERE tenant_id=:t AND (NOT synthetic OR provider_id <> 'mock')"),
+                            {"t": A}).scalar() == 0
+
+
+def test_the_administrator_of_the_client_starts_it_through_the_worker(c, pages, db, admin_engine, monkeypatch):
+    aid = M.automation(c, W, A, "whatsapp_educational", name="Bread by the owner",
+                       topic_hint="Bread dough hydration")  # the piece of the first test still waits on this channel with its own subject
+    blocked = c.work / "BN_PRODUCTION_RUNS_DIR"
+    if blocked.is_dir():  # what the first test made there is not needed here
+        shutil.rmtree(blocked)
+    blocked.write_text("a file lies where a folder belongs", encoding="utf-8")
+    for k, v in {"BN_AUTOMATION_TEMPORAL_SYNC": "1", "BN_TEMPORAL_DISPATCH": "queue", **QUEUES}.items():
+        monkeypatch.setenv(k, v)
+    media = MediaWorkerProcess(QUEUES, c.work / "scratch", c.work / "media.status.json", BN_MEDIA_STORE_DIR=str(c.work / "BN_MEDIA_STORE_DIR"))
+    try:
+        media.start()
+        with RealCoreWorker():  # both as `worker_main run` builds them
+            _browser("m46-automation-worker.spec.ts", {**pages, "BN_JOURNEY": json.dumps({
+                "automation": aid, "blocked": str(blocked), "seen": str(c.work / "seen-worker.json")})})
+    finally:
+        media.stop()
+        with db.scoped(A, BR) as conn:  # shown when the test fails: how far the worker came
+            for sql in ("SELECT attempt, status, error_code, left(detail::text, 3000) FROM automation_runs WHERE automation_id::text=:a ORDER BY attempt",
+                        "SELECT e.idempotency_key, s->>'key', s->>'status', left(s->>'reason', 400) FROM brain_executions e,"
+                        " jsonb_array_elements(e.result->'stages') s WHERE e.idempotency_key LIKE 'production-b9c:automation:%' AND"
+                        " s->>'status' IN ('HELD', 'FAILED') AND CAST(:a AS text) IS NOT NULL ORDER BY e.created_at DESC LIMIT 9"):
+                print(*(tuple(x) for x in conn.execute(text(sql), {"a": aid})), sep="\n")
+    seen = json.loads((c.work / "seen-worker.json").read_text(encoding="utf-8"))
+    with db.scoped(A, BR) as conn:
+        def rows(sql: str, **kw) -> list[tuple]:
+            return [tuple(x) for x in conn.execute(text(sql), {"t": A, **kw})]
+
+        # the administrator asked twice and pressed each button twice: two attempts, and nothing else
+        assert rows("SELECT run_id::text, attempt, trigger, status, error_code, created_by FROM automation_runs WHERE tenant_id=:t AND"
+                    " automation_id::text=:a ORDER BY attempt", a=aid) == [
+            (seen["failed"], 1, "manual", "failed", "EXECUTION_ERROR", W.table[W.tok[f"{A}:admin1"]]["actor_id"]),
+            (seen["waiting"], 2, "manual", "awaiting_approval", None, W.table[W.tok[f"{A}:admin1"]]["actor_id"])]
+        # one piece for each attempt, made by the worker's identity of this brand and not with the wide rights of the administrator
+        made = {x[0]: x[1:] for x in rows("SELECT idempotency_key, result->>'run_status', brand_id, actor_id FROM brain_executions"
+                                          " WHERE tenant_id=:t AND idempotency_key IN (:x, :y)",
+                                          x=f"production-b9c:automation:{seen['failed']}", y=f"production-b9c:automation:{seen['waiting']}")}
+        assert [made[f"production-b9c:automation:{seen[k]}"][:2] for k in ("failed", "waiting")] == [("FAILED", BR), ("AWAITING_APPROVAL", BR)]
+        assert {x[2] for x in made.values()} == {runner_principal(A, BR, "test").actor_id}
     with admin_engine.begin() as conn:
         assert conn.execute(text("SELECT count(*) FROM publish_records WHERE tenant_id=:t"), {"t": A}).scalar() == 0
         assert conn.execute(text("SELECT count(*) FROM provider_requests WHERE tenant_id=:t AND (NOT synthetic OR provider_id <> 'mock')"),

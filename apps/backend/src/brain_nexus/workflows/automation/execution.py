@@ -16,6 +16,7 @@ this process holds no key and waits for it. A paid run that failed is never repe
 
 from __future__ import annotations
 
+import re
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -73,6 +74,7 @@ def make_production_executor(svc: Any, app: Any, forward: dict[str, str], correl
         body = run_create(plan, brand_id=run_row["brand_id"], property_id=run_row.get("property_id"),
                           automation_id=str(run_row["automation_id"]) if run_row.get("automation_id") else None,
                           account_id=run_row.get("account_id"))
+        give_back_earlier(svc, p, run_row)
         coord = ProductionCoordinator(svc, app, forward)
         key, cid = f"automation:{run_row['run_id']}", correlation_id or str(run_row["run_id"])
         paid, simulated = None, []
@@ -107,6 +109,57 @@ def make_production_executor(svc: Any, app: Any, forward: dict[str, str], correl
     return run
 
 
+def _start_of(key: str) -> str:
+    """The key of the first attempt: a retry by hand and an automatic one each add their own ending to it."""
+    return re.sub(r"(?::(?:retry|auto):\d+)+$", "", key)
+
+
+def give_back_earlier(svc: Any, p: Principal, run_row: dict[str, Any]) -> list[str]:
+    """Mission 46: before a further attempt begins, what the ended attempts before it still hold is given back: their place
+    and subject in the calendar and their open approval. Otherwise the new attempt is held by its own predecessor
+    (TOPIC_ALREADY_PLANNED). Untouched: an approved piece, a real run that is still open (its orders are paid for), and an entry
+    that another version uses, e.g. one a person edited. Returns the entries given back; a repeated call finds none."""
+    from sqlalchemy import text
+
+    from brain_nexus.core import takeover
+    from brain_nexus.publishing.calendar import CalendarError, CalendarStore
+
+    n, key = int(run_row.get("attempt") or 1), str(run_row.get("idempotency_key") or "")
+    if n < 2 or not key or not run_row.get("automation_id"):
+        return []
+    tid, brand, run_id = p.scope.tenant_id, run_row["brand_id"], str(run_row["run_id"])
+    why, freed = f"attempt {n} of the same automation run takes its place", []
+    with svc.db.scoped(tid, brand) as conn:
+        found = [dict(x) for x in conn.execute(text(
+            "SELECT a.idempotency_key AS key, b.execution_id, b.result->'state'->'entry'->>'entry_id' AS entry,"
+            " coalesce(b.result->'state'->>'approval_id', CAST(c.approval_id AS text)) AS approval FROM automation_runs a"
+            " JOIN brain_executions b ON b.tenant_id=a.tenant_id"
+            " AND b.idempotency_key='production-b9c:automation:' || CAST(a.run_id AS text) JOIN content_calendar_entries c"
+            " ON c.tenant_id=a.tenant_id AND CAST(c.entry_id AS text)=b.result->'state'->'entry'->>'entry_id'"
+            " WHERE a.tenant_id=:t AND a.brand_id=:b AND a.automation_id=CAST(:a AS uuid) AND a.attempt < :n"
+            " AND a.status IN ('failed', 'held') AND starts_with(a.idempotency_key, :k)"
+            " AND NOT (b.status='RUNNING' AND b.objective->>'ai_mode'='real')"),
+            {"t": tid, "b": brand, "a": str(run_row["automation_id"]), "n": n, "k": _start_of(key)}).mappings()
+            if _start_of(str(x["key"])) == _start_of(key)]
+        for x in found:
+            kept = conn.execute(text(
+                "SELECT EXISTS (SELECT 1 FROM approvals WHERE tenant_id=:t AND CAST(approval_id AS text)=:a AND decision='GO')"
+                " OR EXISTS (SELECT 1 FROM brain_executions WHERE tenant_id=:t AND execution_id<>:e"
+                " AND result->'state'->'entry'->>'entry_id'=:c)"),
+                {"t": tid, "a": x["approval"], "e": x["execution_id"], "c": x["entry"]}).scalar()
+            if not kept:
+                takeover.revoke_pending(conn, x["approval"], p.actor_id, why)
+                freed.append(x["entry"])
+    out = []
+    for entry in freed:
+        try:
+            CalendarStore(svc.db, svc.settings).cancel_entry(tid, brand, entry, actor=p.actor_id, reason=why, correlation_id=run_id)
+            out.append(entry)
+        except CalendarError:
+            pass  # given back already, or it went out
+    return out
+
+
 def paid_before(svc: Any, p: Principal, key: str) -> dict[str, Any] | None:
     """The real run this automation run already started, if any: a second attempt follows it and never starts another."""
     from sqlalchemy import text
@@ -138,4 +191,4 @@ def runner_executor(svc: Any, app: Any, principal: Principal, correlation_id: st
         yield make_production_executor(svc, app, {"authorization": authorization}, correlation_id)
 
 
-__all__ = ["RunBusy", "make_production_executor", "run_create", "runner_executor"]
+__all__ = ["RunBusy", "give_back_earlier", "make_production_executor", "run_create", "runner_executor"]
