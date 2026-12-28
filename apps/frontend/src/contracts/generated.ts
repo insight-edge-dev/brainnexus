@@ -19122,6 +19122,151 @@ export interface SpendingAutomation {
   "name": string;
 }
 
+export interface SpendingAutomationChoice {
+  "automation_id": string;
+  "name": string;
+}
+
+export interface SpendingBrandChoice {
+  "automations": SpendingAutomationChoice[];
+  "brand_id": string;
+  "name": string;
+}
+
+export interface SpendingBudget {
+  "automation_id": string | null;
+  "client_brand_id": string | null;
+  "client_id": string | null;
+  "created_at": UtcTimestamp;
+  "ends_at": UtcTimestamp | null;
+  /** set aside for pieces that are being made */
+  "held_microcredits": number;
+  "human_name": string;
+  "label": string;
+  "left_microcredits": number;
+  "max_microcredits": number;
+  "paused": boolean;
+  "per_piece_max_microcredits": number | null;
+  "period": "day" | "week" | "month";
+  "period_end": UtcTimestamp;
+  "period_start": UtcTimestamp;
+  "provider_id": string | null;
+  "reason": string;
+  /** ordered, the bill is not known yet */
+  "reserved_microcredits": number;
+  "scope": "global" | "provider" | "client" | "brand" | "automation" | "workflow";
+  "seq": number;
+  "spent_microcredits": number;
+  "state": "active" | "reached" | "paused" | "over";
+  /** ordered, and nobody knows yet whether it was charged; counts as spent */
+  "unclear_microcredits": number;
+  "used_percent": number;
+  "version": number;
+  "warn_percents": number[];
+  "workflow_kind": string | null;
+}
+
+export interface SpendingBudgetLoosen {
+  /** the code from ./dev.sh paid-starts code; not needed on a server */
+  "code"?: string | null;
+  /** CONTINUE or REMOVE */
+  "confirmation": string;
+  "full_name": string;
+  "reason": string;
+}
+
+export interface SpendingBudgetPause {
+  "reason": string;
+}
+
+export interface SpendingBudgetSet {
+  "automation_id"?: string | null;
+  "brand_id"?: string | null;
+  "client_id"?: string | null;
+  /** the code from ./dev.sh paid-starts code; not needed on a server */
+  "code"?: string | null;
+  /** the amount in USD typed again; needed when more money is allowed */
+  "confirmation"?: string | null;
+  /** its last day (UTC); absent: it begins again with each period */
+  "ends_on"?: string | null;
+  /** needed when more money is allowed */
+  "full_name"?: string | null;
+  "max_microcredits": number;
+  /** the most one piece may cost of it; absent: no own limit */
+  "per_piece_max_microcredits"?: number | null;
+  "period": "day" | "week" | "month";
+  "provider_id"?: "openai" | "elevenlabs" | "heygen" | null;
+  "reason": string;
+  "scope": "global" | "provider" | "client" | "brand" | "automation" | "workflow";
+  /** the version that was shown; 0: there is no budget for this now */
+  "version": number;
+  /** 1 to 99; a warning once for each in a period */
+  "warn_percents"?: number[];
+  "workflow_kind"?: "whatsapp" | "shorts" | "longform" | "static" | "carousel" | null;
+}
+
+export interface SpendingBudgetValues {
+  "ends_at": UtcTimestamp | null;
+  "max_microcredits": number;
+  "paused": boolean;
+  "per_piece_max_microcredits": number | null;
+  "warn_percents": number[];
+}
+
+export interface SpendingBudgetsOut {
+  "budgets": SpendingBudget[];
+  /** what the owner or the two people of this server approved, for everything ever ordered; no budget raises it */
+  "ceilings": SpendingCeilings;
+  "code_needed": boolean;
+  "command": string | null;
+  "may_raise": boolean;
+  "not_set": string[];
+  "now": UtcTimestamp;
+  "options": SpendingOptions;
+  "server": boolean;
+  "totals": SpendingPeriodTotals[];
+  "waiting": SpendingWait[];
+  "why_not": string | null;
+}
+
+export interface SpendingCeilings {
+  "elevenlabs_microcredits": number;
+  "heygen_microcredits": number;
+  "openai_microcredits": number;
+  "total_microcredits": number;
+}
+
+export interface SpendingChoice {
+  "id": string;
+  "name": string;
+}
+
+export interface SpendingClientChoice {
+  "brands": SpendingBrandChoice[];
+  "client_id": string;
+  "name": string;
+}
+
+export interface SpendingDecision {
+  "after": SpendingBudgetValues | null;
+  "before": SpendingBudgetValues | null;
+  "change": "set" | "raised" | "lowered" | "changed" | "paused" | "continued" | "removed";
+  "created_at": UtcTimestamp;
+  "human_name": string;
+  "label": string;
+  "more_money": boolean;
+  "period": "day" | "week" | "month";
+  "reason": string;
+  "scope": "global" | "provider" | "client" | "brand" | "automation" | "workflow";
+  "seq": number;
+  "version": number;
+}
+
+export interface SpendingHistory {
+  "items": SpendingDecision[];
+  "next_before": number | null;
+}
+
 export interface SpendingInForce {
   "budget": boolean;
   "standing": number;
@@ -19133,6 +19278,70 @@ export interface SpendingMissing {
   "provider_id": string | null;
   /** who can give what is missing */
   "who": string;
+}
+
+export interface SpendingNamedSums {
+  /** set aside for pieces that are being made */
+  "held_microcredits": number;
+  "id": string;
+  "name": string;
+  /** ordered, the bill is not known yet */
+  "reserved_microcredits": number;
+  "spent_microcredits": number;
+  /** ordered, and nobody knows yet whether it was charged; counts as spent */
+  "unclear_microcredits": number;
+}
+
+export interface SpendingOptions {
+  "clients": SpendingClientChoice[];
+  "providers": SpendingChoice[];
+  "workflows": SpendingChoice[];
+}
+
+export interface SpendingPastPeriod {
+  "max_microcredits": number | null;
+  "period_end": UtcTimestamp;
+  "period_start": UtcTimestamp;
+  "used_microcredits": number;
+}
+
+export interface SpendingPastPeriods {
+  "items": SpendingPastPeriod[];
+}
+
+export interface SpendingPeriodTotals {
+  "clients": SpendingNamedSums[];
+  /** set aside for pieces that are being made */
+  "held_microcredits": number;
+  "period": "day" | "week" | "month";
+  "period_end": UtcTimestamp;
+  "period_start": UtcTimestamp;
+  "providers": SpendingNamedSums[];
+  /** ordered, the bill is not known yet */
+  "reserved_microcredits": number;
+  "spent_microcredits": number;
+  /** real orders that belong to no client: tests of the owner and evaluation */
+  "tests": SpendingSums;
+  /** ordered, and nobody knows yet whether it was charged; counts as spent */
+  "unclear_microcredits": number;
+  "workflows": SpendingNamedSums[];
+}
+
+export interface SpendingSums {
+  /** set aside for pieces that are being made */
+  "held_microcredits": number;
+  /** ordered, the bill is not known yet */
+  "reserved_microcredits": number;
+  "spent_microcredits": number;
+  /** ordered, and nobody knows yet whether it was charged; counts as spent */
+  "unclear_microcredits": number;
+}
+
+export interface SpendingWait {
+  "client": string;
+  "kind": string;
+  "reasons": string[];
+  "since": UtcTimestamp;
 }
 
 export interface Stage {

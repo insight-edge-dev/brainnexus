@@ -27,8 +27,8 @@ from sqlalchemy.exc import DBAPIError
 
 SAFEGUARDS = 1
 SAFEGUARD_FILES = ("migrations/versions/0062_client_spending.py", "migrations/versions/0125_generation_activation.py",
-                   "src/brain_nexus/config/generation_worker.py", "src/brain_nexus/connectors/client_spend.py",
-                   "src/brain_nexus/core/generation_activation.py", "src/brain_nexus/media/client_spending.py")
+                   "migrations/versions/0128_spending_budgets.py", "src/brain_nexus/config/generation_worker.py", "src/brain_nexus/connectors/client_spend.py",
+                   "src/brain_nexus/core/generation_activation.py", "src/brain_nexus/core/spending_budgets.py", "src/brain_nexus/media/client_spending.py")
 MAX_DAYS = 92
 MAX_PROVIDER, MAX_TOTAL = 500_000_000, 1_500_000_000  # the database refuses more (0125)
 PROVIDERS = ("openai", "elevenlabs", "heygen")

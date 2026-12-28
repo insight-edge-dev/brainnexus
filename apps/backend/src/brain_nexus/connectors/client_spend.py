@@ -41,6 +41,12 @@ OWNER = "the owner of this installation"
 ADMIN = "the Super Admin, on the page Spending approvals"
 MONEY = frozenset({"CLIENT_BUDGET_USED_UP", "CLIENT_RUN_ABOVE_BUDGET", "CLIENT_RUN_LIMIT", "CLIENT_STANDING_USED_UP",
                    "CLIENT_STANDING_RUN_LIMIT", "OWNER_PROVIDER_LIMIT", "OWNER_TOTAL_LIMIT"})
+BUDGETS = "the Super Admin, on the page Budgets"
+# the budgets of the Super Admin (Mission 47, migration 0128): LIMIT_<what it is for>_<why>
+_LIMITED = {"GLOBAL": "all real content together", "PROVIDER": "this provider", "CLIENT": "this client", "BRAND": "this brand",
+            "AUTOMATION": "this automation", "WORKFLOW": "this kind of piece"}
+_LIMIT_WHY = {"PAUSED": "spending for {0} is paused", "EXPIRED": "the end date of the budget for {0} has passed",
+              "USED_UP": "the budget for {0} has not enough left in this period", "PIECE": "one piece can cost more than the budget for {0} allows"}
 # code -> (what is missing, in plain words; who can give it)
 TEXTS: dict[str, tuple[str, str]] = {
     "CLIENT_SPENDING_OFF": ("real AI content for clients is switched off on this installation", OWNER),
@@ -91,7 +97,9 @@ TEXTS: dict[str, tuple[str, str]] = {
     "GENERATION_WORKER_REQUIRED": ("the program that makes real content is not running", OWNER),
     "OWNER_PROVIDER_LIMIT": ("the owner's limit for this provider would be passed", OWNER),
     "OWNER_TOTAL_LIMIT": ("the owner's limit for all providers together would be passed", OWNER),
+    **{f"LIMIT_{k}_{w}": (say.format(of), BUDGETS) for k, of in _LIMITED.items() for w, say in _LIMIT_WHY.items()},
 }
+MONEY = MONEY | {k for k in TEXTS if k.startswith("LIMIT_")}
 NAMES = {"openai": "OpenAI", "elevenlabs": "ElevenLabs", "heygen": "HeyGen"}
 
 
@@ -204,15 +212,16 @@ def ended(conn: Connection, gateway: Any, provider_id: str) -> str | None:
 
 
 # ---- runs ----------------------------------------------------------------------------------------------------------------------
-def run_problems(conn: Connection, settings: Any, planned: Mapping[str, int], config_sha256: str | None, automation_id: str | None = None
-                 ) -> list[str]:
+def run_problems(conn: Connection, settings: Any, planned: Mapping[str, int], config_sha256: str | None, automation_id: str | None = None,
+                 kind: str | None = None) -> list[str]:
+    """``kind``: the kind of piece (``pipeline``), for a budget of that kind."""
     import json
 
     from brain_nexus.core import generation_activation as ga
 
     ga.claim(conn, settings, config_sha256)
-    return list(conn.execute(text("SELECT client_spend_run_problems(:a, CAST(:p AS jsonb), :c)"), {
-        "a": automation_id, "p": json.dumps(dict(planned)), "c": config_sha256}).scalar_one())
+    return list(conn.execute(text("SELECT client_spend_run_problems(:a, CAST(:p AS jsonb), :c, :k)"), {
+        "a": automation_id, "p": json.dumps(dict(planned)), "c": config_sha256, "k": kind}).scalar_one())
 
 
 def open_run(conn: Connection, settings: Any, run_id: str, *, actor_id: str, attestation: str, planned: Mapping[str, int],

@@ -484,7 +484,8 @@ class ClientSpending:
         with self.db.scoped(t, b) as conn:
             if (no := cs.closed(None, self.settings, conn, gw.provider_config_sha256)) is not None:
                 codes.insert(0, no)
-            codes += [c for c in cs.run_problems(conn, self.settings, planned, gw.provider_config_sha256, automation) if c not in codes]
+            codes += [c for c in cs.run_problems(conn, self.settings, planned, gw.provider_config_sha256, automation, body.pipeline)
+                      if c not in codes]
         if not HO.generation_ready():
             codes.append("GENERATION_WORKER_REQUIRED")
         if fmt != "text_only" and cs.deployed(self.settings) and lang.drafts(body.language or "en") and is_financial(body.topic or ""):
@@ -547,24 +548,28 @@ class ClientSpending:
     def for_automation(self, runner: Principal, body: Any, trigger: str) -> tuple[Any, list[dict[str, Any]]]:
         """``(PaidStart | None, why it is simulated)`` for a run of an automation. Only a standing approval in force makes it
         real; a test of a workflow and a run that a person starts by hand never are. ``runner``: the brand's automation identity, which can order nothing itself."""
+        return self.automatic(runner, body, trigger)[:2]
+
+    def automatic(self, runner: Principal, body: Any, trigger: str) -> tuple[Any, list[dict[str, Any]], dict[str, int]]:
+        """The same with the most this piece may order (provider -> microcredits), which a run that waits for a budget needs later."""
         from brain_nexus.agents.central_brain.production_b9c import PaidStart
 
         t, b, a = runner.scope.tenant_id, str(runner.scope.brand_id), body.automation_id
         if a is None or trigger == "test":
-            return None, []
+            return None, [], {}
         with self.db.scoped(t, b) as conn:
             last = conn.execute(text("SELECT kind FROM client_spend_approvals WHERE tenant_id=:t AND brand_id=:b AND"
                                      " automation_id=:a ORDER BY seq DESC LIMIT 1"), {"t": t, "b": b, "a": a}).scalar()
         if last is None:
-            return None, [cs.problem("CLIENT_STANDING_MISSING")]
+            return None, [cs.problem("CLIENT_STANDING_MISSING")], {}
         if last != "APPROVE":
-            return None, [cs.problem("CLIENT_STANDING_ENDED")]
+            return None, [cs.problem("CLIENT_STANDING_ENDED")], {}
         if trigger == "manual":  # nobody confirmed a price for it; a person makes a real piece under "Create content"
-            return None, [cs.problem("CLIENT_STANDING_NOT_BY_HAND")]
+            return None, [cs.problem("CLIENT_STANDING_NOT_BY_HAND")], {}
         offer, planned, config = self._offer(runner, t, b, body, a)
         if offer["missing"]:
-            return None, offer["missing"]
-        return PaidStart(planned, config, "STANDING_APPROVAL", a), []
+            return None, offer["missing"], planned
+        return PaidStart(planned, config, "STANDING_APPROVAL", a), [], planned
 
 
 __all__ = ["APPROVER_ROLE", "CODE_HOURS", "ClientSpending", "new_code", "usd"]
