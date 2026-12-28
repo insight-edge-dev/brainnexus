@@ -99,10 +99,13 @@ ROLE_ACTIVITIES: dict[str, frozenset[str]] = {
 }
 PUBLISHER_ENABLED_ENV, VAULT_KEY = "BN_PUBLISHER_WORKER_ENABLED", "BN_YOUTUBE_TOKEN_KEY"
 # What the publisher needs to renew an access token of a connected channel. Nothing else, and no other role.
-PUBLISHER_CREDENTIALS = (VAULT_KEY, "BN_YOUTUBE_TOKEN_KEY_ID", "GOOGLE_CLIENT_SECRET")
+PUBLISHER_CREDENTIALS = (VAULT_KEY, "BN_YOUTUBE_TOKEN_KEY_ID", "GOOGLE_CLIENT_SECRET", "BN_PUBLISHER_KEYBOX_SECRET")
 PUBLISH_ENV = "BN_YOUTUBE_PUBLISH_ENABLED"  # Mission 47 (PROPOSED): uploads by the application, on a server only
 GENERATION_ENABLED_ENV = "BN_GENERATION_WORKER_ENABLED"
 GENERATION_CREDENTIALS = ("OPENAI_API_KEY", "ELEVENLABS_API_KEY", "HEYGEN_API_KEY")
+KEYBOX = "BN_PROVIDER_KEYBOX_SECRET"  # opens the provider keys that the Super Admin stored on the page (PROPOSED ADR-0085)
+PUBLISHER_KEYBOX = "BN_PUBLISHER_KEYBOX_SECRET"  # opens the platform's own app at Google and Meta for the publisher worker
+WEB_KEYBOX = "BN_WEB_KEYBOX_SECRET"              # the same for the API: no worker
 # What the generation worker reads itself from the root .env: these names and no others (dev.sh never reads a secret).
 GENERATION_SETTINGS = ("ELEVENLABS_VOICE_ID_EN", "ELEVENLABS_VOICE_ID_HI", "ELEVENLABS_MODEL_ID", "BN_PROVIDER_CONFIG",
                        "BN_PROVIDER_ACCOUNTS", "BN_HEYGEN_CATALOG", "BN_PROVIDER_PIPELINES")
@@ -155,6 +158,19 @@ def _present(env: Mapping[str, str], name: str) -> bool:
     return (env.get(name) or "").strip() != ""
 
 
+def _keybox_violations(role: str, env: Mapping[str, str]) -> list[str]:
+    """Both halves belong together: with another public half every stored key would stay closed."""
+    from brain_nexus.connectors import keybox
+
+    try:
+        secret, public = keybox.secret_half(env, role), keybox.public_half(env, role)
+    except keybox.KeyboxError:
+        return [f"{keybox.PUBLIC_ENV[role]} and {keybox.SECRET_ENV[role]} are 64 hexadecimal characters each"]
+    if secret is not None and keybox.public_of(secret) != public:
+        return [f"{keybox.PUBLIC_ENV[role]} is not the public half of {keybox.SECRET_ENV[role]}: run the installer again"]
+    return []
+
+
 def _canonical_env(raw: str | None) -> str:
     from brain_nexus.config.environment import canonical_env
 
@@ -192,10 +208,15 @@ def guard(role: str, env: Mapping[str, str]) -> list[str]:
     elif publish == "1":
         if not _present(env, "BN_ENV") or _canonical_env(env.get("BN_ENV")) not in DEPLOYED:
             out.append(f"{PUBLISH_ENV}=1 is only for a staging or production server")
-        if gone := [k for k in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET") if not _present(env, k)]:
+        if not _present(env, PUBLISHER_KEYBOX) and (gone := [k for k in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET") if not _present(env, k)]):
             out.append(f"{PUBLISH_ENV}=1 needs " + ", ".join(gone))
     if held := [k for k in names if k.upper().startswith("BN_CALLBACK_KEY_")]:
         out.append("the keys of reporting sources belong to the API alone: " + ", ".join(held))
+    for name, owner in ((KEYBOX, "generation"), (PUBLISHER_KEYBOX, "publisher"), (WEB_KEYBOX, "web")):
+        if role != owner and _present(env, name):
+            out.append(f"{name} belongs to the {'API' if owner == 'web' else owner + ' worker'} alone")
+        elif role == owner:
+            out += _keybox_violations(role, env)
     if role == "publisher":
         cred = [k for k in cred if k not in PUBLISHER_CREDENTIALS]
         if (env.get(PUBLISHER_ENABLED_ENV) or "0").strip() != "1":
@@ -215,8 +236,9 @@ def guard(role: str, env: Mapping[str, str]) -> list[str]:
         if (env.get("BN_PROVIDER_REAL_ENABLED") or "0").strip() != "1":
             out.append("the generation worker needs BN_PROVIDER_REAL_ENABLED=1 (every order still needs an "
                        "approval of people)")
-        if not any(_present(env, k) for k in GENERATION_CREDENTIALS):
-            out.append("the generation worker needs at least one of " + ", ".join(GENERATION_CREDENTIALS))
+        if not any(_present(env, k) for k in (*GENERATION_CREDENTIALS, KEYBOX)):
+            out.append("the generation worker needs at least one of " + ", ".join(GENERATION_CREDENTIALS)
+                       + f", or {KEYBOX} for the keys stored on the page Providers")
     if cred:
         out.append("publish/provider credentials are not allowed in a worker: " + ", ".join(cred))
     forbidden = DB_ADMIN if spec.needs_db else DB_ANY + AUDIT_KEY
@@ -573,6 +595,9 @@ def _build_workers(role: str, client: Any, executor: ThreadPoolExecutor,
             from brain_nexus.publishing.youtube.transport import this_is_the_worker
 
             this_is_the_worker()  # Mission 47: this program, and no other, may start an upload
+        from brain_nexus.connectors import app_secrets
+
+        app_secrets.install(app_secrets.AppSecrets(db, settings, "publisher", env))  # Mission 47: before anything reads the app of a platform
         services = factory.build_services(db, settings)
         acts = PublicationActivities(services)
         w = _make_worker(role, client, executor, [PublicationWorkflow],
@@ -744,8 +769,10 @@ async def _run(role: str, env: Mapping[str, str], health: _Health, stop: asyncio
             start_figures_loop(workers[0]._bn_services, pulse_stop, env.get)
         if role == "generation":
             from brain_nexus.config.settings import load_settings
+            from brain_nexus.connectors import keyring
             from brain_nexus.media.account_reading import start_loop
 
+            await asyncio.to_thread(keyring.start, getattr(workers[0], "_bn_db", None), load_settings(), env, pulse_stop)  # PROPOSED ADR-0085
             start_loop(getattr(workers[0], "_bn_db", None), load_settings(), env, pulse_stop)  # a server only (PROPOSED ADR-0078)
         runs = [asyncio.create_task(w.run()) for w in workers]
         health.set_state("polling")

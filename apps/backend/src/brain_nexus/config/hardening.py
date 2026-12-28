@@ -131,7 +131,8 @@ def check(env: Mapping[str, str]) -> dict[str, Any]:
 
     # connecting YouTube channels (Mission 45, PROPOSED): a switch of its own; publishing stays off whatever it says
     connect = (env.get("BN_YOUTUBE_CONNECT_ENABLED") or "0").strip()
-    missing = [k for k in CONNECT_NEEDS if not _present(env, k)]
+    page = _present(env, "BN_WEB_KEYBOX_SECRET")  # the client is entered on the page Providers instead (Mission 47, PROPOSED ADR-0085)
+    missing = [k for k in CONNECT_NEEDS if not _present(env, k) and not (page and k.startswith("GOOGLE_CLIENT_"))]
     out["youtube_connect"] = {"enabled": connect == "1", "missing": missing}
     if connect not in ("0", "1"):
         refusals.append("BN_YOUTUBE_CONNECT_ENABLED must be 0 or 1")
