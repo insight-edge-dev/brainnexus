@@ -106,6 +106,9 @@ done
 
 # Volumes (media, production runs): read only, by a throwaway container without a network. The databases
 # were dumped first, so every file a dump names is in the copy or newer.
+# What a provider was paid for and answered with cannot be made again for free: its volume always goes along once it exists.
+paid="brain-nexus-$BN_DEPLOY_ENV-generation-paid"
+case " ${BN_BACKUP_VOLUMES:-} " in "  "|*" $paid "*) ;; *) ! docker volume inspect "$paid" >/dev/null 2>&1 || BN_BACKUP_VOLUMES="$BN_BACKUP_VOLUMES $paid" ;; esac
 for v in ${BN_BACKUP_VOLUMES:-}; do
   case "$v" in brain-nexus-"$BN_DEPLOY_ENV"-*[!A-Za-z0-9_-]*|"") echo "backup: invalid volume name $v" >&2; exit 2 ;;
     brain-nexus-"$BN_DEPLOY_ENV"-*) ;; *) echo "backup: volume $v is not of $BN_DEPLOY_ENV" >&2; exit 2 ;; esac

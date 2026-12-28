@@ -1,5 +1,9 @@
 # Runbook: install Brain Nexus on one Linux server
 
+> **Start here: [DEPLOYMENT_HANDOVER.md](../../DEPLOYMENT_HANDOVER.md)** (28 December 2026), one guide from `git clone` to the checks, with one form for all settings and a
+> rehearsed installer. The steps below are the older way by hand, kept for the explanations. Where the two differ, the
+> guide is right: the order of sections 3, 4 and 6 below stops at the first backup.
+
 2026-12-26. Written for the person who installs, as `sudo` user on Ubuntu 24.04. **Production is on HOLD and publishing is OFF.**
 Do sections 1 to 6 for **staging** first; production is the same with its own values, after the gates in section 7. What was tried
 on this project's laptop and what was not: section 9.
@@ -118,7 +122,7 @@ BN_RESTORE_DRILL_DRY_RUN=0 BN_RESTORE_DRILL_AGE_IDENTITY_FILE=<key> bash $D/back
 - **Link checks and alerts to a person (PROPOSED, off):** they need a way out for the core worker. After a security review add
   `topology/compose.guardian-egress.yml` after the workers file, fill in `secrets/guardian.env`, and set the two switches in
   `deploy.env`. Until then every post that carries a link waits, and alerts are seen only in the application.
-- **Real restore:** into a **new** database; `deploy_db.py status`, `audit-verify`, `post-restore --confirm-restored`; all must end with 0 before anyone signs in and before a worker starts. Then people release what is held (`DEPLOYMENT.md` §5, "After a restore").
+- **Real restore:** with `infra/deploy/host/move_data.example.sh` ([DEPLOYMENT_HANDOVER.md](../../DEPLOYMENT_HANDOVER.md), section 9). It restores into a **new** database, then `deploy_db.py status`, `audit-verify`, `post-restore --confirm-restored`; all must end with 0 before anyone signs in and before a worker starts. Then people release what is held (`DEPLOYMENT.md` §5, "After a restore").
 - **Stop everything for visitors:** `bn stop proxy`. **Stop all automation:** `bn stop worker-core worker-media`. **Stop all:** `bn stop`. Never `down -v`: it deletes the data.
   In the app: Owner switches, and the WhatsApp kill switch. A leaked provider key is revoked at the provider.
 - **Update:** back up, new digests in `deploy.env`, `bn pull`, migrate, `bn up -d --wait`, add a line to `releases.tsv`.

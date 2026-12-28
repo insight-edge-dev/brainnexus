@@ -1,5 +1,8 @@
 # Super Admin and sign-in: set-up instructions for the deployment
 
+> **Start here: [DEPLOYMENT_HANDOVER.md](../DEPLOYMENT_HANDOVER.md)** (28 December 2026), one guide from `git clone` to the checks, with one form for all settings and a
+> rehearsed installer. The installer already did sections 2 and 3 of this page; continue with section 4.
+
 For the person or agent who installs the server. Needs only this repository and the runbook `docs/operations/M44_DEPLOY_RUNBOOK.md`
 (sections 1 to 4 come first). `example.com` stands for the owner's domain everywhere. Marks: **[tried]** = done on a development
 computer on 2026-12-26 with the real files, staging rules, https with a temporary certificate authority and throwaway accounts
