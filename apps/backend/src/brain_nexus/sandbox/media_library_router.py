@@ -20,7 +20,7 @@ from brain_nexus.core.clients import (BRAND_REQUIRED, CLIENT_REQUIRED, ClientSto
 from brain_nexus.core.service_names import OriginRecord
 from brain_nexus.media import deliverables
 from brain_nexus.media.api_models import LifecycleEvent, MadeFor, MediaStorageObject, MediaStorageUsage
-from brain_nexus.media.library import MediaLibrary, store_health
+from brain_nexus.media.library import MediaLibrary, still_stored, store_health
 from brain_nexus.media.lifecycle import LifecycleError
 from brain_nexus.media.media_status import MediaStatus
 from brain_nexus.media.media_status import Origin as MediaOrigin
@@ -85,6 +85,7 @@ class LibraryAsset(_Out):
     expires_at: str | None
     expired_by_date: bool
     state: State
+    file_left: bool | None = Field(default=False, description="PURGED, and the file is still stored: its removal is not finished; null = the storage could not be asked")
     registered_by: str
     created_at: str | None
     asset_role: str | None
@@ -117,6 +118,14 @@ class LibraryHoldEvent(_Out):
     action: Literal["PLACE", "RELEASE"]
     reason: str
     actor_id: str
+    created_at: str | None
+
+
+class LibraryRemoval(_Out):
+    """One try to remove the file itself, from the audit log."""
+    removed: bool
+    actor_id: str
+    why: str | None = Field(description="why it is still there; null when it was removed")
     created_at: str | None
 
 
@@ -163,6 +172,8 @@ class LibraryAssetDetail(LibraryAsset):
     used_by: list[LibraryUse]
     holds: list[LibraryHoldEvent]
     history: list[LifecycleEvent]
+    removals: list[LibraryRemoval] = Field(default_factory=list, description="every try to remove the file of a purged record, newest first")
+    removed_at: str | None = Field(default=None, description="when the file was really gone; null while it is stored, and for files removed before this was recorded")
     made_from: list[LibraryRelated]
     made_from_unregistered: list[str]
     made_into: list[LibraryRelated]
@@ -395,6 +406,23 @@ def build_media_library_router(svc: Any) -> APIRouter:
             raise SandboxError(503, "MEDIA_STORE_NOT_CONFIGURED", "BN_MEDIA_STORE_DIR is not set (store disabled)")
         return st
 
+    def looked(items: list[dict[str, Any]], tid: str, b: str) -> None:
+        """A file is called removed only when it is gone: for working files the records call purged, look on the storage."""
+        gone = [x for x in items if x["state"] == "PURGED" and x["tier"] == "WORKING"]
+        if not gone:
+            return
+        try:
+            st = store()
+        except SandboxError:
+            st = None
+        for x in gone:
+            x["file_left"] = None if st is None else still_stored(st, tid, b, x["sha256"])
+
+    def one_file(tid: str, b: str, sha: str) -> dict[str, Any]:
+        out: dict[str, Any] = call(lib.detail, tid, b, sha)
+        looked([out], tid, b)
+        return out
+
     # ---- reads -------------------------------------------------------------------------------------------------
     @r.get("", response_model=LibraryList)
     def assets(tenant_id: str | None = None, brand_id: str | None = None, kind: Kind | None = None,
@@ -404,8 +432,10 @@ def build_media_library_router(svc: Any) -> APIRouter:
                sort: Literal["newest", "finished", "largest", "expiring"] = "newest", limit: int = Query(default=24, ge=1, le=100),
                offset: int = Query(default=0, ge=0), authorization: str | None = Header(default=None)) -> dict[str, Any]:
         _, tid, b = one(authorization, tenant_id, brand_id, "assets")
-        return call(lib.list, tid, b, kind=kind, state=state, tier=tier, final=final, held=held, origin=origin, release=release, q=q or None, sort=sort, property_id=property_id, unnamed=unnamed,
-                    limit=limit, offset=offset)
+        out: dict[str, Any] = call(lib.list, tid, b, kind=kind, state=state, tier=tier, final=final, held=held, origin=origin, release=release, q=q or None, sort=sort, property_id=property_id,
+                                   unnamed=unnamed, limit=limit, offset=offset)
+        looked(out["items"], tid, b)
+        return out
 
     @r.get("/usage", response_model=LibraryUsage)
     def usage(tenant_id: str | None = None, brand_id: str | None = None,
@@ -444,7 +474,7 @@ def build_media_library_router(svc: Any) -> APIRouter:
     def asset(sha: str = Sha, tenant_id: str | None = None, brand_id: str | None = None,
               authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p, tid, b = one(authorization, tenant_id, brand_id, f"asset {sha[:12]}")
-        out = call(lib.detail, tid, b, sha)
+        out = one_file(tid, b, sha)
         if is_client(p) and out["made_by"] and not lib.shown_to_clients(tid, b, out["made_by"]["id"]):
             out["made_by"] = None
         return out
@@ -505,12 +535,13 @@ def build_media_library_router(svc: Any) -> APIRouter:
     @r.post("/assets/{sha}/purge", response_model=LibraryAssetDetail)
     def purge(body: LibraryPurgeIn, sha: str = Sha, tenant_id: str | None = None,
               authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        """Remove one local file for good. Needs PURGE_PENDING, a person, and the file's hash typed as confirmation."""
+        """Remove one local file for good. Needs PURGE_PENDING, a person, and the file's hash typed as confirmation. A file that could not
+        be removed is answered with FILE_NOT_REMOVED; the same request removes it later (PURGED with ``file_left``)."""
         p, tid, b = writer(authorization, tenant_id, body.brand_id, PURGE_ROLES, "a purge needs the tenant_admin role")
         if not sha.startswith(body.confirm.lower()):
             raise SandboxError(422, "CONFIRMATION_MISMATCH", "the confirmation does not match the file's hash")
-        call(lib.purge_local, store(), tid, b, sha, actor_id=p.actor_id, actor_human=p.human, reason=body.reason)
-        return call(lib.detail, tid, b, sha)
+        call(lib.purge_local, svc.settings, store(), tid, b, sha, actor_id=p.actor_id, actor_human=p.human, reason=body.reason)
+        return one_file(tid, b, sha)
 
     return r
 

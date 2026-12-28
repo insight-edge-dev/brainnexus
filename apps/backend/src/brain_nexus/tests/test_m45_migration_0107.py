@@ -8,6 +8,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 from brain_nexus.infra import bootstrap
+from brain_nexus.tests.m44_support import drop_m44_rows
 from brain_nexus.tests.test_m40r_migration_0040 import _alembic
 
 REV, T = "0107_provider_plans", "tenant-m45-0107"
@@ -20,7 +21,7 @@ def state(engine) -> list[tuple]:
         for t in TABLES:
             out.append((
                 c.execute(text("SELECT string_agg(conname || ' ' || pg_get_constraintdef(oid), '|' ORDER BY conname) FROM pg_constraint WHERE conrelid = to_regclass(:t)"), {"t": t}).scalar(),
-                c.execute(text("SELECT string_agg(policyname || ' ' || cmd || ' ' || coalesce(qual, '') || coalesce(with_check, ''), '|' ORDER BY policyname) FROM pg_policies WHERE tablename = :t"), {"t": t}).scalar(),
+                c.execute(text("SELECT string_agg(policyname || ' ' || cmd || ' ' || coalesce(qual, '') || coalesce(with_check, ''), '|' ORDER BY policyname) FROM pg_policies WHERE tablename = :t AND policyname NOT LIKE 'privacy_erase_%'"), {"t": t}).scalar(),
                 c.execute(text("SELECT string_agg(tgname, '|' ORDER BY tgname) FROM pg_trigger WHERE tgrelid = to_regclass(:t) AND NOT tgisinternal"), {"t": t}).scalar(),
                 c.execute(text("SELECT string_agg(grantee || ' ' || privilege_type || ' ' || column_name, '|' ORDER BY grantee, privilege_type, column_name)"
                                " FROM information_schema.column_privileges WHERE table_name = :t"), {"t": t}).scalar(),
@@ -38,6 +39,7 @@ def drop(engine) -> None:
 
 
 def test_round_trip_and_refusal(settings, admin_engine):
+    drop_m44_rows(admin_engine)
     drop(admin_engine)
     up = state(admin_engine)
     assert all(x[0] and x[1] and x[2] and x[3] and x[4] is True for x in up) and [x[5] for x in up] == [1, 0]

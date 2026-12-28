@@ -93,6 +93,19 @@ test("results: reported, by hand and practice stand apart, and a missing key is 
   await usable(page, "journeys");
 });
 
+test("before anything was counted the page says in one sentence why there is no estimate", async ({ page }) => {
+  await analytics(page, CTX_EDITOR, { ...REPORT, estimates: [], journeys: [], events: [] });
+  await expect(page.getByTestId("journey-estimates")).toContainText("Estimate for the next four weeks");
+  await expect(page.getByTestId("journey-estimate-none")).toHaveText("There is no estimate yet, because no click or result of a published piece has been counted for this brand; it takes eight full weeks of counting with enough results in them.");
+  await expect(page.getByTestId("journey-estimates")).not.toContainText("An estimate, not a result");
+  await expect(page.getByTestId("journey-estimate")).toHaveCount(0);
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+    if (SHOTS) await page.getByTestId("journey-results").screenshot({ path: `${SHOTS}/no-estimate-${width}.png` });
+  }
+});
+
 test("the way through the pages is a sum of visits, and never says who came back", async ({ page }) => {
   await analytics(page, CTX_EDITOR, REPORT);
   const path = page.getByTestId("journey-path"); // the second journey has none

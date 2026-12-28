@@ -161,6 +161,16 @@ test("the platform team goes from a subject to its clients, and the twelve kinds
   expect(asked.some((q) => q.get("subject") === S.id && q.get("tenant_id") === "fx-client-a")).toBe(true);
 });
 
+test("a platform chosen for all clients shows the clients that have work there", async ({ page }) => {
+  const log = await open(page, "admin", "/platform", {}, (c, r) => (c.path === "work/map" && new URLSearchParams(c.search).get("platform") === "youtube" && !new URLSearchParams(c.search).get("tenant_id")
+    ? { body: w.map({ level: "platform", below: "client", path: [P(1)[0], { id: "youtube", label: "YouTube", level: "platform" }], children: [w.node("client", "fx-client-a", "Fixture Client A")] }) } : walk(c, r)));
+  const map = page.getByTestId("work-map");
+  await map.locator('[data-platform="youtube"]').click();
+  await expect(map.getByTestId("map-path").locator('[aria-current="location"]')).toContainText("YouTube");
+  await expect(map.getByTestId("map-child")).toHaveCount(1);
+  expect(log.external).toEqual([]);
+});
+
 test("when the map cannot be read again it is old: nothing on it counts as current", async ({ page }) => {
   let down = false;
   await open(page, "admin", "/platform", {}, (c, r) => (c.path === "work/map" && down ? err(503, "SERVICE_UNAVAILABLE", "fixture outage") : walk(c, r)));

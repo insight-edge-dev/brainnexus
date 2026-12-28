@@ -22,7 +22,7 @@ from brain_nexus.core.contracts import Decision, PublishRequest, Route, Scope
 from brain_nexus.publishing.gate import PublishGate
 from brain_nexus.scenarios import inprocess
 from brain_nexus.tests.conftest import T1, T2
-from brain_nexus.tests.m44_support import drop_m44_rows
+from brain_nexus.tests.m44_support import drop_file_leftovers, drop_m44_rows
 
 FIX, REAL, DRAFT, OTHER = "brand-m44s-fix", "brand-m44s-real", "brand-m44s-draft", "brand-m44s-other"
 MAKER = ["publisher", "brand_editor"]
@@ -118,6 +118,7 @@ def store(engine, run, brand, *, tenant=T1, provenance=None, synthetic=False, so
                 " 'x', true, now() - interval '1 minute')"),
                 {"i": uuid.uuid4(), "t": tenant, "b": brand, "s": sha, "src": source, "syn": synthetic, "role": role,
                  "lic": "SYNTHETIC" if synthetic else "PENDING", "p": json.dumps(prov)})
+        drop_file_leftovers(c)  # the rights decisions about the files that stood there before
         # the index of the Content Command Center is told by the run's own record
         c.execute(text("INSERT INTO content_index_dirty (tenant_id, kind, ref) VALUES (:t, 'run', :r)"), {"t": tenant, "r": run})
     return shas
@@ -294,6 +295,9 @@ def test_a_real_piece_needs_a_person_with_their_own_account_and_then_is_approved
     shas = store(admin_engine, runs["real"], REAL)
     s = status_of(env, "real", runs["real"])
     assert (s["origin"], s["release"], s["code"], s["reason"]) == ("REAL_AI_GENERATED", "NOT_APPROVED", None, ms.WAITING)
+    for who, why in (("token", "NO_ACCOUNT"), ("person", None)):  # the page says it before they try; the rest stays open to both
+        acts = call(env, who, f"content/items/pr-{runs['real']}").json()["actions"]
+        assert (acts["approve"]["allowed"], acts["reject"]["allowed"], acts["why_not_publish"]) == (True, True, why), who
     assert decision(env, "token", runs["real"], 403, True)[0]["error_code"] == "PERSONAL_ACCOUNT_REQUIRED"
     # its words are still the sample of a practice run and nobody decided about the rights of its files
     got, _ = decision(env, "person", runs["real"], 409, True)
