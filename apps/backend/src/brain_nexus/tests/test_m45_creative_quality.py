@@ -437,6 +437,14 @@ def test_a_long_name_breaks_beside_the_object_instead_of_running_into_it():
     assert SH._brand_room(long)[0] <= SH.quiet_w(long, 880.0) + 1
 
 
+@pytest.mark.parametrize("name", sorted(OB.SCENES))
+def test_on_a_wide_page_the_object_from_closer_never_reaches_under_the_brands_name(name):
+    a = SH.Area(96, 110, 1728, 630, 758, 160)  # the fine print, with the brand's name at its right end, begins at 758
+    s = replace(_page("Northlight"), width=1920, height=1080, thing=name, near=True, environ=lambda *_a: "<svg></svg>", area=a)
+    at = SH.stand(s, a)
+    assert at.top + (OB.BOXES[name][3] - OB.BOXES[name][1]) * at.size <= a.quiet_y
+
+
 def test_captions_and_the_object_never_share_a_place():
     s = replace(_page("Northlight"), thing="window", environ=lambda *_a: "<svg></svg>")
     a = SH.Area(60, 220, 880, 1080, 1330, 160)  # the captions stand between 1080 and 1330
@@ -580,6 +588,21 @@ def test_a_diagram_after_a_photograph_is_seen_in_two_different_views():
     assert (photo.kind, whole.kind, closer.kind) == ("picture", "diagram", "diagram")
     assert whole.head == u.headline and not closer.head and whole.look != closer.look  # with its line, then closer without it
     assert photo.spoken_head and not whole.spoken_head  # it is read out once: the later page keeps its captions
+
+
+@pytest.mark.parametrize("seconds", [13.5, 14.8, 19.8, 26.0, 34.0])
+@pytest.mark.parametrize("picture", [False, True])
+def test_in_a_long_lesson_a_drawing_never_stands_longer_than_it_has_something_to_show(seconds, picture):
+    u = brief(units=5).units[2].model_copy(update={"presenter": False})
+    say = D.estimated(f"{u.headline}. " + "First we look at the plan, then we write it down. " * round(seconds / 4), seconds)
+    shots = D.direct(u, seconds, say, D.Has(picture=picture, diagram=True), rhythm=D.LONG)
+    drawn = [s for s in shots if s.kind == "diagram"]
+    assert len(drawn) >= 2 and max(s.seconds for s in drawn) <= D.DRAWN_S * 1.4
+    assert all(a.kind != b.kind for a, b in itertools.pairwise(shots))  # another page stands between two views of it
+    assert any(s.kind == "detail" for s in shots) is picture
+    assert all(s.head for s in shots if s.kind == "type") and shots[0].head == u.headline
+    assert drawn[-1].part[1] == 1.0 and [s.part[0] for s in drawn[1:]] == [s.part[1] for s in drawn[:-1]]  # it goes on where it was
+    assert shots[-1].end_s == seconds and all(a.end_s == b.start_s for a, b in itertools.pairwise(shots))
 
 
 def _wall(size=(960, 540)):
