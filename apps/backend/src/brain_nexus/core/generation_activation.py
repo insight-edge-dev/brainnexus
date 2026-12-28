@@ -27,9 +27,10 @@ from sqlalchemy.exc import DBAPIError
 
 SAFEGUARDS = 1
 SAFEGUARD_FILES = ("migrations/versions/0062_client_spending.py", "migrations/versions/0125_generation_activation.py",
-                   "src/brain_nexus/config/generation_worker.py", "src/brain_nexus/connectors/client_spend.py",
-                   "src/brain_nexus/core/generation_activation.py", "src/brain_nexus/media/client_spending.py")
-MAX_DAYS = 92
+                   "migrations/versions/0128_spending_budgets.py", "src/brain_nexus/config/generation_worker.py", "src/brain_nexus/connectors/client_spend.py",
+                   "src/brain_nexus/core/generation_activation.py", "src/brain_nexus/core/provider_prices.py", "src/brain_nexus/core/spending_budgets.py",
+                   "src/brain_nexus/media/client_spending.py")
+MAX_DAYS = 3660  # an end date is a choice (PROPOSED ADR-0079); this is only the longest one the form takes
 MAX_PROVIDER, MAX_TOTAL = 500_000_000, 1_500_000_000  # the database refuses more (0125)
 PROVIDERS = ("openai", "elevenlabs", "heygen")
 REVIEWER_ROLES = frozenset({"financial_reviewer", "release_reviewer"})
@@ -45,6 +46,10 @@ CHECKS = (
     ("clients", "I know that a client orders nothing without its own budget, and that every order is reserved before it is sent."),
     ("stop", "I know where this can be ended at once, and whom I tell when something looks wrong."),
 )
+
+
+def _over(a: Mapping[str, Any], now: datetime) -> bool:
+    return a["expires_at"] is not None and a["expires_at"] <= now
 
 
 def server(settings: Any) -> str | None:
@@ -69,12 +74,13 @@ def price_list(environ: Mapping[str, str] | None = None) -> str | None:
 
 
 def claim(conn: Connection, settings: Any, config_sha256: str | None) -> str | None:
-    """Tell the database for this transaction which server asks. Without it the limits of a development computer apply."""
+    """Tell the database for this transaction which server asks and with which price list. Without it the limits of a development computer apply."""
     from brain_nexus.core.clients import operator_tenant
 
     env = server(settings)
-    conn.execute(text("SELECT set_config('app.generation_server', :v, true)"),
-                 {"v": f"{env}|{SAFEGUARDS}|{config_sha256 or ''}|{operator_tenant()}" if env else ""})
+    conn.execute(text("SELECT set_config('app.generation_server', :v, true), set_config('app.price_list', :c, true),"
+                      " set_config('app.price_providers', '', true)"),
+                 {"v": f"{env}|{SAFEGUARDS}|{config_sha256 or ''}|{operator_tenant()}" if env else "", "c": config_sha256 or ""})
     return env
 
 
@@ -173,7 +179,7 @@ class GenerationActivation:
         last = next((x for x in rows if x["kind"] == "END"), None)
         after = last["seq"] if last else 0
         newest = next((x for x in rows if x["kind"] == "OWNER_APPROVE" and x["seq"] > after), None)
-        waiting = newest if newest and newest["expires_at"] > now and not any(x["approval_seq"] == newest["seq"] for x in rows) else None
+        waiting = newest if newest and not _over(newest, now) and not any(x["approval_seq"] == newest["seq"] for x in rows) else None
         held = next((x for x in rows if x["seq"] == st["approval"]), None)
         codes = list(st["why"]) if env else ["ACTIVATION_NOT_A_SERVER"]
         if env and (os.environ.get(cs.SWITCH) or "").strip() != "1":
@@ -236,7 +242,7 @@ class GenerationActivation:
             raise ClientError(422, "FULL_NAME_REQUIRED", "give your first and last name")
 
     def approve(self, p: Any, *, openai_microcredits: int, elevenlabs_microcredits: int, heygen_microcredits: int, total_microcredits: int,
-                days: int, config_sha256: str, full_name: str, accept: bool) -> dict[str, Any]:
+                days: int | None = None, config_sha256: str, full_name: str, accept: bool) -> dict[str, Any]:
         """The Super Admin's half. An approval in force stays in force until the new one is confirmed."""
         from brain_nexus.core.clients import ClientError
 
@@ -249,8 +255,8 @@ class GenerationActivation:
         if min(each) < 0 or max(each) < 1 or max(each) > min(MAX_PROVIDER, total_microcredits) or total_microcredits > MAX_TOTAL:
             raise ClientError(422, "ACTIVATION_LIMIT_INVALID", f"at most USD {MAX_PROVIDER // 1_000_000} for one provider and USD "
                               f"{MAX_TOTAL // 1_000_000} for all; no provider can have more than all together")
-        if not 1 <= days <= MAX_DAYS:
-            raise ClientError(422, "VALIDATION_FAILED", f"it ends after 1 to {MAX_DAYS} days")
+        if days is not None and not 1 <= days <= MAX_DAYS:
+            raise ClientError(422, "VALIDATION_FAILED", f"it ends after 1 to {MAX_DAYS} days, or has no end")
         gw = self.gateway()
         if gw.provider_config_sha256 is None or not self._prices(gw):
             raise ClientError(409, "CLIENT_PRICES_NOT_CONFIRMED", "there is no confirmed price list on this server yet")
@@ -258,7 +264,8 @@ class GenerationActivation:
             raise ClientError(409, "ACTIVATION_PRICES_CHANGED", "the price list changed since this page was opened; load it again")
         self._add(p, part, "OWNER_APPROVE", full_name, OWNER_STATEMENT, "approved", environment=env, openai_microcredits=openai_microcredits,
                   elevenlabs_microcredits=elevenlabs_microcredits, heygen_microcredits=heygen_microcredits, total_microcredits=total_microcredits,
-                  config_sha256=config_sha256, safeguards=SAFEGUARDS, expires_at=datetime.now(timezone.utc) + timedelta(days=days, minutes=-1))
+                  config_sha256=config_sha256, safeguards=SAFEGUARDS,
+                  expires_at=None if days is None else datetime.now(timezone.utc) + timedelta(days=days, minutes=-1))
         return self.view(p)
 
     def confirm(self, p: Any, *, approval_seq: int, checks: list[str], full_name: str, accept: bool) -> dict[str, Any]:
@@ -277,7 +284,7 @@ class GenerationActivation:
             a = next((x for x in self._rows(conn, env) if x["seq"] == approval_seq and x["kind"] == "OWNER_APPROVE"), None)
         if a is None:
             raise ClientError(404, "NOT_FOUND", "this approval does not exist")
-        if a["config_sha256"] != gw.provider_config_sha256 or a["safeguards"] != SAFEGUARDS or a["expires_at"] <= datetime.now(timezone.utc):
+        if a["config_sha256"] != gw.provider_config_sha256 or a["safeguards"] != SAFEGUARDS or _over(a, datetime.now(timezone.utc)):
             raise ClientError(409, "ACTIVATION_NOT_OPEN", "the prices or the rules changed after this approval, or it is over; the Super Admin has "
                                                           "to approve again")
         self._add(p, part, "REVIEW_CONFIRM", full_name, REVIEW_STATEMENT, "confirmed", approval_seq=a["seq"], checks=json.dumps(

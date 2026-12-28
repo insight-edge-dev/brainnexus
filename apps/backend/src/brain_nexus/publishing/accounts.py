@@ -18,6 +18,9 @@ Authorized administrators add any number of accounts under a brand without code 
   through the account.
 * Somebody limited to one property adds and changes only accounts of that property. An account without one is for people of the whole
   brand, except for giving it its first property, and nothing else with it.
+* Mission 47: ``connection_state`` says what is really there, read from the platform's own record and never from what somebody typed: a connection of
+  the stand-in is ``test``, a channel of WhatsApp is ``by_hand``. A really connected account can be paused and goes on without a new sign-in. It is
+  disconnected before it is archived, so no key stays behind.
 * Every change is optimistic (``expected_version``) and audited in the client's chain in the same transaction.
 """
 
@@ -39,7 +42,8 @@ from brain_nexus.core.clients import ClientError, _json, is_platform_admin, row,
 from brain_nexus.core.commercial import subscriptions
 from brain_nexus.core.contracts import EventStatus
 from brain_nexus.infra.db import Database
-from brain_nexus.publishing.platforms.descriptors import DESCRIPTORS, PlatformDenied, require_enabled
+from brain_nexus.publishing.platforms import switches
+from brain_nexus.publishing.platforms.descriptors import CLOSED, DESCRIPTORS, PlatformDenied, require_enabled
 
 ACCOUNT_ROLES = frozenset({"tenant_admin", "publisher"})
 STATUSES = ("draft", "pending_authorization", "connected_synthetic", "suspended", "disabled", "archived")
@@ -64,6 +68,66 @@ EDITABLE = ("display_name", "owner_actor_id", "language", "timezone", "target_au
             "credential_ref", "property_id")
 SECRETISH = re.compile(r"(sk-[A-Za-z0-9]{16,}|ya29\.|EAA[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}|-----BEGIN)")
 ACCOUNT_ID = re.compile(r"^[a-z0-9][a-z0-9_.:-]{1,63}$")
+
+
+# connection_state -> what a person reads
+SAYS = {
+    "archived": "Kept for the record.",
+    "unavailable": "There is no connection to this platform yet.",
+    "off": "Somebody switched it off. Nothing goes out here.",
+    "paused": "Paused. Nothing goes out here until somebody lets it go on; the connection stays.",
+    "test": "A connection for testing: nothing reaches the channel.",
+    "disconnected": "The channel was disconnected. Connect it again before anything can go out.",
+    "permission_missing": "YouTube does not allow everything any more that publishing needs. Connect it again and allow all that is asked.",
+    "needs_sign_in": "The permission ended. The owner of the channel has to sign in again.",
+    "renewal_failed": "Connected, but the last renewal of the permission failed. It is tried again by itself.",
+    "connected": "Connected. The permission is renewed by itself; YouTube does not say when it ends.",
+    "waiting": "The owner of the channel has to sign in to it.",
+    "not_connected": "Connect it when you want to publish there; planning works without it.",
+    "by_hand": "A person posts here by hand and records the link. WhatsApp offers no official way for a program to post in a channel.",
+    "not_ready": "Say that a person posts here by hand; then the channel can be used."}
+
+
+def connection_state(a: dict[str, Any], platform_state: str, yt: dict[str, Any] | None) -> str:
+    """``yt``: the newest record of the connection to YouTube, or ``None``."""
+    if a["status"] == "archived":
+        return "archived"
+    if platform_state != "ENABLED_PLANNING":
+        return "closed" if platform_state == CLOSED else "unavailable"
+    if a["status"] in ("disabled", "suspended"):
+        return "off" if a["status"] == "disabled" else "paused"
+    if a["platform"] == "whatsapp":
+        return "by_hand" if a["status"] == "connected_synthetic" else "not_ready"
+    if yt is not None:
+        code = yt["last_health_code"] or ""
+        if yt["status"] == "revoked":
+            return "disconnected"
+        if yt["status"] == "needs_reauth":
+            return "permission_missing" if code.startswith("SCOPES_") else "needs_sign_in"
+        return "test" if yt["synthetic"] else "renewal_failed" if code.startswith("REFRESH_") else "connected"
+    return "test" if a["status"] == "connected_synthetic" else "waiting" if a["status"] == "pending_authorization" else "not_connected"
+
+
+def _really(yt: dict[str, Any] | None) -> bool:
+    return yt is not None and yt["status"] != "revoked" and not yt["synthetic"]
+
+
+def next_statuses(a: dict[str, Any], yt: dict[str, Any] | None) -> frozenset[str]:
+    """Where this account can go from here. A real connection never turns into one of the stand-in; it is paused and goes on as it was."""
+    may = TRANSITIONS[a["status"]]
+    if a["platform"] == "whatsapp" and a["status"] == "draft":
+        may |= {"connected_synthetic"}  # nobody signs in to a channel of WhatsApp: a person says that somebody posts by hand
+    if _really(yt):
+        may = (may | {"suspended"} if a["status"] in ("draft", "pending_authorization") else
+               may | {"draft"} if a["status"] == "suspended" else may) - {"pending_authorization", "connected_synthetic"}
+    return may
+
+
+def _connections(conn: Connection, tenant: str, ids: list[str]) -> dict[str, dict[str, Any]]:
+    return {r["account_id"]: dict(r) for r in conn.execute(text(
+        "SELECT DISTINCT ON (account_id) account_id, status, synthetic, last_health_code, last_refresh_at FROM youtube_connections"
+        " WHERE tenant_id=:t AND account_id = ANY(:a) ORDER BY account_id, (status <> 'revoked') DESC, connected_at DESC"),
+        {"t": tenant, "a": ids}).mappings()}
 
 
 def _authorize(p: Principal, tenant: str, brand: str) -> None:
@@ -150,14 +214,17 @@ class AccountStore:
                          {"t": tenant, "a": account_id}).mappings().first()
         if r is None:
             raise ClientError(404, "NOT_FOUND", "account not found")
-        return self.view(row(r))
+        return self.view(row(r), switches.states(conn, tenant), _connections(conn, tenant, [account_id]).get(account_id))
 
     @staticmethod
-    def view(a: dict[str, Any]) -> dict[str, Any]:
-        d = DESCRIPTORS.get(a["platform"])
+    def view(a: dict[str, Any], platforms: dict[str, Any] = DESCRIPTORS, yt: dict[str, Any] | None = None) -> dict[str, Any]:
+        d = platforms.get(a["platform"])
+        state = connection_state(a, d.state if d else "UNKNOWN", yt)
         return {**a, "platform_state": d.state if d else "UNKNOWN",
                 "publishing_method": d.publishing_method if d else "NONE",
-                "credential_configured": a.get("credential_ref") is not None}
+                "credential_configured": a.get("credential_ref") is not None,
+                "connection_state": state, "connection_text": d.reason if state == "closed" and d else SAYS[state],
+                "next_statuses": sorted(next_statuses(a, yt))}
 
     def list(self, p: Principal, tenant_id: str | None, brand_id: str | None = None, *, platform: str | None = None,
              status: str | None = None, q: str | None = None, limit: int = 50, offset: int = 0) -> dict[str, Any]:
@@ -179,9 +246,11 @@ class AccountStore:
         w = " AND ".join(where)
         with self.db.scoped(tid, b) as conn:
             total = conn.execute(text(f"SELECT count(*) FROM social_accounts WHERE {w}"), args).scalar_one()
-            items = [self.view(row(r)) for r in conn.execute(text(
+            rows = [row(r) for r in conn.execute(text(
                 f"SELECT * FROM social_accounts WHERE {w} ORDER BY brand_id, platform, account_id"
                 f" LIMIT :lim OFFSET :off"), args).mappings()]
+            platforms, yt = switches.states(conn, tid), _connections(conn, tid, [r["account_id"] for r in rows])
+            items = [self.view(r, platforms, yt.get(r["account_id"])) for r in rows]
         return {"items": items, "total": total, "limit": args["lim"], "offset": args["off"]}
 
     def get(self, p: Principal, tenant_id: str | None, account_id: str) -> dict[str, Any]:
@@ -310,22 +379,26 @@ class AccountStore:
             if cur["version"] != expected_version:
                 raise ClientError(409, "VERSION_CONFLICT", "account changed since it was read",
                                   {"version": cur["version"]})
-            if to not in TRANSITIONS[cur["status"]]:
-                raise ClientError(409, "INVALID_TRANSITION", f"{cur['status']} -> {to} is not allowed",
-                                  {"allowed": sorted(TRANSITIONS[cur["status"]])})
+            yt = _connections(conn, tid, [account_id]).get(account_id)
+            if to not in (may := next_statuses(dict(cur), yt)):
+                raise ClientError(409, "INVALID_TRANSITION", f"{cur['status']} -> {to} is not allowed", {"allowed": sorted(may)})
+            if to == "archived" and yt is not None and yt["status"] != "revoked":
+                raise ClientError(409, "DISCONNECT_FIRST", "this account is still connected to its channel: disconnect it first, then archive it")
             if to in ("draft", "pending_authorization", "connected_synthetic"):
                 try:
-                    require_enabled(cur["platform"])
+                    require_enabled(cur["platform"], conn, tid)
                 except PlatformDenied as e:
                     raise ClientError(403, e.code, e.message) from None
-                if to == "connected_synthetic":
+                if to == "connected_synthetic" or _really(yt):
                     ClientStoreGuard.require_live_client(conn, tid)
-            if to == "pending_authorization" and not cur["credential_ref"]:
+            if to == "pending_authorization" and not cur["credential_ref"] and cur["platform"] != "whatsapp":
                 raise ClientError(422, "CREDENTIAL_REF_REQUIRED", "set a vault:// credential reference first")
             auth = {"pending_authorization": "pending", "connected_synthetic": "authorized_synthetic",
                     "suspended": cur["authorization_state"],
                     "disabled": "revoked" if cur["authorization_state"] != "none" else "none",
                     "draft": "none", "archived": "revoked" if cur["authorization_state"] != "none" else "none"}[to]
+            if _really(yt) and yt["status"] == "connected":
+                auth = "authorized"  # the permission of the owner is still there, whether something may go out now or not
             conn.execute(text("UPDATE social_accounts SET status=:s, authorization_state=:au, version=version+1,"
                               " updated_at=now() WHERE tenant_id=:t AND account_id=:a"),
                          {"s": to, "au": auth, "t": tid, "a": account_id})
@@ -345,7 +418,7 @@ class AccountStore:
                     audit_fn=lambda c, b, ev, ref, d: self._audit(c, tid, b, p.actor_id, ev, ref, d))
             paused = len(paused_ids) if to in INELIGIBLE_STATUSES else 0
             self._audit(conn, tid, cur["brand_id"], p.actor_id, f"account.{to}", account_id,
-                        {"from": cur["status"], "reason": reason[:500], "synthetic": True, "paused_schedules": paused})
+                        {"from": cur["status"], "reason": reason[:500], "synthetic": not _really(yt), "paused_schedules": paused})
             from brain_nexus.core.notifications import notify  # Mission 38 lane E: in-app record only
 
             notify(conn, tid, f"account.{to}", _NOTIFY_SEVERITY.get(to, "info"),

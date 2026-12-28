@@ -34,7 +34,7 @@ VARIABLES: dict[str, bool] = {  # name -> is_secret
     # YouTube / Google (Mission 39 lane YT): presence only.
     "GOOGLE_PROJECT_ID": False, "GOOGLE_REDIRECT_URI": False, "GOOGLE_CLIENT_ID": True,
     "GOOGLE_CLIENT_SECRET": True, "YOUTUBE_API_KEY": True, "BN_YOUTUBE_TOKEN_KEY": True,
-    "BN_YOUTUBE_REAL_TRANSPORT": False, "BN_YOUTUBE_CONNECT_ENABLED": False,
+    "BN_YOUTUBE_REAL_TRANSPORT": False, "BN_YOUTUBE_CONNECT_ENABLED": False, "BN_YOUTUBE_PUBLISH_ENABLED": False,
     # Mission 39 lane I: Temporal mTLS, metrics exposure, tombstone ledger (local + off-host), log format.
     # (Provider credential presence for ElevenLabs/YouTube is reported in result['hardening']['provider_enablement'].)
     "BN_TEMPORAL_TLS_CA_FILE": False, "BN_TEMPORAL_TLS_CERT_FILE": False, "BN_TEMPORAL_TLS_KEY_FILE": False,
@@ -53,6 +53,9 @@ VARIABLES: dict[str, bool] = {  # name -> is_secret
     # Mission 45 (PROPOSED ADR-0076): real AI content for clients, off by default.
     "BN_CLIENT_SPENDING_ENABLED": False, "BN_CLOUDINARY_ENABLED": False, "BN_GENERATION_WORKER_ENABLED": False,
     "BN_PROVIDER_ACCOUNTS": False,
+    # Mission 47 (PROPOSED ADR-0085): provider keys entered on the page; each secret half belongs to one program alone.
+    "BN_PROVIDER_KEYBOX_PUBLIC": False, "BN_PROVIDER_KEYBOX_SECRET": True, "BN_WEB_KEYBOX_PUBLIC": False, "BN_WEB_KEYBOX_SECRET": True,
+    "BN_PUBLISHER_KEYBOX_PUBLIC": False, "BN_PUBLISHER_KEYBOX_SECRET": True,
 }
 
 

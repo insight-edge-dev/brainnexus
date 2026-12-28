@@ -1,0 +1,42 @@
+# BRAIN NEXUS uploads to YouTube by the application: OVERLAY after compose.publisher.yml. PREPARED, NOT DEPLOYED, OFF BY DEFAULT.
+# PROPOSED ADR-0083 (Mission 47). Production HOLD (T19 -> T47 -> T50 -> T51). This file authorizes nothing.
+#
+#   docker compose -f infra/deploy/compose.yml -f infra/deploy/topology/compose.workers.yml \
+#     -f infra/deploy/topology/compose.publisher.yml -f infra/deploy/topology/compose.youtube-publish.yml \
+#     --env-file /etc/brain-nexus/deploy.env config --quiet
+#
+# What keeps it off, each by itself: this overlay is in no default command; the worker has the profile `publisher`;
+# the switch of the worker and BN_YOUTUBE_PUBLISH_ENABLED are 0. With both at 1 every upload still needs, read again right before it is
+# sent: the signed build, the two checks and the trial of exactly this place (release records), a connected channel, cleared rights, no
+# open incident, and the GO of a named person for exactly this video or a standing permission (publishing/live_upload.py).
+#
+# worker-publisher is the only program that uploads. It holds the keys of the YouTube connection (its own secrets file) and no other
+# provider key, reads the finished videos and changes none, and has a way out in a network of its own. Docker cannot limit it to Google: the
+# host or provider firewall must, before the first start (443 to oauth2.googleapis.com, www.googleapis.com, youtubeanalytics.googleapis.com
+# and youtubereporting.googleapis.com; nothing else).
+#
+# The API gets the same switch so that it can say what is missing. It never starts an upload. Channels are connected with
+# compose.youtube-connect.yml, which works together with this file.
+#
+# The videos are read from the shared `media` volume, also with the Cloudinary overlay (compose.cloudinary.yml): every file stays on this
+# server as well. This worker holds no Cloudinary key.
+services:
+  backend:
+    environment:
+      BN_YOUTUBE_PUBLISH_ENABLED: ${BN_YOUTUBE_PUBLISH_ENABLED:-0}
+      BN_YOUTUBE_REAL_TRANSPORT: "0"
+      BN_LIVE_PUBLISHING: "0"
+  worker-publisher:
+    environment:
+      BN_YOUTUBE_PUBLISH_ENABLED: ${BN_YOUTUBE_PUBLISH_ENABLED:-0}
+      BN_RELEASE_MANIFEST: ${BN_RELEASE_MANIFEST:-}
+      BN_MEDIA_STORE_DIR: /var/lib/brainnexus/media
+    volumes:
+      - media:/var/lib/brainnexus/media:ro
+      - ${BN_RELEASE_MANIFEST_FILE:-/dev/null}:/run/brain-nexus/release-manifest.json:ro
+      - ${BN_RELEASE_MANIFEST_SIG_FILE:-/dev/null}:/run/brain-nexus/release-manifest.json.sig:ro
+    networks: [publisher-egress]
+
+networks:
+  publisher-egress:
+    name: brain-nexus-${BN_DEPLOY_ENV}-publisher-egress

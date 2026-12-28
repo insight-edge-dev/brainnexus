@@ -13,6 +13,8 @@ Non-secret settings:
   ``BN_PROVIDER_REAL_ENABLED=1`` AND the process is not under test. Even then live publishing stays OFF at the gate.
 * ``BN_YOUTUBE_CONNECT_ENABLED`` (default ``0``; Mission 45, PROPOSED): on a staging or production server a person may connect
   a real channel, and nothing else reaches Google (``transport.ConnectOnlyTransport``). Publishing stays OFF.
+* ``BN_YOUTUBE_PUBLISH_ENABLED`` (default ``0``; Mission 47, PROPOSED): on a staging or production server the publisher worker may upload
+  what people released (``publishing.live_upload``). The switch alone opens nothing.
 * ``BN_YOUTUBE_UPLOAD_CHUNK_BYTES`` (default 8 MiB; must be a multiple of 256 KiB, per the resumable-upload guide).
 * ``BN_YOUTUBE_DAILY_UNITS`` / ``BN_YOUTUBE_DAILY_UPLOADS``: the project's quota if the owner has a value other than
   the documented defaults (10,000 units / 100 uploads); the source is then ``OWNER_CONFIGURED``.
@@ -33,8 +35,8 @@ from brain_nexus.publishing.platforms import oauth as prepared_oauth
 
 SECRET_NAMES = ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "YOUTUBE_API_KEY", "BN_YOUTUBE_TOKEN_KEY")
 NONSECRET_NAMES = ("GOOGLE_PROJECT_ID", "GOOGLE_REDIRECT_URI", "BN_YOUTUBE_REDIRECT_URIS", "BN_YOUTUBE_REAL_TRANSPORT",
-                   "BN_YOUTUBE_CONNECT_ENABLED", "BN_YOUTUBE_UPLOAD_CHUNK_BYTES", "BN_YOUTUBE_DAILY_UNITS", "BN_YOUTUBE_DAILY_UPLOADS",
-                   "BN_YOUTUBE_TOKEN_KEY_ID")
+                   "BN_YOUTUBE_CONNECT_ENABLED", "BN_YOUTUBE_PUBLISH_ENABLED", "BN_YOUTUBE_UPLOAD_CHUNK_BYTES", "BN_YOUTUBE_DAILY_UNITS",
+                   "BN_YOUTUBE_DAILY_UPLOADS", "BN_YOUTUBE_TOKEN_KEY_ID")
 CHUNK_QUANTUM = 256 * 1024  # https://developers.google.com/youtube/v3/guides/using_resumable_upload_protocol
 DEFAULT_CHUNK = 32 * CHUNK_QUANTUM  # 8 MiB
 
@@ -46,13 +48,15 @@ class YouTubeConfigError(ValueError):
 
 
 def _default_get() -> Callable[[str], str | None]:
+    from brain_nexus.connectors import app_secrets  # what a Super Admin entered on the page counts first (Mission 47, PROPOSED ADR-0085)
+
     try:
         from brain_nexus.config.environment import bootstrap_environment
 
         src = bootstrap_environment()
-        return lambda k: src.get(k) or os.environ.get(k) or None
+        return lambda k: app_secrets.value(k, lambda: src.get(k) or os.environ.get(k))
     except Exception:  # noqa: BLE001 - configuration errors surface through load_settings, not here
-        return lambda k: os.environ.get(k) or None
+        return lambda k: app_secrets.value(k, lambda: os.environ.get(k))
 
 
 @dataclass(frozen=True)
@@ -66,6 +70,7 @@ class YouTubeConfig:
     quota_source: str
     token_key_id: str
     connect_flag: bool = False
+    publish_flag: bool = False
     _get: Callable[[str], str | None] = field(repr=False, compare=False, default=lambda k: None)
 
     # ---- secrets: read on demand, never stored -------------------------------------------------------------
@@ -113,16 +118,18 @@ class YouTubeConfig:
         if not self.present("BN_YOUTUBE_TOKEN_KEY"):
             reasons.append({"code": "BN_YOUTUBE_TOKEN_KEY_ABSENT",
                             "detail": "token-encryption key not configured: refresh tokens cannot be stored"})
-        if not self.project_id:
+        project = self._get("GOOGLE_PROJECT_ID") or self.project_id
+        if not project:
             reasons.append({"code": "GOOGLE_PROJECT_ID_ABSENT", "detail": "Google Cloud project id not configured"})
         return {
             "status": "READY_FOR_SANDBOX" if not reasons else "NOT_READY",
-            "project_id_configured": bool(self.project_id),
-            "project_id": self.project_id,  # non-secret identifier
+            "project_id_configured": bool(project),
+            "project_id": project,  # non-secret identifier
             "credentials": {n: ("present" if self.present(n) else "absent") for n in SECRET_NAMES},
             "redirect_uris": list(self.redirect_uris),
             "real_transport_flag": self.real_transport_flag,
             "connect_enabled": self.connect_flag,  # only the connection of a channel; never publishing
+            "publish_enabled": self.publish_flag,  # the switch only; what is missing: publishing.live_upload
             "real_transport_usable": False,  # decided by transport.real_transport_allowed at call time; live OFF
             "quota": {"daily_units": self.daily_units, "daily_uploads": self.daily_uploads,
                       "source": self.quota_source},
@@ -162,6 +169,7 @@ def load_youtube_config(get: Callable[[str], str | None] | None = None) -> YouTu
         real_transport_flag=(get("BN_YOUTUBE_REAL_TRANSPORT") or "0").strip() == "1", chunk_bytes=chunk,
         daily_units=units, daily_uploads=uploads, quota_source="OWNER_CONFIGURED" if owner else "DOCUMENTED_DEFAULT",
         connect_flag=(get("BN_YOUTUBE_CONNECT_ENABLED") or "0").strip() == "1",
+        publish_flag=(get("BN_YOUTUBE_PUBLISH_ENABLED") or "0").strip() == "1",
         token_key_id=(get("BN_YOUTUBE_TOKEN_KEY_ID") or "yt-token-k1").strip()[:64], _get=get)
 
 

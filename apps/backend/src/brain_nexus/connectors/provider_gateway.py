@@ -50,6 +50,7 @@ from brain_nexus.infra.db import Database
 
 # Batch 5 lane A: hardened execute path (typed provider contract).
 from brain_nexus.connectors import gateway_policy as gp
+from brain_nexus.connectors import keyring
 from brain_nexus.connectors import lost_orders as lo
 from brain_nexus.connectors import speech_credits as sc
 from brain_nexus.connectors import staging_usage as su
@@ -176,6 +177,7 @@ class ProviderGateway:
     _factories: dict[str, Callable[[], ProviderAdapter]] = field(default_factory=dict, repr=False)
     _factory_ops: dict[str, frozenset[Operation]] = field(default_factory=dict, repr=False)
     _real_adapters: dict[str, ProviderAdapter] = field(default_factory=dict, repr=False)
+    _real_keys: dict[str, Any] = field(default_factory=dict, repr=False)  # which key each of them was made with, never the key
     _breakers: dict[str, CircuitBreaker] = field(default_factory=dict, repr=False)
     _limiters: dict[str, ConcurrencyLimiter] = field(default_factory=dict, repr=False)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
@@ -282,6 +284,9 @@ class ProviderGateway:
 
             if (prior := same_key()) is not None:
                 return prior
+            if not mock and (no := self._over_budget(conn, provider_id, max_units * spec.rate_microcredits_per_unit)):
+                self._audit(conn, p, "provider.denied", idempotency_key, EventStatus.rejected, {**detail, "reason": no[0]})
+                return GatewayOutcome(Decision.DENY, no[0])
             conn.execute(
                 text(
                     "INSERT INTO spend_accounts (tenant_id, provider_id, synthetic, cap_microcredits)"
@@ -541,6 +546,16 @@ class ProviderGateway:
         return self._refuse(p, request, codes[0], kind, "; ".join(details), conn, mode=dev.MODE, codes=codes,
                             estimate_microcredits=estimate)
 
+    def _over_budget(self, conn: Connection, provider_id: str, amount: int) -> tuple[str, str] | None:
+        """Mission 47: the budgets of the Super Admin count for tests and evaluation as well. Asked before the account row is locked; the
+        database refuses the reservation in any case (0128)."""
+        from brain_nexus.connectors import client_spend as cs
+        from brain_nexus.core.spending_budgets import order_problems
+
+        cs.asks(conn, self)
+        no = order_problems(conn, provider_id, amount)
+        return (no[0], cs.details(no)) if no else None
+
     def _refuse_client(self, conn: Connection, p: Principal, request: ProviderRequest, codes: list[str], estimate: int
                        ) -> GatewayOutcome:
         from brain_nexus.connectors import client_spend as cs
@@ -591,7 +606,8 @@ class ProviderGateway:
     def _real_adapter(self, provider_id: str) -> ProviderAdapter:
         with self._lock:
             a = self._real_adapters.get(provider_id)
-            if a is None:
+            if a is None or self._real_keys.get(provider_id) != keyring.mark(provider_id):  # another key counts since (PROPOSED ADR-0085)
+                self._real_keys[provider_id] = keyring.mark(provider_id)
                 self.real_adapter_constructions += 1
                 a = self._real_adapters[provider_id] = self._factories[provider_id]()
             return a
@@ -824,6 +840,8 @@ class ProviderGateway:
             if minors.among(self.db, (look,)):
                 return self._refuse(p, request, minors.CODE, ErrorKind.INVALID_REQUEST, minors.SAY)
 
+        if not mock and keyring.gone(request.provider_id):
+            return self._refuse(p, request, keyring.CLOSED, ErrorKind.PROVIDER_DISABLED, keyring.SAYS)
         limiter: ConcurrencyLimiter | None = None
         breaker: CircuitBreaker | None = None
         probe_taken = False
@@ -916,6 +934,8 @@ class ProviderGateway:
                                 actor_id=p.actor_id)) is not None:
                             return self._refuse(p, request, why, ErrorKind.NOT_AUTHORIZED,
                                                 "named-human activation record missing", conn)
+                    if not client and handle is None and (no := self._over_budget(conn, request.provider_id, estimate)):
+                        return self._refuse(p, request, no[0], ErrorKind.BUDGET_EXCEEDED, no[1], conn, estimate_microcredits=estimate)
                     # the account row outlives an authorization: it gets the fixed cap of the mode, the authorized
                     # amount is checked (and booked) by the development ledger
                     cap = dev.PROVIDER_CAP if test is not None else int(limit["max_microcredits"])
@@ -1067,6 +1087,9 @@ class ProviderGateway:
             if cancel.cancelled:
                 stop = ("CANCELLED", ErrorKind.CANCELLED, "request cancelled")
                 remaining = s.total_deadline_s - (self.clock() - started)
+            elif not adapter.synthetic and keyring.gone(request.provider_id):
+                stop = (keyring.CLOSED, ErrorKind.PROVIDER_DISABLED, keyring.SAYS)
+                remaining = s.total_deadline_s - (self.clock() - started)
             else:
                 # Mission 41 lane H: the gate checks and the SENT mark share one transaction under the shared owner
                 # toggle lock, so an owner OFF either commits first (refused here) or sees this attempt in flight
@@ -1211,7 +1234,7 @@ class ProviderGateway:
             return cs.ended(conn, self, provider_id)
         from brain_nexus.connectors import development_mode as dev
 
-        return dev.ended(conn, rid)
+        return dev.ended(conn, rid) or next(iter(self._over_budget(conn, provider_id, 0) or ()), None)
 
     def _failed_in_development(self, conn: Connection, p: Principal, scope: Scope, request: ProviderRequest,
                                rid: uuid.UUID) -> None:

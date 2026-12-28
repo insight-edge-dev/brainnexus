@@ -22,6 +22,10 @@ def kinds(*paths: str, status: str = "M", **sources: str) -> set[str]:
 
 
 @pytest.mark.parametrize(("path", "want"), [
+    # what came with the other parts of Mission 47: none of it is routine
+    (APP + "core/financial_eligibility.py", {"publishing"}), (APP + "core/trading_signals.py", {"publishing"}), (APP + "core/market_data.py", {"publishing"}),
+    (APP + "core/compliance_notices.py", {"publishing"}), (APP + "connectors/keybox.py", {"security", "providers"}), (APP + "core/spending_budgets.py", {"money"}),
+    (APP + "media/store_activation.py", {"providers"}), ("apps/frontend/src/components/m47/BudgetsView.tsx", {"money"}),
     (APP + "core/clients.py", {"routine"}), ("apps/frontend/src/app/calendar/page.tsx", {"routine"}), ("docs/x.md", {"routine"}), (APP + "tests/test_x.py", {"routine"}),
     (APP + "core/authz.py", {"security"}), ("infra/deploy/compose.yml", {"security"}), ("apps/backend/uv.lock", {"security"}),
     (APP + "connectors/heygen.py", {"providers"}), (APP + "media/client_spending.py", {"money"}), (APP + "agents/central_brain/x.py", {"ai"}),
@@ -66,6 +70,9 @@ def _jobs(name: str) -> set[str]:
 def test_every_check_is_a_job_that_exists_and_every_file_it_needs_is_there():
     ci, own = _jobs("ci.yml"), _jobs("release-images.yml")
     parts = {j for j in ci if "${{" in j}
+    # every part that is rehearsed is a check, and every check of that kind is rehearsed
+    rehearsed = re.search(r"matrix: \{ part: \[([^\]]+)\]", (ROOT / ".github/workflows/release-images.yml").read_text(encoding="utf-8"))[1].split(", ")
+    assert sorted(G.REHEARSAL_JOB.format(x) for x in rehearsed) == sorted(j for _t, _ci, own_, _f in G.CHECKS.values() for j in own_ if j != G.IMAGES_JOB)
     for k, (_t, from_ci, from_own, files) in G.CHECKS.items():
         for j in from_ci:
             assert j in ci or any(re.fullmatch(re.sub(r"\\\$\\\{\\\{.*?\\\}\\\}", r".+", re.escape(p)), j) for p in parts), (k, j)

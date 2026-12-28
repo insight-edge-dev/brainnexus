@@ -25,13 +25,14 @@ CONTROLS = re.compile(
     rf"^(?:{B}(?:core/(?:release_\w+|amendments|ai_governance)\.py|config/(?:release_trust|sigstore_trusted_root)\.json|sandbox/release\w*\.py)"
     r"|apps/backend/scripts/release_desk\.py|infra/deploy/(?:host/(?:release_updater|brain-nexus-release)|release/)"
     r"|tools/release/|tools/ci/(?:release_rehearsal/|release_walk|install_walk)|\.github/workflows/)")
-RULES: tuple[tuple[str, re.Pattern[str]], ...] = tuple((k, re.compile(v)) for k, v in (
+RULES: tuple[tuple[str, re.Pattern[str]], ...] = tuple((k, re.compile(v, re.I)) for k, v in (
     ("database", r"^apps/backend/(?:migrations/|alembic\.ini|scripts/(?:deploy_db|restore_verify)\.py)|/infra/(?:bootstrap|deploy_safety|db)\.py$|/after_restore\.py$"),
     ("security", r"^infra/|^tools/ci/|Dockerfile|\.dockerignore$|(?:^|/)(?:pyproject\.toml|uv\.lock|package(?:-lock)?\.json)$|^apps/backend/scripts/deploy_identity\.py"
                  r"|/config/|auth|sign_?in|session|identity|oidc|access|role|permission|separation|redaction|rate_limit|audit|secret|platform_admins|human_session"
-                 r"|invitation|/team|/rls|middleware|proxy|/policy\.py$|/app\.py$"),
-    ("providers", r"/connectors/|provider|openai|elevenlabs|heygen|cloudinary|studio_catalogue|account_reading|/media/(?:generation|studio|benchmark)"),
-    ("publishing", r"/publishing/|publish|youtube|whatsapp|release_routes|destination|/connections"),
+                 r"|key_?(?:box|ring|check)|provider_?keys|invitation|/team|/rls|middleware|proxy|/policy\.py$|/app\.py$"),
+    ("providers", r"/connectors/|provider|openai|elevenlabs|heygen|cloudinary|studio_catalogue|account_reading|media[_-]?store|store_activation|/media/(?:generation|studio|benchmark)"),
+    ("publishing", r"/publishing/|publish|youtube|whatsapp|release_routes|destination|/connections|switches|channel_?polic"
+                   r"|financ|trading|signal|market_data|compliance|licen[cs]e|notice"),   # what may be said about money, and with which words
     ("money", r"spend|budget|cost|commercial|credit|billing|price|rates|supplier|generation_activation|/plans?[._/]|usage"),
     ("ai", r"/agents/|prompt|model_routing|engine|/ai_|_ai[._]|/evaluations?/|langgraph"),
     ("personal_data", r"privacy|consent|revocation|tombstone|client_export|visitor|own_profile|personal|/people|_people|my-data|clients?_data")))

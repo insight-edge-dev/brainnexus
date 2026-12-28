@@ -35,7 +35,7 @@ export function eligiblePlatformsFor(format: string | null | undefined): string[
 export function accountIneligible(a: AccountRow, brandId: string, format: string | null | undefined): string | null {
   if (a.brand_id !== brandId) return "belongs to another brand";
   if (a.status === "disabled" || a.status === "archived") return `account is ${a.status}`;
-  if (a.platform_state !== "ENABLED_PLANNING") return "platform is disabled by the client scope";
+  if (a.platform_state !== "ENABLED_PLANNING") return a.platform_state === "CLOSED" ? "the platform is closed at the moment" : "platform is disabled by the client scope";
   const allowed = eligiblePlatformsFor(format);
   if (allowed && !allowed.includes(a.platform)) return `${format} content cannot go to ${a.platform}`;
   return null;

@@ -8,7 +8,7 @@ import Link from "next/link";
 import { useCallback } from "react";
 import type { ApiMode } from "../../lib/mode";
 import { commandApi, platformName } from "../../lib/command";
-import { accountsApi, type AccountRow } from "../../lib/multiclient-client";
+import { CONNECTION_WORDS, accountsApi, type AccountRow } from "../../lib/multiclient-client";
 import { pollMs, usePoll } from "../../lib/use-poll";
 import { useSandbox } from "../../lib/use-sandbox";
 import { useChosen, usePeriod } from "../../lib/view-choice";
@@ -23,19 +23,18 @@ import { ScopeBar } from "./ScopeBar";
 const LIVE = "connected-sandbox" as const;
 
 /** The state of an account and the next step, from what is stored. A connection for testing is never shown as a real one. */
-export function accountState(a: Pick<AccountRow, "status" | "platform_state" | "status_reason">): { state: StateName; word: string; next: string } {
-  if (a.status === "archived") return { state: "archived", word: "Archived", next: "Kept for the record." };
-  if (a.status === "disabled" || a.status === "suspended") return { state: "paused", word: "Suspended", next: a.status_reason ?? "No reason was given." };
-  if (a.platform_state !== "ENABLED_PLANNING") return { state: "unavailable", word: "Not available yet", next: "This installation makes nothing for this channel yet." };
-  if (a.status === "connected_synthetic") return { state: "sample", word: "Connected for testing", next: "A simulated connection: nothing reaches the channel." };
-  if (a.status === "pending_authorization") return { state: "requested", word: "Waits for its owner", next: "The owner of the channel has to sign in to it." };
-  return { state: "off", word: "Not connected", next: "Connect it when you want to publish there; planning works without it." };
+const LOOK: Record<string, StateName> = {
+  connected: "observed", by_hand: "observed", renewal_failed: "old", needs_sign_in: "blocked", permission_missing: "blocked", disconnected: "off", test: "sample", waiting: "requested",
+  paused: "paused", closed: "paused", unavailable: "unavailable", archived: "archived",
+};
+export function accountState(a: Pick<AccountRow, "connection_state" | "connection_text">): { state: StateName; word: string; next: string } {
+  return { state: LOOK[a.connection_state] ?? "off", word: CONNECTION_WORDS[a.connection_state] ?? "Not known", next: a.connection_text };
 }
 
 /** What a client's team does for a channel, and the page where it is done. The server decides there who may do it. */
 function ChannelTasks({ brand }: { brand: string | null }) {
   const tasks: [string, string, string, string][] = [
-    ["account", "/workspace?tab=accounts", "Change an account", "Its name, language and time zone."],
+    ["account", "/workspace?tab=accounts", "Change an account", "Its name, language and time zone; pause it, let it go on or archive it."],
     ["times", "/calendar", "Set posting times and limits", "When something may go out, the gap between two posts and the most on one day."],
     ["deliver", listHref({ status: ["approved"], brand }), "Plan a delivery", "Open an approved piece and plan it for WhatsApp or YouTube there."],
     ["deliveries", "/workspace?tab=publishing", "Follow or cancel a delivery", "What is planned, held or done, and the record of what a person posted by hand."],

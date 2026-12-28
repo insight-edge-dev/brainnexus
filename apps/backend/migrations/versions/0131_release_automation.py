@@ -17,7 +17,7 @@ Whether the amendment is accepted and what the reviewers said is asked by the ap
 Downgrade: refused while records exist (nothing is deleted).
 
 Revision ID: 0131_release_automation
-Revises: 0130_financial_publishing
+Revises: 0128_spending_budgets
 """
 
 from alembic import op
@@ -25,7 +25,7 @@ from alembic import op
 from brain_nexus.config.settings import load_settings
 
 revision = "0131_release_automation"
-down_revision = "0130_financial_publishing"
+down_revision = "0128_spending_budgets"
 branch_labels = None
 depends_on = None
 

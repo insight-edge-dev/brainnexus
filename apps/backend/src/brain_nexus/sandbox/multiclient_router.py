@@ -418,6 +418,10 @@ class AccountOut(_Out):
     authorization_state: str
     credential_configured: bool
     platform_state: str
+    connection_state: str = Field(description="what is really there: connected, renewal_failed, needs_sign_in, permission_missing, disconnected, test, by_hand,"
+                                  " not_ready, waiting, not_connected, paused, off, closed, unavailable or archived")
+    connection_text: str
+    next_statuses: list[str] = Field(description="where this account can go from here")
     live_enabled: Literal[False]
     version: int
 

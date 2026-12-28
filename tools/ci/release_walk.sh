@@ -87,7 +87,7 @@ lsattr $ST/journal.jsonl | cut -d' ' -f1 | has a && say "the record of the serve
 tick; as '
 from brain_nexus.core.release_evidence import release_evidence
 with page.db.scoped(operator_tenant()) as c: found = release_evidence(c, "'"$A"'")
-assert len(found) == 14 and all(e.simulated and e.result == "success" for e in found), found
+assert len(found) == 15 and all(e.simulated and e.result == "success" for e in found), found
 assert not view["releases"] and view["state"] == "people"'; say "the proof of the release that runs is there, read from its signed record"
 
 for x in "nobody accepted anything, so a release waits for a person: nobody" "accepted on this machine, but evidence is missing, agents disagree or a person stopped it: held" "a good release: good" "a broken release: broken" "a broken release that changed the tables: tables" "the power goes: power" "a person orders new tables: ordered" "the record of the server: record"; do try "${x%: *}" "part_${x##*: }"; done

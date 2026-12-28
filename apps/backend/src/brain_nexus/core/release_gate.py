@@ -32,6 +32,7 @@ CHECKS: dict[str, tuple[str, tuple[str, ...], tuple[str, ...], tuple[str, ...]]]
     "rehearsal_update": ("Installation, update and way back on a separate machine", (), (REHEARSAL_JOB.format("operate"),), ()),
     "rehearsal_restore": ("Backup and restore on a separate machine", (), (REHEARSAL_JOB.format("recover"),), ()),
     "rehearsal_content": ("Opening and closing real content on a separate machine", (), (REHEARSAL_JOB.format("live"),), ()),
+    "rehearsal_promote": ("The switch to production rules and the way back on a separate machine", (), (REHEARSAL_JOB.format("promote"),), ()),
     "rehearsal_release": ("Automatic release and automatic return on a separate machine", (), (REHEARSAL_JOB.format("release"),), ())}
 
 

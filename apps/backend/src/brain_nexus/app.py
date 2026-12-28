@@ -102,6 +102,9 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
 
     sandbox = SandboxService(settings, db, authn)
     app.state.sandbox = sandbox
+    from brain_nexus.connectors import app_secrets
+
+    app_secrets.install(app_secrets.AppSecrets(db, settings, "web", os.environ))  # Mission 47 (PROPOSED ADR-0085): the platform's own app at Google
     # Mission 39 lane I: the API-side Temporal client uses the same mTLS settings as the workers; a deployed API
     # refuses to start with an incomplete (or, in production, absent) configuration instead of failing at first use.
     from brain_nexus.config.environment import DEPLOYED as _M39_DEPLOYED
@@ -401,8 +404,12 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     app.include_router(build_client_spending_router(sandbox))  # /sandbox/v1/client-spending: a client's money for real content
     from brain_nexus.sandbox.generation_activation_router import build_generation_activation_router  # PROPOSED ADR-0078
     app.include_router(build_generation_activation_router(sandbox))  # …/generation-activation: two people open a server
+    from brain_nexus.sandbox.spending_budgets_router import build_spending_budgets_router  # Mission 47 (PROPOSED ADR-0079)
+    app.include_router(build_spending_budgets_router(sandbox))  # …/spending-budgets: the budgets of the Super Admin
     from brain_nexus.sandbox.finance_router import build_finance_router  # Mission 47 (PROPOSED ADR-0081)
     app.include_router(build_finance_router(sandbox))  # /sandbox/v1/finance: countries, licences, market data, trading signals
+    from brain_nexus.sandbox.provider_keys_router import build_provider_keys_router  # Mission 47 (PROPOSED ADR-0085)
+    app.include_router(build_provider_keys_router(sandbox))  # /sandbox/v1/provider-keys: stored sealed, never shown
     from brain_nexus.sandbox.content_router import build_content_router  # Mission 41 lane A (operator-approved)
     app.include_router(build_content_router(sandbox))  # /sandbox/v1/content (Command Center) + /portal/me
     from brain_nexus.sandbox.overview_router import build_overview_router  # Mission 45 (PROPOSED)

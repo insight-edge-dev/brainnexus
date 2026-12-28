@@ -19,6 +19,7 @@ import { WhatsAppPackage } from "./WhatsAppPackage";
 import { WhatsAppReceipt } from "./WhatsAppReceipt";
 import { YouTubePackage } from "./YouTubePackage";
 import { ProgressBadge } from "../m44/ProgressBadge";
+import { HandOvers } from "../m47/HandOvers";
 import { AfterRestore } from "../m45/AfterRestore";
 import { PUBLICATION_STATES, PUBLISH_ROLES, STATE_TEXT, jobActions, publishingApi, type PublicationJobView } from "../../lib/publishing-client";
 import { formatUtc, humanize, shortId } from "../../lib/format";
@@ -74,6 +75,7 @@ export function PublishingTab({ mode, scope, brandId }: { mode: ApiMode; scope: 
   return (
     <div className="stack" data-testid="ws-publishing">
       <AfterRestore mode={mode} part="posts" />
+      {scope.roles?.some((r) => r.startsWith("client_")) ? null : <HandOvers mode={mode} brandId={brandId} roles={scope.roles} onDone={jobs.refresh} />}
       <section className="card" aria-labelledby="pub-h">
         <div className="card-head">
           <div>
@@ -204,7 +206,7 @@ function JobDetail({ mode, scope, jobId, onChanged }: { mode: ApiMode; scope: Wo
                   <ProgressBadge p={j.progress} />
                   {stateBadge(j)}
                   {j.synthetic ? <span className="badge badge-warn">test data</span> : null}
-                  <span className="badge badge-hold">live OFF</span>
+                  {["WILL_BE_SENT", "UPLOADED_BY_APP", "KEPT_PRIVATE", "PUBLISHED"].includes(j.progress?.key ?? "") ? null : <span className="badge badge-hold">live OFF</span>}
                 </div>
                 <p className="small" data-testid="pub-state-text">
                   {j.progress ? `${j.progress.text} ` : ""}
@@ -309,7 +311,7 @@ function JobDetail({ mode, scope, jobId, onChanged }: { mode: ApiMode; scope: Wo
                     <ManualRelease platform="youtube" jobId={j.job_id} version={j.version} roles={scope.roles} onDone={refresh} />
                   </>
                 ) : null}
-                {j.progress && (j.progress.key === "UPLOADED_PRIVATE" || j.progress.key === "MADE_PUBLIC") ? <MadePublic jobId={j.job_id} brandId={j.brand_id} roles={scope.roles} onDone={refresh} /> : null}
+                {j.progress && ["UPLOADED_PRIVATE", "UPLOADED_BY_APP", "KEPT_PRIVATE", "MADE_PUBLIC"].includes(j.progress.key) ? <MadePublic jobId={j.job_id} brandId={j.brand_id} roles={scope.roles} onDone={refresh} /> : null}
                 {j.platform === "whatsapp" && j.synthetic && j.state === "RECONCILE_REQUIRED" ? (
                   <WhatsAppReceipt jobId={j.job_id} assetSha256={j.asset_sha256} roles={scope.roles} onDone={refresh} />
                 ) : null}
