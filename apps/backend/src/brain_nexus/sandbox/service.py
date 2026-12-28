@@ -1089,11 +1089,19 @@ class SandboxService:
         """A run as this person may read it. A test run of the paid services is stored as a run too: its own page tells the people of a
         client no price, and neither does this way to it."""
         from brain_nexus.agents.central_brain.usage_pipeline import for_reader
+        from brain_nexus.agents.central_brain.production_b9c import KIND as PRODUCTION
+        from brain_nexus.core.client_words import record
         from brain_nexus.media.benchmark.runner import KIND
-        from brain_nexus.sandbox.benchmark_router import stored_for_client
+        from brain_nexus.sandbox.benchmark_router import for_client
 
         v = for_reader(self.brain.view(row, **kw), p)
-        return stored_for_client(v) if is_client_person(p) and (v["objective"] or {}).get("kind") == KIND else v
+        if not is_client_person(p):
+            return v
+        asked = v["objective"] or {}
+        if asked.get("kind") == KIND:
+            return record(for_client(v))
+        # a run of a piece reads its own text run back through this address and keeps what it reads, so that one is given as it is stored
+        return record(v) if asked.get("kind") == PRODUCTION or asked.get("b6f") else v
 
     def brain_list(self, p: Principal) -> list[dict[str, Any]]:
 

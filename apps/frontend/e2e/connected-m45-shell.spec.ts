@@ -328,6 +328,25 @@ test("the page of approvals offers a decision only where the server would take i
   await expect(row.getByTestId("reject-button")).toBeEnabled();
 });
 
+test("the approvals of a platform administrator name the client of the address and lead to its pieces", async ({ page }) => {
+  const base = m41Gets("admin"), empty = { ...(base.approvals as object), items: [], next_cursor: null, counts: { pending: 0, approved: 0, rejected: 0, revoked: 0, working_steps: 0 }, deciding: { may_decide: false, people: 0, roles: ["sandbox_approver"] } };
+  await installM37(page, { ...base, approvals: empty });
+  const row = page.getByTestId("client-waiting"), main = page.locator("main");
+  await page.goto("/approvals?tenant=fx-client-a");
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText("Fixture Client A · 1 piece waits for a decision");
+  await expect(row.getByRole("link")).toHaveAttribute("href", "/content?client=fx-client-a&status=awaiting_approval");
+  await expect(page.getByTestId("approver-status")).toContainText("The approvers of each client decide about its content. You can read all of it.");
+  await expect(main).not.toContainText("an administrator of the client");
+  await expect(main).not.toContainText("Nothing waits for a decision.");
+  await page.goto("/approvals?tenant=fx-client-b");
+  await expect(row).toContainText("Fixture Client B · nothing waits for a decision");
+  await expect(row.getByRole("link")).toHaveCount(0);
+  await page.goto("/approvals"); // no client named: every client at which something waits
+  await expect(row).toHaveCount(1);
+  await expect(row).toHaveAttribute("data-tenant", "fx-client-a");
+});
+
 test("a client reviews from the list; the mark of a test piece stands once; a planned piece names its time and zone", async ({ page }) => {
   const base = m41Gets("editor");
   const items = (base["content/items"] as { items: Record<string, unknown>[] }).items;
@@ -343,6 +362,37 @@ test("a client reviews from the list; the mark of a test piece stands once; a pl
   at = null;
   await page.reload();
   await expect(page.getByTestId("planned-time")).toContainText("No time chosen yet");
+});
+
+test("a full calendar is never called empty: the start page counts it beside what has a publishing time", async ({ page }) => {
+  const base = m41Gets("editor"), empty = { ...(base["content/items"] as object), items: [], total: 0 };
+  const command_ = base["command-overview"] as { now: Record<string, number> };
+  const entry = (status: string, publication_planned_for: string | null = null) => ({ entry_id: `fx-${status}`, status, publication_planned_for });
+  const box = page.getByTestId("activity-scheduled"), strip = page.getByTestId("pulse-strip");
+  const show = async (entries: unknown[] | null, as: "editor" | "viewer" = "editor") => {
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    const log = await installM37(page, { ...(as === "editor" ? base : m41Gets(as)), "command-overview": { ...command_, now: { ...command_.now, scheduled: 0 } }, brands: { items: [{ brand_id: "fx-brand-a", name: "Fixture Brand A" }], synthetic: true } },
+      (c) => (c.path === "content/items" && c.search.includes("scheduled") ? { body: empty } : c.path === "calendar/entries" && entries ? { body: { items: entries, counts: {}, next_cursor: null } } : undefined));
+    await page.goto("/");
+    return log;
+  };
+  const log = await show([entry("APPROVED"), entry("AWAITING_APPROVAL"), entry("CANCELLED")]);
+  await expect(box).toContainText("2 in the calendar for the next 7 days, none has a publishing time yet.");
+  await expect(box.getByRole("link", { name: "2 in the calendar" })).toHaveAttribute("href", "/calendar");
+  await expect(strip).toContainText("2 in the calendar, next 7 days");
+  await expect(strip).toContainText("0 planned for publishing");
+  const asked_ = asked(log.calls, "calendar/entries")[0];
+  expect([asked_.brand_id, (Date.parse(asked_.end) - Date.parse(asked_.start)) / 86_400_000]).toEqual(["fx-brand-a", 6]); // the week the calendar opens with
+  await show([entry("APPROVED", T), entry("PLANNED")]);
+  await expect(box).toContainText("2 in the calendar for the next 7 days, 1 with a publishing time.");
+  await show([]);
+  await expect(box).toContainText("the calendar is empty for the next 7 days");
+  await show(null); // it could not be read: nothing is said about it
+  await expect(box).toContainText("No piece is planned for publishing yet.");
+  await expect(strip).not.toContainText("in the calendar");
+  const read = await show([entry("APPROVED")], "viewer"); // no calendar of theirs, so none is asked for
+  await expect(box).toContainText("No piece is planned for publishing yet.");
+  expect(asked(read.calls, "calendar/entries")).toEqual([]);
 });
 
 test("the platform team reads its work first and is not asked about clients it may not list", async ({ page }) => {

@@ -918,7 +918,7 @@ def test_media_cloudinary_another_clients_hash_is_refused_before_any_provider_re
     assert any(x[0] == "POST" for x in fake.calls), fake.calls  # the upload went to the fake, nowhere else
     lc = _ok(c.get(f"{CREATIVE}/assets/{sha}/lifecycle", headers=ea))  # registered: PostgreSQL is authoritative
     so = lc["asset"]["storage_object"]
-    assert so["provider"] == "cloudinary" and so["public_id"] == f"bn/test/{A}/{A}-one/{sha}"
+    assert so["provider"] == "media storage" and so["public_id"] == f"bn/test/{A}/{A}-one/{sha}"
     n = len(fake.calls)
     for suffix in ("", "/download", "/preview", "/lifecycle"):
         r = c.get(f"{CREATIVE}/assets/{sha}{suffix}", headers=eb)
@@ -938,6 +938,7 @@ def test_media_cloudinary_another_clients_hash_is_refused_before_any_provider_re
         rows = [dict(r) for r in conn.execute(text("SELECT * FROM media_storage_objects WHERE sha256 = :s"),
                                               {"s": sha}).mappings()]
     assert len(rows) == 1 and rows[0]["public_id"] == f"bn/test/{A}/{A}-one/{sha}", rows
+    assert rows[0]["provider"] == "cloudinary"  # the record keeps the service; a client reads what it does (Mission 45)
     blob = json.dumps(rows, default=str)
     for leak in ("http://", "https://", "signature", "expires_at", "api_key", SECRET, KEY, CLOUD):
         assert leak not in blob, leak
