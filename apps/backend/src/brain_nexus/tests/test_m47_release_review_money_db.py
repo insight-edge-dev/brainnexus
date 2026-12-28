@@ -11,7 +11,6 @@ from sqlalchemy import text
 from brain_nexus.agents.central_brain.intelligence import release_tasks as RT
 from brain_nexus.core import release_ai_reviews as R
 from brain_nexus.core import release_review_money as RM
-from brain_nexus.core import release_reviews as RV
 from brain_nexus.core.clients import operator_tenant
 from brain_nexus.media.client_spending import ClientSpending
 from brain_nexus.tests import m44_real
@@ -30,7 +29,7 @@ OP, PAGE = operator_tenant(), "/sandbox/v1/platform/ai-reviews/money"
 def answers(request) -> dict:
     """What a careful agent would answer to a release: every question of its task, with the first file it was given."""
     shown = "\n".join(p.text for m in request.messages for p in m.parts if p.text)
-    asked = next(q for q in RT.QUESTIONS.values() if all(k in shown for k in q))
+    asked = next(q for q in RT.QUESTIONS.values() if ", ".join(q) in shown)  # the verifier also sees what the reviewer was asked
     file = re.search(r"evidence_id=(file\.\d+)", shown).group(1)
     return {"answers": [{"question": k, "reply": "yes", "why": "The changed lines show it.", "evidence_ids": [file]} for k in asked], "findings": []}
 
@@ -76,8 +75,8 @@ def test_the_platform_pays_from_its_own_budget_and_every_request_is_in_the_books
     assert money.look(change) == {"reviewer": "pass", "verifier": "pass", "security": "pass"}, [r["findings"] for r in rows_of(db, change)]
     assert money.fake.calls == {"openai": 3} and orders(admin_engine) == [("AUTOMATION", "olga@bn.test", "STANDING_APPROVAL", True, 3)]
     with db.scoped(OP) as conn:
-        got = RV.reviews(conn, commit, "b" * 64)
-    assert [r.role for r in got] == list(RV.ROLES) and not any(r.simulated for r in got) and all(isinstance(r, RV.Review) and r.evidence for r in got)
+        got = R.rows(conn, commit, "b" * 64)
+    assert [r["role"] for r in got] == list(R.ROLES) and not any(r["simulated"] for r in got) and all(r["evidence"] for r in got)
     assert 0 < money.money()["used_microcredits"] <= 1_500_000
     assert money.look(change) and money.fake.calls == {"openai": 3}  # nobody is asked or paid twice
 
@@ -114,9 +113,19 @@ def test_a_look_that_cost_money_and_gave_no_answer_is_not_paid_for_again_and_aga
     due = R.ReleaseReviews(db, settings).due
     assert due() == [str(change)]
     monkeypatch.setattr(m44_real, "script", lambda _r: {"answers": [], "findings": []})  # an answer nobody can use
+    asked = []
     for n in range(R.PAID_TRIES):
         assert "no answer" in money.look(change).values(), n
+        asked.append(money.fake.calls["openai"])
         with admin_engine.begin() as c:
             c.execute(text("SET LOCAL session_replication_role = replica"))
             c.execute(text("UPDATE ai_release_reviews SET created_at = created_at - interval '2 hours'"))
-    assert due() == [], rows(admin_engine, "SELECT role, answered, request_refs FROM ai_release_reviews")
+    said = rows(admin_engine, "SELECT role, request_refs, findings FROM ai_release_reviews WHERE change_id = CAST(:c AS uuid) ORDER BY seq", c=str(change))
+    # the first try was sent and is on record as one that may have cost money; until that is settled the rule about unclear orders sends nothing more
+    assert asked[0] > 0 and set(asked) == {asked[0]}, (asked, said)
+    assert [bool(r[1]) for r in said] == [True] + [False] * (len(said) - 1) and all("may have been charged" in r[2] for r in said[2:]), said
+    assert due() == [str(change)]
+    with admin_engine.begin() as c:  # settled each time, and each further try cost money as well: then a person asks why
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        c.execute(text("UPDATE ai_release_reviews SET request_refs = '[\"run:x\"]' WHERE change_id = CAST(:c AS uuid) AND role = 'reviewer'"), {"c": str(change)})
+    assert due() == []

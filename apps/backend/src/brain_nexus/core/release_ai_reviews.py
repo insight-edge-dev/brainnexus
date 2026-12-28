@@ -187,6 +187,7 @@ class ReleaseReviews:
         out: dict[str, Any] = {"answers": [], "found": [], "cited": set(), "refs": [], "provider": "none", "model": "none", "synthetic": True, "no": "", "trail": []}
         paths = {f"file.{n}": f["path"] for n, f in enumerate(c["files"], 1)}
         checks = [f"{k['id']}: {k['result']} ({k['source']})"[:160] for k in c["checks"]][:14]
+        paid = purse.orders()
         try:
             task, ai = self._model(role, run_id, principal, purse)
             for p in rt.parts(c["files"]):
@@ -205,6 +206,8 @@ class ReleaseReviews:
         except Exception as e:  # noqa: BLE001 - whatever went wrong: there is no answer
             LOG.warning("a release was not looked at", extra={"event": "release_review_not_answered", "role": role, "error": type(e).__name__})
             out |= {"no": e.message if isinstance(e, ClientError) else type(e).__name__, "provider": "none", "model": "none"}
+            if not out["refs"] and purse.orders() > paid:  # it was sent and may cost money, also when the answer was of no use or never came: ``due`` counts it
+                out["refs"] = [f"run:{purse.run}"]
         return out
 
     def _change(self, conn: Connection, change_id: Any) -> dict[str, Any]:

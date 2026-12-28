@@ -146,7 +146,7 @@ def budgets_page(monkeypatch: Any, db: Any, settings: Any, **people: dict[str, A
         s = next(x for x in t["providers"] if x["id"] == provider) if provider else t
         return sum(s[f"{x}_microcredits"] for x in ("spent", "reserved", "unclear", *(("held",) if held else ())))
 
-    return SimpleNamespace(call=call, put=put, step=step, find=find, used=used, http=http, stop=stop, release=release, money=money, prices=prices, code=code)
+    return SimpleNamespace(call=call, put=put, step=step, find=find, used=used, http=http, head=lambda k: {"Authorization": f"Bearer {tok[k]}"}, stop=stop, release=release, money=money, prices=prices, code=code)
 
 
 def order(engine: Any, tenant: str, brand: str, amount: int, provider: str = "openai") -> str:

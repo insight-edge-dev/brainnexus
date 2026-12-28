@@ -131,6 +131,13 @@ class Purse:
         self._got = cs.for_run(gateway, run), person, most // 3
         return self._got
 
+    def orders(self) -> int:
+        """Requests this look has set money aside for so far, answered or not."""
+        if self.run is None:
+            return 0
+        with self.db.scoped(operator_tenant(), BRAND) as conn:
+            return int(conn.execute(text("SELECT count(*) FROM client_spend_ledger WHERE execution_id = CAST(:r AS uuid) AND kind = 'reserve'"), {"r": self.run}).scalar_one())
+
     def close(self) -> None:
         """Nothing more is ordered; what was not used is free again."""
         if self.run is not None:
