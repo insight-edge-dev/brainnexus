@@ -252,6 +252,7 @@ def test_the_database_keeps_the_count(c, db, settings, admin_engine):
 
 
 def test_0085_down_and_up_and_a_refusal_while_records_exist(c, db, settings, admin_engine):
+    drop_m44_rows(admin_engine)
     AX.Refusals(db, settings).record(person(), "SCOPE_DENIED", "GET /x", B)
     try:
         with pytest.raises(DBAPIError, match="ACCESS_REFUSALS_PRESENT"):

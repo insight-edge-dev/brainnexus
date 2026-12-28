@@ -242,7 +242,7 @@ def test_0095_round_trip_and_refusal(settings, admin_engine):
     def there() -> tuple:
         with admin_engine.connect() as c:
             return (c.execute(text("SELECT count(*) FROM information_schema.columns WHERE table_name = 'published_reviews'")).scalar_one(),
-                    c.execute(text("SELECT count(*) FROM pg_policies WHERE tablename = 'published_reviews'")).scalar_one(),
+                    c.execute(text("SELECT count(*) FROM pg_policies WHERE tablename = 'published_reviews' AND policyname NOT LIKE 'privacy_erase_%'")).scalar_one(),
                     c.execute(text("SELECT count(*) FROM pg_proc WHERE proname = 'published_review_rules'")).scalar_one())
 
     up = there()

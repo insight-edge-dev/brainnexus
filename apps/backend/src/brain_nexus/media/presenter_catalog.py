@@ -241,7 +241,7 @@ def catalog_view(cache: dict[str, Any] | None, consents: Mapping[str, AvatarCons
     today = today or date.today()
     if cache is None:
         return {"source": "heygen", "state": state or "UNAVAILABLE", "synthetic": False, "use": use,
-                "avatars": [], "voices": [], "wallet": None, "fetched_at": None,
+                "avatars": [], "voices": [], "wallet": None, "fetched": None,
                 "note": error or "no cached catalog: a human runs ./dev.sh heygen catalog avatars|voices "
                                  "(free read-only HeyGen calls); nothing is fetched by the backend"}
     voices = (cache.get("voices") or {}).get("items") or []
@@ -257,7 +257,7 @@ def catalog_view(cache: dict[str, Any] | None, consents: Mapping[str, AvatarCons
     wallet = ((cache.get("wallet") or {}).get("items") or [None])[0]
     fetched = {k: (cache.get(k) or {}).get("fetched_at") for k in ("avatars", "voices", "wallet")}
     return {"source": "heygen", "state": "CACHED", "synthetic": False, "use": use, "avatars": avatars,
-            "voices": voices, "wallet": wallet, "fetched_at": fetched,
+            "voices": voices, "wallet": wallet, "fetched": fetched,
             "note": "cached by a human-run read; selection still requires an in-force consent naming this use"
                     + (f"; {len(avatars)} of {total} avatars are shown, every one with a consent among them"
                        if len(avatars) < total else "")}
@@ -274,7 +274,7 @@ def mock_catalog(*, use: str) -> dict[str, Any]:
     v = {"voice_id": MOCK_VOICE, "name": "Mock voice (synthetic tone)", "language": "en", "gender": None,
          "mode": "mock", "status": "MOCK", "locale": None}
     return {"source": "mock", "state": "MOCK", "synthetic": True, "use": use, "avatars": [a], "voices": [v],
-            "wallet": None, "fetched_at": None,
+            "wallet": None, "fetched": None,
             "note": "MOCK CATALOG (synthetic): the mock provider's placeholder avatar/voice only; not HeyGen data"}
 
 

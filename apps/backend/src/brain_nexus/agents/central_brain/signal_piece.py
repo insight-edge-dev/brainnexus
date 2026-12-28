@@ -29,6 +29,7 @@ Make = Literal["update", "answer"]
 MAKES: dict[str, Make] = {"news_event": "update", "scheduled_release": "update", "community_question": "answer"}
 KEY = "signal:"  # the key of a content request that came from an observation: signal:<run>:<signal>:<how often>
 ENDED = "SIGNAL_RAN_OUT"
+TAKEN_BACK, NOT_APPROVED = "NEWS_TAKEN_BACK", "NEWS_NOT_APPROVED"  # why a finished piece may not go out
 _NO = {
     "SIGNAL_NOT_FOUND": "This observation was not found among the approved ones of the brand.",
     "SIGNAL_PRACTICE": "This is a practice entry. Nothing is made of it.",
@@ -137,18 +138,22 @@ def ended(objective: dict[str, Any] | None, now: str | None = None) -> str | Non
     return f"The news this piece reports ran out on {day(s['expires_at'])}."
 
 
-def taken_back(conn: Any, tenant: str, brand: str, objective: dict[str, Any] | None) -> str | None:
-    """The same for news whose approval was taken back after the piece was made: it is no approved statement any more."""
+def unapproved(conn: Any, tenant: str, brand: str, objective: dict[str, Any] | None) -> tuple[str, str] | None:
+    """The code and the sentence when the news a piece reports is no approved statement: its approval was taken back, or there is
+    none on record. Only an approval that is there and holds lets the piece go out."""
     from brain_nexus.memory import revocation
 
     s = (objective or {}).get("from_signal")
     if not isinstance(s, dict) or s.get("make") != "update":
         return None
     a = conn.execute(text("SELECT a.approval_id, a.decision FROM brain_executions e JOIN approvals a ON a.tenant_id = e.tenant_id AND a.approval_id = e.approval_id"
-                          " WHERE e.tenant_id = :t AND e.brand_id = :b AND e.execution_id = CAST(:r AS uuid)"), {"t": tenant, "b": brand, "r": str(s["run_id"])}).first()
-    if a is None or (a.decision == "GO" and revocation.approval_block(conn, brand, a.approval_id) is None):
-        return None
-    return "The approval of the news this piece reports was taken back."
+                          " WHERE e.tenant_id = :t AND e.brand_id = :b AND e.execution_id::text = :r"), {"t": tenant, "b": brand, "r": str(s.get("run_id"))}).first()
+    back = a is not None and (a.decision == "REVOKED" or revocation.approval_block(conn, brand, a.approval_id) is not None)
+    if back:
+        return TAKEN_BACK, "The approval of the news this piece reports was taken back."
+    if a is None or a.decision != "GO":
+        return NOT_APPROVED, "No approval is recorded for the news this piece reports."
+    return None
 
 
 # ---- the request a person sends -------------------------------------------------------------------------------------------------
@@ -206,5 +211,5 @@ def offers(db: Any, tenant: str, runs: list[dict[str, Any]], now: str) -> list[d
             for s in found.values()][:50]
 
 
-__all__ = ["ENDED", "KEY", "SignalRef", "SignalRefused", "brief", "ended", "fact", "find", "for_run", "item_ref", "key", "language",
-           "now_z", "of_key", "of_run", "offers", "reference", "requests", "taken_back", "usable"]
+__all__ = ["ENDED", "KEY", "NOT_APPROVED", "TAKEN_BACK", "SignalRef", "SignalRefused", "brief", "ended", "fact", "find", "for_run", "item_ref", "key", "language",
+           "now_z", "of_key", "of_run", "offers", "reference", "requests", "unapproved", "usable"]

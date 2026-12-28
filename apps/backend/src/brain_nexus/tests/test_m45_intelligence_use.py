@@ -32,7 +32,8 @@ def h(cid: str, who: str = "editor", **kw) -> dict:
 
 def produce(c, cid: str, topic: str, **body) -> dict:
     return A.ok(c.post(f"{V1}/production/runs", headers=h(cid, idem=True), json={
-        "brand_id": f"{cid}-one", "property_id": f"{cid}-prop", "pipeline": "whatsapp", "topic": topic, **body}), 202)
+        "brand_id": f"{cid}-one", "property_id": f"{cid}-prop", "pipeline": "whatsapp", "topic": topic,
+        "other_purpose": "The same subject again, to compare what the pieces were made from", **body}), 202)
 
 
 def passports(c, cid: str, run: dict, code: int = 200, who: str | None = None) -> dict:
@@ -134,7 +135,7 @@ def test_journey_j_fed_knowledge_is_in_the_request_the_brief_and_the_passport(c,
     before = produce(c, ONE, topic)
     assert fact not in json.dumps(L.stage(before, "content_strategy"))
     node = A.ok(c.get(f"{A.C}/{ONE}/client-intelligence", headers=W.h(f"{ONE}:admin1")))["items"][0]["node_id"]
-    iid = A.ok(c.post(f"{A.C}/{ONE}/client-intelligence", headers=W.h(f"{ONE}:admin1"), json={
+    iid = A.ok(c.post(f"{A.C}/{ONE}/client-intelligence", headers=W.h(f"{ONE}:admin1"), json={"ai_use": "allowed",
         "title": topic, "content": fact, "node_id": node, "source_label": "synthetic notes", "synthetic": True}), 201)["item_id"]
     waiting = produce(c, ONE, f"{topic} again")
     ref = f"kn:client:{iid}"
@@ -161,6 +162,15 @@ def test_journey_j_fed_knowledge_is_in_the_request_the_brief_and_the_passport(c,
     assert old["now"] == "withdrawn"
     last = produce(c, ONE, f"{topic} once more")
     assert not [e for x in passports(c, ONE, last)["items"] for e in x["entries"] if e["ref"] == ref]
+
+
+def test_a_long_subject_is_written_like_a_short_one(c):
+    """The order names the subject twice; with more than about eighty letters it was refused before anything was written."""
+    topic = "How a sourdough starter wakes up, rises and falls again when it is fed with equal weights of flour and water"
+    assert len(topic) > 100
+    v = produce(c, ONE, topic)
+    assert v["topic"] == topic and next(x for x in v["stages"] if x["key"] == "agent_delegation")["status"] == "PASS", [
+        (x["key"], x["reason"]) for x in v["stages"] if x["status"] in ("HELD", "FAILED")]
 
 
 def test_a_passport_belongs_to_its_brand_and_never_changes(c, db):
@@ -376,4 +386,27 @@ def test_asking_about_a_version_picks_its_specialist_counts_it_and_changes_nothi
     assert A.ok(c.post(url, headers=h(TWO), json={"brand_id": brand}))["advice"] == v["advice"]  # asked once per version
     assert A.ok(seen(ONE))["advice"] == []
     with db.scoped(TWO, brand) as conn:
+        assert conn.execute(text("SELECT decision FROM approvals WHERE approval_id = CAST(:a AS uuid)"), {"a": s["approval_id"]}).scalar() == "PENDING"
+
+
+def test_a_platform_administrator_asks_the_specialist_for_the_client_they_look_at(c, db):
+    """/prompts is a page of the platform's own people, so the button has to work for them (TR06-05, seen in the application)."""
+    brand, boss = f"{ONE}-one", lambda **kw: W.h("padmin1", **kw)
+    of = {"brand_id": brand, "tenant_id": ONE}
+    post = lambda path, body, code=200: A.ok(c.post(f"{V1}/prompts/drafts{path}", headers=boss(), json={**of, **body}), code)  # noqa: E731
+    d = post("", {"role_id": "A15", "capability_id": "C096", "sections": {"task_guidance": [
+        "Open every script with one plain question.", "Name one tool the reader already has.", "End each scene with one thing to try."]},
+        "reason": "openings stay general"}, 201)
+    post(f"/{d['draft_id']}/test", {"topic": L.THEME})
+    s = post(f"/{d['draft_id']}/send", {})
+    seen = lambda: A.ok(c.get(f"{V1}/prompts/specialists", headers=boss(), params=of))  # noqa: E731
+    url, before = f"{V1}/prompts/versions/{s['execution_id']}/specialist", seen()
+    assert before["can_ask"] is True
+    assert A.err(c.post(url, headers=boss(), json={"brand_id": f"{TWO}-one", "tenant_id": TWO}), 404, "NOT_FOUND")  # not a version of that client
+    assert c.post(url, headers=h(TWO), json=of).status_code == 403  # another client's editor
+    v = A.ok(c.post(url, headers=boss(), json=of), 201)
+    a = next(x for x in v["advice"] if x["execution_id"] == s["execution_id"])
+    assert v["can_ask"] is True and a["asked_by"] and seen()["advice"] == v["advice"]
+    assert sum(x["asked_total"] for x in v["specialists"]) == sum(x["asked_total"] for x in before["specialists"]) + 1
+    with db.scoped(ONE, brand) as conn:
         assert conn.execute(text("SELECT decision FROM approvals WHERE approval_id = CAST(:a AS uuid)"), {"a": s["approval_id"]}).scalar() == "PENDING"
