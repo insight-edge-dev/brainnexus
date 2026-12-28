@@ -133,6 +133,12 @@ def test_different_named_approver_succeeds_then_decision_is_final(client, admin_
     assert r.status_code == 409 and r.json()["error_code"] == "ALREADY_DECIDED"
     assert _row(admin_engine, aid)[:2] == ("GO", "sod-reviewer")
     assert len(client.get("/sandbox/v1/receipts?limit=100", headers=_h(OTHER_APPROVER)).json()["items"]) == n
+    # the history names the person who decided, once, and nobody's refused second try
+    with admin_engine.begin() as c:
+        got = [e["envelope"] for (e,) in c.execute(text(
+            "SELECT event FROM audit_log WHERE event->'envelope'->>'event_type'='approval.decided' AND event->'envelope'->>'task_id'=:a"),
+            {"a": str(aid)})]
+    assert [(e["actor_id"], e["brand_id"], e["payload_ref"]) for e in got] == [("sod-reviewer", B1, f"approval:{aid}")]
 
 
 def test_author_is_always_recorded(admin_engine):

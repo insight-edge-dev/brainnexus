@@ -8,7 +8,7 @@ import { formatUtc } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
 import { researchApi } from "../../lib/research-client";
 import {
-  ABOUT, LEVEL_NAMES, MAX_LINES, NO_FIGURES, NO_SIGNAL, SEEN_AS, SPANS, UNITS, figuresBody, figuresErrors, parseFigures, signalBody, signalErrors,
+  ABOUT, AI_MAY, LEVEL_NAMES, MAX_LINES, NO_FIGURES, NO_SIGNAL, SEEN_AS, SPANS, UNITS, figuresBody, figuresErrors, parseFigures, signalBody, signalErrors,
   type FiguresForm, type SignalForm, type Span,
 } from "../../lib/research-entry";
 import { ROLE_REQUIREMENTS, roleBlock } from "../../lib/roles";
@@ -128,6 +128,7 @@ function EnterFigures({ brand, blocked, now, onDone }: { brand: string; blocked:
         <Field label="Place, if only one is meant" hint="For example: Pune. Empty means everywhere" value={f.region} onChange={(region) => set({ region })} max={60} testId="figures-region" />
         <Choose label="It shows" value={f.about} onChange={(about) => set({ about })} options={ABOUT} testId="figures-about" />
         <Choose label="Written as" value={f.unit} onChange={(unit) => set({ unit })} options={UNITS} testId="figures-unit" />
+        <Choose label="May AI read them?" value={f.ai} onChange={(ai) => set({ ai })} options={AI_MAY} testId="figures-ai" />
       </div>
       <div className="stack" style={{ gap: 6 }}>
         <span className="small">Each line covers, from its date on</span>
@@ -191,6 +192,7 @@ function ReportDemand({ brand, blocked, now, onDone }: { brand: string; blocked:
         <Field label="Second place: where to look it up" value={f.secondProof} onChange={(secondProof) => set({ secondProof })} testId="demand-second-proof" />
         <Choose label="Risk for the brand" value={f.risk} onChange={(risk) => set({ risk })} options={LEVEL_NAMES} testId="demand-risk" />
         <Choose label="Urgency" value={f.urgency} onChange={(urgency) => set({ urgency })} options={LEVEL_NAMES} testId="demand-urgency" />
+        <Choose label="May AI read it?" value={f.ai} onChange={(ai) => set({ ai })} options={AI_MAY} testId="demand-ai" />
       </div>
       <div className="stack" style={{ gap: 6 }}>
         <span className="small">It counts, from that day on, for</span>
