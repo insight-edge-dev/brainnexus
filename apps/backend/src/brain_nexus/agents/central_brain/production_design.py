@@ -160,16 +160,21 @@ def _one_sentence(p: str) -> str:
 
 _FILLER = frozenset("about after basics before beginners beginner between does every from guide into lesson simple that their "
                     "this tips what when with your "
+                    # how it is told, not what it is about
+                    "basic explain explained explaining explains introduction overview simply understand understanding "
                     # the same small words in Hindi: what, how, where, why, how much, does, do, is, one's own, for beginners
                     "क्या कैसे कहाँ कहां क्यों कितना कितनी करता करती करते करना करें होता होती होते "
                     "अपना अपनी अपने आपका आपकी आपके शुरुआती लोगों".split())
+_SHORT = frozenset("a an and are can do for how in is it its of on or the to we why you".split())
 
 
 def _covers(topic: str, pts: list[str]) -> bool:
-    """Do the points speak about the topic? At least half of its own words (by stem) occur in them."""
-    want = {w[:5] for w in _norm(topic).split() if len(w) > 3 and w not in _FILLER}
+    """Do the points speak about the topic? At least half of its own words (by stem) occur in them. The short words of a
+    topic count only when it has no other ("SIP explained"); a topic without any word of its own is about nothing."""
+    own = [w for w in _norm(topic).split() if w not in _FILLER and w not in _SHORT and not w.isdigit()]
+    want = {w[:5] for w in ([w for w in own if len(w) > 3] or own)}
     have = {w[:5] for p in pts for w in _norm(p).split()}
-    return not want or len(want & have) * 2 >= len(want)
+    return bool(want) and len(want & have) * 2 >= len(want)
 
 
 def _join(names: list[str]) -> str:

@@ -152,7 +152,8 @@ def test_settings_of_a_brand_and_a_property(c, admin_engine):
     for who, code in (("viewer", 403), ("approver", 403), ("neighbour", 404), ("stranger", 404)):
         S.call(c, who, path, {"platform": "whatsapp", "format": "text", "settings": {}}, code=code)
     S.call(c, "maker", path, {"platform": "whatsapp", "format": "text", "settings": {"footer": "All of us."}, "whole_brand": True})
-    S.call(c, "maker", path, {"platform": "whatsapp", "format": "text", "settings": {"footer": "Only here."}})
+    S.call(c, "mate", path, {"platform": "whatsapp", "format": "text", "settings": {"footer": "From one page."}, "whole_brand": True}, code=403, error="SCOPE_DENIED")
+    S.call(c, "mate", path, {"platform": "whatsapp", "format": "text", "settings": {"footer": "Only here."}})  # limited to this property
     a = native(c, p, body={"platform": "whatsapp", "format": "text"})["versions"][0]
     b = native(c, q, body={"platform": "whatsapp", "format": "text"})["versions"][0]
     assert "Only here." in a["body"]["text"] and a["settings_from"] == "property:v1" and "All of us." in b["body"]["text"] and b["settings_from"] == "brand:v1"

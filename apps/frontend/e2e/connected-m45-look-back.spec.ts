@@ -108,6 +108,24 @@ test("in the portal of a client its team sees it below the results and may write
   expect(log.calls.filter((c) => c.path === "analytics/look-back")).toEqual([]);
 });
 
+test("somebody limited to one property reads the look back of every piece and writes only about its own", async ({ page }) => {
+  const why = "This piece does not belong to your property (fixture).";
+  const other = { ...base, job_id: JOB.replace("1111", "2222"), title: "A piece of another page (fixture)", not_yours: why };
+  await installM37(page, m41Gets("editor", { "portal/me": { ...portalMe("editor"), property_id: "fx-prop-a" }, brands: baseFixtures().brands, "analytics/look-back": { ...VIEW, items: [base, other] } }));
+  await page.goto("/analytics");
+  const items = page.getByTestId("look-back-item");
+  await expect(items).toHaveCount(2);
+  await expect(items.nth(0).getByTestId("look-back-open")).toBeVisible();
+  await expect(items.nth(0).getByTestId("look-back-not-yours")).toHaveCount(0);
+  await expect(items.nth(1)).toContainText("140"); // the figures are read
+  await expect(items.nth(1).getByTestId("look-back-not-yours")).toHaveText(why);
+  await expect(items.nth(1).getByTestId("look-back-open")).toHaveCount(0);
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `at ${width}`).toBeLessThanOrEqual(1);
+  }
+});
+
 test("a Super Admin who reads a client sees it for that client, with the reason and without a button that writes", async ({ page }) => {
   const why = "Only the client's own team writes it (fixture).";
   const view = { ...VIEW, may_write: false, why_not: why, people: [], items: [base, { ...later, step: "figures_missing", state: "measured" }] };

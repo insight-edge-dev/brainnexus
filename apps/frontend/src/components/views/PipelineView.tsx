@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useId, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import type { ApiMode } from "../../lib/mode";
 import type { BrandList, CalendarEntryList, PipelineRunList, PipelineRunOut, PipelineRunResult, PipelineScheduleResult } from "../../contracts/generated";
 import { MOCK_WORKFLOW_BRANDS } from "../../mock/workflows";
@@ -11,13 +11,15 @@ import { dayFromNow } from "../../lib/calendar-days";
 import { useRetryAll, useSandbox } from "../../lib/use-sandbox";
 import { pickBrand, useConsoleResource } from "../../lib/use-workflow";
 import { humanize, platformLabel, shortId } from "../../lib/format";
+import { setOpenBrand } from "../../lib/open-brand";
+import { ROLE_REQUIREMENTS, roleBlock } from "../../lib/roles";
 import { OwnRecordsOnly } from "../ClientReadGate";
 import { ConnectionError } from "../ConnectionError";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
 import { EmptyState, LoadingState, Notice, PageHeader } from "../ui/primitives";
 import { ItemList, OfflineSampleNotice, RunCard, type StepRow } from "../ui/workflow";
-import { BrandSelect, FormErrors, SubmissionOutcome, errText, newKey, useActor } from "../forms/shared";
+import { BrandSelect, FormErrors, SubmissionOutcome, errText, newKey, useActor, useActorRoles } from "../forms/shared";
 
 function Header({ onRefresh }: { onRefresh?: () => void }) {
   return (
@@ -40,7 +42,7 @@ function stepRows(r: PipelineRunOut): StepRow[] {
   return r.steps.map((s) => ({ step_id: s.step_id, role_id: s.role_id, capability_id: s.capability_id ?? "", status: s.status }));
 }
 
-function SchedulePrepare({ brandId, run, offline, onDone }: { brandId: string; run: PipelineRunOut; offline: boolean; onDone: () => void }) {
+function SchedulePrepare({ brandId, run, offline, block, onDone }: { brandId: string; run: PipelineRunOut; offline: boolean; block: string | null; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [out, setOut] = useState<PipelineScheduleResult | null>(null);
@@ -68,10 +70,11 @@ function SchedulePrepare({ brandId, run, offline, onDone }: { brandId: string; r
   return (
     <div className="stack" data-testid="w06-schedule-state" data-state="APPROVED">
       <div className="btn-row">
-        <button type="button" className="btn" disabled={busy || offline || !!out} onClick={prepare} data-testid="w06-schedule-button">
+        <button type="button" className="btn" disabled={busy || offline || !!block || !!out} onClick={prepare} data-testid="w06-schedule-button">
           <Icon name="calendar" size={14} /> {busy ? "Preparing…" : "Prepare the date (never sent)"}
         </button>
       </div>
+      {block && <p className="small muted">{block}</p>}
       {error && <Notice tone="bad">{error}</Notice>}
       {out && (
         <Notice tone={out.failure_code ? "warn" : "ok"}>
@@ -84,7 +87,7 @@ function SchedulePrepare({ brandId, run, offline, onDone }: { brandId: string; r
   );
 }
 
-function RunDetail({ r, brandId, offline, onDone }: { r: PipelineRunOut; brandId: string; offline: boolean; onDone: () => void }) {
+function RunDetail({ r, brandId, offline, block, onDone }: { r: PipelineRunOut; brandId: string; offline: boolean; block: string | null; onDone: () => void }) {
   return (
     <RunCard
       run={{ ...r, approval_id: r.approval_id ?? null, steps: stepRows(r) }}
@@ -137,7 +140,7 @@ function RunDetail({ r, brandId, offline, onDone }: { r: PipelineRunOut; brandId
           items={r.steps.map((s) => `Step ${s.index}, ${humanize(s.status)}: ${s.gate}${s.note ? ` — ${s.note}` : ""}`)}
         />
       </div>
-      <SchedulePrepare brandId={brandId} run={r} offline={offline} onDone={onDone} />
+      <OwnRecordsOnly><SchedulePrepare brandId={brandId} run={r} offline={offline} block={block} onDone={onDone} /></OwnRecordsOnly>
     </RunCard>
   );
 }
@@ -210,10 +213,16 @@ function PipelineForm({ brandId, offline, actorId, onDone }: { brandId: string; 
 
 export function PipelineView({ mode }: { mode: ApiMode }) {
   const offline = mode === "offline-demo";
+  const block = roleBlock(useActorRoles(mode), ROLE_REQUIREMENTS.pipelineRun);
   const actorId = useActor(mode);
   const brands = useConsoleResource<BrandList>(mode, sandboxApi.brands, MOCK_WORKFLOW_BRANDS);
   const [chosen, setChosen] = useState("");
   const brand = pickBrand(brands.state.data?.items, chosen);
+  // a run names its brand in the body only: for a person of several chosen brands the page says which one is open
+  useEffect(() => {
+    setOpenBrand(brand || null);
+    return () => setOpenBrand(null);
+  }, [brand]);
   const load = useCallback(() => (brand ? sandboxApi.pipelineRuns(brand) : Promise.resolve<PipelineRunList>({ items: [], next_cursor: null, synthetic: true })), [brand]);
   const runs = useConsoleResource<PipelineRunList>(mode, load, MOCK_PIPELINE_RUNS);
   const retryAll = useRetryAll(brands.retry, runs.retry);
@@ -244,13 +253,15 @@ export function PipelineView({ mode }: { mode: ApiMode }) {
         <Notice tone="info">
           <SyntheticLabel /> The result is test data; no AI service is used and nothing is published.
         </Notice>
-        <OwnRecordsOnly><PipelineForm brandId={brand} offline={offline} actorId={actorId} onDone={runs.refresh} /></OwnRecordsOnly>
+        <OwnRecordsOnly>
+          {block ? <Notice tone="info"><span data-testid="w06-missing">{block}</span></Notice> : <PipelineForm brandId={brand} offline={offline} actorId={actorId} onDone={runs.refresh} />}
+        </OwnRecordsOnly>
         {items.length === 0 ? (
           <EmptyState icon="workflows" title="No pipeline runs yet" testId="w06-empty">
             Run one above for an approved calendar entry. A critical unsupported claim holds the run before any approval is created.
           </EmptyState>
         ) : (
-          items.map((r) => <RunDetail key={r.execution_id} r={r} brandId={brand} offline={offline} onDone={runs.refresh} />)
+          items.map((r) => <RunDetail key={r.execution_id} r={r} brandId={brand} offline={offline} block={block} onDone={runs.refresh} />)
         )}
       </div>
     </>
