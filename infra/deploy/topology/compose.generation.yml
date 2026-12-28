@@ -33,7 +33,11 @@ x-client-spending-files:
 services:
   backend:
     environment: *client-spending
-    volumes: [*gate, *accounts, *config]
+    volumes:  # the deletion of a client also removes the files that its orders were answered with
+      - generation-paid:/var/lib/brainnexus/generation
+      - *gate
+      - *accounts
+      - *config
   worker-core:
     environment: *client-spending
     volumes: [*gate, *accounts, *config]

@@ -5,6 +5,7 @@
  * manual import, pause / resume / revoke, Temporal schedule status) and the collection run history. Every control
  * calls the generated client; the backend decides every rule (scope, roles, permission basis, cadence).
  */
+import Link from "next/link";
 import { useCallback, useEffect, useId, useState } from "react";
 import type { CollectionRun, ScheduleStatus, SourceCreate, SourceOut } from "../../contracts/generated";
 import type { ApiMode } from "../../lib/mode";
@@ -13,6 +14,7 @@ import { useSandbox } from "../../lib/use-sandbox";
 import { formatUtc, humanize, shortId } from "../../lib/format";
 import {
   COLLECTED_TYPES,
+  FEED_TYPES,
   MANUAL_TYPES,
   PERMISSION_BASES,
   freshnessText,
@@ -73,7 +75,9 @@ function RegisterSource({ brandId, disabled, onDone }: { brandId: string; disabl
   const [retention, setRetention] = useState("180");
   const [cadence, setCadence] = useState<"" | "30" | "60">("");
   const [ai, setAi] = useState(NO_AI_ANSWER);
+  const [real, setReal] = useState(false);
   const act = useAction<SourceOut>();
+  const feed = real && FEED_TYPES.includes(type);
   const manual = MANUAL_TYPES.includes(type);
   const policy = sourcePolicyError(type, basis);
   const bf = Number(backfill);
@@ -81,6 +85,7 @@ function RegisterSource({ brandId, disabled, onDone }: { brandId: string; disabl
   const errors = [
     !name.trim() ? "A name is required." : null,
     url && !/^https?:\/\/\S+$/.test(url) ? "The URL must start with http:// or https://." : null,
+    feed && !/^https:\/\/\S+$/.test(url) ? "A feed needs its address, starting with https://." : null,
     !Number.isInteger(bf) || bf < 1 || bf > 90 ? "Backfill is 1 to 90 days." : null,
     !Number.isInteger(rt) || rt < 1 || rt > 3650 ? "Retention is 1 to 3650 days." : null,
     policy,
@@ -90,11 +95,11 @@ function RegisterSource({ brandId, disabled, onDone }: { brandId: string; disabl
       source_type: type,
       name: name.trim(),
       url: url.trim() || null,
-      collector: manual ? "manual" : "fixture",
+      collector: manual ? "manual" : feed ? "rss" : "fixture",
       permission_basis: basis || null,
       backfill_days: bf,
       retention_days: rt,
-      sandbox_interval_seconds: cadence ? (Number(cadence) as 30 | 60) : null,
+      sandbox_interval_seconds: cadence && !feed ? (Number(cadence) as 30 | 60) : null,
       ...aiUseBody(ai),
     };
     if (await act.run(() => sandboxApi.createSource(brandId, body, newKey()))) {
@@ -108,7 +113,7 @@ function RegisterSource({ brandId, disabled, onDone }: { brandId: string; disabl
       <div className="card-head">
         <div>
           <h2>Register a source</h2>
-          <p>Sources collect test data; real collectors for feeds, YouTube and websites are switched off. Other sources are entered by a person.</p>
+          <p>A feed of news or dates can be read from its address once that is approved. Other collected sources give test data. The rest is entered by a person.</p>
         </div>
       </div>
       <div className="card-body stack">
@@ -116,7 +121,7 @@ function RegisterSource({ brandId, disabled, onDone }: { brandId: string; disabl
           <div className="field">
             <label htmlFor={`${id}-type`}>Source type</label>
             <select id={`${id}-type`} className="select" value={type} onChange={(e) => setType(e.target.value as SourceType)} data-testid="source-type">
-              <optgroup label="Collected (fixture)">
+              <optgroup label="Collected">
                 {COLLECTED_TYPES.map((t) => (
                   <option key={t} value={t}>{humanize(t)}</option>
                 ))}
@@ -132,8 +137,18 @@ function RegisterSource({ brandId, disabled, onDone }: { brandId: string; disabl
             <label htmlFor={`${id}-name`}>Name</label>
             <input id={`${id}-name`} className="input" maxLength={300} value={name} onChange={(e) => setName(e.target.value)} data-testid="source-name" />
           </div>
+          {FEED_TYPES.includes(type) && (
+            <div className="field">
+              <label htmlFor={`${id}-how`}>What is read</label>
+              <select id={`${id}-how`} className="select" value={real ? "feed" : "test"} onChange={(e) => setReal(e.target.value === "feed")} data-testid="source-how">
+                <option value="test">Test data</option>
+                <option value="feed">The feed at this address</option>
+              </select>
+              {feed && <span className="field-hint">RSS, Atom or a calendar file. Another person has to approve the address before it is read.</span>}
+            </div>
+          )}
           <div className="field">
-            <label htmlFor={`${id}-url`}>URL (optional)</label>
+            <label htmlFor={`${id}-url`}>{feed ? "Address of the feed" : "URL (optional)"}</label>
             <input id={`${id}-url`} className="input" maxLength={2000} value={url} placeholder="https://" onChange={(e) => setUrl(e.target.value)} />
           </div>
           <div className="field">
@@ -155,7 +170,7 @@ function RegisterSource({ brandId, disabled, onDone }: { brandId: string; disabl
             <label htmlFor={`${id}-rt`}>Retention (days, 1–3650)</label>
             <input id={`${id}-rt`} className="input" inputMode="numeric" value={retention} onChange={(e) => setRetention(e.target.value)} />
           </div>
-          {!manual && (
+          {!manual && !feed && (
             <div className="field">
               <label htmlFor={`${id}-cad`}>For tests</label>
               <select id={`${id}-cad`} className="select" value={cadence} onChange={(e) => setCadence(e.target.value as "" | "30" | "60")}>
@@ -183,7 +198,7 @@ function RegisterSource({ brandId, disabled, onDone }: { brandId: string; disabl
         {act.error && <Notice tone="bad">Registration refused: {act.error}</Notice>}
         {act.result && !act.error && (
           <Notice tone="ok">
-            Registered <strong>{act.result.name}</strong> ({humanize(act.result.collector)} collector, schedule {humanize(act.result.schedule_state)}).
+            Registered <strong>{act.result.name}</strong>. {act.result.feed?.sentence} ({humanize(act.result.collector)} collector, schedule {humanize(act.result.schedule_state)}).
           </Notice>
         )}
       </div>
@@ -342,7 +357,7 @@ function ManualImport({ brandId, source, onDone }: { brandId: string; source: So
   );
 }
 
-function SourceRow({ brandId, s, canWrite, onDone }: { brandId: string; s: SourceOut; canWrite: string | null; onDone: () => void }) {
+function SourceRow({ brandId, s, canWrite, canRule, platform, onDone }: { brandId: string; s: SourceOut; canWrite: string | null; canRule: string | null; platform: boolean; onDone: () => void }) {
   const [open, setOpen] = useState<"" | "schedule" | "manual">("");
   const [days, setDays] = useState(String(s.backfill_days));
   const [confirm, setConfirm] = useState(false);
@@ -370,12 +385,33 @@ function SourceRow({ brandId, s, canWrite, onDone }: { brandId: string; s: Sourc
       return `Revoked: ${r.items_revoked} items withdrawn, ${r.raw_evidence_deleted} raw payloads deleted, ${r.signals_expired} signals expired, ${r.knowledge_revoked} knowledge chunks revoked.`;
     });
   const block = canWrite ?? (revoked ? "This source is revoked." : null);
+  const feed = revoked ? null : s.feed;
+  const unread = !!feed && feed.state !== "ready";
+  const approve = () =>
+    act.run(async () => {
+      const r = await sandboxApi.approveFeed(brandId, s.source_id, s.url ?? "", newKey());
+      onDone();
+      return `Address approved. ${r.feed?.sentence ?? ""}`;
+    });
   return (
     <>
       <tr data-testid="source-row">
         <td>
           <div className="cell-title">{s.name} {s.synthetic && <SyntheticLabel />}</div>
           <div className="cell-sub">{humanize(s.source_type)}{s.url ? ` · ${s.url}` : ""}</div>
+          {feed && (
+            <div className="cell-sub" data-testid="feed-state">
+              {feed.sentence}
+              {feed.approved_at ? ` Address approved ${formatUtc(feed.approved_at)}.` : ""}
+              {feed.state === "waiting" && !feed.may_approve ? " This has to be another person than the one who entered it, with the right to do so." : ""}
+              {feed.state === "no_record" && platform && <> <Link href="/platform/guardian/providers">Open the connectors</Link></>}
+            </div>
+          )}
+          {feed?.may_approve && (
+            <button type="button" className="btn btn-primary btn-sm" disabled={!!canRule || act.busy} title={canRule ?? undefined} onClick={approve} data-testid="feed-approve">
+              Approve this address
+            </button>
+          )}
         </td>
         <td>
           <div>{humanize(s.collector)}</div>
@@ -393,12 +429,12 @@ function SourceRow({ brandId, s, canWrite, onDone }: { brandId: string; s: Sourc
           <div className="btn-row">
             {!manual && (
               <>
-                <button type="button" className="btn btn-sm" disabled={!!block || act.busy || s.status !== "active"} onClick={() => collect("incremental")} data-testid="collect-now">
+                <button type="button" className="btn btn-sm" disabled={!!block || unread || act.busy || s.status !== "active"} onClick={() => collect("incremental")} data-testid="collect-now">
                   <Icon name="refresh" size={13} /> Collect now
                 </button>
                 <span className="row">
                   <input className="input" style={{ width: 56 }} aria-label="Backfill days" inputMode="numeric" value={days} onChange={(e) => setDays(e.target.value)} />
-                  <button type="button" className="btn btn-sm" disabled={!!block || act.busy || s.status !== "active"} onClick={() => collect("backfill")} data-testid="backfill">
+                  <button type="button" className="btn btn-sm" disabled={!!block || unread || act.busy || s.status !== "active"} onClick={() => collect("backfill")} data-testid="backfill">
                     Backfill
                   </button>
                 </span>
@@ -410,13 +446,13 @@ function SourceRow({ brandId, s, canWrite, onDone }: { brandId: string; s: Sourc
               </button>
             )}
             {s.status === "active" && !manual && (
-              <button type="button" className="btn btn-ghost btn-sm" disabled={!!block || act.busy} onClick={() => setStatus("paused")}>Pause</button>
+              <button type="button" className="btn btn-ghost btn-sm" disabled={!!canRule || act.busy} onClick={() => setStatus("paused")} data-testid="source-pause">Pause</button>
             )}
             {(s.status === "paused" || s.status === "error") && (
-              <button type="button" className="btn btn-ghost btn-sm" disabled={!!block || act.busy} onClick={() => setStatus("active")}>Resume</button>
+              <button type="button" className="btn btn-ghost btn-sm" disabled={!!canRule || act.busy} onClick={() => setStatus("active")} data-testid="source-resume">Resume</button>
             )}
             {!revoked && (
-              <button type="button" className="btn btn-danger btn-sm" disabled={!!canWrite || act.busy} onClick={() => setConfirm(true)} data-testid="revoke">
+              <button type="button" className="btn btn-danger btn-sm" disabled={!!canRule || act.busy} onClick={() => setConfirm(true)} data-testid="revoke">
                 Revoke
               </button>
             )}
@@ -448,7 +484,7 @@ function SourceRow({ brandId, s, canWrite, onDone }: { brandId: string; s: Sourc
   );
 }
 
-export function SourcesPanel({ mode, brandId, rev, canWrite, onChanged }: { mode: ApiMode; brandId: string; rev: number; canWrite: string | null; onChanged: () => void }) {
+export function SourcesPanel({ mode, brandId, rev, canWrite, canRule, platform, onChanged }: { mode: ApiMode; brandId: string; rev: number; canWrite: string | null; canRule: string | null; platform: boolean; onChanged: () => void }) {
   const loader = useCallback(() => sandboxApi.intelligenceSources(brandId), [brandId]);
   const { state, refresh } = useSandbox<SourceOut[]>(mode, loader);
   useEffect(() => {
@@ -458,14 +494,14 @@ export function SourcesPanel({ mode, brandId, rev, canWrite, onChanged }: { mode
   return (
     <div className="stack" data-testid="sources-panel">
       <div className="grid grid-2">
-        <RegisterSource brandId={brandId} disabled={canWrite} onDone={onChanged} />
-        <BulkRegister brandId={brandId} disabled={canWrite} onDone={onChanged} />
+        <RegisterSource brandId={brandId} disabled={canRule} onDone={onChanged} />
+        <BulkRegister brandId={brandId} disabled={canRule} onDone={onChanged} />
       </div>
       <section className="card">
         <div className="card-head">
           <div>
             <h2>Sources ({sources.length})</h2>
-            <p>What is collected here is test data; each run is listed in the history with its numbers and errors.</p>
+            <p>Test data is marked as such. What a feed brings is somebody else&apos;s text, not a checked fact; each run is listed in the history with its numbers and errors.</p>
           </div>
         </div>
         {state.status === "loading" ? (
@@ -490,7 +526,7 @@ export function SourcesPanel({ mode, brandId, rev, canWrite, onChanged }: { mode
               </thead>
               <tbody>
                 {sources.map((s) => (
-                  <SourceRow key={s.source_id} brandId={brandId} s={s} canWrite={canWrite} onDone={onChanged} />
+                  <SourceRow key={s.source_id} brandId={brandId} s={s} canWrite={canWrite} canRule={canRule} platform={platform} onDone={onChanged} />
                 ))}
               </tbody>
             </table>

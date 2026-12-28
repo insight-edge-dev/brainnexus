@@ -16,6 +16,18 @@ from brain_nexus.sandbox.api_state import ApiState
 from brain_nexus.tests.conftest import B1, B2, B3, T1, T2
 
 
+@pytest.fixture(autouse=True)
+def as_before(admin_engine):
+    """The records of these tests are not whole ones and nothing in the application deletes them: other tests of the same client must not read them."""
+    ids = "SELECT tenant_id, kind, record_id FROM studio_records"
+    with admin_engine.connect() as c:
+        had = {tuple(r) for r in c.execute(text(ids))}
+    yield
+    with admin_engine.begin() as c:
+        for t, k, i in {tuple(r) for r in c.execute(text(ids))} - had:
+            c.execute(text("DELETE FROM studio_records WHERE tenant_id = :t AND kind = :k AND record_id = :i"), {"t": t, "k": k, "i": i})
+
+
 @pytest.fixture
 def two(db, settings):
     """Two API processes: nothing shared but the database."""

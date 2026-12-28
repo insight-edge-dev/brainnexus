@@ -233,9 +233,10 @@ def _slide(a: float, b: float, body: str, dx: float = 0, dy: float = 0, *, even:
     return _an("slide", a, b, body, f' data-dx="{_n(dx)}" data-dy="{_n(dy)}"')
 
 
-def _pop(a: float, b: float, body: str, origin: str = "50% 50%", axis: str = "", *, even: bool = False) -> str:
-    """``even``: it grows at one speed, for a long growth that is explained while it goes on."""
-    return (f'<g style="transform-box:fill-box;transform-origin:{origin};transform:scale{axis}(calc({(_even if even else _ease)(a, b)}))">'
+def _pop(a: float, b: float, body: str, origin: str = "50% 50%", axis: str = "", *, area: bool = False) -> str:
+    """``area``: what it covers grows at one speed, for a size that is explained, and counted, while it grows."""
+    size = f"sqrt({_even(a, b)})" if area else _ease(a, b)
+    return (f'<g style="transform-box:fill-box;transform-origin:{origin};transform:scale{axis}(calc({size}))">'
             f"{body}</g>")
 
 
@@ -411,14 +412,15 @@ class _Stage:
                        for i, g in enumerate(got))
 
     def count(self, x: float, y: float, v: float, size: float, fill: str, a: float, b: float, anchor: str = "middle",
-              pre: str = "", post: str = "", weight: int = 800, block: str = "") -> str:
-        """``block``: the slab (``data-block``) this number stands in and must never leave, also while both grow."""
+              pre: str = "", post: str = "", weight: int = 800, block: str = "", even: bool = False) -> str:
+        """``block``: the slab (``data-block``) this number stands in and must never leave, also while both grow. ``even``: it runs
+        up at one speed, so that it is true at every moment for a slab whose area does the same."""
         t = f"{pre}{_num(v)}{post}"
         digits = len(_num(v).split(".")[1]) if "." in _num(v) else 0
         self.ends.append(t)
         if v <= 100:  # a small number is simply set down: running up to it would show other, wrong sums on the way
             return _up(a, a + 0.07, self.text(x, y, t, size, fill, anchor, weight, spacing=-0.03))
-        ex = (f'data-in="{block}" ' if block else "") + (f'data-anim="count" data-to="{v:g}" data-from="0" data-digits="{digits}" data-pre="{pre}" data-post="{post}" '
+        ex = (f'data-in="{block}" ' if block else "") + ('data-even="1" ' if even else "") + (f'data-anim="count" data-to="{v:g}" data-from="0" data-digits="{digits}" data-pre="{pre}" data-post="{post}" '
               f'data-at="{_t(a):.3f}" data-end="{_t(b):.3f}"')
         return _fade(a, a + 0.03, self.text(x, y, t, size, fill, anchor, weight, ex, -0.03))
 
@@ -976,7 +978,7 @@ def _leverage(s: _Stage) -> None:
     s.add(_fade(0.2, 0.36, s.glow(px + sw / 2, ground - side / 2, sw * 0.75, side * 0.7, s.acc, 0.34)),
           _pop(0.02, 0.12, s.slab(dx, ground - ds, ds, ds, "hi", d * 0.7, "dp"), "50% 100%"),
           _pop(0.16, 0.46, f'<g data-block="ps">{s.slab(px, ground - side, sw, side, "acc", d, "ps")}</g>'
-               + s.count(px + sw / 2, ground - side * 0.60, pos, fs, s.on("acc"), 0.17, 0.46, block="ps"), "0% 100%", even=True))
+               + s.count(px + sw / 2, ground - side * 0.60, pos, fs, s.on("acc"), 0.16, 0.46, block="ps", even=True), "0% 100%", area=True))
     s.add(_up(0.06, 0.14, s.label(dx + ds / 2, ground + L * 0.85, s.word("deposit"), max(room - 6 * u, ds), L, s.ink)),
           s.count(dx + ds / 2, ground - ds - d - L * 0.75, dep, L * 1.35, s.ink, 0.06, 0.14))
     s.add(_up(0.26, 0.36, s.label(px + sw / 2, ground + L * 0.85, s.word("position"), sw, L, s.ink)))
@@ -1205,10 +1207,13 @@ def _steps_flow(s: _Stage) -> None:
         if last:
             s.add(_fade(a + 0.5 * each, a + 0.9 * each, s.glow(x + col / 2, y + bh * 0.35, col * 0.85, bh * 0.6, s.acc, 0.36)))
         fs = min(col * 0.62, low * 0.72, 300 * u)
+        way = bh + d + head + 20 * u
+        out = _t(a + each * min(0.9, (head + 20 * u) / way))  # a name is read when it stands above the ground, not half in it
         step = (s.slab(x, y, col - 5 * u, bh + 4 * u, "acc" if last else "mid", d, f"b{i}")
                 + s.text(x + col / 2, y + max(fs * 0.62, low * 0.5), str(i + 1), fs, s.on("acc" if last else "mid"), weight=800)
-                + s.label(x + col / 2 + d * 0.4, y - d - head / 2 + d * 0.8, t, col * 0.94, L, s.ink, lines=2))
-        s.add(f"<g {clip}>" + _slide(a, a + each, step, dy=bh + d + head + 20 * u, even=True) + "</g>")
+                + f'<g style="opacity:calc((var(--p,1) - {out:.3f})*25)">'
+                + s.label(x + col / 2 + d * 0.4, y - d - head / 2 + d * 0.8, t, col * 0.94, L, s.ink, lines=2) + "</g>")
+        s.add(f"<g {clip}>" + _slide(a, a + each, step, dy=way, even=True) + "</g>")
 
 
 def _growth_curve(s: _Stage) -> None:

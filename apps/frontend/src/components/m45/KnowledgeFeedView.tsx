@@ -21,7 +21,7 @@ import { SectionGate } from "../m41/common";
 import { Icon } from "../ui/Icon";
 import { EmptyState, Notice } from "../ui/primitives";
 import { AiUseField } from "./AiUse";
-import { BrandAccess, DetailsFields, KnowledgePage, emptyDetails, type Area, type DetailsForm, type KnowledgePlace } from "./knowledge-place";
+import { BrandAccess, DetailsFields, KnowledgePage, OnlyReads, emptyDetails, type Area, type DetailsForm, type KnowledgePlace } from "./knowledge-place";
 
 type Chosen = { id: number; file: File; title: string; description: string; key: string; state: "ready" | "sending" | "refused"; problem: string | null };
 
@@ -73,7 +73,7 @@ function Feed({ mode, area, place }: { mode: ApiMode; area: Area; place: Knowled
           m && (m.all || m.brand_id) ? (
             <FeedForm place={place} fixedBrand={m.all ? null : m.brand_id} libraryHref={libraryHref} onFed={jobs.refresh} />
           ) : (
-            <Notice>You can see what was handed over. Adding knowledge is for the administrator of the client and the editor of a brand.</Notice>
+            <OnlyReads mode={mode}>You can see what was handed over. Adding knowledge is for the administrator of the client and the editor of a brand.</OnlyReads>
           )
         }
       </SectionGate>
