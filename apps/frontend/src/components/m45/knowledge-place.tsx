@@ -8,11 +8,18 @@ import { clientKnowledgeApi, ldKey, taxonomyAdminApi } from "../../lib/category-
 import { BASIS_TEXT, TRUST_TEXT, basesFor, libraryOptions, type Owner } from "../../lib/library-client";
 import type { ApiMode } from "../../lib/mode";
 import { useSandbox } from "../../lib/use-sandbox";
+import { WHOLE_BRAND, usePropertyLimit } from "../forms/shared";
 import { ActionStatus, ConnectedOnly, ScopeBar, useAction, useWorkspaceScope } from "../m37/common";
 import { EmptyState, LoadingState, Notice, PageHeader } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
 
 export type Area = "platform" | "client";
+
+/** Why this person only reads here: the reason of somebody limited to one property goes first. The backend decides (`Library._write`). */
+export function OnlyReads({ mode, children }: { mode: ApiMode; children: ReactNode }) {
+  const limit = usePropertyLimit(mode, WHOLE_BRAND);
+  return limit ? <Notice><span data-testid="knowledge-limit">{limit}</span></Notice> : <Notice>{children}</Notice>;
+}
 export interface KnowledgePlace {
   owner: Owner;
   /** the brand chosen above the page (client pages only) */

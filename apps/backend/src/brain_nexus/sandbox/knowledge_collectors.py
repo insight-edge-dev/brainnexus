@@ -95,6 +95,7 @@ def html_text(fragment: str) -> str:
 class Feed:
     entries: list[dict[str, Any]]
     next_url: str | None
+    root: str = ""  # the outermost element: rss, RDF or feed
 
 
 def _refuse_dtd(*_a: Any) -> None:
@@ -115,6 +116,7 @@ def parse_feed(data: bytes) -> Feed:
     def start(name: str, attrs: dict[str, str]) -> None:
         state["depth"] += 1
         local = name.rsplit(" ", 1)[-1]
+        state.setdefault("root", local)
         if local in ("item", "entry"):
             state["cur"] = {}
             return
@@ -149,7 +151,7 @@ def parse_feed(data: bytes) -> Feed:
         p.Parse(data, True)
     except expat.ExpatError as e:
         raise sp.ParseRefused("XML_INVALID", expat.ErrorString(e.code)) from None
-    return Feed(entries, state["next"])
+    return Feed(entries, state["next"], state.get("root", ""))
 
 
 def _in_window(rows: list[Any], since: datetime, until: datetime, limit: int) -> list[Any]:
