@@ -480,6 +480,19 @@ test("what is on hold is given to a person with a time limit", async ({ page }) 
   await fits(page, "operations");
 });
 
+test("somebody of one property sees who has a piece of the whole brand and cannot hand it out", async ({ page }) => {
+  const why = "This belongs to the whole brand; somebody with access to the whole brand changes it.";
+  await open(page, "editor", "/operations", {}, (c) => {
+    if (c.path === "work/holds") return { body: { complete: true, items: [w.hold()], total: 1 } };
+    return c.path === "work/assignments" ? { body: { ...(w.who("hold", CID, null) as object), not_yours: why } } : undefined;
+  });
+  const holds = page.getByTestId("holds");
+  await holds.getByTestId("hold-assign").click();
+  await expect(holds.getByTestId("assign-not-yours")).toContainText("This belongs to the whole brand");
+  await expect(holds.getByTestId("assign-open")).toHaveCount(0);
+  await fits(page, "operations");
+});
+
 test("work about the same subject goes to one person, or to two with a reason", async ({ page }) => {
   const other = { assignment_id: "00000000-0000-4000-8000-000000000702", ref: "fx-content-message", subject: "Rollover costs over a long weekend", assignee: "fx-approver", assignee_name: "Fixture Approver", due_at: null };
   let doubles: unknown[] = [];

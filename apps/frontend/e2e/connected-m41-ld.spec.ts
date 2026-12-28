@@ -294,6 +294,22 @@ test.describe("Lane D · knowledge levels composer", () => {
 });
 
 test.describe("Lane D · why this topic", () => {
+  for (const width of [1440, 390]) {
+    test(`every value of the references stands inside its box at ${width}`, async ({ page }) => {
+      const long = "Fixture handbook about risk management for people who open their first account";
+      const why = { ...WHY, references: WHY.references.map((r) => ({ ...r, title: r.title && `${r.title}: ${long}`, source_label: long })) };
+      await page.setViewportSize({ width, height: 900 });
+      await open(page, `/intelligence/why?execution_id=${EXEC}`, CTX_EDITOR, { [`category-knowledge/executions/${EXEC}/why`]: why });
+      await expect(page.getByTestId("why-ref")).toHaveCount(3);
+      await expect(page.getByTestId("why-ref").first()).toContainText(long);
+      expect(await page.locator(".table-wrap").evaluateAll((all) => all.flatMap((e) => {
+        const right = e.getBoundingClientRect().right + 1;
+        return [...e.querySelectorAll("tbody th, tbody td, tbody td > *")].filter((c) => c.getBoundingClientRect().right > right).map((c) => (c.textContent ?? "").slice(0, 40));
+      }))).toEqual([]);
+      await page.screenshot({ path: test.info().outputPath(`why-${width}.png`), fullPage: true });
+    });
+  }
+
   test("references by level with the deterministic rationale; shared text is withheld; a foreign id reads not found", async ({ page }) => {
     const log = await open(page, "/intelligence/why", CTX_EDITOR);
     await expect(page.getByTestId("why-run")).toHaveText(["Starter care in winter"]); // not the frame of an automation

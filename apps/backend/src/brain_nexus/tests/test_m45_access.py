@@ -217,6 +217,21 @@ def test_a_single_property_is_less_than_its_brand(c, world):
     no(c.get(f"{CL}/properties/{ONE}-main", headers=H("sam")), 403, "SCOPE_DENIED")
 
 
+def test_an_approver_counts_only_where_their_access_is(c, world):
+    """Mission 46: one approval of the first page of each brand is open. Sam decides the team's only approvals."""
+    other = ok(c.post(f"{CL}/brands/{ONE}/properties", headers=H("admin"), json={"name": "Quiet page", "kind": "generic"}), 201)["property_id"]
+    told = lambda who="admin": ok(c.get("/sandbox/v1/approvals?limit=100", headers=H(who)))["deciding"]["people"]  # noqa: E731
+    give(c, "sam", (ONE, "approver"))
+    whole = told()
+    give(c, "sam", (ONE, "approver", {"property_id": other}))  # nothing of this page waits
+    assert told() == whole - 1
+    give(c, "sam", (ONE, "viewer", {"property_id": f"{ONE}-main"}))  # reads it, decides nothing
+    assert told() == whole - 1
+    give(c, "sam", (ONE, "approver", {"property_id": f"{ONE}-main"}))
+    assert told() == whole
+    assert told("sam") is None  # with chosen access they do not see the whole team: no number instead of a wrong one
+
+
 # ---- end and withdrawal ----------------------------------------------------------------------------------------------
 def test_a_withdrawal_counts_from_the_next_request_of_the_open_session(c, world, db):
     now = give(c, "pat", (ONE, "editor"), (TWO, "editor"))

@@ -42,7 +42,7 @@ from brain_nexus.core import owner_toggles as OT  # Mission 41 lane H (QA501-Q03
 from brain_nexus.core import piece_control  # Mission 45
 from brain_nexus.core import takeover as TK
 from brain_nexus.core.authz import WHOLE_BRAND, Principal, is_client, property_in_scope
-from brain_nexus.core.clients import ClientError, ClientStore, _json, is_platform_admin, row, sees_supplier_costs, target_tenant
+from brain_nexus.core.clients import ClientError, ClientStore, _json, is_platform_admin, require_whole_brand, row, sees_supplier_costs, target_tenant
 from brain_nexus.core.commercial import brand_limits, subscriptions, wallet
 from brain_nexus.core.contracts import EventStatus, format_utc
 from brain_nexus.core.guardian.inventory import blocked as ran_out
@@ -589,6 +589,9 @@ class AutomationStore:
                 f" (SELECT max(created_at) FROM automation_runs r WHERE r.automation_id=a.automation_id) AS last_run_at"
                 f" FROM automations a WHERE {w.replace('tenant_id', 'a.tenant_id').replace('brand_id', 'a.brand_id')}"
                 f"{'' if not status else ''} ORDER BY a.created_at DESC LIMIT :lim OFFSET :off"), args).mappings()]
+            if not property_in_scope(p, None):  # a list to choose from says which ones somebody of one property does not start
+                for a in items:
+                    a["not_yours"] = self._not_theirs(conn, p, tid, self._named(conn, a))
         return {"items": items, "total": total, "limit": args["lim"], "offset": args["off"]}
 
     def save_version(self, p: Principal, tenant_id: str | None, aid: str, body: dict[str, Any]) -> dict[str, Any]:
@@ -915,6 +918,7 @@ class AutomationStore:
             raise ClientError(403, "SCOPE_DENIED", "reconcile runs only inside its own client")
         if not ((p.human and "tenant_admin" in p.roles and not is_client(p)) or RUNNER_ROLE in p.roles):
             raise ClientError(403, "FORBIDDEN", "a human tenant_admin or the automation_runner is required")
+        require_whole_brand(p)
         rows = self._sync_rows(tid, None)
         try:
             rep = TS.reconcile(tid, rows)
@@ -1480,6 +1484,7 @@ class AutomationStore:
             a = self._automation(conn, tid, automation_id)
             if a["brand_id"] != brand_id:
                 raise ClientError(404, "NOT_FOUND", "automation not found in this brand")
+            self._own_property(conn, p, tid, self._named(conn, a))
             if language is not None and a["approved_version"]:
                 made = (self._version(conn, a["automation_id"], a["approved_version"])["definition"].get("settings") or {}
                         ).get("language") or "en"
@@ -1776,6 +1781,7 @@ class AutomationStore:
         human_admin = p.human and "tenant_admin" in p.roles and not is_client(p)
         if RUNNER_ROLE not in p.roles and not human_admin:
             raise ClientError(403, "RUNNER_REQUIRED", "role 'automation_runner' (or a human tenant_admin) required")
+        require_whole_brand(p)
         self._require_brand_principal(p, executor)
         brand = p.scope.brand_id
         now = now or _now()
