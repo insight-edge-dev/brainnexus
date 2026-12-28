@@ -148,7 +148,8 @@ class ProviderMoney:
 
     def view(self, p: Principal) -> dict[str, Any]:
         from brain_nexus.connectors import client_spend as cs
-        from brain_nexus.core import amendments
+        from brain_nexus.connectors import keyring
+        from brain_nexus.core import amendments, provider_keys
         from brain_nexus.core import generation_activation as ga
         from brain_nexus.core.guardian.open_orders import OpenOrders
         from brain_nexus.core.guardian.plans import Plans
@@ -170,6 +171,7 @@ class ProviderMoney:
             closed = cs.closed(None, self.settings, conn, ga.price_list())
             self.b._claim(conn)
             auto = amendments.accepted(conn, 3) is not None
+            keys = provider_keys.read(conn)
         wallets = {x["provider_id"]: x for x in Runway(self.db, self.settings).read()}
         plans = {x["provider_id"]: x for x in Plans(self.db, self.settings).read()}
         unclear = OpenOrders(self.db, self.settings).read()["items"]
@@ -184,6 +186,8 @@ class ProviderMoney:
                 why.append(cs.TEXTS["LIMIT_PROVIDER_STOPPED"][0])
             if prices[x]["state"] in (*HOLDS, "waits") or (prices[x]["state"] == "none" and x != "cloudinary"):
                 why.append(prices[x]["words"])
+            if x in provider_keys.ENV_NAME and provider_keys.standing(x, keys).source == "closed":
+                why.append(keyring.SAYS)
             if plans.get(x, {}).get("orders_wait"):
                 why.append("The plan of the account changed; a person has to look at it first (page Providers).")
             health = "problem" if any(a["severity"] == "critical" for a in bad) else "look" if bad else "ok" if months else "not_used"

@@ -6,7 +6,8 @@ import { expect, test } from "@playwright/test";
 import type { SpendingBudgetsOut } from "../src/contracts/generated";
 import { usable } from "./fixtures/a11y";
 import { budget, decision, line, money, page as answer, T, totals } from "./fixtures/budgets";
-import { CTX_ADMIN, CTX_EDITOR, err, installM37, m37Gets, type Call } from "./fixtures/m37-backend";
+import { CTX_ADMIN, err, installM37, m37Gets, type Call } from "./fixtures/m37-backend";
+import { m41Gets } from "./fixtures/m41-backend";
 
 const P = "spending-budgets";
 const sent = (calls: Call[], path = P) => calls.filter((c) => c.method === "POST" && c.path === path).map((c) => c.body);
@@ -159,7 +160,7 @@ test("a budget for one automation is chosen by name, and a program that may not 
 });
 
 test("somebody of a client gets neither the page nor a request for it, and a phone shows everything", async ({ page }) => {
-  const log = await installM37(page, m37Gets(CTX_EDITOR), (c) => (c.path.startsWith(P) ? err(403, "PLATFORM_ADMIN_REQUIRED", "only a platform administrator can do this") : undefined));
+  const log = await installM37(page, m41Gets("editor"), (c) => (c.path.startsWith(P) ? err(403, "PLATFORM_ADMIN_REQUIRED", "only a platform administrator can do this") : undefined));
   await page.goto("/");
   await expect(page.locator('a[href="/platform/budgets"]')).toHaveCount(0);
   await page.goto("/platform/budgets");
