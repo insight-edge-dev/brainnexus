@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useId, useState } from "react";
 import type { ApiMode } from "../../lib/mode";
 import type { BrandList, RecoveryControlsOut, RecoveryEventCreate, RecoveryEventList, RecoveryEventResult, RecoveryResumeResult } from "../../contracts/generated";
@@ -9,7 +10,8 @@ import { sandboxApi } from "../../lib/sandbox-client";
 import { useRetryAll } from "../../lib/use-sandbox";
 import { pickBrand, useConsoleResource } from "../../lib/use-workflow";
 import { humanize, shortId } from "../../lib/format";
-import { OwnRecordsOnly } from "../ClientReadGate";
+import { executionHref } from "../../lib/executions-client";
+import { OwnRecordsOnly, useClientRead } from "../ClientReadGate";
 import { ConnectionError } from "../ConnectionError";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
@@ -43,6 +45,7 @@ function Resume({ brandId, r, offline, onDone }: { brandId: string; r: RecoveryE
   const [error, setError] = useState<string | null>(null);
   const [out, setOut] = useState<RecoveryResumeResult | null>(null);
   const [key] = useState(newKey);
+  const read = useClientRead();
   const approved = r.status === "AWAITING_APPROVAL" && r.approval_decision === "GO";
   if (!approved || !r.resume_allowed) {
     return (
@@ -50,6 +53,13 @@ function Resume({ brandId, r, offline, onDone }: { brandId: string; r: RecoveryE
         {approved
           ? `The approved plan does not allow to continue${r.refusals?.length ? `: ${r.refusals.join("; ")}` : ""}.`
           : "It can continue only after a second person has approved a plan that allows it. The state of the system is checked again before."}
+      </p>
+    );
+  }
+  if (r.resumed_execution_id) {
+    return (
+      <p data-testid="w24-resume-state" data-state="CONTINUED">
+        Continued as a new run. <Link href={executionHref("workflow", r.resumed_execution_id, read?.tenant_id ?? null)}>Open the new run</Link>
       </p>
     );
   }
@@ -156,7 +166,7 @@ function RecoveryForm({ brandId, start, offline, triggers, actorId, onDone }: { 
   const [result, setResult] = useState<RecoveryEventResult | null>(null);
   const errors: string[] = [];
   if (!brandId) errors.push("Choose a brand first");
-  if (!PATTERNS.uuid.test(subject.trim())) errors.push("Number of the run: open the failed run and choose \"Repair this run\", or copy its number from there");
+  if (!PATTERNS.uuid.test(subject.trim())) errors.push("Number of the run: copy it from the address of the failed run's page");
   if (eventRef && !PATTERNS.eventRef.test(eventRef)) errors.push("Reference: letters, digits, _ . : - (up to 120)");
   if (note) {
     const e = lenErr("Note", note, 3, 500);
