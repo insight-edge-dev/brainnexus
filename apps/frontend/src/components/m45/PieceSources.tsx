@@ -15,12 +15,12 @@ const USE: Record<string, string> = { cited: "A statement rests on it", provided
 const AGE: Record<string, string> = { fresh: "up to date", aging: "getting old", stale: "out of date", unknown: "not known" };
 
 const COLUMNS: Column<ContentResearch>[] = [
-  { id: "title", head: "Source", cell: (r) => <div style={{ minWidth: "14rem" }}>{r.title}<span className="cell-sub" style={{ display: "block" }}>{r.source ?? "source not reported"}{r.source_kind ? ` · ${humanize(r.source_kind)}` : ""}{r.synthetic ? " · practice data" : ""}</span></div> },
+  { id: "title", head: "Source", cell: (r) => <div>{r.title}<span className="cell-sub" style={{ display: "block" }}>{r.source ?? "source not reported"}{r.source_kind ? ` · ${humanize(r.source_kind)}` : ""}{r.synthetic ? " · practice data" : ""}</span></div> },
   { id: "use", head: "Used for", cell: (r) => USE[r.usage] ?? humanize(r.usage) },
   { id: "level", head: "Belongs to", cell: (r) => LEVEL[r.level] ?? humanize(r.level) },
   { id: "age", head: "Age", cell: (r) => (r.freshness ? (AGE[r.freshness] ?? humanize(r.freshness)) : "not reported") },
-  { id: "proof", head: "May prove a statement", wide: true, cell: (r) => (r.supports_claims ? "yes" : "no") },
-  { id: "at", head: "Read", wide: true, cell: (r) => (r.used_at ? formatUtc(r.used_at).split(", ").map((x) => <div key={x} style={{ whiteSpace: "nowrap" }}>{x}</div>) : "not reported") },
+  { id: "proof", head: "May prove a statement", cell: (r) => (r.supports_claims ? "yes" : "no") },
+  { id: "at", head: "Read", cell: (r) => (r.used_at ? formatUtc(r.used_at) : "not reported") },
 ];
 
 export function PieceSources({ d }: { d: ContentItemDetail }) {
@@ -49,7 +49,7 @@ export function PieceSources({ d }: { d: ContentItemDetail }) {
         </div>
       ) : (
         <DataTable
-          caption="Sources of this piece" columns={COLUMNS} rows={rows} rowKey={(r) => `${r.item_id ?? r.title}-${r.level}`} testId="content-sources-table"
+          fits caption="Sources of this piece" columns={COLUMNS} rows={rows} rowKey={(r) => `${r.item_id ?? r.title}-${r.level}`} testId="content-sources-table"
           none={
             <EmptyState title={d.knowledge_references === null ? "Not recorded" : "No stored knowledge was used"} testId="content-sources-empty">
               {d.knowledge_references === null

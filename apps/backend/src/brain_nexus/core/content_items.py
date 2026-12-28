@@ -36,9 +36,9 @@ from typing import Any
 from sqlalchemy import Connection, text
 
 from brain_nexus.config.settings import Settings
-from brain_nexus.core import content_about, content_index, storyboard_view
+from brain_nexus.core import check_words, content_about, content_index, storyboard_view
 from brain_nexus.core.access_scope import whole_client
-from brain_nexus.core.authz import Principal, is_client
+from brain_nexus.core.authz import Principal, is_client, why_not_property
 from brain_nexus.core.clients import CLIENT_REQUIRED, ClientError, ClientStore, is_client_person, is_platform_admin, operator_tenant, sees_supplier_costs, target_tenant
 from brain_nexus.core.contracts import format_utc
 from brain_nexus.core.plain_reasons import NEARLY_PLANNED, for_client, lifecycle_for_client, plain, stages_for_client
@@ -235,6 +235,16 @@ def _verified(pb: dict[str, Any]) -> bool:
 
 _TAKEN = "a person of the team has taken over this piece; nothing goes on until it is handed back"
 _HAND_BACK = "the person who has the piece hands it back"
+#: what has to be true again before a stopped automation run can be tried again
+_FIRST = {"CLIENT_SUSPENDED": "when the client is active again, ", "BRAND_NOT_ACTIVE": "when the brand is active again, ",
+          "OWNER_TOGGLE_OFF": "when an owner has switched it on again, "}
+
+
+def ended_early(f: Facts) -> bool:
+    """The automation run ended while its production run still stood open and unfinished (Mission 46): nothing works on this version and
+    nothing goes on by itself, although the production run alone still says that it runs."""
+    return (f.has_run and f.automation_status in ("held", "failed", "cancelled") and f.exec_status in ("RUNNING", "PLANNED")
+            and f.run_status in (None, "RUNNING", "PLANNED", "QUEUED"))
 
 
 def _revoked(f: Facts) -> str:
@@ -318,6 +328,13 @@ def derive(f: Facts) -> tuple[str, str, str | None]:
             return "approved", "approved by an independent approver; the automation prepares the schedule next", None
         return "approved", "approved by an independent approver; scheduling preparation runs when the run resumes", \
             "the run's requester resumes it (scheduling preparation)"
+    if ended_early(f):
+        code = f.automation_error or ""
+        why = _explain(code) or ""
+        if ": " not in why:  # no code, or one without a sentence of its own
+            why = (f"{code}: " if code else "") + "the automation run stopped before the piece was finished"
+        return "failed" if f.automation_status == "failed" else "held", why, \
+            _FIRST.get(code, "") + "a person tries the automation run again or asks for a new version"
     making = next(((i, k) for i, (k, s, _r) in sorted(by.items()) if i < 16 and s not in FINAL_STAGE), None)
     if f.approval == "PENDING" and making and f.exec_status == "RUNNING":  # nothing to look at yet (Mission 43)
         return STAGE_PHASE.get(making[0], "generating"), \
@@ -588,7 +605,7 @@ class ContentCenter:
                 if (seen := shown.get(str(pb["job_id"]))):  # Mission 45: two people say that the public can see it since then
                     pb.update(private=False, out_at=seen["public_at"])
             accounts = {r["account_id"]: dict(r) for r in conn.execute(text(
-                "SELECT account_id, brand_id, platform, handle, display_name, status FROM social_accounts"
+                "SELECT account_id, brand_id, property_id, platform, handle, display_name, status FROM social_accounts"
                 " WHERE tenant_id=:t"), {"t": tid}).mappings()}
             taken = {r["content_id"]: dict(r) for r in conn.execute(text(
                 "SELECT p.content_id, p.production_run_id, p.automation_run_id, coalesce(m.display_name, p.holder) AS name FROM"
@@ -615,8 +632,30 @@ class ContentCenter:
         (Mission 45): for a list of many pieces that shows none of those."""
         d = self._load(tid, brand, content_ids, runs_sql=_BRIEF_SQL)
         items = self._assemble(d)
-        keep = ("brand_id", "brand_name", "title", "status", "status_reason", "required_action", "updated_at")
+        keep = ("brand_id", "brand_name", "title", "status", "status_reason", "required_action", "updated_at", "production_run_id")
         return {c: {k: s[k] for k in keep} for c in content_ids if c in items for s in [self._summary(p, d, c, items[c])]}
+
+    def stopped_entries(self, tid: str, brand: str, entry_ids: list[str]) -> dict[str, dict[str, Any]]:
+        """``{entry_id: where its piece stands}`` of the calendar entries whose newest version stopped (Mission 46), by the rule of the
+        content list. Only an entry whose run or automation run ended without a result is looked at."""
+        with self.db.scoped(tid, brand) as conn:
+            runs = {str(r[1]): str(r[0]) for r in conn.execute(text(
+                "SELECT n.entry, n.execution_id FROM (SELECT DISTINCT ON (e.result->'state'->'entry'->>'entry_id')"
+                " e.result->'state'->'entry'->>'entry_id' AS entry, e.execution_id, e.status, e.idempotency_key FROM brain_executions e"
+                " WHERE e.tenant_id=:t AND e.brand_id=:b AND e.objective->>'kind'='production_run_b9c'"
+                " AND e.result->'state'->'entry'->>'entry_id' = ANY(:e)"
+                " ORDER BY e.result->'state'->'entry'->>'entry_id', e.created_at DESC) n"
+                " LEFT JOIN automation_runs a ON a.tenant_id=:t AND n.idempotency_key = :prefix || a.run_id::text"
+                " WHERE n.status IN ('HELD', 'FAILED') OR a.status IN ('held', 'failed', 'cancelled')"),
+                {"t": tid, "b": brand, "e": [str(e) for e in entry_ids], "prefix": AUTOMATION_PREFIX})} if entry_ids else {}
+            ids = sorted(content_index.pieces_of(self, conn, tid, set(runs))) if runs else []
+        out = {}
+        for cid, s in (self.standing(None, tid, ids, brand=brand) if ids else {}).items():
+            entry = runs.get(s["production_run_id"] or "")
+            if entry and s["status"] in ("held", "failed", "cancelled"):
+                said, nxt = plain(s["status"], s["status_reason"], s["required_action"])
+                out[entry] = {"content_id": cid, "status": s["status"], "label": STATUS_LABELS[s["status"]], "reason": said, "next_step": nxt}
+        return out
 
     def _mark_outputs(self, tid: str, rows: list[dict[str, Any]]) -> None:
         """Origin and release of every piece and its files (Mission 44, ``media.media_status``), each judged by the
@@ -881,7 +920,7 @@ class ContentCenter:
     @staticmethod
     def _works(v: _Version, f: Facts) -> bool:
         """A run of this version goes on right now, whatever its last step says."""
-        return bool((v.prun and v.prun["status"] == "RUNNING" and not v.prun["waiting_for"] and not f.stalled)
+        return bool((v.prun and v.prun["status"] == "RUNNING" and not v.prun["waiting_for"] and not f.stalled and not ended_early(f))
                     or (v.arun and v.arun["status"] in ("queued", "running") and not v.prun))
 
     # ---- list --------------------------------------------------------------------------------------------------
@@ -1140,7 +1179,7 @@ class ContentCenter:
                "timeline": self._timeline(told, ctx, sel, numbered=not client),
                "assets": assets,
                "script": self._script(d.tid, state) if sel.prun else None,
-               "quality": self._quality(told, state),
+               "quality": check_words.quality(self._quality(told, state)),
                "approval": self._approval_view(d.tid, ctx["approval"]),
                "schedule": self._intent_view(ctx["intent"]),
                "publication": self._publication_view(ctx["pubs"]),
@@ -1348,7 +1387,8 @@ class ContentCenter:
         design = steps.get("C024") if isinstance(steps.get("C024"), dict) else {}
         alts = [str(x.get("alt_text"))[:300] for x in (design.get("assets") or []) if isinstance(x, dict)
                 and x.get("alt_text")][:20]
-        tags = [str(t)[:60] for t in (meta.get("tags") or [])][:30] if isinstance(meta.get("tags"), list) else []
+        made = meta.get("hashtags") or meta.get("tags")  # the step stores them as hashtags
+        tags = [str(t)[:60] for t in made][:30] if isinstance(made, list) else []
         real = state.get("script") if isinstance(state.get("script"), dict) else None
         edited = state.get("manual_edit") if isinstance(state.get("manual_edit"), dict) else None
         if edited and not real:  # Mission 45: a person's version of a sample piece
@@ -1549,9 +1589,19 @@ class ContentCenter:
         why = d.why_not.get(str(ap["approval_id"]))
         if why == "OWN_WORK" or p.actor_id in (ap["author_id"], (cur.prun or {}).get("actor_id")):
             return "Separation of duties: the requester or author of this content cannot decide it."
+        if why == "OTHER_PROPERTY":
+            return "You work for one property, and this is not only about that property: somebody who works for the whole brand decides about it."
         if why == "SIGNED":
             return "You signed this version already. Another person has to sign it too."
         return None
+
+    @staticmethod
+    def not_theirs(p: Principal, d: _Tenant, versions: list[_Version]) -> str | None:
+        """Mission 46: why somebody limited to one property may not change this piece. It belongs to the property of its production run;
+        before there is one, to that of the account its automation works for."""
+        cur = versions[-1]
+        prop = cur.prun["property_id"] if cur.prun else (d.accounts.get((cur.arun or {}).get("account_id") or "") or {}).get("property_id")
+        return why_not_property(p, prop)
 
     def _actions(self, p: Principal, d: _Tenant, cid: str, versions: list[_Version], summary: dict[str, Any]
                  ) -> dict[str, Any]:
@@ -1565,12 +1615,16 @@ class ContentCenter:
         status = summary["status"]
         ap = ctx["approval"]
         outside = is_platform_admin(p) or p.scope.tenant_id != d.tid
+        theirs = None if outside or is_client(p) else self.not_theirs(p, d, versions)
         why = self._no_decision(p, d, cur, facts, ap)
         decide = no(why) if why else yes
+        unfinished = no("The work on this version stopped before it was finished: there is nothing to approve. It can be rejected.")
         if outside or is_client(p):
             regen = decide
         else:
-            if not p.roles & REGEN_ROLES:
+            if theirs:
+                regen = no(theirs)
+            elif not p.roles & REGEN_ROLES:
                 regen = no("Needs the role Publisher or Editor: a new version also plans its day in the calendar.")
             elif facts.taken_over:
                 regen = no(f"{facts.taken_over} has taken over this piece.")
@@ -1587,6 +1641,8 @@ class ContentCenter:
         retry = self._retry_view(cur)
         if outside or is_client(p):
             rt = no("Only the client's own authors retry automation runs.")
+        elif theirs:
+            rt = no(theirs)
         elif not cur.arun:
             rt = no("This version was not started by an automation.")
         elif not p.roles & AUTHOR_ROLES:
@@ -1622,6 +1678,8 @@ class ContentCenter:
             rt = no(IN_ARCHIVE)
         if outside or is_client(p):
             keep = no("Only the client's own team moves a piece into or out of the archive.")
+        elif theirs:
+            keep = no(theirs)
         elif not p.human:
             keep = no("A person moves a piece into or out of the archive.")
         elif not p.roles & AUTHOR_ROLES:
@@ -1637,6 +1695,8 @@ class ContentCenter:
             stop = no("Nothing is scheduled for this version.")
         elif outside or is_client(p):
             stop = no("Only the client's own team changes its schedule.")
+        elif theirs:
+            stop = no(theirs)
         elif not p.roles & REGEN_ROLES:
             stop = no("Needs the role Publisher or Editor.")
         elif p.scope.brand_id != intent["brand_id"]:
@@ -1645,7 +1705,7 @@ class ContentCenter:
             stop = yes
         return {"archive": put, "restore": keep if not keep["allowed"] or gone else no("The piece is not in the archive."),
                 "cancel_schedule": {**stop, "intent_id": str(intent["intent_id"]) if intent else None},
-                "approve": decide, "reject": decide, "request_revision": decide, "regenerate": regen,
+                "approve": unfinished if decide["allowed"] and ended_early(facts) else decide, "reject": decide, "request_revision": decide, "regenerate": regen,
                 "why_not_publish": why_not_publish(p, "CLOSED" if ap is None or ap["decision"] != "PENDING" else
                                                    d.why_not.get(str(ap["approval_id"]), "ROLE")),  # not asked: refused by the role alone
                 "retry_automation": {**rt, "run_id": retry["automation_run_id"]},
@@ -1657,6 +1717,8 @@ class ContentCenter:
 
     def record_archive(self, p: Principal, d: _Tenant, content_id: str, versions: list[_Version], *, event: str,
                        reason: str | None) -> None:
+        if (why := self.not_theirs(p, d, versions)) is not None:
+            raise ContentError(403, "SCOPE_DENIED", why)
         cur = versions[-1].prun or versions[-1].arun or {}
         with self.db.scoped(d.tid, cur["brand_id"]) as conn:
             conn.execute(text("INSERT INTO content_archive_events (tenant_id, brand_id, content_id, event, content_version,"

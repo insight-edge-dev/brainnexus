@@ -104,6 +104,32 @@ def test_an_older_approval_keeps_its_state_until_a_person_asks_for_the_missing_r
         assert x.execute(text("SELECT count(*) FROM brain_executions WHERE result->'state'->>'approval_id' = :a"), {"a": p["approval"]}).scalar() == 1
 
 
+def test_somebody_limited_to_a_property_asks_and_records_changes_only_for_pieces_of_that_property(c, db, admin_engine):
+    """Mission 46: as for the decision, also when the approval names no property: then that of its piece counts."""
+    pieces = {k: S.finished(admin_engine, k.title(), prop=prop) for k, prop in (
+        ("mine", S.PROP), ("mine unnamed", S.PROP), ("other", S.PROP2), ("other unnamed", S.PROP2), ("whole brand", None))}
+    for p in pieces.values():
+        S.approve(c, "approver", p)
+        regulated(admin_engine, p)
+    with admin_engine.begin() as x:
+        x.execute(text("SET LOCAL session_replication_role = replica"))
+        x.execute(text("UPDATE approvals SET property_id = NULL WHERE approval_id::text = ANY(:a)"), {"a": [p["approval"] for k, p in pieces.items() if "unnamed" in k]})
+    change = lambda who, p, **kw: S.call(c, who, f"approvals/{p['approval']}/revision", {  # noqa: E731
+        "asset_hash": "cd" * 32, "expected_content_version": 1, "reason": "a word was changed"}, **kw)
+    for k in ("other", "other unnamed", "whole brand"):
+        p, before = pieces[k], stored(db, pieces[k])
+        ask(c, "mate", p, code=403, error="SCOPE_DENIED")
+        change("mate", p, code=403, error="SCOPE_DENIED")
+        assert stored(db, p) == before and before[0] == "GO", k
+        if k != "other":  # still read, with the reason; an approval that names another property is not read either
+            assert "whole brand decides" in S.call(c, "mate", f"approvals/{p['approval']}/signoffs")["not_yours"], k
+        assert S.call(c, "maker", f"approvals/{p['approval']}/signoffs")["not_yours"] is None
+        assert ask(c, "maker", p)["decision"] == change("maker", p)["decision"] == "PENDING"  # nothing changes for people of the whole brand
+    for k in ("mine", "mine unnamed"):
+        assert S.call(c, "mate", f"approvals/{pieces[k]['approval']}/signoffs")["not_yours"] is None
+        assert ask(c, "mate", pieces[k])["decision"] == change("mate", pieces[k])["decision"] == "PENDING", k
+
+
 def test_the_signatures_of_a_rehearsal_do_not_count_for_the_publication(c, db, admin_engine):
     p = regulated(admin_engine, S.finished(admin_engine))
     S.approve(c, "approver", p, publication=False)

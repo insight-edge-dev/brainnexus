@@ -155,6 +155,15 @@ def property_in_scope(principal: Principal, property_id: str | None) -> bool:
     return principal.scope.property_id in (None, property_id)
 
 
+OTHER_PROPERTY = "This belongs to another property. You work for one property and change only what belongs to it."
+
+
+def why_not_property(principal: Principal, property_id: str | None) -> str | None:
+    """Mission 46: why somebody limited to one property may not change a piece or a run of this property; ``None``: they may. What names
+    no property (``None``) belongs to the whole brand. People of the whole brand and of the platform are never refused here."""
+    return None if property_in_scope(principal, property_id) else WHOLE_BRAND if property_id is None else OTHER_PROPERTY
+
+
 def require_role(principal: Principal, role: str) -> None:
     if role not in principal.roles:
         raise AuthError(ErrorCode.FORBIDDEN, f"role {role!r} required")

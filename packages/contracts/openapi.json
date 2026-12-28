@@ -3753,6 +3753,10 @@
             "title": "Approved",
             "type": "integer"
           },
+          "drafts": {
+            "title": "Drafts",
+            "type": "integer"
+          },
           "pending": {
             "title": "Pending",
             "type": "integer"
@@ -3765,6 +3769,10 @@
             "title": "Revoked",
             "type": "integer"
           },
+          "stopped": {
+            "title": "Stopped",
+            "type": "integer"
+          },
           "working_steps": {
             "title": "Working Steps",
             "type": "integer"
@@ -3775,7 +3783,9 @@
           "approved",
           "rejected",
           "revoked",
-          "working_steps"
+          "working_steps",
+          "drafts",
+          "stopped"
         ],
         "title": "ApprovalCounts",
         "type": "object"
@@ -4230,6 +4240,7 @@
               {
                 "enum": [
                   "ROLE",
+                  "OTHER_PROPERTY",
                   "OWN_WORK",
                   "TAKEN_OVER",
                   "SIGNED",
@@ -4249,6 +4260,7 @@
               {
                 "enum": [
                   "ROLE",
+                  "OTHER_PROPERTY",
                   "OWN_WORK",
                   "TAKEN_OVER",
                   "SIGNED",
@@ -5544,6 +5556,18 @@
             ],
             "title": "Kind",
             "type": "string"
+          },
+          "not_yours": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why somebody limited to one property does not hand this out",
+            "title": "Not Yours"
           },
           "people": {
             "items": {
@@ -12134,6 +12158,16 @@
           "status": {
             "title": "Status",
             "type": "string"
+          },
+          "stopped": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StoppedPiece"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "synthetic": {
             "const": true,
@@ -21989,6 +22023,7 @@
               {
                 "enum": [
                   "ROLE",
+                  "OTHER_PROPERTY",
                   "OWN_WORK",
                   "TAKEN_OVER",
                   "SIGNED",
@@ -69851,6 +69886,7 @@
               {
                 "enum": [
                   "ROLE",
+                  "OTHER_PROPERTY",
                   "OWN_WORK",
                   "TAKEN_OVER",
                   "SIGNED",
@@ -69870,6 +69906,7 @@
               {
                 "enum": [
                   "ROLE",
+                  "OTHER_PROPERTY",
                   "OWN_WORK",
                   "TAKEN_OVER",
                   "SIGNED",
@@ -117311,6 +117348,18 @@
             "title": "History",
             "type": "array"
           },
+          "not_yours": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why somebody limited to one property may not change it; empty: it is theirs, or they are not limited",
+            "title": "Not Yours"
+          },
           "publish_authorization": {
             "$ref": "#/components/schemas/PublishAuthorizationView"
           },
@@ -117331,6 +117380,7 @@
           "requirement",
           "history",
           "publish_authorization",
+          "not_yours",
           "synthetic"
         ],
         "title": "SignoffsOut",
@@ -121931,6 +121981,53 @@
           "affected"
         ],
         "title": "StopPreview",
+        "type": "object"
+      },
+      "StoppedPiece": {
+        "additionalProperties": false,
+        "description": "The piece of a calendar entry stopped (Mission 46): the same state and words as in the content list.",
+        "properties": {
+          "content_id": {
+            "title": "Content Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "next_step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Step"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "held",
+              "failed",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content_id",
+          "status",
+          "label",
+          "reason",
+          "next_step"
+        ],
+        "title": "StoppedPiece",
         "type": "object"
       },
       "StoredAsset": {
@@ -147686,6 +147783,46 @@
             }
           },
           {
+            "description": "Platform administrators only: read this client (GET only, audited). Every brand, or the one of brand_id.",
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Platform administrators only: read this client (GET only, audited). Every brand, or the one of brand_id.",
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "description": "Only with tenant_id: one brand of that client.",
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only with tenant_id: one brand of that client.",
+              "title": "Brand Id"
+            }
+          },
+          {
             "in": "header",
             "name": "authorization",
             "required": false,
@@ -147738,6 +147875,46 @@
             "schema": {
               "title": "Approval Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "Platform administrators only: read this client (GET only, audited). Every brand, or the one of brand_id.",
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Platform administrators only: read this client (GET only, audited). Every brand, or the one of brand_id.",
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "description": "Only with tenant_id: one brand of that client.",
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only with tenant_id: one brand of that client.",
+              "title": "Brand Id"
             }
           },
           {
@@ -212831,7 +213008,7 @@
     },
     "/sandbox/v1/media/generations/test-mode/stop": {
       "post": {
-        "description": "Any signed-in member of the client's team may stop. Starting again is the owner's typed decision.",
+        "description": "Any signed-in member of the client's team may stop, except somebody limited to one property. Starting again is the owner's typed decision.",
         "operationId": "stop_test_sandbox_v1_media_generations_test_mode_stop_post",
         "parameters": [
           {

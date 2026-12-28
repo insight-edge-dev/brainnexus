@@ -40,7 +40,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.background import BackgroundTask
 
-from brain_nexus.core.authz import Principal, is_client
+from brain_nexus.core.authz import OTHER_PROPERTY, WHOLE_BRAND, Principal, is_client
 from brain_nexus.core.clients import ClientError, is_platform_admin, operator_tenant, sees_supplier_costs
 from brain_nexus.core.content_items import STATUSES, ContentCenter
 from brain_nexus.core.content_requests import ContentRequests
@@ -489,7 +489,7 @@ class ContentScheduleAction(ContentActionState):
 
 class ContentActions(_Out):
     approve: ContentActionState
-    why_not_publish: Literal["ROLE", "OWN_WORK", "TAKEN_OVER", "SIGNED", "CLOSED", "NO_ACCOUNT"] | None = Field(
+    why_not_publish: Literal["ROLE", "OTHER_PROPERTY", "OWN_WORK", "TAKEN_OVER", "SIGNED", "CLOSED", "NO_ACCOUNT"] | None = Field(
         description="why the person who asks cannot approve for a publication; a rehearsal and a refusal can still be possible")
     reject: ContentActionState
     request_revision: ContentActionState
@@ -1338,12 +1338,18 @@ def build_content_router(svc: Any) -> APIRouter:
 
         return idempotent(p, request, f"content_revision:{content_id}", body, run)
 
+    def _theirs(reason: str) -> None:
+        """Mission 46: it is closed because the person works for one property and the piece is not about it."""
+        if reason in (WHOLE_BRAND, OTHER_PROPERTY):
+            raise SandboxError(403, "SCOPE_DENIED", reason)
+
     def _may_regenerate(p: Principal, content_id: str, tenant_id: str | None, expected: int):
         d, versions, _, actions = _current(p, content_id, tenant_id, expected)
         if center.regeneration_of(d, content_id, versions) is not None:
             raise SandboxError(409, "ALREADY_REGENERATED", f"version {len(versions)} was already regenerated")
         if not actions["regenerate"]["allowed"]:
             reason = actions["regenerate"]["reason"] or "regeneration is not available"
+            _theirs(reason)
             raise SandboxError(*((403, "FORBIDDEN") if reason.startswith("Needs") else (409, "NOT_REGENERABLE")), reason)
         svc.require_client_executable(d.tid)
         return d, versions
@@ -1449,6 +1455,7 @@ def build_content_router(svc: Any) -> APIRouter:
             d, versions, _, actions = _current(p, content_id, tenant_id, body.expected_version)
             state = actions[event]
             if not state["allowed"]:
+                _theirs(state["reason"])
                 role = state["reason"].startswith(("Needs", "A person"))
                 raise SandboxError(403 if role else 409, "FORBIDDEN" if role else "ARCHIVE_NOT_POSSIBLE", state["reason"])
             call(center.record_archive, p, d, content_id, versions, event=event, reason=body.reason)

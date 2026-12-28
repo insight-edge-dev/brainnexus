@@ -452,6 +452,8 @@ def install_auth(app: Any, sandbox: Any, *, src: Any = None, transport: Any = No
                 route = getattr(request.scope.get("route"), "path", None) or "unmatched"  # the pattern: no ids, no content
                 await run_in_threadpool(refusals.record, asker.person, code, f"{request.method} {route}",
                                         AX.named_client(request.url.path, request.query_params, _parsed(body)))
+                if (why := getattr(request.state, "not_theirs", None)):
+                    await run_in_threadpool(refusals.not_theirs, asker.person, f"{request.method} {route}", why)
             elif response.status_code == 404 and asker.person is not None and not internal_call(request.scope) and (
                     route := getattr(request.scope.get("route"), "path", None)):
                 sent = _parsed(body)

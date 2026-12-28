@@ -9,6 +9,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback } from "react";
 import type { CommandOverviewOut, ContentOverview, PortalMe, UsageOut } from "../../contracts/generated";
+import { useCalendarWeek } from "../../lib/calendar-week";
 import { bucketLabel, commandApi, shareChange, testNote } from "../../lib/command";
 import { contentApi } from "../../lib/content-client";
 import { formatInt } from "../../lib/format";
@@ -59,6 +60,7 @@ export function ClientHome({ me }: { me: PortalMe }) {
   const brand = me.brand_id ? null : chosen.brand;
   const r = useSandbox<CommandOverviewOut>(LIVE, useCallback(() => commandApi.overview({ days, brand_id: brand }), [days, brand]));
   const content = useSandbox<ContentOverview>(LIVE, loadContent);
+  const week = useCalendarWeek(me.brand_id ?? brand, !readOnly); // an account that only reads has no calendar
   usePoll(r.poll, pollMs(false), !!r.state.data);
   const href = (status: string[], platform?: string) => listHref({ status, platform, brand });
   const span = days === 1 ? "24 hours" : `${days} days`;
@@ -95,12 +97,12 @@ export function ClientHome({ me }: { me: PortalMe }) {
               <Headline testId="figure-reach" label="Reach" value={d.reach.value === null ? null : formatInt(d.reach.value)} trend={changeOf(d.reach.value, d.reach.before)} note={d.reach.value === null ? d.reach.reason : undefined} href="/analytics" />
             </div>
             <PulseStrip testId="pulse-strip" href={href(MAKING)} link="See the work" items={[
-              { value: d.now.running + d.now.silent, label: "in production" }, { value: d.now.waiting, label: readOnly ? "with your team" : waitingLabel(d.deciding), warn: d.deciding.may_decide }, { value: d.now.scheduled, label: "planned" }, { value: d.now.stuck, label: "stopped", warn: true },
+              { value: d.now.running + d.now.silent, label: "in production" }, { value: d.now.waiting, label: readOnly ? "with your team" : waitingLabel(d.deciding), warn: d.deciding.may_decide }, ...(week ? [{ value: week.entries, label: "in the calendar, next 7 days" }] : []), { value: d.now.scheduled, label: "planned for publishing" }, { value: d.now.stuck, label: "stopped", warn: true },
             ]} />
           </>
         )}
       </SectionGate>
-      <ClientActivity readOnly={readOnly} deciding={r.state.data?.deciding ?? null}>
+      <ClientActivity readOnly={readOnly} week={week} deciding={r.state.data?.deciding ?? null}>
         {(a) => {
           const d = r.state.data;
           return (

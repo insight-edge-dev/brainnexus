@@ -342,7 +342,7 @@ function ManualImport({ brandId, source, onDone }: { brandId: string; source: So
   );
 }
 
-function SourceRow({ brandId, s, canWrite, onDone }: { brandId: string; s: SourceOut; canWrite: string | null; onDone: () => void }) {
+function SourceRow({ brandId, s, canWrite, canRule, onDone }: { brandId: string; s: SourceOut; canWrite: string | null; canRule: string | null; onDone: () => void }) {
   const [open, setOpen] = useState<"" | "schedule" | "manual">("");
   const [days, setDays] = useState(String(s.backfill_days));
   const [confirm, setConfirm] = useState(false);
@@ -410,13 +410,13 @@ function SourceRow({ brandId, s, canWrite, onDone }: { brandId: string; s: Sourc
               </button>
             )}
             {s.status === "active" && !manual && (
-              <button type="button" className="btn btn-ghost btn-sm" disabled={!!block || act.busy} onClick={() => setStatus("paused")}>Pause</button>
+              <button type="button" className="btn btn-ghost btn-sm" disabled={!!canRule || act.busy} onClick={() => setStatus("paused")} data-testid="source-pause">Pause</button>
             )}
             {(s.status === "paused" || s.status === "error") && (
-              <button type="button" className="btn btn-ghost btn-sm" disabled={!!block || act.busy} onClick={() => setStatus("active")}>Resume</button>
+              <button type="button" className="btn btn-ghost btn-sm" disabled={!!canRule || act.busy} onClick={() => setStatus("active")} data-testid="source-resume">Resume</button>
             )}
             {!revoked && (
-              <button type="button" className="btn btn-danger btn-sm" disabled={!!canWrite || act.busy} onClick={() => setConfirm(true)} data-testid="revoke">
+              <button type="button" className="btn btn-danger btn-sm" disabled={!!canRule || act.busy} onClick={() => setConfirm(true)} data-testid="revoke">
                 Revoke
               </button>
             )}
@@ -448,7 +448,7 @@ function SourceRow({ brandId, s, canWrite, onDone }: { brandId: string; s: Sourc
   );
 }
 
-export function SourcesPanel({ mode, brandId, rev, canWrite, onChanged }: { mode: ApiMode; brandId: string; rev: number; canWrite: string | null; onChanged: () => void }) {
+export function SourcesPanel({ mode, brandId, rev, canWrite, canRule, onChanged }: { mode: ApiMode; brandId: string; rev: number; canWrite: string | null; canRule: string | null; onChanged: () => void }) {
   const loader = useCallback(() => sandboxApi.intelligenceSources(brandId), [brandId]);
   const { state, refresh } = useSandbox<SourceOut[]>(mode, loader);
   useEffect(() => {
@@ -458,8 +458,8 @@ export function SourcesPanel({ mode, brandId, rev, canWrite, onChanged }: { mode
   return (
     <div className="stack" data-testid="sources-panel">
       <div className="grid grid-2">
-        <RegisterSource brandId={brandId} disabled={canWrite} onDone={onChanged} />
-        <BulkRegister brandId={brandId} disabled={canWrite} onDone={onChanged} />
+        <RegisterSource brandId={brandId} disabled={canRule} onDone={onChanged} />
+        <BulkRegister brandId={brandId} disabled={canRule} onDone={onChanged} />
       </div>
       <section className="card">
         <div className="card-head">
@@ -490,7 +490,7 @@ export function SourcesPanel({ mode, brandId, rev, canWrite, onChanged }: { mode
               </thead>
               <tbody>
                 {sources.map((s) => (
-                  <SourceRow key={s.source_id} brandId={brandId} s={s} canWrite={canWrite} onDone={onChanged} />
+                  <SourceRow key={s.source_id} brandId={brandId} s={s} canWrite={canWrite} canRule={canRule} onDone={onChanged} />
                 ))}
               </tbody>
             </table>

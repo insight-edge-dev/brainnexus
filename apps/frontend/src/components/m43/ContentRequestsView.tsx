@@ -382,13 +382,13 @@ function AcceptDialog({ r, automations, busy, onCancel, onAccept }: { r: ClientC
           <select id={id} className="select" value={chosen} onChange={(e) => setChosen(e.target.value)} data-testid="request-accept-with">
             <option value="">One single production</option>
             {items.map((x) => (
-              <option key={x.automation_id} value={x.automation_id}>
-                Automation: {x.name}
+              <option key={x.automation_id} value={x.automation_id} disabled={!!x.not_yours}>
+                Automation: {x.name}{x.not_yours ? " (not for your property)" : ""}
               </option>
             ))}
           </select>
           <span className="field-hint" data-testid="request-accept-automations">
-            {list.state.error ? `The automations could not be loaded: ${list.state.error.message}` : !list.state.data ? "Loading the automations of this brand…" : items.length ? "Only active automations of this brand are listed." : "This brand has no active automation."}
+            {list.state.error ? `The automations could not be loaded: ${list.state.error.message}` : !list.state.data ? "Loading the automations of this brand…" : items.length ? `Only active automations of this brand are listed.${items.some((x) => x.not_yours) ? " What does not work for your property alone is started by somebody who works for the whole brand." : ""}` : "This brand has no active automation."}
           </span>
         </div>
       ) : null}

@@ -19,7 +19,7 @@ from typing import Any
 from sqlalchemy import Connection, text
 from sqlalchemy.exc import IntegrityError
 
-from brain_nexus.core.authz import Principal
+from brain_nexus.core.authz import WHOLE_BRAND, Principal, property_in_scope
 from brain_nexus.core.clients import row
 from brain_nexus.core.content_items import FORMAT_LABELS, FORMAT_PLATFORM, LANGUAGES, ContentError
 from brain_nexus.core.contracts import format_utc
@@ -161,7 +161,8 @@ class Calibration(PieceStore):
             if th := threshold(conn, tid, brand, r["content_type"], r["platform"], r["language"]):
                 limits.append({**dict(r), "min_scores": th["min_scores"], "min_raters": th["min_raters"], "reason": th["reason"],
                                "set_by_name": th["set_by_name"], "set_at": row(th)["created_at"], "version": th["version"]})
-        manage = self.may(p, frozenset({"tenant_admin", "brand_editor"})) or (None if me.startswith("user:") else NOT_PERSONAL)
+        manage = self.may(p, frozenset({"tenant_admin", "brand_editor"})) or (None if me.startswith("user:") else NOT_PERSONAL) or (
+            None if property_in_scope(p, None) else WHOLE_BRAND)
         return {"brand_id": brand, "types": [{"content_type": t, "label": FORMAT_LABELS.get(t, t), "platform": FORMAT_PLATFORM.get(t, "unknown"),
                                               "rubric": rubrics[t], "proposal": proposed(t)} for t in types],
                 "to_rate": to_rate[:50], "results": results[:50], "examples": [{**e, "title": name.get(e["content_id"]) or "A piece"} for e in examples],
@@ -177,6 +178,8 @@ class Calibration(PieceStore):
 
     def _manage(self, p: Principal) -> None:
         self.require(p, frozenset({"tenant_admin", "brand_editor"}))
+        if not property_in_scope(p, None):
+            raise ContentError(403, "SCOPE_DENIED", WHOLE_BRAND)
 
     def adopt(self, p: Principal, brand_id: str, content_type: str, criteria: list[dict[str, str]]) -> dict[str, Any]:
         self._manage(p)
