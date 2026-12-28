@@ -183,7 +183,7 @@ class ProviderKeys:
 
         self.db, self.settings = svc.db, svc.settings
         self._clients = ClientStore(svc.db, svc.settings)
-        self._checks = {"google": ask_google} if checks is None else checks
+        self._checks = {"google": lambda db, v: ask_google(db, v)} if checks is None else checks
 
     # ---- who -------------------------------------------------------------------------------------------------------------------
     @staticmethod

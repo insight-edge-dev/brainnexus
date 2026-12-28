@@ -58,7 +58,7 @@ export function ProviderKeysCard({ mode }: { mode: ApiMode }) {
           <ul className="list">{d.items.map((x) => {
             const name = x.name;
             return (
-              <li key={x.provider_id} className="list-row" data-testid="provider-key" data-provider={x.provider_id} data-state={x.state} style={{ flexWrap: "wrap" }}>
+              <li key={x.provider_id} className="list-row" data-testid="provider-key" data-key-of={x.provider_id} data-state={x.state} style={{ flexWrap: "wrap" }}>
                 <StateBadge state={LOOK[x.state].state} label={LOOK[x.state].label} />
                 <div className="grow" style={{ minWidth: 220, overflowWrap: "anywhere" }}>
                   <div className="list-title">{name}</div>
