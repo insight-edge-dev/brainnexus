@@ -149,6 +149,7 @@ test("a billing approver of a client settles its unclear orders under Spending a
   await page.getByTestId("settle-dialog-submit").click();
   await expect(page.getByTestId("settle-done")).toContainText("nothing was charged");
   expect(posts(log.calls, path)[0].body).toEqual({ tenant_id: "fx-client-a", charged_usd: null, evidence: "Bill of December, not on it" });
+  await page.goto("about:blank"); // the approver's own page reads its list again after settling: that is not counted below
   page.on("request", (r) => (r.url().includes("open-orders") ? asked.push(r.url()) : undefined));
   await installM37(page, gets(["publisher"]));
   await page.goto("/spending");

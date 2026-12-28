@@ -883,7 +883,8 @@ def test_a_deletion_needs_another_person_time_and_no_hold_and_then_leaves_nothin
     try:
         with admin_engine.begin() as conn:  # something nobody thought of still needs a record of the client
             conn.execute(text("CREATE TABLE m45cx_holds_on (item_id uuid REFERENCES memory_items (item_id))"))
-            conn.execute(text("INSERT INTO m45cx_holds_on SELECT item_id FROM memory_items WHERE tenant_id=:t LIMIT 1"), {"t": A})
+            conn.execute(text("INSERT INTO m45cx_holds_on SELECT item_id FROM memory_items WHERE tenant_id=:t AND supersedes IS NULL"
+                              " ORDER BY item_id LIMIT 1"), {"t": A})
         no(patched("_kept", break_off), 503, "BROKEN_OFF")  # before the records are gone for good: nothing is gone
         assert all(f.exists() for f in files) and everything()[A]["memory_items"] == full[A]["memory_items"] and this()["result"] is None
         monkeypatch.setenv("BN_PRODUCTION_RUNS_DIR", str(tmp_path / "empty"))  # the runs are lost, as two people say, and the deletion begins
