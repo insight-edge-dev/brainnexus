@@ -148,13 +148,9 @@ def _downgrade_past_0067(real):
             eng.dispose()
         eng = create_engine(load_settings().admin_dsn(TEST_DB_NAME))
         with eng.begin() as c:  # the records of the shared fixture are no decisions of a person: 0124 would refuse to drop them
-            if c.execute(text("SELECT to_regclass('work_exceptions')")).scalar():
-                c.execute(text("SET LOCAL session_replication_role = replica"))
-                c.execute(text("DELETE FROM work_exceptions WHERE actor_id = :a"), {"a": EXCEPTION_OF_TESTS})
-            for t, who in (("media_store_activations", "actor_id"), ("compliance_notices", "actor_id")):  # Mission 47 (0126): the same; its guard is proven
-                if c.execute(text("SELECT to_regclass(:t)"), {"t": t}).scalar():  # with a decision of 'guard-...'
-                    c.execute(text("SET LOCAL session_replication_role = replica"))
-                    c.execute(text(f"DELETE FROM {t} WHERE {who} NOT LIKE 'guard-%'"))
+            from brain_nexus.tests.m44_support import forget_decisions
+
+            forget_decisions(c, EXCEPTION_OF_TESTS)
         eng.dispose()
         if not str(rev).startswith("0116"):  # test_m45_migration_0116 proves that guard; every way further down passes it first
             from brain_nexus.tests.m44_support import forget_ai_use
