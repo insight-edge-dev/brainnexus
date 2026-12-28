@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # The first installation of a server, step by step as on the real one, on a throwaway Ubuntu 24.04 machine of GitHub.
-#   sudo tools/ci/install_walk.sh operate|recover|live   all install first; then daily operation, backup and restore, or opening real AI
+#   sudo tools/ci/install_walk.sh operate|recover|live|release   all install first; then daily operation, backup and restore, or opening real AI
 #                          content with two invented people and throwaway provider keys: nothing is ordered, no provider is reached
+#                          release: releases that install themselves and go back by themselves (release_walk.sh)
+# BN_WALK_IMAGES="backend media frontend": exactly these images, already on the machine, instead of building them (release-images.yml).
 # Differs from a real server only in: names in /etc/hosts, certificates of a throwaway authority, images made on the machine
 # (therefore staging rules), "another provider" is a folder.
 # Writes to /etc/brain-nexus: refused outside CI.
 set -euo pipefail
-PART="${1:?operate, recover or live}"
+PART="${1:?operate, recover, live or release}"
 [ "${GITHUB_ACTIONS:-}" = true ] && [ ! -e /etc/brain-nexus/deploy.env ] || { echo "only on a throwaway machine" >&2; exit 2; }
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"; H="$ROOT/infra/deploy/host"
 say() { echo "walk: $*"; }; fail() { echo "walk: FAILED: $*" >&2; exit 1; }
@@ -29,15 +31,17 @@ grep -q 'from-env' $w/out && fail "a key was printed"; grep -qE '^(BN_ENV|BN_PRO
 sed -i -E 's/^((ELEVENLABS|HEYGEN|YOUTUBE|CLOUDINARY)_[A-Z_]+|GOOGLE_[A-Z_]+|BN_ALERT_[A-Z]+)=$/\1=throwaway/' $F   # the switches stay off
 files() { i files $F | tee $w/out; grep -q 'still missing: nothing' $w/out || fail "values missing"; grep -qE '[0-9a-f]{64}' $w/out && fail "a secret was printed"
   # the only change of a file: where the certificates come from
-  sed -i 's/^\tadmin localhost:2019/&\n\tlocal_certs\n\tskip_install_trust/' /etc/brain-nexus/proxy/Caddyfile; }
+  grep -q local_certs /etc/brain-nexus/proxy/Caddyfile || sed -i 's/^\tadmin localhost:2019/&\n\tlocal_certs\n\tskip_install_trust/' /etc/brain-nexus/proxy/Caddyfile; }
+[ "$PART" != release ] || { . "$ROOT/tools/ci/release_walk.sh"; release_before; }
 files; sum="$(sha256sum <$w/staging/internal-secrets.env)"; files
 [ "$sum" = "$(sha256sum <$w/staging/internal-secrets.env)" ] || fail "secrets were made again"; say "one form, secrets made once, kept, never printed"
 [ "$(stat -c %a /etc/brain-nexus/secrets/app.env $w/staging/internal-secrets.env | tr '\n' ' ')" = "600 600 " ] || fail "a secret file is open to others"
 sed 's/^BN_DEPLOY_ENV=.*/BN_DEPLOY_ENV=production/' $F >$w/p.env; bash "$H/install.example.sh" files $w/p.env >/dev/null 2>&1 && fail "changed the kind of a server"
 mkdir -p /srv/other-provider; printf '[offsite]\ntype = alias\nremote = /srv/other-provider\n' >/etc/brain-nexus/rclone.conf; chmod 0600 /etc/brain-nexus/rclone.conf
 bash "$H/install.example.sh" check >/dev/null 2>$w/refused && fail "went on without images"; grep -q 'first install.sh build' $w/refused || { cat $w/refused; fail "does not say what is missing"; }
-i build
 first_release="$(git -C "$ROOT" rev-parse --short=12 HEAD)"
+if [ -z "${BN_WALK_IMAGES:-}" ]; then i build; else read -ra given <<<"$BN_WALK_IMAGES"; for n in 0 1 2; do names=(backend media frontend); docker tag "${given[n]}" "brain-nexus-${names[n]}:$first_release"; done
+  [ "$PART" != release ] || release_overlay "brain-nexus-backend:$first_release"; fi
 images() { local n; for n in backend media frontend; do docker tag "brain-nexus-$n:$first_release" "brain-nexus-$n:$(git -C "$ROOT" rev-parse --short=12 HEAD)"; done; }
 i check; i database
 bash "$H/install.example.sh" migrate >/dev/null 2>$w/refused && fail "migrated without a backup"; say "refused: a migration without a backup"
@@ -202,4 +206,5 @@ docker volume inspect brain-nexus-staging-generation-paid >/dev/null || fail "pa
 one backend 'import os; assert (os.environ.get("BN_CLIENT_SPENDING_ENABLED") or "0") == "0"' || fail "still switched on"
 say "switched off again in the form: worker gone, paid files kept"
 fi
+if [ "$PART" = release ]; then BASE=("brain-nexus-backend:$first_release" "brain-nexus-media:$first_release" "brain-nexus-frontend:$first_release"); release_part; fi
 say "ALL DONE: $PART"
