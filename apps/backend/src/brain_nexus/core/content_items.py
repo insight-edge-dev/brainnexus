@@ -1549,6 +1549,8 @@ class ContentCenter:
         why = d.why_not.get(str(ap["approval_id"]))
         if why == "OWN_WORK" or p.actor_id in (ap["author_id"], (cur.prun or {}).get("actor_id")):
             return "Separation of duties: the requester or author of this content cannot decide it."
+        if why == "OTHER_PROPERTY":
+            return "You work for one property, and this is not only about that property: somebody who works for the whole brand decides about it."
         if why == "SIGNED":
             return "You signed this version already. Another person has to sign it too."
         return None

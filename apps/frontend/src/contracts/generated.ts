@@ -666,8 +666,8 @@ export interface ApprovalItem {
   "title": string;
   "urgent_until"?: UtcTimestamp | null;
   "viewer_is_author"?: boolean | null;
-  "why_not"?: "ROLE" | "OWN_WORK" | "TAKEN_OVER" | "SIGNED" | "CLOSED" | null;
-  "why_not_publish"?: "ROLE" | "OWN_WORK" | "TAKEN_OVER" | "SIGNED" | "CLOSED" | "NO_ACCOUNT" | null;
+  "why_not"?: "ROLE" | "OTHER_PROPERTY" | "OWN_WORK" | "TAKEN_OVER" | "SIGNED" | "CLOSED" | null;
+  "why_not_publish"?: "ROLE" | "OTHER_PROPERTY" | "OWN_WORK" | "TAKEN_OVER" | "SIGNED" | "CLOSED" | "NO_ACCOUNT" | null;
 }
 
 export interface ApprovalList {
@@ -3493,7 +3493,7 @@ export interface ContentActions {
   "resume": ContentRunAction;
   "retry_automation": ContentRunAction;
   /** why the person who asks cannot approve for a publication; a rehearsal and a refusal can still be possible */
-  "why_not_publish": "ROLE" | "OWN_WORK" | "TAKEN_OVER" | "SIGNED" | "CLOSED" | "NO_ACCOUNT" | null;
+  "why_not_publish": "ROLE" | "OTHER_PROPERTY" | "OWN_WORK" | "TAKEN_OVER" | "SIGNED" | "CLOSED" | "NO_ACCOUNT" | null;
 }
 
 export interface ContentAgent {
@@ -6750,6 +6750,17 @@ export interface FamilyMember {
   "topic": string | null;
   "updated_at": string;
   "workflow_id": string | null;
+}
+
+export interface FeedApproval {
+  "url": string;
+}
+
+export interface FeedState {
+  "approved_at"?: UtcTimestamp | null;
+  "may_approve": boolean;
+  "sentence": string;
+  "state": "ready" | "waiting" | "off" | "no_record" | "host_not_listed" | "no_address";
 }
 
 export interface FeedbackAverage {
@@ -11003,9 +11014,9 @@ export interface NativeApproval {
   "for_publication": boolean;
   "requested_by": string;
   /** why the person who asks cannot decide, by the rules of the decision itself; empty: they may */
-  "why_not": "ROLE" | "OWN_WORK" | "TAKEN_OVER" | "SIGNED" | "CLOSED" | null;
+  "why_not": "ROLE" | "OTHER_PROPERTY" | "OWN_WORK" | "TAKEN_OVER" | "SIGNED" | "CLOSED" | null;
   /** the same for an approval for publication, which also needs a person signed in with an account of their own */
-  "why_not_publish": "ROLE" | "OWN_WORK" | "TAKEN_OVER" | "SIGNED" | "CLOSED" | "NO_ACCOUNT" | null;
+  "why_not_publish": "ROLE" | "OTHER_PROPERTY" | "OWN_WORK" | "TAKEN_OVER" | "SIGNED" | "CLOSED" | "NO_ACCOUNT" | null;
 }
 
 export interface NativeBody {
@@ -18822,6 +18833,7 @@ export interface SourceOut {
   "config"?: Record<string, unknown> | null;
   "created_at": UtcTimestamp;
   "error_count"?: number | null;
+  "feed"?: FeedState | null;
   "fetch_interval_minutes"?: number | null;
   "freshness": string;
   "last_collected_at"?: UtcTimestamp | null;

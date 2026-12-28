@@ -460,6 +460,8 @@ export const sandboxApi = {
     sandboxPatch<SourceOut>(`intelligence/sources/${idSegment(sourceId)}?${q({ brand_id: brandId })}`, body),
   revokeSource: (brandId: string, sourceId: string, reason: string, idempotencyKey: string) =>
     sandboxPost<SourceRevokeResult>(`intelligence/sources/${idSegment(sourceId)}/revoke?${q({ brand_id: brandId, reason })}`, {}, idempotencyKey),
+  approveFeed: (brandId: string, sourceId: string, url: string, idempotencyKey: string) =>
+    sandboxPost<SourceOut>(`intelligence/sources/${idSegment(sourceId)}/feed-approval?${q({ brand_id: brandId })}`, { url }, idempotencyKey),
   collectSource: (brandId: string, sourceId: string, body: CollectRequest, idempotencyKey: string) =>
     sandboxPost<CollectionRun>(`intelligence/sources/${idSegment(sourceId)}/collect?${q({ brand_id: brandId })}`, body, idempotencyKey),
   sourceSchedule: (brandId: string, sourceId: string) =>

@@ -22,6 +22,7 @@ from brain_nexus.sandbox.intelligence_models import (
     CompetitorOut,
     IntelligenceDashboard,
     ResearchItemOut,
+    FeedApproval,
     SourceOut,
     TrendSignalOut,
     AnalysisRequest,
@@ -169,6 +170,14 @@ def build_intelligence_router(svc: SandboxService) -> APIRouter:
                    authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = _p(authorization)
         return isvc.get_source(p, _brand(p, brand_id), source_id)
+
+    @r.post("/sources/{source_id}/feed-approval", response_model=SourceOut)
+    def approve_feed(source_id: str, body: FeedApproval,
+                     brand_id: str = Query(...),
+                     authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """Mission 46: a second person approves the address of a feed. Until then, and after the address changed, it is not read."""
+        p = _p(authorization)
+        return isvc.approve_feed(p, _brand(p, brand_id), source_id, body.url)
 
     @r.post("/sources/{source_id}/collect", response_model=CollectionRun)
     def collect_source(source_id: str, body: CollectRequest,
