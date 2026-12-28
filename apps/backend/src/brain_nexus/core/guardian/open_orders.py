@@ -48,6 +48,10 @@ class OpenOrders:
             from brain_nexus.connectors.provider_setup import configure_gateway
 
             self._real = self._configured() if self._configured else configure_gateway(type(self.plain)(self.db, self.plain.settings))
+        elif self._configured is None:
+            from brain_nexus.connectors.provider_setup import in_force
+
+            self._real = in_force(self._real)
         return self._real
 
     def _tenants(self) -> list[str]:

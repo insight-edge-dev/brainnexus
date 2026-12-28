@@ -62,8 +62,8 @@ function world(start: Prop[], mayEdit = true) {
       return save(p, { switches: { ...(p.switches as object), ...Object.fromEntries(want.filter(([, x]) => !x)) }, switch_request: on.length ? { functions: on, reason: b.reason, asked_by: "fx-editor", asked_at: T } : null });
     }
     if (m[2] === "/switches") return save(p, { switches: { ...(p.switches as object), ...(b.switches as object) } });
-    if (m[2] === "/status") return save(p, b.step === "request" ? { status: "requested", requested_by: "fx-editor", requested_at: T, may: { ...(p.may as object), request: false, activate: false } } : { status: b.step === "activate" ? "active" : b.step === "pause" ? "paused" : "archived" });
-    if (m[2] === "/destinations") return save(p, { destinations: [{ destination_id: "fx-d1", ...b, state: "proposed", proposed_by: "fx-editor", decided_by: null, note: null, version: 1 }], people: [{ actor_id: "fx-editor", name: "Esha Editor" }] });
+    if (m[2] === "/status") return save(p, b.step === "request" ? { status: "requested", requested_by: "fx-editor", requested_at: T, may_decide: false, why_not: "OWN_WORK", may: { ...(p.may as object), request: false, activate: false } } : { status: b.step === "activate" ? "active" : b.step === "pause" ? "paused" : "archived" });
+    if (m[2] === "/destinations") return save(p, { destinations: [{ destination_id: "fx-d1", ...b, state: "proposed", proposed_by: "fx-editor", may_decide: false, why_not: "OWN_WORK", decided_by: null, note: null, version: 1, covers: "This page only. A page below it, or another address behind the question mark, needs its own approval." }], people: [{ actor_id: "fx-editor", name: "Esha Editor" }] });
     return undefined;
   };
   return { props, answer };
@@ -109,6 +109,15 @@ test.describe("launching a client", () => {
     await page.getByTestId("dest-add").click();
     await expect(page.getByTestId("dest-row")).toContainText("Another person decides.");
     await expect(page.getByTestId("dest-row")).toContainText("proposed by Esha Editor");
+    await expect(page.getByTestId("dest-covers")).toHaveText("This page only. A page below it, or another address behind the question mark, needs its own approval.");
+    if (process.env.BN_E2E_SHOTS) {
+      const was = page.viewportSize()!;
+      for (const width of [390, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.getByTestId("dest-table").screenshot({ path: `${process.env.BN_E2E_SHOTS}/addresses-${width}.png` });
+      }
+      await page.setViewportSize(was);
+    }
     await expect(page.getByTestId("dest-row")).not.toContainText("fx-editor");
     await expect(page.getByTestId("dest-approve")).toHaveCount(0);
 
@@ -450,6 +459,37 @@ test.describe("access of one person", () => {
     await page.getByTestId("withdraw-dialog-submit").click();
     await expect(page.locator('[data-testid="grant-row"][data-state="withdrawn"]')).toContainText("project ended");
     await expect(page.getByTestId("access-now")).toContainText("Sees one chosen area.");
+  });
+
+  test("access given on the launch page counts at once in what is still open", async ({ page }) => {
+    const w = world([property("fx-p1")]);
+    let given = false;
+    const without = (keys: string[]) => (given ? keys.filter((k) => k !== "approvers") : keys);
+    await installM37(page, gets(), (c) => {
+      if (c.path === `${C}/team/fx-approver/access`) {
+        if (c.method === "PUT") given = true;
+        return { body: access(given ? { version: 4 } : {}) };
+      }
+      const r = w.answer(c) as { body: Record<string, unknown> } | undefined;
+      if (c.path === `${C}/launch`) return { body: { ...r!.body, properties: (r!.body.properties as { missing: string[] }[]).map((p) => ({ ...p, missing: without(p.missing) })) } };
+      if (c.path.endsWith("/dry-run")) return { body: { ...r!.body, checks: (r!.body.checks as { key: string; ok: boolean }[]).map((k) => ({ ...k, ok: k.ok || (given && k.key === "approvers") })) } };
+      return r;
+    });
+    await page.goto("/onboarding");
+    const row = page.getByTestId("launch-property");
+    const count = async () => Number(/(\d+) points open/.exec((await row.textContent()) ?? "")?.[1]);
+    await expect(row).toContainText("points open");
+    const before = await count();
+    const steps = page.getByTestId("readiness");
+    await expect(steps).toContainText("point approvers");
+    await page.locator('[data-testid="person"][data-actor="fx-approver"]').getByTestId("person-access").click();
+    await page.getByTestId("access-none").click();
+    await page.getByTestId("access-pick-fx-brand-a").check();
+    await page.getByTestId("access-save").click();
+    await page.getByTestId("access-dialog-reason").fill("decides for this brand");
+    await page.getByTestId("access-dialog-submit").click();
+    await expect.poll(count).toBe(before - 1);
+    await expect(steps).not.toContainText("point approvers");
   });
 
   test("nobody changes their own access; an administrator is never limited here", async ({ page }) => {

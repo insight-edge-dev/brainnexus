@@ -126,6 +126,7 @@ test("library: search, open, new version, back to the earlier one, archive, use 
   await entry.getByTestId("entry-part-used").click();
   await expect(entry.getByTestId("entry-uses")).toContainText("Bread of the week");
   await entry.getByTestId("entry-archive").click();
+  await expect(page.getByTestId("entry-archive-shared")).toContainText("that copy stays shared");
   await page.getByTestId("entry-archive-dialog-reason").fill("season is over");
   await page.getByTestId("entry-archive-dialog-submit").click();
   await expect(entry.getByTestId("entry-state")).toHaveText("Archived, not used");
