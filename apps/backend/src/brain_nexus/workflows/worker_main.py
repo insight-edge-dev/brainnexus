@@ -769,9 +769,10 @@ async def _run(role: str, env: Mapping[str, str], health: _Health, stop: asyncio
             start_figures_loop(workers[0]._bn_services, pulse_stop, env.get)
         if role == "generation":
             from brain_nexus.config.settings import load_settings
-            from brain_nexus.connectors import keyring
+            from brain_nexus.connectors import app_secrets, keyring
             from brain_nexus.media.account_reading import start_loop
 
+            app_secrets.install(app_secrets.AppSecrets(getattr(workers[0], "_bn_db", None), load_settings(), "generation", env))  # the keys of the media store
             await asyncio.to_thread(keyring.start, getattr(workers[0], "_bn_db", None), load_settings(), env, pulse_stop)  # PROPOSED ADR-0085
             start_loop(getattr(workers[0], "_bn_db", None), load_settings(), env, pulse_stop)  # a server only (PROPOSED ADR-0078)
         runs = [asyncio.create_task(w.run()) for w in workers]

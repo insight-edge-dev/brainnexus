@@ -4,6 +4,7 @@
  * /platform/media-store (Mission 47; beyond RC4; sandbox, pre-T00): the Super Admin connects the private second place of finished media once.
  * GET/POST /sandbox/v1/platform/media-store and POST …/stop. Afterwards every finished piece goes there by itself; nobody confirms a file.
  */
+import Link from "next/link";
 import { useCallback, useId, useState } from "react";
 import type { MediaStoreConnect, MediaStoreStop, MediaStoreView as Store } from "../../contracts/generated";
 import { formatInt, formatUtc } from "../../lib/format";
@@ -49,7 +50,7 @@ function Connected({ mode }: { mode: ApiMode }) {
             <div className="card-body stack">
               <div><span className={`badge ${d.open ? "badge-ok" : "badge-warn"}`} data-testid="media-store-open">{d.open ? "Connected" : "Not in use"}</span></div>
               {!d.switched_on || !d.keys_present ? (
-                <p style={{ margin: 0 }} data-testid="media-store-off">The store is switched off on this server, or its keys are missing. Whoever runs the server sets both in the server&apos;s form. Until then every file stays on the server alone.</p>
+                <p style={{ margin: 0 }} data-testid="media-store-off">{d.switched_on ? <>The keys of the store are missing. Enter them on the page <Link href="/platform/guardian/providers">Guardian, Providers</Link>; then connect the store here.</> : "The store is switched off on this server. Whoever runs the server switches it on in the server's form."} Until then every file stays on the server alone.</p>
               ) : (
                 <ul style={{ margin: 0 }} data-testid="media-store-problems">{d.problems.map((x) => <li key={x.code}>{x.text}</li>)}</ul>
               )}

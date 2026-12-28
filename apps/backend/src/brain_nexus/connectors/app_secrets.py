@@ -1,8 +1,9 @@
-"""The platform's own app at Google and Meta: the one function that reads its id and secret (PROPOSED ADR-0085; beyond RC4, pre-T00).
+"""The platform's own app at Google and Meta and its account at Cloudinary: the functions that read them (PROPOSED ADR-0085; beyond RC4, pre-T00).
 
 ``value(name, fallback)`` is asked at the moment of use and its answer is never kept: what a Super Admin enters on the page Providers counts
-without a restart, and what they withdraw is gone at once. Two programs have a half of their own that opens it: the web backend (it connects an
-account) and the publisher worker (it renews the access and posts). In every other program only the settings file is read.
+without a restart, and what they withdraw is gone at once. Each program with a half of its own opens what is sealed for it: the web backend (it
+connects an account and stores finished media), the publisher worker (it renews the access and posts) and the generation worker (it stores
+finished media). In every other program only the settings file is read.
 """
 
 from __future__ import annotations
@@ -67,7 +68,7 @@ _READER: AppSecrets | None = None
 
 
 def install(reader: AppSecrets | None) -> None:
-    """``create_app`` and ``worker_main`` of the publisher role (and a test) do this."""
+    """``create_app`` and ``worker_main`` of the publisher and the generation role (and a test) do this."""
     global _READER
     _READER = reader
 
@@ -78,4 +79,10 @@ def value(name: str, fallback: Callable[[], str | None] | None = None) -> str | 
     return (fallback() if fallback is not None else None) or None
 
 
-__all__ = ["AppSecrets", "install", "open_box", "value"]
+def values(provider: str, names: tuple[str, ...], env: Mapping[str, str]) -> dict[str, str]:
+    """All of ``names`` in one look: from the page, or all of them from the settings file, never mixed. Withdrawn: all empty."""
+    got = _READER.current(provider) if _READER is not None else None
+    return {n: ((env if got is None else got).get(n) or "").strip() for n in names}
+
+
+__all__ = ["AppSecrets", "install", "open_box", "value", "values"]

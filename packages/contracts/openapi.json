@@ -100414,11 +100414,6 @@
             "title": "Can Store",
             "type": "boolean"
           },
-          "connecting_on": {
-            "description": "this server may connect accounts of a platform",
-            "title": "Connecting On",
-            "type": "boolean"
-          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/ProviderKeyState"
@@ -100441,7 +100436,6 @@
         "required": [
           "can_store",
           "worker_running",
-          "connecting_on",
           "items",
           "not_yet"
         ],
@@ -100490,8 +100484,13 @@
       "ProviderKeyState": {
         "properties": {
           "app": {
-            "description": "the platform's own app, with which accounts are connected; it counts at once",
+            "description": "the platform's own app or account, which the API reads itself; it counts at once",
             "title": "App",
+            "type": "boolean"
+          },
+          "can_ask": {
+            "description": "false: this server may not speak to the provider now, so what is entered stays unchecked",
+            "title": "Can Ask",
             "type": "boolean"
           },
           "check": {
@@ -100619,12 +100618,24 @@
                 "type": "null"
               }
             ]
+          },
+          "what": {
+            "description": "what a person calls it",
+            "enum": [
+              "key",
+              "app",
+              "keys"
+            ],
+            "title": "What",
+            "type": "string"
           }
         },
         "required": [
           "provider_id",
           "name",
           "app",
+          "what",
+          "can_ask",
           "fields",
           "source",
           "state",

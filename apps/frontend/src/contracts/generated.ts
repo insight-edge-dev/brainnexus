@@ -15964,8 +15964,6 @@ export interface ProviderKeyIn {
 export interface ProviderKeyList {
   /** false: this installation has no key box yet */
   "can_store": boolean;
-  /** this server may connect accounts of a platform */
-  "connecting_on": boolean;
   "items": ProviderKeyState[];
   "not_yet": ProviderKeyNotYet[];
   "worker_running": boolean;
@@ -15982,8 +15980,10 @@ export interface ProviderKeyReason {
 }
 
 export interface ProviderKeyState {
-  /** the platform's own app, with which accounts are connected; it counts at once */
+  /** the platform's own app or account, which the API reads itself; it counts at once */
   "app": boolean;
+  /** false: this server may not speak to the provider now, so what is entered stays unchecked */
+  "can_ask": boolean;
   "check": ProviderKeyCheck | null;
   "fields": ProviderKeyField[];
   /** as the worker saw its settings file; null: it did not say yet */
@@ -16004,6 +16004,8 @@ export interface ProviderKeyState {
   /** a newer key that did not pass its check yet; the one before stays in use */
   "waiting": ProviderKeyVersion | null;
   "waiting_check": ProviderKeyCheck | null;
+  /** what a person calls it */
+  "what": "key" | "app" | "keys";
 }
 
 export interface ProviderKeyVersion {
