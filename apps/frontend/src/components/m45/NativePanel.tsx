@@ -11,6 +11,7 @@ import type { ApiMode } from "../../lib/mode";
 import { openChecks, passportApi } from "../../lib/passport-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import { WHY_NOT_DECIDE } from "../../lib/who-decides";
+import { usePropertyLimit, WHOLE_BRAND } from "../forms/shared";
 import { ActionStatus, ReasonDialog, RoleNote, useAction, type Action } from "../m37/common";
 import { SectionGate } from "../m41/common";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
@@ -213,7 +214,7 @@ export function Version({ v, contentId, brandId, can, a, act, ops, children }: {
   );
 }
 
-function SettingsForm({ f, busy, hasPlace, onSave, onCancel }: { f: NativeFormat; busy: boolean; hasPlace: boolean; onSave: (s: Settings, whole: boolean) => void; onCancel: () => void }) {
+function SettingsForm({ f, busy, hasPlace, limit, onSave, onCancel }: { f: NativeFormat; busy: boolean; hasPlace: boolean; limit: string | null; onSave: (s: Settings, whole: boolean) => void; onCancel: () => void }) {
   const id = useId();
   const [s, setS] = useState<Settings>(f.settings as Settings);
   const [tags, setTags] = useState(s.tags.join(", "));
@@ -256,13 +257,15 @@ function SettingsForm({ f, busy, hasPlace, onSave, onCancel }: { f: NativeFormat
         <label htmlFor={`${id}-g`}>Usual tags, separated by commas (optional)</label>
         <input id={`${id}-g`} className="input" value={tags} onChange={(e) => setTags(e.target.value)} />
       </div>
-      {hasPlace ? (
+      {limit ? (
+        <RoleNote reason={hasPlace ? "These settings are for the place of this piece. Those of the whole brand are changed by somebody who works for the whole brand." : limit} testId="native-settings-limit" />
+      ) : hasPlace ? (
         <label className="row small" style={{ gap: "0.4rem" }}>
           <input type="checkbox" checked={whole} onChange={(e) => setWhole(e.target.checked)} /> For the whole brand, not only the place of this piece
         </label>
       ) : null}
       <span className="btn-row">
-        <button type="submit" className="btn btn-primary" disabled={busy} data-testid="native-settings-save">Save the settings</button>
+        <button type="submit" className="btn btn-primary" disabled={busy || (!!limit && !hasPlace)} data-testid="native-settings-save">Save the settings</button>
         <button type="button" className="btn" onClick={onCancel} disabled={busy}>Cancel</button>
       </span>
     </form>
@@ -276,6 +279,7 @@ export function NativePanel({ mode, contentId, brandId, tenant }: { mode: ApiMod
   const s = useSandbox<NativeView>(mode, load);
   const a = useAction();
   const [setting, setSetting] = useState<string | null>(null);
+  const limit = usePropertyLimit(mode, WHOLE_BRAND);
   const act: Act = (fn, done, after) =>
     void a
       .run(async () => {
@@ -329,6 +333,7 @@ export function NativePanel({ mode, contentId, brandId, tenant }: { mode: ApiMod
                             f={f}
                             busy={a.busy}
                             hasPlace={!!d.property_id}
+                            limit={limit}
                             onCancel={() => setSetting(null)}
                             onSave={(v, whole) => act(() => passportApi.nativeSettings(contentId, { platform: f.platform, format: f.format, settings: v, whole_brand: whole }), "Saved. It applies to versions made from now on.", () => setSetting(null))}
                           />

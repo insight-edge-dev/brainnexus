@@ -27,7 +27,9 @@ MAKER = ["publisher", "brand_editor"]
 SPECS: dict[str, dict[str, Any]] = {
     "maker": {"actor_id": "m45c-maker", "roles": MAKER, "tenant_id": T1, "brand_id": A},
     "editor": {"actor_id": "m45c-editor", "roles": MAKER, "tenant_id": T1, "brand_id": A},
+    "mate": {"actor_id": "m45c-mate", "roles": MAKER, "tenant_id": T1, "brand_id": A, "property_id": PROP},  # limited to one property
     "approver": {"actor_id": "m45c-approver", "roles": ["sandbox_approver"], "tenant_id": T1, "brand_id": A},
+    "checker": {"actor_id": "m45c-checker", "roles": ["sandbox_approver"], "tenant_id": T1, "brand_id": A, "property_id": PROP},  # the same
     "boss": {"actor_id": "m45c-boss", "roles": ["tenant_admin", "sandbox_approver"], "tenant_id": T1},  # no brand of its own
     "partner": {"actor_id": "m45c-partner", "roles": ["brand_editor"], "tenant_id": T1},  # for the whole client, like boss
     "boss_other": {"actor_id": "m45c-boss-other", "roles": ["tenant_admin"], "tenant_id": T2},

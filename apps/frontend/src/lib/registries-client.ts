@@ -176,6 +176,7 @@ export type Checkable = Pick<RegistryEntryView, "entry_id" | "may_decide" | "why
 export function checkBlock(e: Checkable, role: string | null): string | null {
   if (e.may_decide) return null;
   if (e.why_not === "OWN_WORK") return "You recorded this entry, with this account or another one of yours, so another approver has to check it.";
+  if (e.why_not === "OTHER_PROPERTY") return "This does not belong to your property alone, so somebody who works for the whole brand checks it.";
   return role ?? "The system does not accept your check of this entry.";
 }
 

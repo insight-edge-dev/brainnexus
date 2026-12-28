@@ -14,6 +14,7 @@ from brain_nexus.tests.conftest import B2 as CAL_BRAND
 from brain_nexus.tests.conftest import P_B2, T1
 from brain_nexus.tests.test_calendar_pipeline import BASE, WA3, _approve, _entry, _full, _idem, client  # noqa: F401 (fixture client)
 from brain_nexus.tests.test_calendar_pipeline import H as CAL_H
+from brain_nexus.tests.test_calendar_pipeline import H_WHOLE
 from brain_nexus.tests.test_m45_conversions import B, B2, H, http, piece  # noqa: F401 (fixture http)
 
 JOBS = [f"job-{i}" for i in range(3)]
@@ -152,7 +153,7 @@ def test_a_proposed_plan_uses_the_times_and_says_where_they_come_from(client, ad
     _approve(client, second, "reject")
     # what a person saves is never replaced: the saved time in the busy hour is taken with its own minute, and one that fits no figure stays
     for days, slots, used in ((14, [f"{hour:02d}:40", "21:10"], f"{hour:02d}:40"), (18, ["21:10"], "21:10")):
-        r = client.put(f"{BASE}/config/{WA3}", headers=CAL_H, json={"timezone": usual["timezone"], "posts_per_week": usual["posts_per_week"], "slots": slots})
+        r = client.put(f"{BASE}/config/{WA3}", headers=H_WHOLE, json={"timezone": usual["timezone"], "posts_per_week": usual["posts_per_week"], "slots": slots})
         assert r.status_code == 200, r.text
         approval, _, entries = plan(client, WA3, start + timedelta(days=days))
         assert {e["slot_local"] for e in entries} == {used}

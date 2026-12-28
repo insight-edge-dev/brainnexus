@@ -666,8 +666,8 @@ export interface ApprovalItem {
   "title": string;
   "urgent_until"?: UtcTimestamp | null;
   "viewer_is_author"?: boolean | null;
-  "why_not"?: "ROLE" | "OWN_WORK" | "TAKEN_OVER" | "SIGNED" | "CLOSED" | null;
-  "why_not_publish"?: "ROLE" | "OWN_WORK" | "TAKEN_OVER" | "SIGNED" | "CLOSED" | "NO_ACCOUNT" | null;
+  "why_not"?: "ROLE" | "OTHER_PROPERTY" | "OWN_WORK" | "TAKEN_OVER" | "SIGNED" | "CLOSED" | null;
+  "why_not_publish"?: "ROLE" | "OTHER_PROPERTY" | "OWN_WORK" | "TAKEN_OVER" | "SIGNED" | "CLOSED" | "NO_ACCOUNT" | null;
 }
 
 export interface ApprovalList {
@@ -876,8 +876,8 @@ export interface AudienceEntry {
   "may_decide"?: boolean;
   "status": "ACTIVE" | "PENDING_REVIEW" | "REJECTED";
   "value": AudienceValue;
-  /** why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY) */
-  "why_not"?: "NOT_OPEN" | "ROLE" | "OWN_WORK" | "STARTED_REPAIR" | "NOT_CONNECTED" | "NOT_READY" | null;
+  /** why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY), it does not belong to the property this person is limited to (OTHER_PROPERTY) */
+  "why_not"?: "NOT_OPEN" | "ROLE" | "OWN_WORK" | "STARTED_REPAIR" | "NOT_CONNECTED" | "NOT_READY" | "OTHER_PROPERTY" | null;
 }
 
 export interface AudienceValue {
@@ -3491,7 +3491,7 @@ export interface ContentActions {
   "resume": ContentRunAction;
   "retry_automation": ContentRunAction;
   /** why the person who asks cannot approve for a publication; a rehearsal and a refusal can still be possible */
-  "why_not_publish": "ROLE" | "OWN_WORK" | "TAKEN_OVER" | "SIGNED" | "CLOSED" | "NO_ACCOUNT" | null;
+  "why_not_publish": "ROLE" | "OTHER_PROPERTY" | "OWN_WORK" | "TAKEN_OVER" | "SIGNED" | "CLOSED" | "NO_ACCOUNT" | null;
 }
 
 export interface ContentAgent {
@@ -4362,6 +4362,8 @@ export interface ContextPassportList {
 export interface ContextResponse {
   "actor_id": string;
   "build"?: BuildOut | null;
+  /** the property this person is limited to; null: the whole brand or client */
+  "limited_to_property"?: string | null;
   "roles": string[];
   "scopes": Scope[];
   "synthetic"?: true;
@@ -5653,6 +5655,11 @@ export interface DeletionDecision {
 export interface DeletionPreview {
   "files_elsewhere": number;
   "folders": number;
+  "loss_confirmed": boolean;
+  /** one person said that these files are lost for good; a second one has to confirm it */
+  "loss_stated": LossSaid | null;
+  /** places that should hold files of the client and show none of them */
+  "missing": MissingFiles[];
   "problems": Problem[];
   "request_id": string;
   "rows": number;
@@ -5844,8 +5851,8 @@ export interface DestinationOut {
   "state": "proposed" | "approved" | "refused" | "withdrawn";
   "url": string;
   "version": number;
-  /** why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY) */
-  "why_not"?: "NOT_OPEN" | "ROLE" | "OWN_WORK" | "STARTED_REPAIR" | "NOT_CONNECTED" | "NOT_READY" | null;
+  /** why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY), it does not belong to the property this person is limited to (OTHER_PROPERTY) */
+  "why_not"?: "NOT_OPEN" | "ROLE" | "OWN_WORK" | "STARTED_REPAIR" | "NOT_CONNECTED" | "NOT_READY" | "OTHER_PROPERTY" | null;
 }
 
 export interface DigestChangeIn {
@@ -6926,6 +6933,11 @@ export interface FigureDifference {
   "question": string;
   "trait": "time" | "day" | "length" | "language";
   "trait_label": string;
+}
+
+export interface FilesLost {
+  "person_name": string;
+  "reason": string;
 }
 
 export interface FinancialReviewIn {
@@ -8819,8 +8831,8 @@ export interface LaunchProperty {
   "requested_by": string | null;
   "status": "draft" | "requested" | "active" | "paused" | "archived";
   "version": number;
-  /** why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY) */
-  "why_not"?: "NOT_OPEN" | "ROLE" | "OWN_WORK" | "STARTED_REPAIR" | "NOT_CONNECTED" | "NOT_READY" | null;
+  /** why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY), it does not belong to the property this person is limited to (OTHER_PROPERTY) */
+  "why_not"?: "NOT_OPEN" | "ROLE" | "OWN_WORK" | "STARTED_REPAIR" | "NOT_CONNECTED" | "NOT_READY" | "OTHER_PROPERTY" | null;
 }
 
 export interface LaunchReadinessRunCreate {
@@ -9044,8 +9056,8 @@ export interface LearningProposalOut {
   "target_key": string;
   "tenant_id": string;
   "version": number;
-  /** why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY) */
-  "why_not"?: "NOT_OPEN" | "ROLE" | "OWN_WORK" | "STARTED_REPAIR" | "NOT_CONNECTED" | "NOT_READY" | null;
+  /** why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY), it does not belong to the property this person is limited to (OTHER_PROPERTY) */
+  "why_not"?: "NOT_OPEN" | "ROLE" | "OWN_WORK" | "STARTED_REPAIR" | "NOT_CONNECTED" | "NOT_READY" | "OTHER_PROPERTY" | null;
 }
 
 export interface LearningTransitionIn {
@@ -9872,8 +9884,8 @@ export interface LinkLook {
   "state": "in_order" | "problem" | "out_of_date" | "waiting" | "rejected";
   "thanks": "appears" | "does_not_appear" | "no_form";
   "touch": "easy" | "too_small";
-  /** why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY) */
-  "why_not"?: "NOT_OPEN" | "ROLE" | "OWN_WORK" | "STARTED_REPAIR" | "NOT_CONNECTED" | "NOT_READY" | null;
+  /** why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY), it does not belong to the property this person is limited to (OTHER_PROPERTY) */
+  "why_not"?: "NOT_OPEN" | "ROLE" | "OWN_WORK" | "STARTED_REPAIR" | "NOT_CONNECTED" | "NOT_READY" | "OTHER_PROPERTY" | null;
 }
 
 export interface LinkNotice {
@@ -9980,6 +9992,8 @@ export interface LookBackItem {
   "job_id": string;
   "limits": string[];
   "metrics": Record<string, number | null>;
+  /** why this person may not write it: the piece belongs to another property */
+  "not_yours"?: string | null;
   "period_end": string;
   "period_start": string;
   "platform": string;
@@ -10040,6 +10054,13 @@ export interface LookBackView {
   "practice": boolean;
   "waiting": number;
   "why_not": string | null;
+}
+
+export interface LossSaid {
+  "at": string;
+  "by": string;
+  "person_name": string;
+  "reason": string;
 }
 
 export interface MadeFigure {
@@ -10701,6 +10722,12 @@ export interface MetricDefinitionOut {
   "unit": string;
 }
 
+export interface MissingFiles {
+  "bytes_not_found": number | null;
+  "place": string;
+  "records": number;
+}
+
 export interface ModalityEvalCreate {
   "inputs"?: Record<string, Record<string, unknown>> | null;
   "modalities"?: ("text" | "image" | "embedding" | "speech")[] | null;
@@ -10973,9 +11000,9 @@ export interface NativeApproval {
   "for_publication": boolean;
   "requested_by": string;
   /** why the person who asks cannot decide, by the rules of the decision itself; empty: they may */
-  "why_not": "ROLE" | "OWN_WORK" | "TAKEN_OVER" | "SIGNED" | "CLOSED" | null;
+  "why_not": "ROLE" | "OTHER_PROPERTY" | "OWN_WORK" | "TAKEN_OVER" | "SIGNED" | "CLOSED" | null;
   /** the same for an approval for publication, which also needs a person signed in with an account of their own */
-  "why_not_publish": "ROLE" | "OWN_WORK" | "TAKEN_OVER" | "SIGNED" | "CLOSED" | "NO_ACCOUNT" | null;
+  "why_not_publish": "ROLE" | "OTHER_PROPERTY" | "OWN_WORK" | "TAKEN_OVER" | "SIGNED" | "CLOSED" | "NO_ACCOUNT" | null;
 }
 
 export interface NativeBody {
@@ -11546,8 +11573,8 @@ export interface OriginWord {
   "piece": string | null;
   "result_id": string;
   "status": "ACTIVE" | "PENDING_REVIEW" | "REJECTED";
-  /** why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY) */
-  "why_not"?: "NOT_OPEN" | "ROLE" | "OWN_WORK" | "STARTED_REPAIR" | "NOT_CONNECTED" | "NOT_READY" | null;
+  /** why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY), it does not belong to the property this person is limited to (OTHER_PROPERTY) */
+  "why_not"?: "NOT_OPEN" | "ROLE" | "OWN_WORK" | "STARTED_REPAIR" | "NOT_CONNECTED" | "NOT_READY" | "OTHER_PROPERTY" | null;
 }
 
 export interface OtherEngine {
@@ -11636,6 +11663,8 @@ export interface OwnPost {
   "link": string | null;
   "native_id": string;
   "news": DayNews[];
+  /** why somebody limited to a property may not change it */
+  "not_yours"?: string | null;
   "note": string | null;
   "pages": UsefulPage[];
   "passport_sha256": string;
@@ -11664,6 +11693,8 @@ export interface OwnPostWithdrawIn {
 
 export interface OwnPostsView {
   "brand_id": string;
+  /** why somebody limited to a property makes no question and no news of a day */
+  "brand_only"?: string | null;
   "can_change": boolean;
   "languages": KeyLabel[];
   "most_pages": number;
@@ -13399,8 +13430,8 @@ export interface Playlist {
   "status": "ACTIVE" | "PENDING_REVIEW" | "REJECTED";
   "title": string;
   "videos": PlaylistVideo[];
-  /** why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY) */
-  "why_not"?: "NOT_OPEN" | "ROLE" | "OWN_WORK" | "STARTED_REPAIR" | "NOT_CONNECTED" | "NOT_READY" | null;
+  /** why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY), it does not belong to the property this person is limited to (OTHER_PROPERTY) */
+  "why_not"?: "NOT_OPEN" | "ROLE" | "OWN_WORK" | "STARTED_REPAIR" | "NOT_CONNECTED" | "NOT_READY" | "OTHER_PROPERTY" | null;
 }
 
 export interface PlaylistAccount {
@@ -15014,8 +15045,8 @@ export interface PropertyOut {
   "updated_at": string;
   "updated_by": string | null;
   "version": number;
-  /** why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY) */
-  "why_not"?: "NOT_OPEN" | "ROLE" | "OWN_WORK" | "STARTED_REPAIR" | "NOT_CONNECTED" | "NOT_READY" | null;
+  /** why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY), it does not belong to the property this person is limited to (OTHER_PROPERTY) */
+  "why_not"?: "NOT_OPEN" | "ROLE" | "OWN_WORK" | "STARTED_REPAIR" | "NOT_CONNECTED" | "NOT_READY" | "OTHER_PROPERTY" | null;
 }
 
 export interface PropertyPatch {
@@ -15059,8 +15090,8 @@ export interface PropertyRoute {
   "updated_at": string;
   "updated_by": string;
   "version": number;
-  /** why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY) */
-  "why_not"?: "NOT_OPEN" | "ROLE" | "OWN_WORK" | "STARTED_REPAIR" | "NOT_CONNECTED" | "NOT_READY" | null;
+  /** why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY), it does not belong to the property this person is limited to (OTHER_PROPERTY) */
+  "why_not"?: "NOT_OPEN" | "ROLE" | "OWN_WORK" | "STARTED_REPAIR" | "NOT_CONNECTED" | "NOT_READY" | "OTHER_PROPERTY" | null;
 }
 
 export interface PropertyRouteIn {
@@ -16278,8 +16309,8 @@ export interface RegistryEntryView {
   "synthetic": boolean;
   "used_by"?: RegistryUses | null;
   "value": Record<string, unknown>;
-  /** why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY) */
-  "why_not"?: "NOT_OPEN" | "ROLE" | "OWN_WORK" | "STARTED_REPAIR" | "NOT_CONNECTED" | "NOT_READY" | null;
+  /** why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY), it does not belong to the property this person is limited to (OTHER_PROPERTY) */
+  "why_not"?: "NOT_OPEN" | "ROLE" | "OWN_WORK" | "STARTED_REPAIR" | "NOT_CONNECTED" | "NOT_READY" | "OTHER_PROPERTY" | null;
 }
 
 export interface RegistryReviewCreate {
@@ -17678,8 +17709,8 @@ export interface RulesRecord {
   "reviewed_by": string | null;
   "status": "ACTIVE" | "PENDING_REVIEW" | "REJECTED";
   "value": RulesValue;
-  /** why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY) */
-  "why_not"?: "NOT_OPEN" | "ROLE" | "OWN_WORK" | "STARTED_REPAIR" | "NOT_CONNECTED" | "NOT_READY" | null;
+  /** why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY), it does not belong to the property this person is limited to (OTHER_PROPERTY) */
+  "why_not"?: "NOT_OPEN" | "ROLE" | "OWN_WORK" | "STARTED_REPAIR" | "NOT_CONNECTED" | "NOT_READY" | "OTHER_PROPERTY" | null;
 }
 
 export interface RulesSeen {
@@ -19172,8 +19203,8 @@ export interface StepEntry {
   "may_decide"?: boolean;
   "status": "ACTIVE" | "PENDING_REVIEW" | "REJECTED";
   "value": StepValue;
-  /** why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY) */
-  "why_not"?: "NOT_OPEN" | "ROLE" | "OWN_WORK" | "STARTED_REPAIR" | "NOT_CONNECTED" | "NOT_READY" | null;
+  /** why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY), it does not belong to the property this person is limited to (OTHER_PROPERTY) */
+  "why_not"?: "NOT_OPEN" | "ROLE" | "OWN_WORK" | "STARTED_REPAIR" | "NOT_CONNECTED" | "NOT_READY" | "OTHER_PROPERTY" | null;
 }
 
 export interface StepFigures {
@@ -20036,8 +20067,8 @@ export interface StudioRight {
   "subject": string;
   "uses": string[];
   "voice_ids": string[];
-  /** why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY) */
-  "why_not"?: "NOT_OPEN" | "ROLE" | "OWN_WORK" | "STARTED_REPAIR" | "NOT_CONNECTED" | "NOT_READY" | null;
+  /** why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY), it does not belong to the property this person is limited to (OTHER_PROPERTY) */
+  "why_not"?: "NOT_OPEN" | "ROLE" | "OWN_WORK" | "STARTED_REPAIR" | "NOT_CONNECTED" | "NOT_READY" | "OTHER_PROPERTY" | null;
 }
 
 export interface StudioRightCreate {

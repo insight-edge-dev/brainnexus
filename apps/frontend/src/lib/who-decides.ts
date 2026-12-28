@@ -21,6 +21,7 @@ export function whoCan(d: Deciding, team: string): string {
 /** Why the server would refuse this person to decide; it says so with the answer and checks it again when they decide. */
 export const WHY_NOT_DECIDE: Record<string, string> = {
   ROLE: "Your account cannot decide about this",
+  OTHER_PROPERTY: "You work for one property, and this is not only about that property: somebody who works for the whole brand decides about it",
   OWN_WORK: "You made this or asked for it: another approver decides about it",
   TAKEN_OVER: "A person has taken over this piece; it is decided after it was handed back",
   SIGNED: "You have signed this version; another person is still needed",
