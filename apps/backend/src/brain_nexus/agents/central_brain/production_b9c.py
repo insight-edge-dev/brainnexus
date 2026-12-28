@@ -790,6 +790,7 @@ class ProductionCoordinator:
 
         if p.scope.brand_id is not None and p.scope.brand_id != body.brand_id:
             raise ProductionError(403, "SCOPE_DENIED", "brand outside the caller's scope")
+        p = self._maker(p, body.brand_id)
         if p.scope.property_id is not None and body.property_id is None:  # Mission 46: their own property
             body = body.model_copy(update={"property_id": p.scope.property_id})
         if (why := why_not_property(p, body.property_id)) is not None:
@@ -882,9 +883,43 @@ class ProductionCoordinator:
         self.store.transition(p.scope.tenant_id, body.brand_id, eid, ExecutionStatus.PLANNED, reason=planned)
         row = self.store.transition(p.scope.tenant_id, body.brand_id, eid, ExecutionStatus.RUNNING,
                                     reason="production run started")
-        row = self._execute_once(p, row, {**body.model_dump(mode="json"), **({"test": test} if test else {}),
-                                          **{k: v for k, v in objective.items() if k == "from_signal"}})  # with what it says
+        with self._carried(p) as (co, who):
+            row = co._execute_once(who, row, {**body.model_dump(mode="json"), **({"test": test} if test else {}),
+                                              **{k: v for k, v in objective.items() if k == "from_signal"}})  # with what it says
         return True, self.view(row)
+
+    def _maker(self, p: Any, brand_id: str) -> Any:
+        """Mission 47: who may start a piece: the content roles, and the client's owner and managers, in the one brand it is for.
+        Anybody else is refused here, before a piece exists; earlier it was begun and failed at its first stage."""
+        from brain_nexus.agents.central_brain.production_b9c_handover import delegation
+        from brain_nexus.core.approval_decision import is_workload
+        from brain_nexus.core.client_read import own_brand
+        from brain_nexus.core.clients import ClientError
+
+        try:
+            p = own_brand(self.svc.db, p, brand_id)
+        except ClientError as e:
+            raise ProductionError(e.status, e.code, e.message) from None
+        if not is_workload(p) and delegation(p) is None:
+            raise ProductionError(403, "FORBIDDEN", "making a piece needs the publisher or brand_editor role, or that of the client's owner")
+        return p
+
+    @contextmanager
+    def _carried(self, p: Any) -> Iterator[tuple["ProductionCoordinator", Any]]:
+        """Mission 47: without a worker the request itself runs the stages. A person with a content role does so with their own
+        sign-in; the client's owner never with their wide rights, but as the workload identity of this one brand, exactly as
+        the worker would (``production_b9c_handover.execute``)."""
+        from brain_nexus.agents.central_brain import production_b9c_handover as HO
+        from brain_nexus.core.approval_decision import is_workload
+        from brain_nexus.core.authz import Principal
+        from brain_nexus.workflows.automation.runner_identity import runner_actor_id, runner_session
+
+        if p.roles & HO.DELEGABLE or is_workload(p) or (given := HO.delegation(p)) is None:
+            yield self, p
+            return
+        who = Principal(actor_id=runner_actor_id(p.scope.brand_id), roles=frozenset(given["roles"]), human=False, scope=p.scope)
+        with runner_session(who) as authorization:
+            yield ProductionCoordinator(self.svc, self.app, {"authorization": authorization}, ai_factory=self.ai_factory), who
 
     def _open_paid(self, p: Any, row: dict[str, Any], objective: dict[str, Any], paid: PaidStart) -> dict[str, Any]:
         """Set the money of the run aside and hand it to the generation worker. When the database refuses (another start took
@@ -929,7 +964,8 @@ class ProductionCoordinator:
             raise ProductionError(403, "NOT_RUN_REQUESTER", "only the requester of a production run can advance it")
         if row["status"] != "RUNNING":
             raise ProductionError(409, "RUN_FINISHED", f"the run is {row['status']}; nothing to advance")
-        row = self._execute(p, row, row["objective"], body)
+        with self._carried(self._maker(p, row["brand_id"])) as (co, who):
+            row = co._execute(who, row, row["objective"], body)
         return self.view(row)
 
     def recover(self, p: Any, run_id: str, body: ProductionRecoveryRequest) -> dict[str, Any]:
