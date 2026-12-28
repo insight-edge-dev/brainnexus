@@ -51,6 +51,7 @@ import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
 import { EmptyState, Notice } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
+import { AiWaits } from "../m45/AiUse";
 import { ItemContent } from "./ItemContent";
 import { MediaRightsPanel } from "./MediaRightsPanel";
 import { Card, Field, LabHeader, LaneNotice, OfflineLab, TextList, VerdictBadge, useBrands } from "./shared";
@@ -358,6 +359,7 @@ function BatchResult({ r }: { r: CreativeLabBatchOut }) {
           Research: {o(r.research).requested ? `requested; evidence for ${arr(o(r.research).topics_with_evidence).length} topic(s)` : "not requested"} ({txt(o(r.research).fetch)}). Creative DNA:{" "}
           {o(r.dna).requested ? `requested; preferred families ${arr(o(r.dna).preferred_families).join(", ") || "none"} from ${arr(o(r.dna).profiles).length} ACTIVE profile(s)` : "not requested"}.
         </span>
+        <AiWaits n={Number(o(r.research).sources_waiting) || 0} testId="creative-batch-waiting" />
       </div>
     </div>
   );

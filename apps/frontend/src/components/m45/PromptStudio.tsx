@@ -14,6 +14,7 @@ import { ReasonDialog, useAction } from "../m37/common";
 import { LdStatus, SyntheticMark, ToneBadge } from "../m41ld/common";
 import { EmptyState } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
+import { AiWaits } from "./AiUse";
 import { SpecialistLoad, SpecialistOf } from "./PromptSpecialists";
 
 const KEYS = Object.keys(SECTION_TEXT) as SectionKey[];
@@ -265,6 +266,7 @@ function TestResult({ t }: { t: PromptTest }) {
         Tested as &quot;{t.task}&quot; on &quot;{t.topic}&quot;, with {t.knowledge.length} approved {t.knowledge.length === 1 ? "entry" : "entries"} of knowledge.
         {t.missing.length ? ` Nothing stored: ${t.missing.join(", ")}.` : ""} {t.limits}
       </p>
+      <AiWaits n={t.market_waiting ?? 0} testId="draft-waiting" />
       <ul className="small" style={{ margin: 0, paddingLeft: "1.1rem" }} aria-label="Checks">
         {t.checks.map((c) => (
           <li key={c.case_id} data-testid="draft-check" data-after={c.after}>

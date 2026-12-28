@@ -13,7 +13,7 @@ const item = (item_id: string, group: string, over: Record<string, unknown> = {}
 });
 const DECIDED = { decision_id: "11111111-1111-4111-8111-111111111111", outcome: "later", note: "after the holidays", person_name: "Test Person", decided_by: "fx-admin", decided_at: "2026-12-25T09:00:00.000Z", replaces: null, same_wording: false };
 const LIST = {
-  groups: [{ key: "real_content", title: "Real content" }, { key: "placements", title: "Open places" }], open: 1, decided: 0, effect: "NONE",
+  groups: [{ key: "real_content", title: "Real content" }, { key: "placements", title: "Open places" }], open: 2, decided: 0, effect: "NONE",
   items: [item("DEV", "real_content", { recordable: false }), item("PLACE", "placements", { refs: ["A00/C000/W00", "A00/C001/W00"], decision: DECIDED })],
 };
 const taken = (item_id: string, set: string, over: Record<string, unknown> = {}) => ({ item_id, set, role: "owner", state: "open", owner_name: null, named_at: null, decided_at: null, recordable: true, item_sha256: HASH, decision: null, earlier: [], ...over });
@@ -24,7 +24,9 @@ const install = (page: Page, ctx: Parameters<typeof m37Gets>[0], extra: Record<s
 test("owner decisions: a named person records one with a note; the open development test shows no invented money", async ({ page }) => {
   const log = await install(page, CTX_ADMIN, { "platform/decisions": LIST, "platform/decisions/inherited": TAKEN, "platform/clients": clients }, (c) => (c.method === "POST" && c.path === "platform/decisions/PLACE" ? { status: 201, body: LIST.items[1] } : undefined));
   await page.goto("/platform/decisions");
-  await expect(page.getByTestId("decisions-count")).toHaveText("1 open · 0 decided");
+  await expect(page.getByTestId("decisions-count")).toHaveText("2 open · 0 decided");
+  await expect(page.getByTestId("decisions-open").getByTestId("decision-item")).toHaveCount(2); // the number above is the number of the list
+  await expect(page.locator('[data-item="DEV"]')).toContainText("open, in the terminal only");
   const dev = page.locator('[data-item="DEV"]');
   await expect(page.getByTestId("decision-item").first()).toHaveAttribute("data-item", "PLACE"); // what is typed in a terminal comes last
   await expect(page.getByTestId("test-mode")).toHaveCount(0);

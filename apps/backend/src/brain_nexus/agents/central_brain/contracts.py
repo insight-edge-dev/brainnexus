@@ -127,6 +127,7 @@ class ManualEvidenceParams(BrainModel):
     collector_role: Literal["account_owner", "brand_editor", "analyst"]
     purposes: Annotated[tuple[Literal["reporting", "ai_analysis", "retention"], ...], Field(min_length=1, max_length=3)]
     restricted: bool = False
+    ai_permission: Literal["unknown", "allowed", "refused"] = "unknown"  # what the source allows; unknown never counts as allowed
     source_description: Annotated[str, Field(min_length=3, max_length=300)]
     window_start: DateStr
     window_end: DateStr
@@ -764,6 +765,7 @@ class ResearchSourceIn(BrainModel):
     method: Literal["export", "manual_upload", "api", "webhook", "scrape", "rank_check"]
     authorization: Literal["owner_export", "synthetic_fixture", "platform_entitlement", "none"]
     authorization_ref: Annotated[str, Field(min_length=3, max_length=200)] | None = None
+    ai_use: Literal["unknown", "allowed", "refused"] = "unknown"  # may AI keep and learn from it; unknown never counts as allowed
     permission_revoked: bool = False
     paid: bool = False
     simulate: Literal["ok", "delayed", "unavailable", "failed", "rate_limited", "transient"] = "ok"
@@ -1277,7 +1279,7 @@ class IntentClassification(BrainModel):
 
 
 class NormalizedObjective(BrainModel):
-    text: NonEmpty
+    text: Annotated[str, Field(min_length=1, max_length=2000)]  # as long as the order may be: it names a subject twice
     objective_sha256: Sha256Hex
     language: Literal["en"] = "en"
     platform: NonEmpty

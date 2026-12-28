@@ -102,7 +102,7 @@ export function detail(over: Record<string, unknown> = {}) {
       category: null, generation: "simulated", rights: { by_status: [{ files: 2, status: "BLOCKED" }], not_in_library: 1 },
       internal: {
         agents: [{ capability_id: "C-011", capability: "Writes a script", role_id: "R-04", role: "Script writer", status: "NEEDS_REVIEW" }],
-        providers: [{ kind: "simulated", model_id: "mock-text-1", origin: "mock", provider_id: "mock", stage: "Script generation", stage_index: 6 }, { kind: "computed", model_id: null, origin: "deterministic", provider_id: null, stage: "Compliance", stage_index: 10 }],
+        providers: [{ kind: "simulated", model_id: "mock-text-1", origin: "mock", provider_id: "mock", stage: "Script generation", stage_index: 6 }, { kind: "computed", model_id: null, origin: "deterministic", provider_id: null, stage: "Compliance", stage_index: 10 }, { kind: "computed", model_id: null, origin: "deterministic", provider_id: null, stage: "Research (W02/W03)", stage_index: 1 }],
         research: [{ category: null, freshness: "fresh", level: "brand", source: null, source_kind: "document", synthetic: true, title: "Fixture reference", usage: "cited" }],
       },
     },

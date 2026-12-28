@@ -53,15 +53,15 @@ export const OUTCOME_TEXT: Record<OwnerDecisionIn["outcome"], string> = {
 };
 
 /** "Decide later" is recorded, but the question stays open. */
-export const isOpen = (i: Pick<OwnerDecisionItem, "decision" | "recordable">): boolean => i.recordable && (!i.decision || i.decision.outcome === "later");
+export const isOpen = (i: Pick<OwnerDecisionItem, "decision">): boolean => !i.decision || i.decision.outcome === "later";
 
 /** Never answered first, then what was put off (the newest first), then what is typed in a terminal. */
 export const openFirst = (items: OwnerDecisionItem[]): OwnerDecisionItem[] => [
-  ...items.filter((i) => isOpen(i) && !i.decision),
-  ...newest(items.filter((i) => isOpen(i) && i.decision)),
+  ...items.filter((i) => i.recordable && isOpen(i) && !i.decision),
+  ...newest(items.filter((i) => i.recordable && isOpen(i) && i.decision)),
   ...items.filter((i) => !i.recordable),
 ];
 
-export const decidedNewest = (items: OwnerDecisionItem[]): OwnerDecisionItem[] => newest(items.filter((i) => i.recordable && !isOpen(i)));
+export const decidedNewest = (items: OwnerDecisionItem[]): OwnerDecisionItem[] => newest(items.filter((i) => !isOpen(i)));
 
 const newest = (items: OwnerDecisionItem[]) => [...items].sort((a, b) => (b.decision?.decided_at ?? "").localeCompare(a.decision?.decided_at ?? ""));

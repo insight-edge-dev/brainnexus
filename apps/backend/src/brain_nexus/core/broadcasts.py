@@ -16,11 +16,11 @@ from typing import Any
 
 from sqlalchemy import Connection, text
 
-from brain_nexus.core.authz import Principal
+from brain_nexus.core.authz import WHOLE_BRAND, Principal, property_in_scope
 from brain_nexus.core.content_items import ContentError
 from brain_nexus.core.contracts import format_utc
 from brain_nexus.core.own_posts import asks_personal, regulated
-from brain_nexus.core.piece_store import TEAM, PieceStore, uid
+from brain_nexus.core.piece_store import AUTHOR_ROLES, TEAM, PieceStore, uid
 
 PLATFORM = "youtube"
 AHEAD = timedelta(days=366)
@@ -44,6 +44,7 @@ def recordings(conn: Connection, tenant: str, brand: str, only: str | None = Non
     from brain_nexus.core import corrections
     from brain_nexus.core.piece_store import runs_of
     from brain_nexus.media import rights_records
+    from brain_nexus.memory import revocation
 
     sql = ("SELECT e.execution_id, e.brand_id, e.property_id, e.idempotency_key, e.objective, e.result FROM brain_executions e JOIN approvals a ON"
            " a.tenant_id = e.tenant_id AND a.brand_id = e.brand_id AND a.approval_id::text = e.result->'state'->>'approval_id' WHERE e.tenant_id = :t"
@@ -60,7 +61,8 @@ def recordings(conn: Connection, tenant: str, brand: str, only: str | None = Non
             continue
         ms = conn.execute(text("SELECT duration_ms FROM media_assets WHERE tenant_id = :t AND brand_id = :b AND sha256 = :s"),
                           {"t": tenant, "b": brand, "s": sha}).scalar()
-        why = ("A correction is open for it." if corrections.open_for(conn, tenant, brand, cid) else
+        why = ("It is held: its approval, or something it was made with, was withdrawn." if revocation.approval_block(
+                   conn, brand, run.state.get("approval_id")) else "A correction is open for it." if corrections.open_for(conn, tenant, brand, cid) else
                None if PLATFORM in rights_records.effective(conn, tenant, brand, sha)["uses"] else "Its rights are not cleared for YouTube.")
         out[cid] = {"content_id": cid, "title": str(run.state.get("title") or "Video"), "sha256": sha,
                     "seconds": round(ms / 1000) if ms else None, "blocked": why}
@@ -112,6 +114,16 @@ def problems(conn: Connection, tenant: str, brand: str, b: dict[str, Any], *, st
 
 
 class Broadcasts(PieceStore):
+    @staticmethod
+    def may(p: Principal, roles: frozenset[str] = AUTHOR_ROLES, *, person: bool = True) -> str | None:
+        """Mission 46: a broadcast belongs to the whole brand. Somebody limited to one property reads it."""
+        return PieceStore.may(p, roles, person=person) or (None if property_in_scope(p, None) else WHOLE_BRAND)
+
+    def require(self, p: Principal, roles: frozenset[str] = AUTHOR_ROLES) -> None:
+        if self.may(p, roles) == WHOLE_BRAND:
+            raise ContentError(403, "SCOPE_DENIED", WHOLE_BRAND)
+        super().require(p, roles)
+
     # ---- reading
     def view(self, p: Principal, brand_id: str | None, tenant_id: str | None = None) -> dict[str, Any]:
         tid, brand = self.brand(p, brand_id, tenant_id)

@@ -32,6 +32,7 @@ import { formatUtc, humanize, shortId } from "../../lib/format";
 import { NOT_REPORTED, reported } from "../../lib/reported";
 import { roleBlock, ROLE_REQUIREMENTS } from "../../lib/roles";
 import { usePoll } from "../../lib/use-poll";
+import { useClientAudience } from "../../lib/use-audience";
 import { useSandbox } from "../../lib/use-sandbox";
 import type { SpendingMissing } from "../../contracts/generated";
 import { MissingList } from "../m45/parts";
@@ -165,6 +166,7 @@ function FireCard({ fire }: { fire: NonNullable<RunDetail["fire"]> }) {
 }
 
 function Body({ scope, automationId, r, moving, onChanged }: { scope: WorkspaceScope; automationId: string; r: RunDetail; moving: boolean; onChanged: () => void }) {
+  const client = useClientAudience();
   const tp = scope.tenantParam;
   const act = useAction();
   const [cancelling, setCancelling] = useState(false);
@@ -176,6 +178,7 @@ function Body({ scope, automationId, r, moving, onChanged }: { scope: WorkspaceS
   const done = count((s) => DONE.has(s.status)), waits = count((s) => WAITING.has(s.status)), left = count((s) => s.status === "skipped");
   const failedStage = stages?.find((s) => s.status === "failed") ?? null;
   const detailErr = r.failure?.message ?? (typeof r.detail?.error === "string" ? (r.detail.error as string) : null);
+  const passed = ((r.detail?.plan as { topics_passed_over?: { topic: string; planned: string }[] } | undefined) ?? {}).topics_passed_over ?? [];
   const failCode = r.failure?.error_code ?? r.error_code ?? null;
   const approvalId = typeof r.waiting_for?.approval_id === "string" ? r.waiting_for.approval_id : null;
   const fire = r.fire ?? null;
@@ -240,6 +243,18 @@ function Body({ scope, automationId, r, moving, onChanged }: { scope: WorkspaceS
           <dl className="kv">
             <dt>Piece</dt>
             <dd data-testid="run-piece">{r.production_run_id ? <Link href={contentHref(`pr-${r.production_run_id}`, tp)}>Open the piece</Link> : "None was made in this run so far."}</dd>
+            {passed.length ? (
+              <>
+                <dt>Subject</dt>
+                <dd data-testid="run-passed-over">
+                  {passed.map((x) => (
+                    <div key={x.topic}>
+                      Passed over: “{x.topic}”, because “{x.planned}” is already planned on this channel.
+                    </div>
+                  ))}
+                </dd>
+              </>
+            ) : null}
             <dt>Created · started · finished</dt>
             <dd>
               {r.created_at ? formatUtc(r.created_at) : NOT_REPORTED} · {r.started_at ? formatUtc(r.started_at) : NOT_REPORTED} · {r.finished_at ? formatUtc(r.finished_at) : NOT_REPORTED}
@@ -273,7 +288,7 @@ function Body({ scope, automationId, r, moving, onChanged }: { scope: WorkspaceS
             </dd>
             <dt>Cost</dt>
             <dd data-testid="run-cost">
-              at most {microcredits(r.estimated_cost_microcredits)} · used {microcredits(r.actual_cost_microcredits)}
+              at most {microcredits(r.estimated_cost_microcredits)}{client ? null : ` · used ${microcredits(r.actual_cost_microcredits)}`}
             </dd>
             <dt>Account</dt>
             <dd>{reported(r.account_id)}</dd>
@@ -312,6 +327,11 @@ function Body({ scope, automationId, r, moving, onChanged }: { scope: WorkspaceS
                 ) : null}
                 {failedStage ? <div>Failed at stage {humanize(failedStage.stage)}{failedStage.explanation ? `: ${failedStage.explanation}` : ""}</div> : null}
                 {detailErr ? <div>{detailErr}</div> : null}
+                {failCode === "NO_KNOWLEDGE_TOPIC" || failCode === "NO_APPROVED_FACTS" ? (
+                  <div data-testid="run-no-subject">
+                    <Link href="/intelligence/sources#ai-use-h">May AI read it?</Link> · <Link href="/intelligence/feed">Add notes</Link>
+                  </div>
+                ) : null}
                 {retryable ? <div className="small">Retry records a new attempt (at most 3; after that a person decides).{r.synthetic === false ? " It can cost money again, inside the standing approval." : ""}</div> : null}
               </div>
             </div>

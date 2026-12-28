@@ -26,7 +26,7 @@ LOOK_BACK = ("INSERT INTO published_reviews (tenant_id, brand_id, job_id, days, 
 def there(engine) -> tuple:
     with engine.connect() as c:
         return (c.execute(text("SELECT count(*) FROM information_schema.columns WHERE table_name IN ('role_judgements', 'role_evaluations')")).scalar_one(),
-                sorted(c.execute(text("SELECT policyname FROM pg_policies WHERE tablename IN ('role_judgements', 'role_evaluations')")).scalars()),
+                sorted(c.execute(text("SELECT policyname FROM pg_policies WHERE tablename IN ('role_judgements', 'role_evaluations') AND policyname NOT LIKE 'privacy_erase_%'")).scalars()),
                 c.execute(text("SELECT string_agg(rule, ' ' ORDER BY table_name) FROM privacy_rules WHERE table_name IN ('role_judgements', 'role_evaluations')")).scalar(),
                 "'more'" in c.execute(text("SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'published_reviews_next_step_check'")).scalar_one(),
                 c.execute(text("SELECT relforcerowsecurity FROM pg_class WHERE oid = 'published_reviews'::regclass")).scalar_one())

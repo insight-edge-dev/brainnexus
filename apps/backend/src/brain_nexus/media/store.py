@@ -23,6 +23,7 @@ import os
 import re
 import uuid
 from pathlib import Path
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -40,6 +41,13 @@ MAX_WORK_BYTES = 512 * 1024 * 1024
 
 class AssetNotFound(LookupError):
     pass
+
+
+class AssetPurged(RuntimeError):
+    """A person removed this file for good. It is not used any more, also while its bytes still wait for their removal."""
+
+    def __init__(self, sha: str):
+        super().__init__(f"the file {sha[:12]} was removed for good and can no longer be used")
 
 
 class MediaStoreError(RuntimeError):
@@ -74,6 +82,40 @@ def _check(tenant_id: str, brand_id: str | None) -> None:
     for v in (tenant_id, brand_id):
         if not _SCOPE_ID.match(v or ""):
             raise StoreScopeError("invalid scope id")
+
+
+class StoreOfPieces:
+    """What the making of a piece reads and writes. A file whose record says PURGED is refused here: its steps read through this, and a job
+    for the media worker asks for every input file before it starts. What the piece itself just stored is its own, also with the same bytes."""
+
+    def __init__(self, store: Any, db: Any):
+        self._store, self._db, self._made = store, db, set[tuple[str, str, str]]()
+
+    def __getattr__(self, name: str) -> Any:
+        if name == "_store":  # a copy that is not built yet
+            raise AttributeError(name)
+        return getattr(self._store, name)
+
+    def ask(self, tenant_id: str, brand_id: str, sha: str) -> None:
+        from brain_nexus.media.lifecycle import MediaAssetRegistry
+
+        if (tenant_id, brand_id, sha) not in self._made:
+            a = MediaAssetRegistry(self._db).get(tenant_id, brand_id, sha)
+            if a is not None and a["state"] == "PURGED":
+                raise AssetPurged(sha)
+
+    def put(self, tenant_id: str, brand_id: str, *args: Any, **kwargs: Any) -> StoredAsset:
+        rec = self._store.put(tenant_id, brand_id, *args, **kwargs)
+        self._made.add((tenant_id, brand_id, rec.sha256))
+        return rec
+
+    def head(self, tenant_id: str, brand_id: str, sha: str) -> StoredAsset:
+        self.ask(tenant_id, brand_id, sha)
+        return self._store.head(tenant_id, brand_id, sha)
+
+    def get(self, tenant_id: str, brand_id: str, sha: str) -> bytes:
+        self.ask(tenant_id, brand_id, sha)
+        return self._store.get(tenant_id, brand_id, sha)
 
 
 class LocalAssetStore:
@@ -141,10 +183,14 @@ class LocalAssetStore:
     def delete(self, tenant_id: str, brand_id: str, sha: str) -> bool:
         obj, meta = self._paths(tenant_id, brand_id, sha)
         found = obj.exists() or meta.exists()
-        for p in (meta, obj):
+        for p in (obj, meta):  # the content first: while it cannot be removed, its record says so
             if p.exists():
                 p.unlink()
         return found
+
+    def left(self, tenant_id: str, brand_id: str, sha: str) -> bool:
+        """Is anything of this file still on the disk?"""
+        return any(p.exists() for p in self._paths(tenant_id, brand_id, sha))
 
     def cleanup_partials(self, tenant_id: str, brand_id: str) -> int:
         """Recovery: remove in-flight temp files and orphan objects without metadata. Returns the count removed."""

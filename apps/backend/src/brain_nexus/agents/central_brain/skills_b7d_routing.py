@@ -156,7 +156,8 @@ def fm1_inputs(proposal_id: str, role_id: str, capability_id: str, workflow_id: 
         refs = mr.value if mr is not None and mr.status.value == "AVAILABLE" else None
         inv = ctx.get("content_history")
         return {"workflow_id": workflow_id, "as_of": datetime.now(UTC).date().isoformat(), "topics": topics[:40],
-                "references": refs, "owned_inventory": list(history) if inv is not None else None}
+                "references": refs, "owned_inventory": list(history) if inv is not None else None,
+                "waiting_sources": int(_ctx_value(ctx, "market_research_waiting") or 0)}
     plats = _fm1_platforms(ctx)
     if capability_id == "C055":
         if "youtube" not in plats or not topic:
