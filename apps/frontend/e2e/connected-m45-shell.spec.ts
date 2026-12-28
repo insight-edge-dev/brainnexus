@@ -438,7 +438,7 @@ test("a client's channels say what each account is and what it needs; a test con
   await installM37(page, m41Gets("editor"));
   await page.goto("/platforms");
   const own = page.getByTestId("client-channels");
-  await expect(own.getByTestId("channel-state")).toHaveText(["Not connected", "Suspended"]);
+  await expect(own.getByTestId("channel-state")).toHaveText(["Not connected", "Not available yet"]);
   await expect(own.getByTestId("channels")).toContainText("planning works without it");
   await expect(page.getByTestId("platforms-connect")).toHaveAttribute("href", "/workspace?tab=connections");
   await expect(own).not.toContainText(/vault|credential|synthetic/i);

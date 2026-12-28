@@ -18,7 +18,7 @@ from typing import Any
 
 from sqlalchemy import Connection, text
 
-from brain_nexus.publishing.platforms.descriptors import DESCRIPTORS, PlatformDenied, require_enabled
+from brain_nexus.publishing.platforms.descriptors import CLOSED_CODE, DESCRIPTORS, PlatformDenied, require_enabled
 
 PLATFORMS = ("whatsapp", "youtube", "google_seo", "x", "instagram", "telegram")
 KIND = {p: "search" if p == "google_seo" else "posting" for p in PLATFORMS}
@@ -61,10 +61,10 @@ def format_of(platform: str, key: str) -> Format | None:
     return next((f for f in FORMATS_OF.get(platform, ()) if f.key == key), None)
 
 
-def off_code(platform: str) -> tuple[str, str] | None:
-    """Why this platform is off, or ``None``."""
+def off_code(platform: str, conn: Connection | None = None, tenant: str | None = None) -> tuple[str, str] | None:
+    """Why this platform is off, or ``None``. With ``conn`` also when a Super Admin closed it (``publishing.platforms.switches``)."""
     try:
-        require_enabled(platform)
+        require_enabled(platform, conn, tenant)
     except PlatformDenied as e:
         return e.code, e.message
     return None
@@ -115,6 +115,7 @@ def view(conn: Connection, tenant: str, properties: list[dict[str, Any]]) -> dic
     ids = [p["property_id"] for p in properties]
     routes = [dict(r) for r in conn.execute(text(_ROUTES), {"t": tenant, "p": ids}).mappings()]
     bound = {(r["property_id"], r["platform"]): r["n"] for r in conn.execute(text(_ACCOUNTS), {"t": tenant, "p": ids}).mappings()}
+    off = {x: off_code(x, conn, tenant) for x in PLATFORMS}
     cells = []
     for p in properties:
         for platform in PLATFORMS:
@@ -122,14 +123,14 @@ def view(conn: Connection, tenant: str, properties: list[dict[str, Any]]) -> dic
             accounts = max(bound.get((p["property_id"], platform), 0), len({r["account_id"] for r in mine if r["account_id"]}))
             ways = [r for r in mine if r["action"] == "publish"]
             cells.append({"property_id": p["property_id"], "platform": platform, "accounts": accounts,
-                          "state": _state(off_code(platform) is not None, accounts, {r["mode"] for r in ways}),
+                          "state": _state(off[platform] is not None, accounts, {r["mode"] for r in ways}),
                           "ways": [{k: r[k] for k in ("account_id", "account_name", "format", "mode", "evidence_state")} for r in ways]})
     return {
         "tenant_id": tenant,
         "properties": [{k: p[k] for k in ("property_id", "brand_id", "brand_name", "name", "kind", "status")} for p in properties],
-        "platforms": [{"platform": p, "label": DESCRIPTORS[p].label, "kind": KIND[p], "on": off_code(p) is None, "planned": DESCRIPTORS[p].planning_channel_count,
-                       "why_off": None if off_code(p) is None else "Not part of the agreed scope. It stays listed and nothing can go out there.",
-                       "formats": [{"key": f.key, "label": f.label, "possible": f.possible and off_code(p) is None, "sent": f.sent, "goes_out_as": list(f.as_formats)}
+        "platforms": [{"platform": p, "label": DESCRIPTORS[p].label, "kind": KIND[p], "on": off[p] is None, "planned": DESCRIPTORS[p].planning_channel_count,
+                       "why_off": None if off[p] is None else off[p][1] if off[p][0] == CLOSED_CODE else "Not part of the agreed scope. It stays listed and nothing can go out there.",
+                       "formats": [{"key": f.key, "label": f.label, "possible": f.possible and off[p] is None, "sent": f.sent, "goes_out_as": list(f.as_formats)}
                                    for f in FORMATS_OF[p]]} for p in PLATFORMS],
         "cells": cells}
 

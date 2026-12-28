@@ -903,17 +903,15 @@ export const CLIENT_TRANSITIONS: Record<string, readonly ("active" | "suspended"
   suspended: ["active", "archived"],
   archived: [],
 };
-export const ACCOUNT_STATUSES = ["draft", "pending_authorization", "connected_synthetic", "disabled", "archived"] as const;
-const ACCOUNT_STATUS_WORDS: Record<string, string> = { draft: "Draft", pending_authorization: "Waits for its owner", connected_synthetic: "Connected for testing", suspended: "Suspended", disabled: "Suspended", archived: "Archived" };
+export const ACCOUNT_STATUSES = ["draft", "pending_authorization", "connected_synthetic", "suspended", "disabled", "archived"] as const;
+const ACCOUNT_STATUS_WORDS: Record<string, string> = { draft: "Draft", pending_authorization: "Waits for its owner", connected_synthetic: "Connected for testing", suspended: "Paused", disabled: "Switched off", archived: "Archived" };
 /** The state of an account in the words the client reads too (ClientChannels). A connection for testing is never called connected. */
 export const accountStatusLabel = (s: string): string => ACCOUNT_STATUS_WORDS[s] ?? humanize(s);
-/** Mirrors publishing/accounts.py TRANSITIONS (display only; the backend refuses anything else). */
-export const ACCOUNT_TRANSITIONS: Record<string, readonly string[]> = {
-  draft: ["pending_authorization", "disabled", "archived"],
-  pending_authorization: ["connected_synthetic", "draft", "disabled", "archived"],
-  connected_synthetic: ["disabled", "archived"],
-  disabled: ["draft", "archived"],
-  archived: [],
+/** What is really there (publishing/accounts.py connection_state); its sentence comes with the account. A connection for testing is never a real one. */
+export const CONNECTION_WORDS: Record<string, string> = {
+  connected: "Connected", renewal_failed: "Connected, renewal failed", needs_sign_in: "Needs a new sign-in", permission_missing: "Permission missing", disconnected: "Disconnected",
+  test: "Connected for testing", by_hand: "Posted by hand", not_ready: "Not set up yet", waiting: "Waits for its owner", not_connected: "Not connected", paused: "Paused",
+  off: "Switched off", closed: "Closed at the moment", unavailable: "Not available yet", archived: "Archived",
 };
 export const CONTENT_FORMATS = ["whatsapp_text", "whatsapp_image", "whatsapp_carousel", "youtube_short", "youtube_longform", "static_graphic", "carousel", "presenter_video", "article"] as const;
 export const VAULT_REF = /^vault:\/\/[A-Za-z0-9/_.-]{3,250}$/;

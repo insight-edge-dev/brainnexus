@@ -70,7 +70,8 @@ from brain_nexus.publishing.engine.contracts import (REAL_SEND_REFUSED, Delivery
                                                      PlatformAdapter, SendRefused)
 from brain_nexus.publishing.engine.registry import AdapterRegistry
 from brain_nexus.publishing.gate import PublishGate
-from brain_nexus.publishing.platforms.descriptors import PlatformDenied
+from brain_nexus.publishing.platforms import switches
+from brain_nexus.publishing.platforms.descriptors import CLOSED_CODE, PlatformDenied
 from brain_nexus.publishing.platforms.limits import RetryPolicy
 
 SUBMIT_ROLES = frozenset({"publisher", "brand_editor"})
@@ -293,6 +294,9 @@ class PublishingEngine:
         if not property_in_scope(p, acct["property_id"]):
             raise EngineError(403, "SCOPE_DENIED", NOT_YOUR_PROPERTY)
         ad = self.adapter(platform)
+        with self.db.scoped(tenant) as conn:
+            if (why := switches.closed(conn, tenant, platform)):
+                raise EngineError(403, CLOSED_CODE, why)
         caps = ad.capabilities()
         if fmt not in caps.formats:
             raise EngineError(422, "FORMAT_NOT_SUPPORTED", f"{platform} adapter does not declare format {fmt!r}",
@@ -495,6 +499,8 @@ class PublishingEngine:
                 return takeover.ACTIVE if tk["active"] else takeover.FENCED
         if (why := after_restore.publish_refusal(conn, job["tenant_id"], job["account_id"], job["job_id"])):
             return why  # Mission 45: said here without using up an attempt; the gate decides
+        if switches.closed(conn, job["tenant_id"], job["platform"]):
+            return CLOSED_CODE  # Mission 47: it waits, and goes on when a Super Admin opens the platform again
         if self._released(conn, job):
             return "MANUAL_RELEASE_OPEN"  # Mission 44: a person is about to post this by hand; the engine keeps off
         acct = conn.execute(text("SELECT status FROM social_accounts WHERE tenant_id=:t AND account_id=:a"),
@@ -673,7 +679,7 @@ class PublishingEngine:
         elif outcome.decision is not Decision.ALLOW:
             # HOLD (regulated GO missing), a kill switch and an owner OFF (Mission 41 lane H) are re-evaluable; every
             # other gate DENY closes the job
-            state = ("HELD" if outcome.decision is Decision.HOLD or outcome.reason in ("KILL_SWITCH", OWNER_TOGGLE_OFF, destinations.NOT_REGISTERED,
+            state = ("HELD" if outcome.decision is Decision.HOLD or outcome.reason in ("KILL_SWITCH", OWNER_TOGGLE_OFF, CLOSED_CODE, destinations.NOT_REGISTERED,
                                                                                      destinations.WRONG_PLACE)
                      else "DENIED")
             code, event = outcome.reason, "gate_" + outcome.decision.value.lower()

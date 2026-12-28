@@ -25,7 +25,7 @@
 | GET · POST | ``/publishing/hand-overs`` | internal · signed-in ``publisher``: take a finished WhatsApp update over and post it |
 | GET | ``/youtube/readiness`` · ``/youtube/quota`` | platform administrator |
 | GET | ``/youtube/connections`` | internal |
-| POST | ``/youtube/accounts/{account_id}/oauth/start`` | human ``tenant_admin`` / ``publisher`` |
+| POST | ``/youtube/accounts/{account_id}/oauth/start`` | human ``tenant_admin`` / ``publisher``; a platform administrator with ``tenant_id`` (also the next four) |
 | POST | ``/youtube/oauth/callback`` | the same human that started the flow |
 | POST | ``/youtube/oauth/mock-consent`` | the starting human; mock transport only |
 | GET | ``/youtube/accounts/{account_id}/health`` | internal |
@@ -925,11 +925,13 @@ def build_publishing_routers(svc: SandboxService) -> list[APIRouter]:
     # ---- engine ----------------------------------------------------------------------------------------------
     @pub.get("/capabilities", response_model=PublishingCapabilityList)
     def capabilities(request: Request, authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        svc.principal(authorization)
-        from brain_nexus.publishing.platforms.descriptors import DESCRIPTORS
+        p = svc.principal(authorization)
+        from brain_nexus.publishing.platforms import switches
 
+        with svc.db.scoped(p.scope.tenant_id) as conn:
+            now = switches.states(conn, p.scope.tenant_id)
         return {"items": S(request).engine.capabilities(),
-                "disabled_platforms": sorted(p for p, d in DESCRIPTORS.items() if d.state != "ENABLED_PLANNING")}
+                "disabled_platforms": sorted(k for k, d in now.items() if d.state != "ENABLED_PLANNING")}
 
     @pub.get("/format-settings", response_model=FormatSettingsView, dependencies=[Depends(client_scope)])
     def format_settings(request: Request, start: date, end: date, brand_id: str | None = None,
@@ -1160,22 +1162,23 @@ def build_publishing_routers(svc: SandboxService) -> list[APIRouter]:
         return {"items": call(S(request).youtube.list, p, brand_ok(p, brand_id))}
 
     @yt.post("/accounts/{account_id}/oauth/start", status_code=201, response_model=YouTubeOAuthStartView)
-    def oauth_start(account_id: str, body: YouTubeOAuthStartBody, request: Request,
+    def oauth_start(account_id: str, body: YouTubeOAuthStartBody, request: Request, tenant_id: str | None = None,
                     authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        p = svc.principal(authorization)
+        # Mission 47: also a Super Admin starts it for a client; whoever then signs in at Google must be the owner or a manager of the channel
+        p = acting(svc.principal(authorization), tenant_id, "youtube.connect", account_id, role="tenant_admin")
         return call(S(request).youtube.start, p, account_id, redirect_uri=body.redirect_uri, scopes=body.scopes)
 
     @yt.post("/oauth/callback", response_model=YouTubeConnectionView)
-    def oauth_callback(body: YouTubeOAuthCallbackBody, request: Request,
+    def oauth_callback(body: YouTubeOAuthCallbackBody, request: Request, tenant_id: str | None = None,
                        authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        p = svc.principal(authorization)
+        p = acting(svc.principal(authorization), tenant_id, "youtube.connected", role="tenant_admin")
         return call(S(request).youtube.callback, p, state=body.state, code=body.code, error=body.error,
                     redirect_uri=body.redirect_uri)
 
     @yt.post("/oauth/mock-consent", response_model=YouTubeMockConsentView)
-    def mock_consent(body: YouTubeMockConsentBody, request: Request,
+    def mock_consent(body: YouTubeMockConsentBody, request: Request, tenant_id: str | None = None,
                      authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        p = svc.principal(authorization)
+        p = acting(svc.principal(authorization), tenant_id, "youtube.practice_consent", role="tenant_admin")
         return call(S(request).youtube.mock_consent, p, body.state)
 
     @yt.get("/accounts/{account_id}/health", response_model=YouTubeHealthView)
@@ -1185,8 +1188,8 @@ def build_publishing_routers(svc: SandboxService) -> list[APIRouter]:
         return call(S(request).youtube.health, p, account_id)
 
     @yt.post("/accounts/{account_id}/refresh", response_model=YouTubeHealthView)
-    def refresh(account_id: str, request: Request, authorization: str | None = Header(default=None)):
-        p = svc.principal(authorization)
+    def refresh(account_id: str, request: Request, tenant_id: str | None = None, authorization: str | None = Header(default=None)):
+        p = acting(svc.principal(authorization), tenant_id, "youtube.refresh", account_id, role="tenant_admin")
         s = S(request)
         call(s.youtube.managed, p, account_id)
         try:

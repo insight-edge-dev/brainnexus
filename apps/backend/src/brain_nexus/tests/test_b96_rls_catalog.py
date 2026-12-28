@@ -100,6 +100,9 @@ POLICY_EXCEPTIONS = {
     # Mission 45 (0068): a stop of the whole installation concerns every client, so everyone may read that it exists. The
     # rows name no client; the API leaves out the reason and the person. Writing stays with the platform administrator.
     ("work_pauses", "work_pauses_everyone"): ("SELECT", "{public}", "'global'"),
+    # Mission 47 (0134; PROPOSED ADR-0087): the same for a platform that is closed for the whole installation. Those rows name no client; the
+    # API leaves out the reason and the person for everybody but the platform administrator.
+    ("platform_switches", "platform_switches_everyone"): ("SELECT", "{public}", "'installation'"),
     # Mission 45 (0062): the spending limits of real client work count against the same wallets as the development tests. Owner-role
     # only SELECTs used solely inside SECURITY DEFINER functions: they return the caller's own sums (client_spend_used filters by the
     # caller's client), refusal codes, or whether a record number exists; never rows. The functions that return rows are not granted.

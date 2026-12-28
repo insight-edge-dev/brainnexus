@@ -640,6 +640,15 @@
             "title": "Brand Id",
             "type": "string"
           },
+          "connection_state": {
+            "description": "what is really there: connected, renewal_failed, needs_sign_in, permission_missing, disconnected, test, by_hand, not_ready, waiting, not_connected, paused, off, closed, unavailable or archived",
+            "title": "Connection State",
+            "type": "string"
+          },
+          "connection_text": {
+            "title": "Connection Text",
+            "type": "string"
+          },
           "credential_configured": {
             "title": "Credential Configured",
             "type": "boolean"
@@ -656,6 +665,14 @@
             "const": false,
             "title": "Live Enabled",
             "type": "boolean"
+          },
+          "next_statuses": {
+            "description": "where this account can go from here",
+            "items": {
+              "type": "string"
+            },
+            "title": "Next Statuses",
+            "type": "array"
           },
           "platform": {
             "title": "Platform",
@@ -689,6 +706,9 @@
           "authorization_state",
           "credential_configured",
           "platform_state",
+          "connection_state",
+          "connection_text",
+          "next_statuses",
           "live_enabled",
           "version"
         ],
@@ -83634,7 +83654,8 @@
               "ENABLED_PLANNING",
               "DISABLED_BY_SCOPE",
               "EXCLUDED",
-              "PENDING_SCOPE"
+              "PENDING_SCOPE",
+              "CLOSED"
             ],
             "title": "State",
             "type": "string"
@@ -85007,6 +85028,247 @@
           "count"
         ],
         "title": "PlatformStateCount",
+        "type": "object"
+      },
+      "PlatformSwitchBody": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "minimum": 0.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "open": {
+            "title": "Open",
+            "type": "boolean"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 5,
+            "title": "Reason",
+            "type": "string"
+          },
+          "tenant_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "for this client only; without it for the whole installation",
+            "title": "Tenant Id"
+          }
+        },
+        "required": [
+          "open",
+          "reason",
+          "expected_version"
+        ],
+        "title": "PlatformSwitchBody",
+        "type": "object"
+      },
+      "PlatformSwitchEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+            "title": "Created At",
+            "type": "string"
+          },
+          "level": {
+            "enum": [
+              "installation",
+              "client"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "open": {
+            "title": "Open",
+            "type": "boolean"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "set_by": {
+            "title": "Set By",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "level",
+          "platform",
+          "version",
+          "open",
+          "reason",
+          "set_by",
+          "created_at"
+        ],
+        "title": "PlatformSwitchEvent",
+        "type": "object"
+      },
+      "PlatformSwitchItem": {
+        "additionalProperties": false,
+        "properties": {
+          "can_open": {
+            "title": "Can Open",
+            "type": "boolean"
+          },
+          "client": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlatformSwitchState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "installation": {
+            "$ref": "#/components/schemas/PlatformSwitchState"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "needs": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what is missing before it could be opened",
+            "title": "Needs"
+          },
+          "open": {
+            "title": "Open",
+            "type": "boolean"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          }
+        },
+        "required": [
+          "platform",
+          "label",
+          "can_open",
+          "needs",
+          "open",
+          "installation",
+          "client"
+        ],
+        "title": "PlatformSwitchItem",
+        "type": "object"
+      },
+      "PlatformSwitchState": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "open": {
+            "title": "Open",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "set_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Set By"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "open",
+          "version",
+          "reason",
+          "set_by",
+          "created_at"
+        ],
+        "title": "PlatformSwitchState",
+        "type": "object"
+      },
+      "PlatformSwitchesView": {
+        "additionalProperties": false,
+        "properties": {
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/PlatformSwitchEvent"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PlatformSwitchItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "tenant_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tenant Id"
+          }
+        },
+        "required": [
+          "tenant_id",
+          "items",
+          "history"
+        ],
+        "title": "PlatformSwitchesView",
         "type": "object"
       },
       "PlatformValidateBody": {
@@ -244192,6 +244454,7 @@
     },
     "/sandbox/v1/platforms/connectors": {
       "get": {
+        "description": "The platforms as they are for the caller's client now (Mission 47: with what a Super Admin closed).",
         "operationId": "connectors_sandbox_v1_platforms_connectors_get",
         "parameters": [
           {
@@ -244944,6 +245207,158 @@
           }
         },
         "summary": "Readiness"
+      }
+    },
+    "/sandbox/v1/platforms/switches": {
+      "get": {
+        "description": "Super Admin: which platform is open for the installation and for one client, who decided it and why.",
+        "operationId": "switches_view_sandbox_v1_platforms_switches_get",
+        "parameters": [
+          {
+            "description": "Platform administrators only: read this client (GET only, audited). Needs brand_id.",
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Platform administrators only: read this client (GET only, audited). Needs brand_id.",
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformSwitchesView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Switches View"
+      }
+    },
+    "/sandbox/v1/platforms/switches/{platform}": {
+      "post": {
+        "operationId": "switch_sandbox_v1_platforms_switches__platform__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "platform",
+            "required": true,
+            "schema": {
+              "title": "Platform",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Platform administrators only: read this client (GET only, audited). Needs brand_id.",
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Platform administrators only: read this client (GET only, audited). Needs brand_id.",
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlatformSwitchBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformSwitchesView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Switch"
       }
     },
     "/sandbox/v1/platforms/validate/{platform}": {
@@ -270625,6 +271040,22 @@
             }
           },
           {
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tenant Id"
+            }
+          },
+          {
             "in": "header",
             "name": "authorization",
             "required": false,
@@ -270687,6 +271118,22 @@
             "schema": {
               "title": "Account Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tenant Id"
             }
           },
           {
@@ -271228,6 +271675,22 @@
         "operationId": "oauth_callback_sandbox_v1_youtube_oauth_callback_post",
         "parameters": [
           {
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tenant Id"
+            }
+          },
+          {
             "in": "header",
             "name": "authorization",
             "required": false,
@@ -271283,6 +271746,22 @@
       "post": {
         "operationId": "mock_consent_sandbox_v1_youtube_oauth_mock_consent_post",
         "parameters": [
+          {
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tenant Id"
+            }
+          },
           {
             "in": "header",
             "name": "authorization",

@@ -110,10 +110,15 @@ export interface AccountOut {
   "account_id": string;
   "authorization_state": string;
   "brand_id": string;
+  /** what is really there: connected, renewal_failed, needs_sign_in, permission_missing, disconnected, test, by_hand, not_ready, waiting, not_connected, paused, off, closed, unavailable or archived */
+  "connection_state": string;
+  "connection_text": string;
   "credential_configured": boolean;
   "display_name": string;
   "handle": string;
   "live_enabled": false;
+  /** where this account can go from here */
+  "next_statuses": string[];
   "platform": string;
   "platform_state": string;
   "status": string;
@@ -13258,7 +13263,7 @@ export interface PlatformConnectorView {
   "publishing_method": "MANUAL_ADMIN" | "API_PREPARED_DISABLED" | "NONE";
   "reason": string;
   "sources": PlatformSourceView[];
-  "state": "ENABLED_PLANNING" | "DISABLED_BY_SCOPE" | "EXCLUDED" | "PENDING_SCOPE";
+  "state": "ENABLED_PLANNING" | "DISABLED_BY_SCOPE" | "EXCLUDED" | "PENDING_SCOPE" | "CLOSED";
 }
 
 export interface PlatformCredentialRefView {
@@ -13506,6 +13511,49 @@ export interface PlatformSourceView {
 export interface PlatformStateCount {
   "count": number;
   "state": string;
+}
+
+export interface PlatformSwitchBody {
+  "expected_version": number;
+  "open": boolean;
+  "reason": string;
+  /** for this client only; without it for the whole installation */
+  "tenant_id"?: string | null;
+}
+
+export interface PlatformSwitchEvent {
+  "created_at": UtcTimestamp;
+  "level": "installation" | "client";
+  "open": boolean;
+  "platform": string;
+  "reason": string;
+  "set_by": string;
+  "version": number;
+}
+
+export interface PlatformSwitchItem {
+  "can_open": boolean;
+  "client": PlatformSwitchState | null;
+  "installation": PlatformSwitchState;
+  "label": string;
+  /** what is missing before it could be opened */
+  "needs": string | null;
+  "open": boolean;
+  "platform": string;
+}
+
+export interface PlatformSwitchState {
+  "created_at": UtcTimestamp | null;
+  "open": boolean;
+  "reason": string | null;
+  "set_by": string | null;
+  "version": number;
+}
+
+export interface PlatformSwitchesView {
+  "history": PlatformSwitchEvent[];
+  "items": PlatformSwitchItem[];
+  "tenant_id": string | null;
 }
 
 export interface PlatformValidateBody {

@@ -2,6 +2,7 @@
 
 | Method | Path | Who |
 |---|---|---|
+| GET/POST | ``/switches`` · ``/switches/{platform}`` | platform administrator: open or close a platform (Mission 47) |
 | GET | ``/connectors`` · ``/format-limits`` · ``/readiness`` · ``/health`` · ``/channels`` | any internal principal |
 | POST | ``/validate/{platform}`` · ``/quota-check`` | any internal principal (pure, offline) |
 | PUT | ``/channels/{channel_id}/config`` (``expected_version``) | human ``publisher`` |
@@ -33,10 +34,13 @@ from sqlalchemy import text
 from brain_nexus.analytics.platform_imports import RecordedImportAnalytics
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.client_read import client_scope
+from brain_nexus.core.clients import ClientError
+from brain_nexus.core.contracts import AnswerTimestamp
 from brain_nexus.publishing.platforms import formats
-from brain_nexus.publishing.platforms.descriptors import DESCRIPTORS, PlatformDenied, require_enabled
+from brain_nexus.publishing.platforms.descriptors import CLOSED, CLOSED_CODE, DESCRIPTORS, PlatformDenied, PlatformState, require_enabled
 from brain_nexus.publishing.platforms.limits import QUOTA_URL, youtube_quota_check
 from brain_nexus.publishing.platforms.store import PlatformError, PlatformStore
+from brain_nexus.publishing.platforms.switches import PlatformSwitches, states
 from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
 
 
@@ -54,7 +58,7 @@ class PlatformSourceView(_M):
 class PlatformConnectorView(_M):
     platform: str
     label: str
-    state: Literal["ENABLED_PLANNING", "DISABLED_BY_SCOPE", "EXCLUDED", "PENDING_SCOPE"]
+    state: PlatformState
     planning_channel_count: int
     publishing_method: Literal["MANUAL_ADMIN", "API_PREPARED_DISABLED", "NONE"]
     fallback_method: Literal["MANUAL_ADMIN", "API_PREPARED_DISABLED", "NONE"]
@@ -69,6 +73,47 @@ class PlatformConnectorView(_M):
 class PlatformConnectorList(_M):
     items: list[PlatformConnectorView]
     live_publishing_enabled: Literal[False] = False
+
+
+class PlatformSwitchState(_M):
+    open: bool
+    version: int
+    reason: str | None
+    set_by: str | None
+    created_at: AnswerTimestamp | None
+
+
+class PlatformSwitchItem(_M):
+    platform: str
+    label: str
+    can_open: bool
+    needs: str | None = Field(description="what is missing before it could be opened")
+    open: bool
+    installation: PlatformSwitchState
+    client: PlatformSwitchState | None
+
+
+class PlatformSwitchEvent(_M):
+    level: Literal["installation", "client"]
+    platform: str
+    version: int
+    open: bool
+    reason: str
+    set_by: str
+    created_at: AnswerTimestamp
+
+
+class PlatformSwitchesView(_M):
+    tenant_id: str | None
+    items: list[PlatformSwitchItem]
+    history: list[PlatformSwitchEvent]
+
+
+class PlatformSwitchBody(_M):
+    tenant_id: str | None = Field(default=None, max_length=64, description="for this client only; without it for the whole installation")
+    open: bool
+    reason: str = Field(min_length=5, max_length=500)
+    expected_version: int = Field(ge=0)
 
 
 class PlatformLimitView(_M):
@@ -443,14 +488,34 @@ def build_platforms_router(svc: SandboxService) -> APIRouter:
         except PlatformDenied as e:
             raise SandboxError(403, e.code, e.message) from None
 
+    def now(tenant: str) -> dict[str, Any]:
+        with svc.db.scoped(tenant) as conn:
+            return states(conn, tenant)
+
+    def said(fn, *a, **kw):
+        try:
+            return fn(*a, **kw)
+        except ClientError as e:
+            raise SandboxError(e.status, e.code, e.message, details=e.details) from None
+
     def enabled(platform: str) -> None:
         call(require_enabled, platform)
 
     # ---- catalog ----------------------------------------------------------------------------------------------
     @r.get("/connectors", response_model=PlatformConnectorList)
     def connectors(authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        svc.principal(authorization)
-        return {"items": [d.model_dump() for d in DESCRIPTORS.values()], "live_publishing_enabled": False}
+        """The platforms as they are for the caller's client now (Mission 47: with what a Super Admin closed)."""
+        return {"items": [d.model_dump() for d in now(svc.principal(authorization).scope.tenant_id).values()], "live_publishing_enabled": False}
+
+    @r.get("/switches", response_model=PlatformSwitchesView)
+    def switches_view(tenant_id: str | None = None, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """Super Admin: which platform is open for the installation and for one client, who decided it and why."""
+        return said(PlatformSwitches(svc.db, svc.settings).read, svc.principal(authorization), tenant_id)
+
+    @r.post("/switches/{platform}", response_model=PlatformSwitchesView)
+    def switch(platform: str, body: PlatformSwitchBody, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        return said(PlatformSwitches(svc.db, svc.settings).set, svc.principal(authorization), platform, tenant_id=body.tenant_id, open_=body.open,
+                    reason=body.reason, expected_version=body.expected_version)
 
     @r.get("/format-limits", response_model=PlatformLimitList)
     def format_limits(authorization: str | None = Header(default=None)) -> dict[str, Any]:
@@ -520,7 +585,7 @@ def build_platforms_router(svc: SandboxService) -> APIRouter:
         b = brand_of(p, brand_id)
         cfgs = store.configs(p.scope.tenant_id, b)
         items = []
-        for d in DESCRIPTORS.values():
+        for d in now(p.scope.tenant_id).values():
             n = sum(1 for c in cfgs if c["platform"] == d.platform and c["configured"])
             if d.state == "ENABLED_PLANNING":
                 path = ("manual admin work order + synthetic receipt (no official Channels API)"
@@ -535,7 +600,7 @@ def build_platforms_router(svc: SandboxService) -> APIRouter:
                     bl.append({"code": "CHANNEL_ADMIN_ACCESS_PENDING", "dependency": "private channel admin access"})
             else:
                 path = "none (denied)"
-                bl = [{"code": "PLATFORM_DISABLED" if d.state != "PENDING_SCOPE" else "WEBSITE_SCOPE_PENDING",
+                bl = [{"code": {CLOSED: CLOSED_CODE, "PENDING_SCOPE": "WEBSITE_SCOPE_PENDING"}.get(d.state, "PLATFORM_DISABLED"),
                        "dependency": d.reason}]
             items.append({"platform": d.platform, "state": d.state, "planning_channel_count": d.planning_channel_count,
                           "configured_count": n, "live_enabled": False, "publish_path": path, "blockers": bl})

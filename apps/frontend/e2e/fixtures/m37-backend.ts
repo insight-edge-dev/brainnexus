@@ -80,8 +80,22 @@ export const CONNECTORS = {
   live_publishing_enabled: false,
 };
 
+/** What the server says with an account (publishing/accounts.py): the state that is really there, and where it can go. */
+const NEXT: Record<string, string[]> = {
+  draft: ["archived", "disabled", "pending_authorization"], pending_authorization: ["archived", "connected_synthetic", "disabled", "draft"],
+  connected_synthetic: ["archived", "disabled", "suspended"], suspended: ["archived", "connected_synthetic", "disabled"], disabled: ["archived", "draft"], archived: [],
+};
+const SAYS: Record<string, string> = {
+  not_connected: "Connect it when you want to publish there; planning works without it.", unavailable: "There is no connection to this platform yet.", off: "Somebody switched it off. Nothing goes out here.",
+  test: "A connection for testing: nothing reaches the channel.", by_hand: "A person posts here by hand and records the link.", not_ready: "Say that a person posts here by hand; then the channel can be used.",
+  paused: "Paused. Nothing goes out here until somebody lets it go on; the connection stays.", waiting: "The owner of the channel has to sign in to it.", archived: "Kept for the record.",
+};
 export function account(id: string, platform: string, status: string, state: string, version = 1) {
-  return { account_id: id, tenant_id: "fx-client-a", brand_id: "fx-brand-a", platform, handle: `@${id}`, display_name: `Fixture ${id}`, status, authorization_state: "none", credential_configured: false, platform_state: state, live_enabled: false, version, publishing_method: "NONE" };
+  const wa = platform === "whatsapp";
+  const real = status === "archived" ? "archived" : state !== "ENABLED_PLANNING" ? "unavailable" : status === "disabled" ? "off" : status === "suspended" ? "paused"
+    : status === "connected_synthetic" ? (wa ? "by_hand" : "test") : wa ? "not_ready" : status === "pending_authorization" ? "waiting" : "not_connected";
+  const next = wa && status === "draft" ? [...NEXT.draft, "connected_synthetic"] : NEXT[status] ?? [];
+  return { connection_state: real, connection_text: SAYS[real], next_statuses: next, account_id: id, tenant_id: "fx-client-a", brand_id: "fx-brand-a", platform, handle: `@${id}`, display_name: `Fixture ${id}`, status, authorization_state: "none", credential_configured: false, platform_state: state, live_enabled: false, version, publishing_method: "NONE" };
 }
 
 export const ACCOUNTS = { items: [account("fx-acc-yt", "youtube", "draft", "ENABLED_PLANNING"), account("fx-acc-ig", "instagram", "disabled", "DISABLED_BY_SCOPE")], total: 2, limit: 25, offset: 0 };

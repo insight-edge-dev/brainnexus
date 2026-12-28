@@ -264,7 +264,7 @@ def drop_m44_rows(engine, *, keep: tuple[str, ...] = ()) -> None:
                   *RELEASES, *GUARDIAN, "access_refusals", "published_reviews", "role_judgements", "role_evaluations", *PLANS, *M45, "competitor_notes", "platform_admin_requests", "incident_acknowledgements", "voice_pronunciations", "content_strategies", "client_provider_choices", "provider_request_links", *STUDIO, *DEVELOPMENT, *CONTENT):
             if t not in keep and c.execute(text("SELECT to_regclass(:t)"), {"t": t}).scalar() is not None:
                 c.execute(text(f"DELETE FROM {t}"))
-        for t in (*UPLOADS, "manual_release_decisions", "manual_releases"):  # 0059, 0064: a release that another file recorded
+        for t in (*UPLOADS, "platform_switches", "manual_release_decisions", "manual_releases"):  # 0059, 0064: a release that another file recorded; 0134
             if c.execute(text("SELECT to_regclass(:t)"), {"t": t}).scalar() is not None:
                 c.execute(text(f"DELETE FROM {t}"))
         if c.execute(text("SELECT to_regclass('provider_credit_readings')")).scalar() is not None:

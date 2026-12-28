@@ -224,20 +224,41 @@ export const channelApi = {
   takeOver: (approvalId: string, accountId: string) => sandboxPost<ReleaseView>("publishing/hand-overs", { approval_id: approvalId, account_id: accountId }, intentKey("pub-take")),
 };
 
+const STARTED = "bn_yt_client";
+/** A Super Admin who connects the channel of a client comes back from Google to a page that knows only the state: which client it was stays in this tab. */
+export function rememberClient(state: string, client: string | null): void {
+  try {
+    if (client) window.sessionStorage.setItem(STARTED, JSON.stringify({ state, client }));
+    else window.sessionStorage.removeItem(STARTED);
+  } catch {
+    /* without it the answer is refused: the sign-in is started again */
+  }
+}
+export function clientOfState(state: string): string | null {
+  try {
+    const x = JSON.parse(window.sessionStorage.getItem(STARTED) ?? "null") as { state?: unknown; client?: unknown } | null;
+    window.sessionStorage.removeItem(STARTED);
+    return x?.state === state && typeof x.client === "string" ? x.client : null;
+  } catch {
+    return null;
+  }
+}
+
 export const youtubeApi = {
   readiness: () => sandboxGet<YouTubeReadinessView>("youtube/readiness"),
   quota: (day?: string | null) => sandboxGet<YouTubeQuotaView>(`youtube/quota${qs({ day })}`),
-  connections: (brandId?: string | null) => sandboxGet<YouTubeConnectionList>(`youtube/connections${qs({ brand_id: brandId })}`),
-  health: (accountId: string) => sandboxGet<YouTubeHealthView>(`youtube/accounts/${seg(accountId)}/health`),
+  /** ``client``: only for the Super Admin, who works on the channel of that client. */
+  connections: (brandId?: string | null, client?: string | null) => sandboxGet<YouTubeConnectionList>(`youtube/connections${qs({ brand_id: brandId, tenant_id: client })}`),
+  health: (accountId: string, client?: string | null) => sandboxGet<YouTubeHealthView>(`youtube/accounts/${seg(accountId)}/health${qs({ tenant_id: client })}`),
   /** The backend validates the redirect URI against its exact-match allowlist (REDIRECT_URI_NOT_ALLOWED otherwise). */
-  startOAuth: (accountId: string, redirectUri: string) =>
-    sandboxPost<YouTubeOAuthStartView>(`youtube/accounts/${seg(accountId)}/oauth/start`, { redirect_uri: redirectUri }, intentKey("yt-oauth-start")),
+  startOAuth: (accountId: string, redirectUri: string, client?: string | null) =>
+    sandboxPost<YouTubeOAuthStartView>(`youtube/accounts/${seg(accountId)}/oauth/start${qs({ tenant_id: client })}`, { redirect_uri: redirectUri }, intentKey("yt-oauth-start")),
   /** Sandbox only: simulates Google's consent screen for a started session (mock transport; 409 otherwise). */
-  mockConsent: (state: string) => sandboxPost<YouTubeMockConsentView>("youtube/oauth/mock-consent", { state }, intentKey("yt-mock-consent")),
-  callback: (body: { state: string; code?: string | null; error?: string | null; redirect_uri?: string | null }) =>
-    sandboxPost<YouTubeConnectionView>("youtube/oauth/callback", body, intentKey("yt-oauth-callback")),
-  refresh: (accountId: string) => sandboxPost<YouTubeHealthView>(`youtube/accounts/${seg(accountId)}/refresh`, {}, intentKey("yt-refresh")),
-  revoke: (accountId: string, reason: string) => sandboxPost<YouTubeConnectionView>(`youtube/accounts/${seg(accountId)}/revoke`, { reason }, intentKey("yt-revoke")),
+  mockConsent: (state: string, client?: string | null) => sandboxPost<YouTubeMockConsentView>(`youtube/oauth/mock-consent${qs({ tenant_id: client })}`, { state }, intentKey("yt-mock-consent")),
+  callback: (body: { state: string; code?: string | null; error?: string | null; redirect_uri?: string | null }, client?: string | null) =>
+    sandboxPost<YouTubeConnectionView>(`youtube/oauth/callback${qs({ tenant_id: client })}`, body, intentKey("yt-oauth-callback")),
+  refresh: (accountId: string, client?: string | null) => sandboxPost<YouTubeHealthView>(`youtube/accounts/${seg(accountId)}/refresh${qs({ tenant_id: client })}`, {}, intentKey("yt-refresh")),
+  revoke: (accountId: string, reason: string, client?: string | null) => sandboxPost<YouTubeConnectionView>(`youtube/accounts/${seg(accountId)}/revoke${qs({ tenant_id: client })}`, { reason }, intentKey("yt-revoke")),
   ingest: (accountId: string, body: { start: string; end: string; video_id?: string | null }) =>
     sandboxPost<YouTubeSnapshotView>(`youtube/accounts/${seg(accountId)}/analytics/ingest`, body, intentKey("yt-ingest")),
   /** Every video over the same days after its publication, beside comparable ones; the second call asks YouTube for what is missing. */
@@ -264,6 +285,7 @@ export function youtubePackageUrl(jobId: string): string | null {
 /** Plain-language hints for the publishing / YouTube refusal codes (the backend message is shown too). */
 export const PUBLISHING_ERROR_TEXT: Record<string, string> = {
   HUMAN_PUBLISHER_REQUIRED: "Only a person with the publisher role can decide about a result that is unknown.",
+  PLATFORM_CLOSED: "The Super Admin closed this platform for now. What waits goes on when it is open again.",
   DAILY_LIMIT_REACHED: "The day limit of this format on the channel is reached. It can go out on another day, or a person changes the limit in the calendar.",
   NOT_UPLOADED: "Only a video that a person really uploaded and recorded can have been made public.",
   PUBLIC_TIME: "The time must be after the upload and not in the future.",
