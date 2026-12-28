@@ -230,7 +230,8 @@ class PieceControl:
     @staticmethod
     def _not_finished(cur: Any, ctx: dict[str, Any]) -> str | None:
         by = {s["index"]: s["status"] for s in ctx["stages"]}
-        if cur.prun is None or not ctx["state"].get("approval_id") or by.get(14) != "PASS" or any(
+        words_only = bool(((cur.prun or {}).get("objective") or {}).get("text_only"))  # it has no files, so none of them can be missing
+        if cur.prun is None or not ctx["state"].get("approval_id") or by.get(14) not in (("PASS", "NOT_APPLICABLE") if words_only else ("PASS",)) or any(
                 by.get(i) in ("PENDING", "RUNNING", "WAITING", "FAILED", None) for i in range(1, 16)):
             return "The piece is not finished yet. Its words can be changed when all its files are made and checked."
         return None
