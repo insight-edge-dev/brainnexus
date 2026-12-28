@@ -213,3 +213,122 @@ def test_a_run_tells_a_client_the_most_it_may_use_and_not_what_the_suppliers_too
     assert "321" not in str(mine) and (mine["estimated_cost_microcredits"], mine["actual_cost_microcredits"]) == (900, None)
     assert mine["detail"]["result"] == {"published": False, "orders": [{}]}
     assert for_reader(person(operator_tenant(), "s", "platform_admin"), run) == run
+
+
+@pytest.mark.parametrize("role", ["tenant_admin", "brand_editor", "sandbox_approver"])
+def test_the_records_of_our_own_orders_are_not_read_by_a_client(role):
+    """The accounts of the suppliers and the tests of our models: refused before anything is read."""
+    from brain_nexus.sandbox.router import build_router
+    from brain_nexus.sandbox.staging_eval_router import StagingEvalRunCreate, build_staging_eval_router
+
+    s = Service(person("client-a", "s", role))
+    s.spend = lambda p: {"providers": [p.actor_id]}
+    staging = {(m, r.path.removeprefix("/sandbox/v1/staging-eval")): r.endpoint for r in build_staging_eval_router(s).routes for m in r.methods}
+    spend = next(r.endpoint for r in build_router(s).routes if r.path == "/sandbox/v1/spend")
+    asked = [lambda: spend(authorization=None), *(lambda k=k, a=a: staging[k](*a, authorization=None) for k, a in (
+        (("GET", "/readiness"), ()), (("GET", "/smoke-plan"), ()), (("GET", "/evaluations"), (50,)), (("GET", "/evaluations/{report_id}"), ("r",)), (("GET", "/usage"), (30,)),
+        (("POST", "/evaluations"), (StagingEvalRunCreate.model_construct(mode="mock"), None))))]
+    for ask in asked:
+        with pytest.raises(SandboxError) as e:
+            ask()
+        assert (e.value.status, e.value.error_code) == (403, "PLATFORM_ONLY")
+    for ours in (person(operator_tenant(), "s", "platform_admin"), person("client-a", None, "brand_editor")):  # a tool with a development token too
+        s.p = ours
+        assert spend(authorization=None) == {"providers": ["somebody"]}
+
+
+def test_what_the_engines_delivered_keeps_the_percent_and_loses_the_amounts():
+    from brain_nexus.sandbox.work_registry_router import without_charges
+
+    line = {"provider_id": "a", "model_id": "maker-v1", "orders": 3, "charged_microcredits": 77, "charged_per_order_microcredits": 77}
+    option = {"id": "x", "saving_pct": 40, "charged_before_microcredits": 77, "charged_after_microcredits": 77}
+    said = without_charges({"lines": [line, {**line, "model_id": "maker-v2"}, line, {**line, "model_id": None}, {**line, "provider_id": "b"}], "options": [option], "enough": 10})
+    assert [x["model_id"] for x in said["lines"]] == ["Model 1", "Model 2", "Model 1", None, "Model 1"] and "maker" not in str(said)  # the model's name says who makes it
+    assert "77" not in str(said) and said["options"][0]["saving_pct"] == 40 and said["lines"][0]["orders"] == 3
+    assert sees_supplier_costs(person("client-a", None, READER_ROLE))  # a platform administrator who looks at one client keeps them
+    assert not any(sees_supplier_costs(person("client-a", "s", r)) for r in ("tenant_admin", "publisher", "brand_editor", "billing_approver"))
+
+
+def test_a_run_and_a_preparation_tell_a_client_the_sum_they_confirm_and_no_amount_of_a_supplier():
+    """The answers of a run (``/production/runs``, ``/client-spending/runs``), its presenter part and the search by meaning."""
+    from brain_nexus.agents.central_brain.production_b9c import ProductionActivityBudget, ProductionCostEstimate
+    from brain_nexus.agents.central_brain.production_b9c_router import told
+    from brain_nexus.core.supplier_costs import without_amounts
+    from brain_nexus.sandbox.category_router import SemanticStateOut
+
+    count = {"provider_requests": 2, "mock_requests": 0, "real_requests": 2}
+    view = {"activity": {"budget": {**count, "mock_reserved_units": 0, "mock_used_units": 0, "real_spent_microcredits": 7712, "run_ceiling_microcredits": 500}},
+            "cost_estimate": {**count, "reserved_units": 1, "estimated_upper_bound_units": 1, "estimated_upper_bound_microcredits": 7712, "real_spent_microcredits": 7712,
+                              "real_rate_status": "X", "per_stage": [{"stage_key": "a", "real_spent_microcredits": 7712}]},
+            "stages": [{"provenance": {"requests": [{"cost_microcredits": 7712, "synthetic": False}]}, "reason": "2 reservation(s), 7712 microcredits active"}],
+            "ceiling": {"run_ceiling_microcredits": 500, "requested_microcredits": 7712}, "reservations": [{"index": 0, "cost_bound_microcredits": 7712}]}
+    for role in ("tenant_admin", "brand_editor", "publisher"):
+        mine = told(person("client-a", "s", role), view)
+        assert "7712" not in str(mine) and mine["activity"]["budget"]["run_ceiling_microcredits"] == 500 and mine["stages"][0]["reason"] == "2 reservation(s), an amount active"
+        ProductionActivityBudget.model_validate(mine["activity"]["budget"])
+        ProductionCostEstimate.model_validate(mine["cost_estimate"])
+    for ours in (person(operator_tenant(), "s", "platform_admin"), person("client-a", None, READER_ROLE)):
+        assert told(ours, view) is view
+    job = {"job_id": "j", "levels": ["brand"], "space_id": "s", "status": "DONE", "attempts": 1, "passages": 1, "done": 1, "reused": 0, "batches": 1, "spent_microcredits": 7712,
+           "estimated_microcredits": 500, "started_by": "x"}
+    state = without_amounts({"mode": "words", "passages_ready": 1, "passages_missing": 0, "items_left_out": 0, "may_start": True, "estimated_microcredits": 500, "job": job})
+    said = SemanticStateOut.model_validate(state)
+    assert said.job is not None and (said.estimated_microcredits, said.job.spent_microcredits) == (500, None)
+
+
+def test_the_budget_of_the_tests_is_the_limit_of_this_client_and_what_is_left_of_it():
+    from brain_nexus.sandbox.generation_router import own_limit
+    from brain_nexus.sandbox.provider_selection_router import TestModeOut
+
+    def part(name: str, *, given: bool) -> dict:
+        return {"provider_id": name, "ready": given, "reasons": [], "limit_microcredits": 500, "spent_microcredits": 7712, "reserved_microcredits": 0,
+                "remaining_microcredits": 300, "per_run_microcredits": 90 if given else None, "requests_used": 1}
+
+    state = {"mode": "development", "ready": True, "available_here": True, "closed_because": None, "providers": [part("openai", given=True), part("heygen", given=False)],
+             "total_limit_microcredits": 7712000, "total_spent_microcredits": 7712, "total_reserved_microcredits": 7712, "total_remaining_microcredits": 7712000,
+             "stopped": {"code": "X", "reason": "r", "provider_id": "openai", "detail": "", "stopped_at": "2026-12-28T00:00:00.000Z"}, "label": "l",
+             "rate_verification": "v", "read_at": "2026-12-28T00:00:00.000Z"}
+    for role in ("tenant_admin", "brand_editor", "publisher"):
+        mine = own_limit(person("client-a", "s", role), state)
+        assert "7712" not in str(mine) and mine["providers"] == [] and "openai" not in str(mine)
+        assert (mine["total_limit_microcredits"], mine["total_remaining_microcredits"], mine["total_spent_microcredits"]) == (500, 300, None)
+        TestModeOut.model_validate(mine)
+        nothing = own_limit(person("client-a", "s", role), {**state, "providers": [part("openai", given=False)]})
+        assert nothing["total_limit_microcredits"] is nothing["total_remaining_microcredits"] is None  # nobody allowed anything
+    for ours in (person(operator_tenant(), "s", "platform_admin"), person("client-a", None, READER_ROLE)):
+        assert own_limit(ours, state) is state
+
+
+def test_an_order_of_media_tells_a_client_the_whole_amount_only():
+    from brain_nexus.sandbox.generation_router import one_sum
+
+    line = {"need_id": "n", "provider_id": "openai", "max_microcredits": 7712, "prepared": True, "reason": "", "route": {"reasons": ["costs up to 7712 microcredits, 3 are left"]}}
+    gone = {**line, "reason": "BUDGET: up to 7712 microcredits, 7712 left for this piece"}
+    plan = {"max_microcredits": 900, "requests": [line], "dropped": [gone]}
+    for role in ("brand_editor", "publisher", "tenant_admin"):
+        mine = one_sum(person("client-a", "s", role), plan)
+        assert "7712" not in str(mine) and "microcredits," not in str(mine) and mine["max_microcredits"] == 900
+        assert mine["dropped"][0]["reason"] == "BUDGET: over the limit given for this piece"
+        assert "7712" not in str(one_sum(person("client-a", "s", role), {"max_microcredits": 900, "items": [gone]}))
+    assert one_sum(person(operator_tenant(), "s", "platform_admin"), plan) is plan
+
+
+def test_a_presenter_part_tells_a_client_the_sum_of_the_order_only():
+    from brain_nexus.media.presenter_models import PresenterEstimate
+    from brain_nexus.sandbox.media_router import presenter_sum
+
+    limits = dict.fromkeys(("per_request_max_microcredits", "per_run_max_microcredits", "daily_max_microcredits", "max_microcredits"), 7712)
+    said = {"provider_id": "heygen", "clips": [{"index": 0, "chars": 9, "bound_seconds": 30, "cost_bound_microcredits": 7712}], "chunk_limit_chars": 100,
+            "per_clip_max_microcredits": 7712, "per_video_microcredits": 900, "rate_source": "price list 7712", "cost_note": "7712 a second", "usd_per_video_bound": 0.0009,
+            "spend_limits": {"state": "APPROVED", **limits}, "within_limits": True, "blockers": [], "synthetic": False}
+    for role in ("brand_editor", "publisher"):
+        mine = presenter_sum(person("client-a", "s", role), said)
+        PresenterEstimate.model_validate(mine)
+        assert "7712" not in str(mine) and "heygen" not in str(mine).lower() and (mine["per_video_microcredits"], mine["usd_per_video_bound"]) == (900, 0.0009)
+        order = presenter_sum(person("client-a", "s", role), {"cost_bound_microcredits": 900, "rate_source": "7712", "cost_note": "7712", "cost_estimate": {"per_clip_microcredits": 7712},
+                                                              "job": {"cost_bound_microcredits": 7712}})
+        assert "7712" not in str(order) and order["cost_bound_microcredits"] == 900
+        assert presenter_sum(person("client-a", "s", role), {"items": [{"cost_bound_microcredits": 7712}]}) == {"items": [{"cost_bound_microcredits": None}]}
+    looks = presenter_sum(person("client-a", "s", "tenant_admin"), said, orders=False)  # does not order it
+    assert "7712" not in str(looks) and looks["per_video_microcredits"] is looks["usd_per_video_bound"] is None
+    assert presenter_sum(person(operator_tenant(), "s", "platform_admin"), said) == said

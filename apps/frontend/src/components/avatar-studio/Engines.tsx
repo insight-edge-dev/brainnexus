@@ -31,12 +31,12 @@ function Budget({ desk }: { desk: Desk }) {
               </div>
               {d.closed_because ? <p className="small">{d.closed_because}</p> : null}
               {d.stopped ? <p className="small" data-testid="test-stopped">Stopped {formatUtc(d.stopped.stopped_at)}: {d.stopped.reason}</p> : null}
-              {d.providers.length ? (
+              {d.total_limit_microcredits !== null ? (
                 <>
                   <dl className="as-total">
                     <div><dt>Limit</dt><dd>{usdText(d.total_limit_microcredits)}</dd></div>
-                    <div><dt>Spent</dt><dd>{usdText(d.total_spent_microcredits)}</dd></div>
-                    <div><dt>Reserved</dt><dd>{usdText(d.total_reserved_microcredits)}</dd></div>
+                    {d.total_spent_microcredits !== null ? <div><dt>Spent</dt><dd>{usdText(d.total_spent_microcredits)}</dd></div> : null}
+                    {d.total_reserved_microcredits !== null ? <div><dt>Reserved</dt><dd>{usdText(d.total_reserved_microcredits)}</dd></div> : null}
                     <div><dt>Left</dt><dd>{usdText(d.total_remaining_microcredits)}</dd></div>
                   </dl>
                   <ul className="as-plain">
@@ -52,7 +52,7 @@ function Budget({ desk }: { desk: Desk }) {
               ) : (
                 <p className="small muted">No limit has been authorized for this client. Simulated work needs none.</p>
               )}
-              <p className="small muted">Checked {formatUtc(d.read_at)}. Prices: {RATES[d.rate_verification] ?? d.rate_verification.toLowerCase().replace(/_/g, " ")}.</p>
+              <p className="small muted">Checked {formatUtc(d.read_at)}.{d.providers.length ? ` Prices: ${RATES[d.rate_verification] ?? d.rate_verification.toLowerCase().replace(/_/g, " ")}.` : ""}</p>
               {d.mode !== "none" && !d.stopped ? <span><button type="button" className="btn btn-danger btn-sm" onClick={() => setAsk(true)} data-testid="test-stop">Stop all real generation now</button></span> : null}
               <ActionStatus a={a} testId="test-stop" />
             </div>

@@ -17,7 +17,7 @@ from brain_nexus.core.access_scope import READING
 from brain_nexus.core.audit import AuditUnavailable
 from brain_nexus.core.authz import AuthError, is_client
 from brain_nexus.core.client_read import client_scope, for_client, is_reader, is_whole_client
-from brain_nexus.core.clients import ClientError, is_platform_admin
+from brain_nexus.core.clients import ClientError, is_platform_admin, sees_supplier_costs
 from brain_nexus.core.service_names import ServiceId
 from brain_nexus.sandbox.category_router import STANDARD_ERRORS
 from brain_nexus.sandbox.service import SandboxError
@@ -158,8 +158,8 @@ class EngineOption(_Change):
     """A cheaper engine for work the brand may choose the engine of, by real orders and the decisions of people."""
     state: Literal["ready", "not_open", "fewer_approved", "tried_and_worse"]
     per: Literal["order", "second"] = Field(description="what the two charges below are for")
-    charged_before_microcredits: int
-    charged_after_microcredits: int
+    charged_before_microcredits: int | None = Field(description="null: what a supplier charges is not told to a client")
+    charged_after_microcredits: int | None
     approved_before_pct: int
     approved_after_pct: int
     reviewed_before: int
@@ -328,6 +328,21 @@ class RoleEvaluationIn(BaseModel):
     execution_id: str | None = Field(default=None, pattern=r"^[0-9a-f-]{36}$", description="only for a brand: the run it is about")
 
 
+def without_charges(v: dict[str, Any]) -> dict[str, Any]:
+    """What the engines delivered, for a client: how much less a cheaper one takes stays in percent, no amount of a supplier. The name of a
+    model says who makes it, so the models of one service are only numbered."""
+    seen: dict[str, list[str]] = {}
+    lines = []
+    for x in v["lines"]:
+        mine = seen.setdefault(x["provider_id"], [])
+        if x["model_id"] and x["model_id"] not in mine:
+            mine.append(x["model_id"])
+        lines.append({**x, "charged_microcredits": None, "charged_per_order_microcredits": None,
+                      "model_id": f"Model {mine.index(x['model_id']) + 1}" if x["model_id"] else None})
+    return {**v, "lines": lines,
+            "options": [{**x, "charged_before_microcredits": None, "charged_after_microcredits": None} for x in v["options"]]}
+
+
 def build_work_registry_router(svc: Any) -> APIRouter:
     from brain_nexus.agents.central_brain import work_registry
     from brain_nexus.core import engine_change, engine_results, resource_use, role_evaluations, role_judgements
@@ -357,11 +372,12 @@ def build_work_registry_router(svc: Any) -> APIRouter:
     @r.get("/work-registry/engines", response_model=EngineResults, dependencies=[Depends(client_scope)])
     def engines(brand_id: str, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         """What each engine delivered, how long it took, what it charged and what people decided about its pieces."""
-        return engine_view(scoped(authorization, brand_id), brand_id)
+        return engine_view(scoped(authorization, brand_id), brand_id, svc.principal(authorization))
 
-    def engine_view(tenant: str, brand: str) -> dict[str, Any]:
+    def engine_view(tenant: str, brand: str, p: Any) -> dict[str, Any]:
         with svc.db.scoped(tenant, brand) as conn:
-            return {**engine_results.view(svc.db, tenant, brand), **engine_change.view(conn, tenant, brand)}
+            out = {**engine_results.view(svc.db, tenant, brand), **engine_change.view(conn, tenant, brand)}
+        return out if sees_supplier_costs(p) else without_charges(out)
 
     @r.post("/work-registry/engines/back", response_model=EngineResults)
     def engine_back(body: EngineBackIn, authorization: str | None = Header(default=None)) -> dict[str, Any]:
@@ -371,7 +387,7 @@ def build_work_registry_router(svc: Any) -> APIRouter:
             engine_change.back(svc.db, svc.settings, svc.brain.store, svc.principal(authorization), tenant, body.brand_id, body.execution_id, body.reason.strip())
         except ClientError as e:
             raise SandboxError(e.status, e.code, e.message, details=e.details) from None
-        return engine_view(tenant, body.brand_id)
+        return engine_view(tenant, body.brand_id, svc.principal(authorization))
 
     @r.get("/work-registry/resources", response_model=ResourceUse, dependencies=[Depends(client_scope)])
     def resources(brand_id: str, hours: Annotated[Literal[24, 168, 720], BeforeValidator(int)] = 24,

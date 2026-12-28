@@ -11,6 +11,7 @@
  */
 import { useCallback, useId, useState } from "react";
 import { SandboxApiError } from "../../lib/sandbox-client";
+import { useClientAudience } from "../../lib/use-audience";
 import { useSandbox } from "../../lib/use-sandbox";
 import {
   MAX_SCRIPT_CHARS,
@@ -46,6 +47,7 @@ function errText(e: unknown): string {
 
 function JobCard({ brandId, job, onCancel, busy }: { brandId: string; job: PresenterJob; onCancel?: (id: string) => void; busy?: boolean }) {
   const v = jobView(job);
+  const forClient = useClientAudience(); // the amount of one clip stays with the platform
   const links = jobLinks(brandId, job);
   return (
     <div className="stack" data-testid="presenter-job" data-state={job.state}>
@@ -67,7 +69,7 @@ function JobCard({ brandId, job, onCancel, busy }: { brandId: string; job: Prese
         {links.captions && <a href={links.captions} download data-testid="presenter-captions">Captions (SRT)</a>}
         {links.thumbnail && <a href={links.thumbnail} target="_blank" rel="noreferrer" data-testid="presenter-thumbnail">Thumbnail</a>}
       </div>
-      <span className="small muted" data-testid="presenter-cost">Cost bound: {costText(job.cost_bound_microcredits ?? null, job.synthetic)}</span>
+      {forClient ? null : <span className="small muted" data-testid="presenter-cost">Cost bound: {costText(job.cost_bound_microcredits ?? null, job.synthetic)}</span>}
       <span className="small muted">Rights {job.rights_status} · publish {job.publish_status}{job.provider_video_id ? ` · provider id ${job.provider_video_id}` : ""}</span>
       {job.warnings.length > 0 && <span className="small muted" data-testid="presenter-warnings">{job.warnings.join(" · ")}</span>}
       {onCancel && v.cancellable && (
