@@ -9,6 +9,7 @@ import pytest
 import yaml
 
 from brain_nexus.config import hardening
+from brain_nexus.connectors import keybox
 from brain_nexus.publishing.youtube.transport import publish_allowed
 from brain_nexus.tests.test_home_d_topology import REPO, TOPO, _minimal_app, _tc
 from brain_nexus.tests.test_m45_generation_activation import form  # noqa: F401 (fixture)
@@ -51,6 +52,18 @@ def test_the_publisher_worker_needs_a_server_and_the_google_client():
         assert "only for a staging or production server" in said(**env, **{SWITCH: "1"}, **GOOGLE)[0]
     assert said(BN_ENV="staging", **{SWITCH: "1"}) == [f"{SWITCH}=1 needs GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET"]
     assert said(BN_ENV="staging", **{SWITCH: "true"}, **GOOGLE) == [f"{SWITCH} must be 0 or 1"]
+
+
+def test_the_google_client_may_come_from_the_page_providers():
+    """With the box that opens it, the names in the file are not needed. A box that does not fit is refused, and no other worker may hold one."""
+    secret = "7" * 64
+    env = {"BN_ENV": "staging", SWITCH: "1", worker_main.PUBLISHER_KEYBOX: secret}
+    pair = {**env, keybox.PUBLIC_ENV["publisher"]: keybox.public_of(bytes.fromhex(secret)).hex()}
+    said = lambda role, e, word: [x for x in worker_main.guard(role, e) if word in x]  # noqa: E731
+    assert said("publisher", pair, "GOOGLE_CLIENT_ID") == [] == said("publisher", pair, "KEYBOX")
+    assert said("publisher", env, "KEYBOX") and said("publisher", {**pair, worker_main.PUBLISHER_KEYBOX: "8" * 64}, "is not the public half")
+    assert said("publisher", {k: v for k, v in pair.items() if k != worker_main.PUBLISHER_KEYBOX}, "GOOGLE_CLIENT_ID")
+    assert said("core", pair, f"{worker_main.PUBLISHER_KEYBOX} belongs to the publisher worker alone")
 
 
 @pytest.mark.parametrize("old", ["BN_LIVE_PUBLISHING", "BN_YOUTUBE_REAL_TRANSPORT"])

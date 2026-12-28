@@ -557,23 +557,26 @@ def run_all() -> dict[str, Any]:
             # uploads by the application (opt-in overlay, PROPOSED), together with connecting: off as rendered, then on with its keys filled in
             for on in (False, True):
                 label = f"app: compose + workers + YouTube uploads (opt-in, {'on' if on else 'off'})"
-                penv, text = tmp / f"pub-{env_name}.env", env.read_text(encoding="utf-8")
+                penv, text, filled = tmp / f"pub-{env_name}.env", env.read_text(encoding="utf-8"), {}
                 for var, tpl in (("BN_PUBLISHER_SECRETS_FILE", "publisher.env.example"), ("BN_YOUTUBE_CONNECT_SECRETS_FILE", "youtube-connect.env.example")):
-                    names = re.findall(r"^([A-Z][A-Z0-9_]+)=$", (DEPLOY / "secrets" / tpl).read_text(encoding="utf-8"), re.M)
+                    names = filled[var] = re.findall(r"^([A-Z][A-Z0-9_]+)=$", (DEPLOY / "secrets" / tpl).read_text(encoding="utf-8"), re.M)
                     keys = tmp / f"{var}.uploads"
-                    keys.write_text("".join(f"{n}={'x' * 40}\n" for n in names) if on else "", encoding="utf-8")
+                    keys.write_text("".join(f"{n}={('7' * 64) if n.endswith('_KEYBOX_SECRET') else 'x' * 40}\n" for n in names) if on else "", encoding="utf-8")
                     text += f"{var}={keys.as_posix()}\n"
                 penv.write_text(text + ("BN_YOUTUBE_CONNECT_ENABLED=1\nBN_YOUTUBE_PUBLISH_ENABLED=1\nBN_PUBLISHER_WORKER_ENABLED=1\n" if on else ""), encoding="utf-8")
                 pfiles = [base, workers, *mtls, TOPO / "compose.publisher.yml", TOPO / "compose.youtube-connect.yml", TOPO / "compose.youtube-publish.yml"]
                 cfg = compose_config(pfiles, penv, [*profiles, "publisher"])
                 # P6 looks for values written into the compose files; these come from their own files
                 found = [x for x in check_project(cfg, kind="app", env_name=env_name, connect=on, publish=on)
-                         if not (x.startswith("P6 ") and any(f"secret-like {n} " in x for n in names))]
+                         if not (x.startswith("P6 ") and any(f"secret-like {n} " in x for ns in filled.values() for n in ns))]
                 got = {n: cfg["services"].get(n, {}).get("environment") or {} for n in ("backend", "worker-publisher")}
                 found += [f"P18 {n} does not get the switch" for n, e in got.items() if PUBLISH_SWITCH not in e]
-                found += [f"P18 worker-publisher does not receive {n}" for n in names if on and not got["worker-publisher"].get(n)]
+                found += [f"P18 worker-publisher does not receive {n}" for n in filled["BN_PUBLISHER_SECRETS_FILE"] if on and not got["worker-publisher"].get(n)]
                 if on:
-                    found += [f"P18 worker-publisher guard: {g}" for g in worker_main.guard("publisher", {k: str(x) for k, x in got["worker-publisher"].items()})]
+                    from brain_nexus.connectors import keybox
+
+                    pair = {keybox.PUBLIC_ENV["publisher"]: keybox.public_of(bytes.fromhex("7" * 64)).hex()}  # both halves come from make_server_files.example.py
+                    found += [f"P18 worker-publisher guard: {g}" for g in worker_main.guard("publisher", {**{k: str(x) for k, x in got["worker-publisher"].items()}, **pair})]
                 if "worker-publisher" in compose_config(pfiles, penv, profiles)["services"]:
                     found.append("P18 worker-publisher starts without its profile")
                 report["combinations"].append({"name": f"{label} ({env_name})", "services": sorted(cfg["services"]), "violations": found})
