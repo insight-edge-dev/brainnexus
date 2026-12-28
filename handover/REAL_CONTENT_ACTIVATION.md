@@ -98,16 +98,28 @@ one who allowed the budget. Begin in English with one picture post, then a narra
 
 **On `production`** one more thing is needed: a release that passed both checks of the page Releases (T19 test server, T47 independent check) on this installation, once.
 
+## Two additions, whenever you want them
+
+- **Hindi pieces.** A server makes none until a named person has approved the Hindi wording of the notices that stand on them. The Super Admin, or
+  a person of the platform's team with the role *Financial reviewer*, opens **Platform, Compliance Notices**, reads both languages side by side
+  and approves or refuses with name, qualification and reason, once for each notice and language, never for each piece. The approval counts until it is
+  withdrawn or replaced; an end date is possible. The application keeps the qualification
+  as it was stated; nobody checks it there. It counts at once. "Withdraw the approval" also holds finished pieces that are not published yet.
+- **Other words for a notice**, for every client or for one brand: "Write a new version" on the same page saves a draft. A second person
+  approves it; then it replaces the one before. No update of the software is needed.
+- **Finished media also at Cloudinary.** Keys and `BN_CLOUDINARY_ENABLED=1` in the form, then "Connect" on the page **Media Storage**, once:
+  [Cloudinary](PROVIDER_CONFIGURATION_GUIDE.md#cloudinary-private-media-storage).
+
 ## What this does not do yet
 
 | Missing | Kind |
 |---|---|
-| Finished media at Cloudinary together with real content: the worker keeps files on the server's disk, in the nightly backup | development and a review |
-| Hindi pieces about money: the Hindi wording of the financial notice is a draft for tests. Such a piece is refused before anything is ordered | the decision of a named financial reviewer, then a small reviewed change (`wording.json`) |
+| Hindi pieces with a calculated example (a return over years): the note under the figures exists in English only. A server refuses such a piece before anything is ordered | development, then the approval of the wording |
 | A filter that lets the worker reach only the three providers. Docker cannot do it | the owner's decision, then development |
 | A second provider when one fails | the HeyGen voice exists, but its price is not confirmed |
 | Role `billing_approver` at sign-in | development. Until then the Super Admin approves budgets |
 | Publishing | see [PUBLISHING_ACTIVATION_GUIDE.md](PUBLISHING_ACTIVATION_GUIDE.md) |
 
-Tried on a fresh machine with invented people and throwaway keys, with the way to the providers blocked: sections 1, 3 and 4, the refusals, an update that keeps it open, ending it and switching off. The orders
-themselves ran against stand-ins. **No real order has been made from a server yet.**
+Tried on a fresh machine with invented people and throwaway keys, with the way to the providers blocked: section 1 without the reviewer's account; the approval and the confirmation through the program's own code,
+not through the page; the refusals, an update that keeps it open, ending it and switching off. The page was tried with prepared answers. A reviewer's real invitation and sign-in, and real orders from a server, were not tried yet.
+**No real order has been made from a server yet.**

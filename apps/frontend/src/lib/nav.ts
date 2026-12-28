@@ -42,6 +42,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/universe", label: "Universe", icon: "globe" },
       { href: "/content/published", label: "Published Library", icon: "check" },
       { href: "/content/playlists", label: "Playlists", icon: "layers" },
+      { href: "/signals", label: "Trading Signals", icon: "activity" }, // Mission 47 (PROPOSED ADR-0081)
       // Mission 43: the library people browse comes first; /media keeps the file inspection and render tools.
       { href: "/media/library", label: "Media Library", icon: "database" },
       { href: "/media", label: "Media Tools", icon: "box" },
@@ -78,6 +79,8 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/platform/ai-governance", label: "AI Governance Center", icon: "shield" },
       { href: "/platform/readiness", label: "Integration Readiness", icon: "plug" },
       { href: "/platform/decisions", label: "Owner Decisions", icon: "approvals" },
+      { href: "/platform/notices", label: "Compliance Notices", icon: "shield" },
+      { href: "/platform/media-store", label: "Media Storage", icon: "database" },
       { href: "/platform/provider-selection", label: "Provider Selection", icon: "settings" },
       { href: "/avatar-studio", label: "Avatar & Voice Studio", icon: "users" },
       { href: "/workspace", label: "Client Workspace", icon: "brand" },
@@ -151,6 +154,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/lifecycle", label: "Asset Lifecycle", icon: "globe" },
       { href: "/approvals", label: "Approvals", icon: "approvals" },
       { href: "/policy", label: "Policy & Rights", icon: "shield" },
+      { href: "/platform/finance", label: "Financial Content", icon: "shield" }, // Mission 47 (PROPOSED ADR-0081)
       { href: "/handoffs", label: "Context Handoffs", icon: "layers" },
       { href: "/evidence", label: "Manual Evidence", icon: "file" },
       { href: "/think-tank", label: "Creative Think Tank", icon: "users" },

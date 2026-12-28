@@ -31,7 +31,7 @@ The owner keeps the existing keys (no rotation). None is needed to install, and 
 | `ELEVENLABS_API_KEY` | ElevenLabs: narration | O | generation | yes | owner, existing | provider key | `REPLACE_ME` | no real voice, also after the gate |
 | `HEYGEN_API_KEY` | HeyGen: presenter clips, Video 1, HyperFrames | O | generation | yes | owner, existing | provider key | `REPLACE_ME` | no real presenter clip, also after the gate |
 | `HEYGEN_WEBHOOK_SECRET` | checks the signature of HeyGen notices | O | app | yes | owner, existing | secret text from HeyGen | `REPLACE_ME` | HeyGen notices are refused; clips are polled |
-| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | private store for finished media | O | app; with `compose.media-egress.yml` in `media` instead, never both | yes | owner; an environment of its own for this server | cloud name, digits, secret | `demo-cloud, 000000000000000, REPLACE_ME` | the local media volume is used (group 6) |
+| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | private store for finished media | O | `media.env`: the API and, with real content, the generation worker; no other program | yes | owner; an environment of its own for this server | cloud name, digits, secret | `demo-cloud, 000000000000000, REPLACE_ME` | the local media volume is used (group 6) |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | OAuth client that connects YouTube channels | O | youtube-connect | yes | owner, existing web client | `….apps.googleusercontent.com`, client secret | `REPLACE_ME.apps.googleusercontent.com, REPLACE_ME` | YouTube cannot be connected (group 7) |
 | `YOUTUBE_API_KEY` | meant for public YouTube reads; uploads never use it | O | app | yes | owner, existing | Google API key | `REPLACE_ME` | nothing today: no server function depends on it |
 
@@ -173,9 +173,8 @@ The templates are the authority if a name differs. Steps: [SUPER_ADMIN_SETUP.md]
 | `BN_MEDIA_ARTIFACT_STORE_SCOPE` | says that the store key is for media only | only with `s3` or `cloudinary` | config | no | template | `media-artifacts` | `media-artifacts` | workers refuse to start with the store keys |
 | `BN_MEDIA_STORE_BACKEND` | which media store is used | OFF today | config | no | leave out | absent; later `s3` or `cloudinary` | (leave out) | correct: the local volume shared by API and workers. The workers have no route to an outside store |
 | `BN_MEDIA_S3_ENDPOINT`, `BN_MEDIA_S3_BUCKET`, `BN_MEDIA_S3_REGION`, `BN_MEDIA_S3_PREFIX` | S3-type media store | only with `s3` | config | no | storage provider | https address, names | `https://s3.example.com, REPLACE_ME` | the s3 store is refused |
-| `BN_MEDIA_CLOUDINARY_CONFIG`, `BN_MEDIA_CLOUDINARY_INDEX_DIR` | owner-verified Cloudinary settings and local index | OFF today | config | no | template | paths inside the container | (leave out) | correct: production cannot use Cloudinary while real calls are off |
-| `BN_MEDIA_CLOUDINARY_CONFIG_FILE` | that settings file on the server | OFF today | deploy | no | owner verification step | path of the settings file | (leave out) | as above |
-| `BN_MEDIA_SECRETS_FILE` | Cloudinary keys for the media worker | OFF today | deploy | no | installer | path of `media.env` | (leave out) | needed only with `compose.media-egress.yml`, which needs a named security review |
+| `BN_CLOUDINARY_ENABLED` | finished media is also kept at Cloudinary | O | form | no | owner | `1` with the three keys | `0` | then the Super Admin connects it once on the page "Media Storage" (limits). `BN_MEDIA_CLOUDINARY_CONFIG` belongs to a development computer only |
+| `BN_MEDIA_SECRETS_FILE` | the file with the Cloudinary keys | O | deploy | no | installer | path of `media.env` | (leave out) | written by `install.sh files` when the switch is `1` |
 
 ## 7. YouTube OAuth
 
@@ -244,7 +243,7 @@ Send these through a password manager or type them on the server. Never by chat,
 |---|---|---|
 | `OPENAI_API_KEY`, `ELEVENLABS_API_KEY`, `HEYGEN_API_KEY` | content generation; not needed for the installation | owner's existing keys; they stay as they are |
 | `HEYGEN_WEBHOOK_SECRET` | notices of HeyGen; not used on a server today | owner's existing value |
-| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | private media store; not usable on a server today | Cloudinary console, API keys |
+| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | private second place for approved media, with `BN_CLOUDINARY_ENABLED=1` | Cloudinary console, API keys |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `YOUTUBE_API_KEY` | YouTube | Google Cloud console, Credentials |
 | `BN_IDP_CLIENT_SECRET_VALUE` | sign-in | outside provider: its console. Bundled Keycloak: made on the server |
 | `BN_IDP_SMTP_USER`, `BN_IDP_SMTP_PASSWORD` | e-mail for invitations and recovery | e-mail service |

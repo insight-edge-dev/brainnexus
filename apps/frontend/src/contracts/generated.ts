@@ -351,6 +351,14 @@ export interface AdminSessionOut {
   "user_id": string | null;
 }
 
+export interface Adviser {
+  /** which letter or message, of which day, and what it confirms */
+  "confirmation": string;
+  "name": string;
+  /** as stated */
+  "qualification": string;
+}
+
 export interface AgencyFigure {
   /** where the counted records are */
   "href": string;
@@ -2759,6 +2767,12 @@ export interface Check {
   "ok": boolean;
 }
 
+export interface CheckResult {
+  "id": string;
+  "state": "pass" | "not_needed" | "hold" | "block";
+  "text": string;
+}
+
 export interface ChunkView {
   "chars": number;
   "index": number;
@@ -3604,6 +3618,17 @@ export interface CompetitorUpdate {
   "status"?: "active" | "archived" | "monitoring" | null;
   "tags"?: string[] | null;
   "website_url"?: string | null;
+}
+
+export interface ComplianceNotices {
+  "brand_id": string | null;
+  "categories": NoticeCategory[];
+  /** what a notice can be written in */
+  "languages": NoticeLanguage[];
+  "longest": number;
+  "max_days": number;
+  "missing": number;
+  "tenant_id": string | null;
 }
 
 export interface ComposeIn {
@@ -5042,6 +5067,35 @@ export interface CountedResults {
   "how": "reported" | "by_hand" | "practice";
   "results": number;
   "visits": number;
+}
+
+export interface CountryRules {
+  "advertising_limits"?: string;
+  "asset_classes"?: string[];
+  "disclosures"?: string;
+  /** each_piece: a qualified person approves every piece; policy: a qualified person approves the policy once. A kind that is missing is not decided */
+  "kinds"?: Record<string, "each_piece" | "policy" | "not_allowed">;
+  "languages"?: string[];
+  /** kinds that need a licence here besides signals, recommendations and promotions, which always do */
+  "licence_for"?: ("education" | "market_news" | "market_analysis" | "technical_analysis" | "commentary" | "recommendation" | "trading_signal" | "promotion")[];
+  "licences_needed"?: string;
+  /** its rules ask that only certain people can see the piece */
+  "limited_audience"?: "yes" | "no" | "not_known";
+  "promotion_limits"?: string;
+  "publishing_limits"?: string;
+  /** its rules also count for a piece that somebody can see there although it is aimed elsewhere, or the other way round */
+  "reaches_viewers_elsewhere"?: "yes" | "no" | "not_known";
+  "requirements"?: string;
+  "sources"?: OfficialSource[];
+}
+
+export interface CountrySave {
+  "adviser"?: Adviser | null;
+  /** false: a draft that counts for nothing */
+  "confirm": boolean;
+  "ends_on"?: string | null;
+  "full_name"?: string | null;
+  "value": CountryRules;
 }
 
 export interface CoverConcept {
@@ -7342,6 +7396,45 @@ export interface FilesLost {
   "reason": string;
 }
 
+export interface FinanceReason {
+  "code": string;
+  "country": string | null;
+  "text": string;
+  "who": "owner" | "platform" | "client" | "writer";
+}
+
+export interface FinanceRecord {
+  "decision": RecordDecision | null;
+  /** a reminder; nothing stops before the end date */
+  "ends_soon": boolean;
+  "for_brand": string | null;
+  "record_id": string;
+  "state": "draft" | "authorized" | "ended" | "withdrawn";
+  "state_label": string;
+  /** CountryRules, PriceSource, InstrumentKind or Licence */
+  "value": Record<string, unknown>;
+  "version": number;
+  "written_at": UtcTimestamp;
+}
+
+export interface FinanceRecordsOut {
+  /** the kinds of instruments the program brings, with their limit in seconds */
+  "built_in": Record<string, number>;
+  "connected_sources": string[];
+  "items": FinanceSubject[];
+  "kind": "jurisdiction" | "market_data" | "asset_class" | "licence";
+  "statement": string;
+}
+
+export interface FinanceSubject {
+  "in_force": FinanceRecord | null;
+  "newest": FinanceRecord;
+  "state": "draft" | "authorized" | "ended" | "withdrawn";
+  "state_label": string;
+  "subject_key": string;
+  "versions": FinanceRecord[];
+}
+
 export interface FinancialReviewIn {
   "expected_content_version": number;
   "reason": string;
@@ -8437,6 +8530,20 @@ export interface InsightSetAside {
   "at": string;
   "by": string;
   "reason": string;
+}
+
+export interface InstrumentKind {
+  /** how old a market price may be when a signal goes out */
+  "fresh_seconds": number;
+  "name": string;
+}
+
+export interface InstrumentSave {
+  /** false: a draft that counts for nothing */
+  "confirm": boolean;
+  "ends_on"?: string | null;
+  "full_name"?: string | null;
+  "value": InstrumentKind;
 }
 
 export interface IntelligenceDashboard {
@@ -9980,7 +10087,15 @@ export interface LibraryReasonIn {
 
 export interface LibraryReconcile {
   "files": number;
+  "managed_different_total": number;
+  "managed_files": number;
+  /** recorded there, but not listed there; the file on the disk is the copy that is left */
+  "managed_missing": LibraryFile[];
+  "managed_missing_total": number;
   "managed_not_checked": number;
+  /** did the managed store itself answer for this comparison */
+  "managed_state": "NOT_ASKED" | "COMPARED" | "PARTLY" | "NOT_REACHED";
+  "managed_unregistered_total": number;
   "missing_files": LibraryFile[];
   "missing_files_total": number;
   "records": number;
@@ -10135,6 +10250,30 @@ export interface LibraryVersionIn {
   "note"?: string | null;
   "text"?: string | null;
   "text_kind"?: "text" | "transcript";
+}
+
+export interface Licence {
+  "asset_classes": string[];
+  "authority": string;
+  "country": string;
+  /** the person or company that is responsible */
+  "holder": string;
+  "kinds": ("education" | "market_news" | "market_analysis" | "technical_analysis" | "commentary" | "recommendation" | "trading_signal" | "promotion")[];
+  "number": string;
+  /** where the public register shows it */
+  "register_url": string;
+  "what": string;
+}
+
+export interface LicenceSave {
+  /** only for this brand; empty: for every brand of the client */
+  "brand_id"?: string | null;
+  /** false: a draft that counts for nothing */
+  "confirm": boolean;
+  "ends_on"?: string | null;
+  "full_name"?: string | null;
+  "tenant_id"?: string | null;
+  "value": Licence;
 }
 
 export interface LifecycleBody {
@@ -10971,6 +11110,31 @@ export interface MediaStorageUsage {
   "uploads_uncertain": number;
 }
 
+export interface MediaStoreConnect {
+  "file_mb": number;
+  /** stated by the person; another plan is refused */
+  "plan_costs_nothing_extra": boolean;
+  "reason": string;
+  "total_gb": number;
+  "uploads": number;
+}
+
+export interface MediaStoreStop {
+  "reason": string;
+}
+
+export interface MediaStoreView {
+  "bytes_stored": number;
+  "keys_present": boolean;
+  "limits": StoreLimits | null;
+  /** finished pieces are stored there now */
+  "open": boolean;
+  "problems": StoreProblem[];
+  /** the switch and the place for the keys belong to whoever runs the server */
+  "switched_on": boolean;
+  "uploads_used": number;
+}
+
 export interface MediaWorkersOut {
   "core_pollers": number | null;
   "core_queue": string;
@@ -11651,6 +11815,83 @@ export interface NotUsable {
   "why": string;
 }
 
+export interface NoticeCategory {
+  "category": string;
+  "name": string;
+  "sides": NoticeSide[];
+}
+
+export interface NoticeDecision {
+  /** UTC */
+  "decided_at": string;
+  "decision": "approved" | "refused" | "withdrawn";
+  "event_id": string;
+  "person_name": string;
+  /** as stated by whoever recorded it; nobody checked it */
+  "qualification_stated": string;
+  "reason": string;
+  "role": "platform_admin" | "financial_reviewer";
+  /** UTC; only an approval has an end */
+  "valid_until": string | null;
+}
+
+export interface NoticeDecisionIn {
+  /** the decision shown on the page */
+  "after"?: string | null;
+  "brand_id"?: string | null;
+  /** how long an approval counts; null: until it is withdrawn or replaced */
+  "days"?: number | null;
+  "decision": "approved" | "refused" | "withdrawn";
+  /** who read the notice and decided */
+  "person_name": string;
+  /** as this person states it */
+  "qualification": string;
+  "reason": string;
+  /** with brand_id: only for this brand */
+  "tenant_id"?: string | null;
+}
+
+export interface NoticeIn {
+  "brand_id"?: string | null;
+  "category": string;
+  /** one of ``languages`` */
+  "language": string;
+  "reason": string;
+  /** with brand_id: only for this brand */
+  "tenant_id"?: string | null;
+  "text": string;
+}
+
+export interface NoticeLanguage {
+  "language": string;
+  "name": string;
+}
+
+export interface NoticeSide {
+  /** the digest of the version in force for this place */
+  "in_force": string | null;
+  "language": string;
+  "language_name": string;
+  /** why none is in force */
+  "missing": string | null;
+  /** newest first; the brand's own come before those for everybody */
+  "versions": NoticeVersion[];
+}
+
+export interface NoticeVersion {
+  "decision": NoticeDecision | null;
+  "for_brand": string | null;
+  /** the digest a decision is about */
+  "notice_sha256": string;
+  "origin": "built_in" | "page";
+  "state": "draft" | "in_force" | "replaced" | "refused" | "withdrawn" | "ended";
+  "text": string;
+  "version": number;
+  "written_at": string | null;
+  /** null: a text of the software */
+  "written_by": string | null;
+}
+
 export interface NotificationList {
   "items": NotificationOut[];
   "total": number;
@@ -11767,6 +12008,12 @@ export interface OfferedPlan {
   "plan_id": string;
   "price_month_paisa": number | null;
   "trial_days": number;
+}
+
+export interface OfficialSource {
+  "looked_on": string;
+  "title": string;
+  "url": string;
 }
 
 export interface OnboardingCheckOut {
@@ -14434,6 +14681,18 @@ export interface PriceIn {
   "status"?: "EXAMPLE" | "OWNER_SET";
 }
 
+export interface PriceSource {
+  "asset_classes": string[];
+  /** the words the licence asks for beside a price */
+  "attribution"?: string | null;
+  "exchanges": string[];
+  /** contract or licence, by its number or name */
+  "licence": string;
+  /** the licence allows showing the prices to the public */
+  "may_show"?: "yes" | "no" | "not_known";
+  "provider": string;
+}
+
 export interface PriceVersion {
   "charges": Record<string, number>;
   "credit_basis_micropaisa": number | null;
@@ -16593,6 +16852,26 @@ export interface ReconcileReport {
   "updated": number;
 }
 
+export interface RecordDecision {
+  "adviser_confirmation": string | null;
+  "adviser_name": string | null;
+  /** as stated; nobody here checked it */
+  "adviser_qualification": string | null;
+  "decided_at": UtcTimestamp;
+  "event": "authorized" | "withdrawn";
+  "person_name": string;
+  "reason": string | null;
+  "valid_until": UtcTimestamp | null;
+}
+
+export interface RecordWithdraw {
+  "full_name": string;
+  "kind": "jurisdiction" | "market_data" | "asset_class" | "licence";
+  "reason": string;
+  "record_id": string;
+  "tenant_id"?: string | null;
+}
+
 export interface RecordedCheck {
   "state": "GOOD" | "PROBLEM" | "URGENT" | "UNKNOWN";
   "step": 1 | 2 | 3;
@@ -18283,6 +18562,8 @@ export interface RulesValue {
   "looked_on": string;
   "sha256": string;
   "source_url": string;
+  /** whether the rules allow trading signals; null: nobody knows, and then none goes out */
+  "trading_calls"?: "allowed" | "not_allowed" | null;
   "until": string;
 }
 
@@ -19117,6 +19398,56 @@ export interface Shot {
   "visual": string;
 }
 
+export interface SignalApprove {
+  "brand_id"?: string | null;
+  "full_name": string;
+  /** kept as stated */
+  "qualification_stated": string;
+  "version": number;
+  /** the words that were shown */
+  "words_sha256": string[];
+}
+
+export interface SignalCorrect {
+  "brand_id"?: string | null;
+  "reason": string;
+  "signal": SignalIn;
+  "version": number;
+}
+
+export interface SignalCreate {
+  "brand_id"?: string | null;
+  "signal": SignalIn;
+}
+
+export interface SignalIn {
+  "analysis_at": UtcTimestamp;
+  "asset_class": string;
+  "confidence": "low" | "medium" | "high";
+  "countries": string[];
+  "currency": string;
+  "direction": "long" | "short";
+  /** as text, with a point: 2400.50 */
+  "entry_high": string;
+  /** as text, with a point: 2400.50 */
+  "entry_low": string;
+  "exchange": string;
+  "expires_at": UtcTimestamp;
+  "instrument": string;
+  "market": string;
+  "market_data_at": UtcTimestamp;
+  "origin": "person" | "ai";
+  "platform": string;
+  /** the licensed person or company that answers for it */
+  "responsible"?: string | null;
+  "sources": OfficialSource[];
+  /** as text, with a point: 2400.50 */
+  "stop_loss": string;
+  "targets": string[];
+  "texts": Record<string, SignalTexts>;
+  "timeframe": "5m" | "15m" | "1h" | "4h" | "1d" | "1w";
+}
+
 export interface SignalPiece {
   "claim": string;
   "content_id": string | null;
@@ -19131,9 +19462,55 @@ export interface SignalPiece {
   "why_not": string | null;
 }
 
+export interface SignalPrice {
+  "exchange_time": UtcTimestamp;
+  "price": string;
+  "test": boolean;
+}
+
+export interface SignalRecall {
+  "brand_id"?: string | null;
+  "reason": string;
+  "version": number;
+}
+
 export interface SignalRef {
   "run_id": string;
   "signal_id": string;
+}
+
+export interface SignalSource {
+  "looked_on": string;
+  "title": string;
+  "url": string;
+}
+
+export interface SignalStep {
+  "at": UtcTimestamp;
+  "event": string;
+  "label": string;
+  "person": string | null;
+  "reason": string | null;
+  "receipt": string | null;
+}
+
+export interface SignalTexts {
+  "analysis": string;
+  /** what ends the idea */
+  "invalidation": string;
+  /** what is not known, and why the confidence is what it is */
+  "uncertainty": string;
+}
+
+export interface SignalVersion {
+  "brand_id"?: string | null;
+  "version": number;
+}
+
+export interface SignalWords {
+  "language": string;
+  "sha256": string;
+  "text": string;
 }
 
 export interface SigningKey {
@@ -19408,6 +19785,14 @@ export interface SourceRevokeResult {
   "signals_expired": number;
   "source_id": string;
   "status": string;
+}
+
+export interface SourceSave {
+  /** false: a draft that counts for nothing */
+  "confirm": boolean;
+  "ends_on"?: string | null;
+  "full_name"?: string | null;
+  "value": PriceSource;
 }
 
 export interface SourceUpdate {
@@ -19942,6 +20327,19 @@ export interface StoppedPiece {
   "next_step": string | null;
   "reason": string;
   "status": "held" | "failed" | "cancelled";
+}
+
+export interface StoreLimits {
+  "created_at": string;
+  "expires_at": string | null;
+  "max_file_bytes": number;
+  "max_total_bytes": number;
+  "max_uploads": number;
+}
+
+export interface StoreProblem {
+  "code": string;
+  "text": string;
 }
 
 export interface StoredAsset {
@@ -21517,6 +21915,35 @@ export interface TestModeStopped {
   "stopped_at": UtcTimestamp;
 }
 
+export interface TextCheck {
+  "asset_class"?: string | null;
+  "brand_id"?: string | null;
+  "called"?: "education" | "market_news" | "market_analysis" | "technical_analysis" | "commentary" | "recommendation" | "trading_signal" | "promotion" | null;
+  "countries"?: string[];
+  "language": string;
+  "platform"?: string;
+  /** on which day each source was looked at */
+  "source_days"?: string[];
+  "tenant_id"?: string | null;
+  "text": string;
+}
+
+export interface TextCheckOut {
+  "checks": CheckResult[];
+  "decision": "BLOCKED" | "HELD" | "ELIGIBLE";
+  "doubtful": boolean;
+  "found": TextFound[];
+  "group": string;
+  "label": string;
+  "reasons": FinanceReason[];
+}
+
+export interface TextFound {
+  "label": string;
+  "sentence": string;
+  "why": string;
+}
+
 export interface ThinkTankCreate {
   "brand_id": string;
   "impact"?: "standard" | "high";
@@ -21753,6 +22180,57 @@ export interface TrackInfo {
   "height"?: number | null;
   "kind": "video" | "audio" | "other";
   "width"?: number | null;
+}
+
+export interface TradingSignal {
+  "analysis_at": UtcTimestamp;
+  "asset_class": string;
+  "confidence": "low" | "medium" | "high";
+  "countries": string[];
+  "currency": string;
+  "direction": "long" | "short";
+  "entry_high": string;
+  "entry_low": string;
+  "exchange": string;
+  "expires_at": UtcTimestamp;
+  "history": SignalStep[];
+  "instrument": string;
+  "market": string;
+  "market_data_at": UtcTimestamp;
+  "may_approve": boolean;
+  "may_check": boolean;
+  "may_correct": boolean;
+  "may_recall": boolean;
+  "origin": "person" | "ai";
+  "platform": string;
+  /** the market price of the last check; test: it is no market price */
+  "price": SignalPrice | null;
+  "reasons": FinanceReason[];
+  "responsible": string | null;
+  /** for each target, computed on the server from the worst entry, rounded down */
+  "risk_reward": string[];
+  "signal_id": string;
+  "sources": SignalSource[];
+  "state": "draft" | "checked" | "held" | "eligible" | "published" | "expired" | "corrected" | "recalled";
+  "state_label": string;
+  "stop_loss": string;
+  "targets": string[];
+  "texts": Record<string, SignalTexts>;
+  "timeframe": "5m" | "15m" | "1h" | "4h" | "1d" | "1w";
+  "version": number;
+  "words": SignalWords[];
+  "written_at": UtcTimestamp;
+  "written_by_you": boolean;
+}
+
+export interface TradingSignalList {
+  "asset_classes": string[];
+  "brand_id": string;
+  "items": TradingSignal[];
+  "may_write": boolean;
+  /** a licensed source of market data is connected */
+  "real_data": boolean;
+  "why_not": string | null;
 }
 
 export interface TrafficSource {

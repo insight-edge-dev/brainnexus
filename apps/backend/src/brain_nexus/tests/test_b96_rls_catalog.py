@@ -109,6 +109,9 @@ POLICY_EXCEPTIONS = {
     # Mission 47 (0129): whether a part of the amendment is in force is asked for every client. Owner-role only SELECT, switched on solely
     # inside the SECURITY DEFINER function amendment_accepted, which returns the acceptance and no person.
     ("amendment_acceptances", "amendment_acceptances_installation"): ("SELECT", "{" + OWNER_ROLE + "}", "app.amendments"),
+    # Mission 47 (0126): one Cloudinary account and one record of its limits serve the installation. Owner-role only SELECTs, switched on
+    # solely inside the SECURITY DEFINER functions media_store_used and media_store_problems: two sums or refusal codes, never rows.
+    **{(t, "media_store_total"): ("SELECT", "{" + OWNER_ROLE + "}", "app.media_store_total") for t in ("media_store_activations", "staging_usage_records")},
 }
 # Mission 45 (0067): the one RESTRICTIVE policy. PostgreSQL ANDs it with the permissive ones, so it can only hide rows (brands
 # that are not open to a person), never show one of another client. Value: (cmd, roles, a fragment that must be in USING).

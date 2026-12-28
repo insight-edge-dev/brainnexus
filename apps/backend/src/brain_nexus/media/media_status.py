@@ -105,7 +105,7 @@ SELECT m.sha, e.execution_id, e.draft, ap.decision, ap.approver_kind,
           AND s.approval_id = ap.approval_id AND s.decision = 'approve' AND s.content_version = ap.content_version) AS at,
        (SELECT max(a.created_at) FROM media_assets a WHERE a.tenant_id = e.tenant_id AND a.brand_id = e.brand_id
           AND a.sha256 = m.sha) AS stored
-  FROM (SELECT x.tenant_id, x.brand_id, x.execution_id, x.created_at, x.result, x.result->'state'->'draft_wording' AS draft,
+  FROM (SELECT x.tenant_id, x.brand_id, x.execution_id, x.created_at, x.result, notice_draft(x.result->'state') AS draft,
                x.result->'state'->>'payload_sha256' AS words, x.result->'state'->>'approval_id' AS approval
           FROM brain_executions x
          WHERE x.tenant_id = :t AND x.brand_id = :b AND x.objective->>'kind' = 'production_run_b9c'
@@ -214,7 +214,7 @@ def _of_words(conn: Any, tenant: str, brand: str, approval_id: Any) -> dict[str,
     """A piece that is words only. The run says so itself and its words were written by a real provider; a run that has no
     file for any other reason stays without a status and so without a publication."""
     r = conn.execute(text(
-        "SELECT e.result->'state'->'draft_wording' AS draft, ap.decision, ap.approver_kind, ap.approver_human, ap.approver_id,"
+        "SELECT notice_draft(e.result->'state') AS draft, ap.decision, ap.approver_kind, ap.approver_human, ap.approver_id,"
         " ap.asset_sha256 = e.result->'state'->>'payload_sha256' AS same_words, NULL AS stored,"
         " (ap.expires_at IS NULL OR ap.expires_at > now()) AS live, (SELECT max(s.created_at) FROM approval_signoffs s WHERE"
         "  s.tenant_id = ap.tenant_id AND s.approval_id = ap.approval_id AND s.decision = 'approve'"
@@ -241,7 +241,7 @@ def of_approval(conn: Any, tenant: str, brand: str | None, approval_id: Any) -> 
     if (native := native_versions.status(conn, tenant, brand, approval_id)) is not None:  # Mission 45: a version for another platform
         return native
     r = conn.execute(text(
-        "SELECT execution_id, result->'state'->'draft_wording' AS draft, (SELECT jsonb_object_agg(sha, syn) FROM ("
+        "SELECT execution_id, notice_draft(result->'state') AS draft, (SELECT jsonb_object_agg(sha, syn) FROM ("
         " SELECT x->>'asset_sha256' AS sha, bool_or(coalesce(x->>'synthetic', 'true') = 'true') AS syn"
         "  FROM jsonb_path_query(result, '$.stages[*].media[*]') x WHERE x->>'asset_sha256' IS NOT NULL GROUP BY 1) y)"
         " AS files, jsonb_path_exists(result, '$.stages[*].evidence.design.media_origin ? (@ == \"TEST_FIXTURE\")') AS stand_in"

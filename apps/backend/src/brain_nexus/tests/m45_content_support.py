@@ -210,4 +210,7 @@ def wipe(engine) -> None:
         c.execute(text("SET LOCAL session_replication_role = replica"))
         for t in ("publication_job_events", "publication_jobs"):
             c.execute(text(f"DELETE FROM {t} WHERE brand_id = ANY(:b)"), {"b": [A, B2, OTHER]})
-        c.execute(text("DELETE FROM approvals WHERE brand_id = ANY(:b) AND (subject_ref LIKE 'brain:%' OR subject_ref LIKE 'native:%')"), {"b": [A, B2, OTHER]})
+        gone = "FROM approvals WHERE brand_id = ANY(:b) AND (subject_ref LIKE 'brain:%' OR subject_ref LIKE 'native:%')"
+        # with what hangs on them: a signature without its approval makes a copy of this database impossible to restore (test_m45_after_restore)
+        c.execute(text(f"DELETE FROM approval_signoffs WHERE approval_id IN (SELECT approval_id {gone})"), {"b": [A, B2, OTHER]})
+        c.execute(text(f"DELETE {gone}"), {"b": [A, B2, OTHER]})
