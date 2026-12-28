@@ -13,7 +13,7 @@ export const candidate = (over: Partial<ReleaseCandidateOut> = {}): ReleaseCandi
     { id: "secrets", group: "checks", title: "No secret in the code", state: "ok", text: "1 job" },
     { id: "order", group: "permission", title: "A person ordered it", state: "person", text: "Nobody has ordered this release." },
   ],
-  images: { "brain-nexus-backend": `sha256:${"c".repeat(64)}` }, package_sha256: "d".repeat(64), origin: "The build of GitHub", events: [], may_install: true, may_check: false, may_refuse: true, ...over,
+  images: { backend: `sha256:${"c".repeat(64)}` }, package_sha256: "d".repeat(64), origin: "The build of GitHub", events: [], may_install: true, may_check: false, may_refuse: true, ...over,
 });
 
 export const run = (over: Partial<ReleaseRunOut> = {}): ReleaseRunOut => ({
