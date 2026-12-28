@@ -220,9 +220,12 @@ def test_a_connected_channel_is_paused_goes_on_without_a_new_sign_in_and_is_disc
 
 def test_a_whatsapp_channel_needs_no_key_only_a_person_who_posts(env, admin_engine):  # noqa: F811
     c = env["client"]
+    with admin_engine.begin() as x:  # other tests give this client the usual limit, and it has many accounts by now
+        x.execute(text("UPDATE client_entitlements SET max_accounts=1000 WHERE tenant_id=:t"), {"t": T1})
     r = c.post("/sandbox/v1/accounts", headers=H, json={"brand_id": B, "platform": "whatsapp", "handle": f"m47d-{uuid.uuid4().hex[:6]}", "display_name": "Notices"})
     a = r.json()
-    assert r.status_code == 201 and a["connection_state"] == "not_ready" and "connected_synthetic" in a["next_statuses"]
+    assert r.status_code == 201, r.text
+    assert a["connection_state"] == "not_ready" and "connected_synthetic" in a["next_statuses"]
     b = _to(c, a["account_id"], "connected_synthetic").json()
     assert b["connection_state"] == "by_hand" and "by hand" in b["connection_text"] and b["live_enabled"] is False
     assert _to(c, a["account_id"], "suspended").json()["connection_state"] == "paused"
