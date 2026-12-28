@@ -60,7 +60,7 @@ export function PageLook({ link, client, onDone }: { link: GuardianLink; client:
       {look ? (
         <span className="small muted" data-testid="page-look-record">{look.looked_by}, {look.looked_on}, {look.device}. Notice: {said("notice", look.notice)}. Buttons and fields: {said("touch", look.touch)}. Wrong input: {said("form", look.form)}. After sending: {said("thanks", look.thanks)}.{look.remark ? ` ${look.remark}` : ""}{look.approved_by && look.state !== "rejected" ? ` Approved by ${look.approved_by}.` : ""}</span>
       ) : null}
-      {client && look?.state === "waiting" ? <RegistryReview registry="page_look" brandId={link.brand_id} entry={{ entry_id: look.entry_id, author_id: look.looked_by }} roles={roles} onDone={onDone} testId="page-look" /> : null}
+      {client && look?.state === "waiting" ? <RegistryReview registry="page_look" brandId={link.brand_id} entry={look} roles={roles} onDone={onDone} testId="page-look" /> : null}
       {!client || reading ? null : !digest ? <span className="small muted">Check the link first: a look is about the page as it was read.</span> : block ? <RoleNote reason={block} testId="page-look-role" /> : open ? (
         <form className="stack" data-testid="page-look-form" onSubmit={(e) => { e.preventDefault(); if (ready && !act.busy) save(); }}>
           <p className="field-hint" style={{ margin: 0 }}>Open <a href={link.url} target="_blank" rel="noreferrer">the page</a> on a phone. Send the form only with made-up data.</p>

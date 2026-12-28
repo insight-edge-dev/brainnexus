@@ -31,6 +31,7 @@ from pydantic import Field
 from brain_nexus.agents.central_brain.compliance import PREDICTIVE
 from brain_nexus.agents.central_brain.contracts import ResultStatus
 from brain_nexus.agents.central_brain.intent import FINANCE_TERMS, PROMOTION_PATTERNS, signal_hits
+from brain_nexus.agents.central_brain.opportunity_engines import Decision, Gate, Observed, decide, of_note, rules_gate
 from brain_nexus.agents.central_brain.registry import Implementation
 from brain_nexus.agents.central_brain.skill_base import HandlerResult, KnowledgePoint, SkillModel, StepRuntime
 from brain_nexus.memory.brand_memory import similarity
@@ -39,6 +40,7 @@ STOP = frozenset("a an and the of in on for to with about how what why your our 
                  "that can should when which who basic basics into from by be".split())
 WEIGHTS = {"audience_relevance": 0.25, "knowledge_support": 0.25, "novelty": 0.25, "evidence": 0.10,
            "compliance_risk": -0.15}
+PROFILE = "portfolio-v1"  # the name of the weights above; other weights get another name
 DUPLICATE_SIMILARITY = 0.8  # >= : excluded as a repeat of prior content; 0.6-0.8: novelty penalty only
 FORMAT_FOR = {"whatsapp": "text_post", "youtube": "short_video"}
 WORKFLOW_FOR = {"whatsapp": "W12", "youtube": "W09"}
@@ -121,6 +123,13 @@ class Opportunity(SkillModel):
     scores: OpportunityScores
     similar_prior: str | None
     hypothesis: str
+    # Mission 45 (TR01-02): what it says about itself; None only on records made before
+    engine: str | None = None
+    confidence: float | None = None
+    score_profile: str | None = None
+    decision: Decision | None = None
+    gates: tuple[Gate, ...] = ()
+    synthetic: bool = False  # it came from a practice note
 
 
 class Exclusion(SkillModel):
@@ -131,6 +140,7 @@ class Exclusion(SkillModel):
 
 class DiscoveryOutput(SkillModel):
     opportunities: tuple[Opportunity, ...]
+    observed: tuple[Observed, ...] = ()  # noted, but no approved knowledge covers it yet: only watched
     excluded: tuple[Exclusion, ...]
     weights: dict[str, float]
     notes: tuple[str, ...]
@@ -160,6 +170,21 @@ def _research_topic(text: str) -> str:
     return re.split(r"[?.!]", t)[0].strip(" ,")[:80]
 
 
+def confidence_of(support: float, evidence: float, audience: bool) -> float:
+    """How sure a subject of a plan is: mostly approved knowledge, then what was noticed outside, then a described audience."""
+    return round(0.6 * support + 0.25 * evidence + (0.15 if audience else 0.0), 2)
+
+
+def gates_of(items: int, trend: bool, near: str | None, financial: bool) -> tuple[Gate, ...]:
+    return (
+        Gate(name="evidence", outcome="failed" if not items else "open" if trend else "passed", why=(
+            "No approved knowledge covers it yet." if not items else "One hint says so. Look again before it is planned." if trend
+            else f"{items} approved entries cover it.")),
+        Gate(name="wording", outcome="passed", why="No call to trade and no promise."),
+        Gate(name="repeat", outcome="open" if near else "passed", why=f"Close to an earlier piece: {near}" if near else "No earlier piece says the same."),
+        rules_gate(financial))
+
+
 def discover_opportunities(rt: StepRuntime, inp: DiscoveryInput) -> HandlerResult:
     rt.use_tool("portfolio planner")
     rt.use_tool("approved metrics")
@@ -172,6 +197,8 @@ def discover_opportunities(rt: StepRuntime, inp: DiscoveryInput) -> HandlerResul
     for k in inp.knowledge:
         candidates.append((k.title.strip().lower(), f"brand_knowledge:{k.item_id}", k.item_id, False))
     excluded: list[Exclusion] = []
+    observed: list[Observed] = []
+    notes_by = {f"research:{r.input_id}": r for r in inp.research}
     boosts: dict[str, float] = {}
     used: list[str] = []
     for r in inp.research:
@@ -202,8 +229,11 @@ def discover_opportunities(rt: StepRuntime, inp: DiscoveryInput) -> HandlerResul
         if key in planned:
             excluded.append(Exclusion(topic=topic, origin=origin, reason="duplicate: already on the calendar"))
             continue
-        sup = _support(topic, inp.knowledge, own)
+        sup, note = _support(topic, inp.knowledge, own), notes_by.get(origin)
+        engine, practice = of_note(note.kind if note else None), bool(note and note.synthetic)
         if not sup:
+            observed.append(Observed(topic=topic, engine=engine, confidence=confidence_of(0.0, 0.3, bool(inp.audience)),
+                                     gates=gates_of(0, trend, None, bool(_tokens(topic) & set(FINANCE_TERMS))), synthetic=practice))
             excluded.append(Exclusion(topic=topic, origin=origin, reason=(
                 "unsupported hypothesis: no approved brand knowledge covers it (bounded experiment needs knowledge "
                 "first; drafting would be held)")))
@@ -227,15 +257,18 @@ def discover_opportunities(rt: StepRuntime, inp: DiscoveryInput) -> HandlerResul
                   "novelty": round(1.0 - best_sim, 3), "evidence": evidence,
                   "compliance_risk": 0.3 if financial else 0.1}
         total = round(sum(WEIGHTS[k] * v for k, v in scores.items()), 4)
+        near = best_title if best_sim >= 0.6 else None
+        gates = gates_of(len(sup), trend, near, financial)
         opportunities.append(Opportunity(
-            opportunity_id="op-" + _sha([inp.brand_id, key])[:12], topic=topic, topic_key=key, origin=origin,
+            engine=engine, confidence=confidence_of(scores["knowledge_support"], evidence, bool(inp.audience)), score_profile=PROFILE,
+            decision=decide(gates), gates=gates, synthetic=practice, opportunity_id="op-" + _sha([inp.brand_id, key])[:12], topic=topic, topic_key=key, origin=origin,
             knowledge_item_ids=tuple(k.item_id for k in sup), knowledge_tags=tags, category=_category(sup),
             financial=financial, trend_origin=trend, scores=OpportunityScores(**scores, total=total),
-            similar_prior=best_title if best_sim >= 0.6 else None,
+            similar_prior=near,
             hypothesis=(f"Hypothesis: an educational piece on '{topic}' is useful to the audience; based on "
                         f"{len(sup)} approved knowledge item(s); not a promised result.")))
     ranked = sorted(opportunities, key=lambda o: (-o.scores.total, o.opportunity_id))[: inp.max_opportunities]
-    out = DiscoveryOutput(opportunities=tuple(ranked), excluded=tuple(excluded), weights=WEIGHTS, notes=tuple(notes),
+    out = DiscoveryOutput(opportunities=tuple(ranked), observed=tuple(observed[: inp.max_opportunities]), excluded=tuple(excluded), weights=WEIGHTS, notes=tuple(notes),
                           research_used=tuple(used))
     if not ranked:
         return HandlerResult(ResultStatus.HELD, out, ("no eligible opportunity: add approved brand knowledge",), 0.0)
