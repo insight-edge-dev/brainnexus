@@ -57,7 +57,8 @@ test("navigation keeps the console entries: Command Center and Published Library
 test("Super Admin navigation: platform administration first, no console page lost", () => {
   const nav = portalNav("super_admin");
   expect(nav[0].label).toBe("Platform");
-  expect(hrefs([nav[0]])).toEqual(["/", "/universe", "/platform", "/platform/clients", "/platform/guardian", "/platform/plans", "/platform/decisions", "/settings/content", "/avatar-studio"]);
+  // Mission 47: the compliance notices and the media storage joined it (deliberate change).
+  expect(hrefs([nav[0]])).toEqual(["/", "/universe", "/platform", "/platform/clients", "/platform/guardian", "/platform/plans", "/platform/decisions", "/platform/notices", "/platform/media-store", "/settings/content", "/avatar-studio"]);
   expect(nav[nav.length - 1].label).toBe("Administration");
   const got = hrefs(nav);
   // only the two pages about the signed-in client itself are left out: they have nothing to show to the platform
