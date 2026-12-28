@@ -4,7 +4,7 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 import { usable } from "./fixtures/a11y";
-import type { BrandLimitList, ClientMessageAddress, ClientMessageAddresses, ClientsCommercial, ClientsData, CostReport, CostSum, CreditRunResult, CreditWalletOut, GrowthReport, InterfaceKeys, InvoiceList, InvoiceOut, MessageAddresses, MyData, MyPlan, OperationReport, OrderOut, PlansWithTerms, PriceVersion, PriceVersions, SignupOffer, SignupQueue, SubscriptionOut, SupplierInvoices, WalletOut } from "../src/contracts/generated";
+import type { BrandLimitList, ClientMessageAddress, ClientMessageAddresses, ClientsCommercial, ClientsData, CostReport, CostSum, CreditRunResult, CreditWalletOut, DeletionPreview, GrowthReport, InterfaceKeys, InvoiceList, InvoiceOut, MessageAddresses, MyData, MyPlan, OperationReport, OrderOut, PlansWithTerms, PriceVersion, PriceVersions, SignupOffer, SignupQueue, SubscriptionOut, SupplierInvoices, WalletOut } from "../src/contracts/generated";
 import { CTX_ADMIN, CTX_EDITOR, CTX_VIEWER, client, err, installM37, m37Gets, posts } from "./fixtures/m37-backend";
 import { portalMe } from "./fixtures/m41-backend";
 import { MOCK_USAGE_CONTROLS } from "../src/mock/usage";
@@ -380,7 +380,27 @@ test("applications and clients' data: a person confirms, and a hold is named", a
   await page.reload();
   await expect(page.getByTestId("deletion-not-finished")).toBeVisible();
   await expect(page.getByTestId("deletion-left")).toHaveText("Left: files (4)");
-  await expect(page.getByTestId("deletion-carry")).toBeVisible();
+  // files on record that nobody finds: one person says that they are lost, a second one confirms it
+  const look: DeletionPreview = { request_id: "d1", rows: 12, tables: { memory_items: 12 }, undecided: {}, files_elsewhere: 0, folders: 0,
+    missing: [{ place: "media files", records: 3, bytes_not_found: 900 }], loss_stated: null, loss_confirmed: false, problems: [{ code: "FILES_NOT_REACHED", text: "nothing of it is found: media files (3)" }] };
+  const path = `${P}/clients/${CLIENT}/deletion/d1`;
+  const stated = { ...look, loss_stated: { by: "fx-other", person_name: "Example Person", reason: "the disk is broken", at: T } };
+  for (const seen of [look, stated]) {
+    await page.unrouteAll();
+    const said = await installM37(page, { ...m37Gets(CTX_ADMIN), [`${P}/client-data`]: { ...data, items: [{ ...data.items[0], requests: [open] }] }, [`${P}/messages`]: { on: false, items: [] }, [path]: seen },
+      (c) => (c.path.endsWith("/files-lost") ? { body: data } : undefined));
+    await page.reload();
+    await page.getByTestId("deletion-carry").click();
+    await expect(page.getByTestId("carry-missing")).toContainText("media files (3 on record)");
+    await expect(page.getByTestId("carry-loss-stated")).toHaveCount(seen === look ? 0 : 1);
+    await sizes(page, seen === look ? "carry-missing" : "carry-loss-stated");
+    await page.getByTestId("carry-lost").click();
+    await page.getByTestId("lost-dialog-person_name").fill("Second Person");
+    await page.getByTestId("lost-dialog-reason").fill("looked at the disk");
+    await page.getByTestId("lost-dialog-submit").click();
+    await expect(page.getByTestId("lost-dialog")).toBeHidden();
+    expect(posts(said.calls, `${path}/files-lost`)[0].body).toEqual({ person_name: "Second Person", reason: "looked at the disk" });
+  }
 });
 
 test("words of the brand: a word is added once, kept with the version of the brand, and a refusal loses nothing", async ({ page }) => {
