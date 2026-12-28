@@ -25,6 +25,17 @@ client: no secret). The JSON values are not shell-quoted, so **never `source` th
 installs them from the lockfile (the frontend is not touched). `./dev.sh sandbox restore TS --confirm bn_sandbox_dev` puts a backup
 back after `./dev.sh stop`; the present database keeps all its rows as `bn_sandbox_dev_kept_<time>`, the state file is kept next to it,
 and `./dev.sh sandbox-db put-back bn_sandbox_dev_kept_<time>` turns it around. Nothing is dropped.
+The files are not unpacked by it. By hand, in the main folder and with the app stopped; what is there already stays as it is, and an archive
+that a backup does not have is left out (`restore-check` names missing paid files):
+```bash
+B=.local/backups/TS
+mkdir -p .local/media .local/production-runs .local/paid-media
+tar -xzf $B/media_store.tar.gz     --skip-old-files -C .local/media
+tar -xzf $B/production_runs.tar.gz --skip-old-files -C .local/production-runs
+tar -xzf $B/paid_media.tar.gz      --skip-old-files -C .local/paid-media
+```
+With `BN_MEDIA_STORE_DIR` or `BN_PRODUCTION_RUNS_DIR` set, those folders are the targets. Files of a client that was deleted since come back too:
+carry out its deletion again.
 Both hold what may have gone out in the meantime (posts, accounts, orders with money) until a person compared it: `DEPLOYMENT.md` §5, "After a restore".
 Encrypted copies on another disk or in a store: `BACKUP_AWAY.md`. Nothing leaves this computer before a person decided where to.
 

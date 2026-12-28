@@ -503,13 +503,25 @@ _NUM = re.compile(r"\d[\d,]*(?:\.\d+)?")
 _PCT = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s*(?:%|per\s?cent\b|प्रतिशत|फ़ीसदी|फीसदी)", re.I)
 
 
+# "Page 1", "step 2 of 3", "part 2": a place in a row, not a figure. Only as a label that stands on its own, between the ends of
+# a line or marks, small, and with no unit behind it: "step 5 times", "one step 50%", "we bring you to page 1" stay figures.
+_PLACE_IN_A_ROW = re.compile(
+    r"(?:^|(?<=[:;,.!?(\[–—|])|(?<= - ))[ \t]*(?:page|step|part|lesson|chapter|slide|पेज|पृष्ठ|चरण|कदम|क़दम|भाग|पाठ)[ \t]+(?:[1-9]|1\d|20)"
+    r"(?:[ \t]+of[ \t]+(?:[1-9]|1\d|20))?(?=[ \t]*(?:$|[:;!?)\]|।]|[.,](?!\d)|—|[ \t]-[ \t]|–[ \t]))", re.I | re.M)
+_SEARCH_PLACE = re.compile(r"\b(?:google|bing|seo|search|rank\w*|results?)\b|गूगल|सर्च|रैंक", re.I)  # a place in a search is a promise
+
+
+def _without_places(text: str) -> str:
+    return "\n".join(x if _SEARCH_PLACE.search(x) else _PLACE_IN_A_ROW.sub(" ", x) for x in text.split("\n"))
+
+
 def numbers_outside(text: str, allowed: set[str], percents: set[str] | None = None) -> list[str]:
-    """Numbers in ``text`` that are not figures of the verified calculation (list numbering excluded).
+    """Numbers in ``text`` that are not figures of the verified calculation (list numbering and "step 2" excluded).
     ``percents``: a number written as a percentage must also be one of the calculation's percentages (a year count
     of 18 never licenses an "18%")."""
     allowed_n = {a.replace(",", "") for a in allowed}
     text = lang.ascii_digits(text)
-    out = [m for m in _NUM.findall(text) if m.replace(",", "") not in allowed_n]
+    out = [m for m in _NUM.findall(_without_places(text)) if m.replace(",", "") not in allowed_n]
     if percents is not None:
         pct_n = {a.replace(",", "") for a in percents}
         out += [f"{m}%" for m in _PCT.findall(text) if m.replace(",", "") in allowed_n

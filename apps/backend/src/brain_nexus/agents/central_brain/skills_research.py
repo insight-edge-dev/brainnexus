@@ -46,7 +46,7 @@ from typing import Any, Literal
 
 from brain_nexus.agents.central_brain.research_history import covers, region_key, with_history
 from brain_nexus.agents.central_brain.contracts import ResultStatus
-from brain_nexus.agents.central_brain.opportunity_engines import Decision, Gate, Observed, decide, of_stream, rules_gate
+from brain_nexus.agents.central_brain.opportunity_engines import Decision, Gate, Observed, decide, of_stream, rules_gate, site, voices
 from brain_nexus.agents.central_brain.registry import Implementation
 from brain_nexus.agents.central_brain.skill_base import HandlerResult, SkillModel, StepRuntime
 from brain_nexus.agents.central_brain.skills_analytics import ScopeRef, parse_ts, seal, sha
@@ -783,6 +783,7 @@ class Dossier(SkillModel):
     claim_status: Literal["VERIFIED", "UNVERIFIED", "CONTESTED"]
     status: Literal["VERIFIED", "PENDING_EVIDENCE", "CONFLICTING"]
     supporting_sources: tuple[str, ...]
+    voices: int | None = None  # Mission 46: the independent ones among them; None only on records made before
     contradicting: tuple[str, ...]
     evidence_refs: tuple[str, ...]
     confidence: float
@@ -810,19 +811,22 @@ def verify_signals(rt: StepRuntime, inp: VerifyInput) -> HandlerResult:
             continue
         ev = [e for e in c.evidence if e.get("source_id") in ok_src]
         sup = sorted({e["source_id"] for e in ev if e.get("stance") == "supports"} | {c.source_id})
+        # two places on one website, or with the same proof, are one publisher; a place without a proof stands for itself
+        seen_at = {s: {site(e["evidence_ref"]) or e["evidence_ref"] for e in ev if e["source_id"] == s and e.get("stance") == "supports"} for s in sup}
+        said = voices(at or {f"source:{s}"} for s, at in seen_at.items())
         con = sorted({e["evidence_ref"] for e in ev if e.get("stance") == "contradicts"})
         synthetic = c.synthetic or any(e.get("synthetic") for e in ev)
         if con:
             status, claim, nxt = "CONFLICTING", "CONTESTED", "hold and request clarification (conflicting evidence)"
-        elif len(sup) >= VERIFIED_MIN_SOURCES:
+        elif said >= VERIFIED_MIN_SOURCES:
             status, claim, nxt = "VERIFIED", "VERIFIED", "eligible for opportunity scoring"
         else:
             status, claim, nxt = "PENDING_EVIDENCE", "UNVERIFIED", ("pending evidence: corroborate from an independent "
                                                                      "authorized source or W04 manual evidence")
-        conf = round(min(0.95, 0.25 + 0.2 * len(sup)) - (0.3 if con else 0.0), 2)
+        conf = round(min(0.95, 0.25 + 0.2 * said) - (0.3 if con else 0.0), 2)
         out.append(Dossier(dossier_id=f"dos-{sha([c.signal_id, sup, con])[:12]}", signal_id=c.signal_id,
                            topic=c.topic, claim=c.claim, claim_status=claim, status=status,  # type: ignore[arg-type]
-                           supporting_sources=tuple(sup), contradicting=tuple(con),
+                           supporting_sources=tuple(sup), voices=said, contradicting=tuple(con),
                            evidence_refs=tuple(sorted(e["evidence_ref"] for e in ev)), confidence=max(conf, 0.0),
                            synthetic=synthetic, next_action=nxt, source_refs=c.source_refs))
     res = seal(Verification, {"dossiers": tuple(out), "verified": sum(1 for d in out if d.status == "VERIFIED"),
@@ -952,7 +956,7 @@ PROFILE = "observed-demand-v1"  # the name of the weights below; other weights g
 
 def gates_of(d: Dossier, c: Candidate, as_of: str, regulated: bool) -> tuple[Gate, ...]:
     """The checks of one observation. Each stands for itself; no score makes up for one that failed."""
-    said, against = len(d.supporting_sources), len(d.contradicting)
+    said, against = d.voices or len(d.supporting_sources), len(d.contradicting)
     promise = bool(RANK_CLAIM.search(d.claim) or RANK_CLAIM.search(d.topic))
     return (
         Gate(name="evidence", outcome="passed" if d.status == "VERIFIED" else "failed", why=(

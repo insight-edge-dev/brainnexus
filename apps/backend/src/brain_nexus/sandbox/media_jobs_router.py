@@ -31,7 +31,8 @@ from sqlalchemy import text
 
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.client_read import client_scope
-from brain_nexus.core.clients import ClientError
+from brain_nexus.core.client_words import record
+from brain_nexus.core.clients import ClientError, is_client_person
 from brain_nexus.core.commercial import work_credits as wc
 from brain_nexus.media import media_jobs as mj
 from brain_nexus.media.render import remote
@@ -193,6 +194,10 @@ def build_media_jobs_router(svc: SandboxService) -> APIRouter:
                              "provider_id": job.get("provider_id")}}
         return {}
 
+    def told(p: Principal, view: dict[str, Any]) -> dict[str, Any]:
+        """A job as this person may read it: which service made its voice or its presenter is for the platform."""
+        return record(view) if is_client_person(p) else view
+
     @r.post("/jobs", response_model=MediaJobOut, status_code=202,
             responses={200: {"model": MediaJobOut, "description": "terminal job (in-process mode or a replay)"}})
     def submit(body: SubmitBody, request: Request, authorization: str | None = Header(default=None)) -> Any:
@@ -217,7 +222,7 @@ def build_media_jobs_router(svc: SandboxService) -> APIRouter:
             if held is not None and held.new and not _open(t, key):  # no job came into being, or it ended before
                 wc.end_order(svc.db, t, held, 0, "no job was started")
             raise _err(e) from e
-        out = MediaJobOut(**row, outcome=outcome).model_dump(mode="json")
+        out = MediaJobOut(**told(p, row), outcome=outcome).model_dump(mode="json")
         return JSONResponse(status_code=200 if row["terminal"] else 202, content=out)
 
     @r.get("/jobs", response_model=MediaJobList)
@@ -230,7 +235,7 @@ def build_media_jobs_router(svc: SandboxService) -> APIRouter:
         if job_type is not None and job_type not in mj.JOB_TYPES:
             raise SandboxError(422, "VALIDATION_FAILED", f"job_type must be one of {list(mj.JOB_TYPES)}")
         rows = mj.MediaJobStore(svc.db).list(p.scope.tenant_id, b, state=state, job_type=job_type, limit=limit)
-        return {"items": [mj.view(x) for x in rows], "synthetic": True}
+        return {"items": [told(p, mj.view(x)) for x in rows], "synthetic": True}
 
     @r.get("/jobs/{job_id}", response_model=MediaJobOut)
     def get_job(job_id: str, brand_id: str | None = Query(default=None),
@@ -239,7 +244,7 @@ def build_media_jobs_router(svc: SandboxService) -> APIRouter:
         v = remote.status(svc.db, p.scope.tenant_id, b, job_id)
         if v is None:
             raise SandboxError(404, "NOT_FOUND", "media job not found")
-        return {**v, "events": mj.MediaJobStore(svc.db).events(p.scope.tenant_id, b, job_id)}
+        return told(p, {**v, "events": mj.MediaJobStore(svc.db).events(p.scope.tenant_id, b, job_id)})
 
     @r.post("/jobs/{job_id}/cancel", response_model=MediaJobOut)
     def cancel_job(job_id: str, body: CancelBody, authorization: str | None = Header(default=None)) -> dict[str, Any]:
@@ -247,7 +252,7 @@ def build_media_jobs_router(svc: SandboxService) -> APIRouter:
         v = remote.cancel(svc.db, p.scope.tenant_id, b, job_id)
         if v is None:
             raise SandboxError(404, "NOT_FOUND", "media job not found")
-        return v
+        return told(p, v)
 
     @r.get("/workers", response_model=MediaWorkersOut)
     def workers(authorization: str | None = Header(default=None)) -> dict[str, Any]:

@@ -496,7 +496,9 @@ def test_media_api_registers_streams_and_refuses_by_database_state(client, api_b
     (tmp_path / "store" / TN / api_brand / "objects" / sha[:2] / sha).unlink()  # only the managed copy is left
     lc = client.get(f"{M}/assets/{sha}/lifecycle", headers=h).json()
     so = lc["asset"]["storage_object"]
-    assert so["provider"] == "cloudinary" and so["synthetic"] is True
+    assert so["provider"] == "media storage" and so["synthetic"] is True  # what it does; the record keeps the service (Mission 45)
+    with db.scoped(TN, api_brand) as conn:
+        assert conn.execute(text("SELECT provider FROM media_storage_objects WHERE sha256=:s"), {"s": sha}).scalar_one() == "cloudinary"
     assert so["public_id"] == f"bn/test/{TN}/{api_brand}/{sha}" and so["version"] > 0
     lst = client.get(f"{M}/lifecycle", headers=h).json()
     assert lst["store_backend"] == "cloudinary" and lst["storage_usage"]["uploads"] == 1

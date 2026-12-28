@@ -23,7 +23,7 @@ from typing import Any
 
 from sqlalchemy import Connection, text
 
-from brain_nexus.core.authz import Principal, is_client
+from brain_nexus.core.authz import Principal, is_client, property_in_scope
 from brain_nexus.core.clients import CLIENT_ADMIN_ROLE, ClientError, claim, is_platform_admin, operator_tenant, require_platform_admin, row
 from brain_nexus.core.taxonomy import audit_both, audit_event, tenant_reader, uuid_or_422
 
@@ -94,7 +94,7 @@ def may_decide(p: Principal, level: str, tenant: str, brand: str | None) -> bool
         return False
     if p.scope.brand_id is None and CLIENT_ADMIN_ROLE in p.roles:
         return True
-    return brand is not None and p.scope.brand_id in (None, brand) and "brand_editor" in p.roles
+    return brand is not None and p.scope.brand_id in (None, brand) and property_in_scope(p, None) and "brand_editor" in p.roles
 
 
 def _place(p: Principal, level: str, tenant_id: str | None) -> str:
