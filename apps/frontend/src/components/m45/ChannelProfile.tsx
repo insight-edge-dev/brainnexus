@@ -21,7 +21,7 @@ import { EmptyState, Notice } from "../ui/primitives";
 const PART = { looks_after: "Looks after the channel", recovery_owner: "Gets it back when access is lost", recovery_second: "Second person for that" } as const;
 const PAGE: Record<string, string> = { healthy: "works", unhealthy: "does not work", not_checked: "not checked", unknown: "not checked" };
 
-export function ChannelProfiles({ mode, brandId }: { mode: ApiMode; brandId: string }) {
+export function ChannelProfiles({ mode, brandId, under }: { mode: ApiMode; brandId: string; under: string }) {
   const id = useId();
   const accounts = useSandbox(mode, useCallback(() => accountsApi.list(null, { brand_id: brandId, limit: 100 }), [brandId]));
   const [chosen, setChosen] = useState<string | null>(null);
@@ -38,7 +38,7 @@ export function ChannelProfiles({ mode, brandId }: { mode: ApiMode; brandId: str
           {(d) => {
             const shown = d.items.filter((a) => a.status !== "archived");
             const now = shown.find((a) => a.account_id === chosen) ?? shown[0];
-            if (!now) return <EmptyState icon="globe" title="No channel yet" testId="ch-profile-empty">Add an account in the Connected accounts tab first.</EmptyState>;
+            if (!now) return <EmptyState icon="globe" title="No channel yet" testId="ch-profile-empty">Add an account under {under} first.</EmptyState>;
             return (
               <>
                 <div className="field">
