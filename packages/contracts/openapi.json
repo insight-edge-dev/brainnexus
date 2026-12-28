@@ -3596,6 +3596,92 @@
         "title": "AnswerIn",
         "type": "object"
       },
+      "ApplicationUpload": {
+        "additionalProperties": false,
+        "properties": {
+          "basis": {
+            "enum": [
+              "GO",
+              "STANDING"
+            ],
+            "title": "Basis",
+            "type": "string"
+          },
+          "canary": {
+            "description": "the single first upload of this place",
+            "title": "Canary",
+            "type": "boolean"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "seen_visibility": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "as YouTube answered; private although another one was asked: YouTube locked it",
+            "title": "Seen Visibility"
+          },
+          "state": {
+            "enum": [
+              "SENDING",
+              "PUBLISHED",
+              "NOT_SENT"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "video_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Video Id"
+          },
+          "visibility": {
+            "title": "Visibility",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "basis",
+          "canary",
+          "visibility",
+          "seen_visibility",
+          "state",
+          "video_id",
+          "created_at",
+          "ended_at"
+        ],
+        "title": "ApplicationUpload",
+        "type": "object"
+      },
       "Applications": {
         "properties": {
           "approved": {
@@ -104571,8 +104657,9 @@
         "additionalProperties": false,
         "properties": {
           "channel_url": {
+            "default": "",
+            "description": "by hand: the link of the channel. The application uses the connected one",
             "maxLength": 200,
-            "minLength": 10,
             "title": "Channel Url",
             "type": "string"
           },
@@ -104581,10 +104668,18 @@
             "minLength": 3,
             "title": "Reason",
             "type": "string"
+          },
+          "way": {
+            "default": "by_hand",
+            "enum": [
+              "by_hand",
+              "application"
+            ],
+            "title": "Way",
+            "type": "string"
           }
         },
         "required": [
-          "channel_url",
           "reason"
         ],
         "title": "ReleaseRequestBody",
@@ -104763,6 +104858,16 @@
             },
             "title": "Roles",
             "type": "object"
+          },
+          "upload": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UploadStand"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -104873,6 +104978,17 @@
             ],
             "title": "Placement Url"
           },
+          "planned_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned At"
+          },
           "platform": {
             "enum": [
               "whatsapp",
@@ -104915,6 +105031,31 @@
           },
           "updated_at": {
             "title": "Updated At",
+            "type": "string"
+          },
+          "visibility": {
+            "anyOf": [
+              {
+                "enum": [
+                  "private",
+                  "unlisted",
+                  "public"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visibility"
+          },
+          "way": {
+            "default": "by_hand",
+            "enum": [
+              "by_hand",
+              "application"
+            ],
+            "title": "Way",
             "type": "string"
           }
         },
@@ -122175,6 +122316,31 @@
         "title": "StepWord",
         "type": "object"
       },
+      "StillMissing": {
+        "additionalProperties": false,
+        "description": "What stands between this and a real upload, in plain words, and who can give it.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "what": {
+            "title": "What",
+            "type": "string"
+          },
+          "who": {
+            "title": "Who",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "what",
+          "who"
+        ],
+        "title": "StillMissing",
+        "type": "object"
+      },
       "StillNeeded": {
         "properties": {
           "count": {
@@ -135079,6 +135245,268 @@
         "title": "UnknownResults",
         "type": "object"
       },
+      "UploadPermissionBody": {
+        "additionalProperties": false,
+        "description": "A standing authorization: exact, limited and with an end (Mission 47).",
+        "properties": {
+          "automation_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "only what this automation makes; none: every ordinary piece of the channel and format",
+            "title": "Automation Id"
+          },
+          "evidence_ref": {
+            "maxLength": 300,
+            "minLength": 3,
+            "title": "Evidence Ref",
+            "type": "string"
+          },
+          "evidence_sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Evidence Sha256",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "format": {
+            "enum": [
+              "short_video",
+              "long_video"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "in_all": {
+            "maximum": 500.0,
+            "minimum": 1.0,
+            "title": "In All",
+            "type": "integer"
+          },
+          "per_day": {
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "title": "Per Day",
+            "type": "integer"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          },
+          "visibility": {
+            "enum": [
+              "private",
+              "unlisted",
+              "public"
+            ],
+            "title": "Visibility",
+            "type": "string"
+          }
+        },
+        "required": [
+          "format",
+          "visibility",
+          "per_day",
+          "in_all",
+          "expires_at",
+          "reason",
+          "evidence_ref",
+          "evidence_sha256"
+        ],
+        "title": "UploadPermissionBody",
+        "type": "object"
+      },
+      "UploadPermissionView": {
+        "additionalProperties": false,
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "authorization_id": {
+            "title": "Authorization Id",
+            "type": "string"
+          },
+          "automation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Automation Id"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the category of the brand it was given for",
+            "title": "Category"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "end_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Reason"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "ended_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended By"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "format": {
+            "title": "Format",
+            "type": "string"
+          },
+          "given_by": {
+            "title": "Given By",
+            "type": "string"
+          },
+          "in_all": {
+            "title": "In All",
+            "type": "integer"
+          },
+          "per_day": {
+            "title": "Per Day",
+            "type": "integer"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "active",
+              "used_up",
+              "over",
+              "ended"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "used": {
+            "title": "Used",
+            "type": "integer"
+          },
+          "visibility": {
+            "title": "Visibility",
+            "type": "string"
+          }
+        },
+        "required": [
+          "authorization_id",
+          "account_id",
+          "format",
+          "automation_id",
+          "category",
+          "visibility",
+          "per_day",
+          "in_all",
+          "used",
+          "state",
+          "given_by",
+          "reason",
+          "created_at",
+          "expires_at",
+          "ended_at",
+          "ended_by",
+          "end_reason"
+        ],
+        "title": "UploadPermissionView",
+        "type": "object"
+      },
+      "UploadStand": {
+        "additionalProperties": false,
+        "description": "Mission 47: the upload of this job by the application itself.",
+        "properties": {
+          "basis": {
+            "anyOf": [
+              {
+                "enum": [
+                  "GO",
+                  "STANDING"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Basis"
+          },
+          "missing": {
+            "items": {
+              "$ref": "#/components/schemas/StillMissing"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "switched_on": {
+            "title": "Switched On",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "switched_on",
+          "ready",
+          "basis",
+          "missing"
+        ],
+        "title": "UploadStand",
+        "type": "object"
+      },
       "UploadedAssetResponse": {
         "additionalProperties": false,
         "properties": {
@@ -135141,6 +135569,72 @@
           "made_for"
         ],
         "title": "UploadedAssetResponse",
+        "type": "object"
+      },
+      "UploadsView": {
+        "additionalProperties": false,
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "authorizations": {
+            "items": {
+              "$ref": "#/components/schemas/UploadPermissionView"
+            },
+            "title": "Authorizations",
+            "type": "array"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the main category of the brand now; a standing permission is given for it",
+            "title": "Category"
+          },
+          "missing": {
+            "items": {
+              "$ref": "#/components/schemas/StillMissing"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "stage": {
+            "enum": [
+              "closed",
+              "trial",
+              "open"
+            ],
+            "title": "Stage",
+            "type": "string"
+          },
+          "switched_on": {
+            "title": "Switched On",
+            "type": "boolean"
+          },
+          "uploads": {
+            "items": {
+              "$ref": "#/components/schemas/ApplicationUpload"
+            },
+            "title": "Uploads",
+            "type": "array"
+          }
+        },
+        "required": [
+          "account_id",
+          "switched_on",
+          "stage",
+          "category",
+          "missing",
+          "authorizations",
+          "uploads"
+        ],
+        "title": "UploadsView",
         "type": "object"
       },
       "UrlCheckIn": {
@@ -142252,6 +142746,7 @@
             "enum": [
               "SANDBOX_PUBLISH_READY",
               "CONNECTED_PUBLISHING_OFF",
+              "CONNECTED_RELEASE_NEEDED",
               "UNHEALTHY",
               "NOT_CONNECTED"
             ],
@@ -143104,6 +143599,11 @@
           },
           "project_id_configured": {
             "title": "Project Id Configured",
+            "type": "boolean"
+          },
+          "publish_enabled": {
+            "default": false,
+            "title": "Publish Enabled",
             "type": "boolean"
           },
           "quota": {
@@ -268132,6 +268632,126 @@
         "summary": "Revoke"
       }
     },
+    "/sandbox/v1/youtube/accounts/{account_id}/upload-permissions": {
+      "post": {
+        "operationId": "give_upload_permission_sandbox_v1_youtube_accounts__account_id__upload_permissions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadPermissionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadPermissionView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Give Upload Permission"
+      }
+    },
+    "/sandbox/v1/youtube/accounts/{account_id}/uploads": {
+      "get": {
+        "operationId": "uploads_sandbox_v1_youtube_accounts__account_id__uploads_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Uploads"
+      }
+    },
     "/sandbox/v1/youtube/connections": {
       "get": {
         "operationId": "connections_sandbox_v1_youtube_connections_get",
@@ -269207,6 +269827,71 @@
           }
         },
         "summary": "Release Revoke"
+      }
+    },
+    "/sandbox/v1/youtube/upload-permissions/{authorization_id}/end": {
+      "post": {
+        "operationId": "end_upload_permission_sandbox_v1_youtube_upload_permissions__authorization_id__end_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "authorization_id",
+            "required": true,
+            "schema": {
+              "title": "Authorization Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublicationReasonBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadPermissionView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "End Upload Permission"
       }
     },
     "/v501/tasks": {

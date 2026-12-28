@@ -4,9 +4,12 @@
  * Release by hand of one WhatsApp update or one private YouTube upload (Mission 44, 45; PROPOSED ADR-0075; closed by default).
  * Three people take part: an independent reviewer, the person who gives the GO, and the person who posts. The backend decides
  * everything; this page shows where the release stands and offers the one next step.
+ *
+ * Mission 47 (PROPOSED): on a server with uploads by the application the same three people can release a video that the application then
+ * uploads itself at its planned time. ``upload`` says in plain words what is missing for that and who can give it.
  */
 import { useCallback, useState } from "react";
-import type { ReleaseStatus } from "../../contracts/generated";
+import type { ReleaseStatus, UploadStand } from "../../contracts/generated";
 import { formatUtc } from "../../lib/format";
 import { roleBlock } from "../../lib/roles";
 import { useSandbox } from "../../lib/use-sandbox";
@@ -40,6 +43,29 @@ const STAGE: Record<string, string> = {
 };
 const STEP: Record<string, string> = { REQUEST: "Asked for", REVIEW: "Reviewed", GO: "GO given", PLACE: "Work order opened", RECEIPT: "Published by hand, link recorded", NOT_PLACED: "Not published", REVOKE: "Stopped" };
 
+const APP_STAGE: Record<string, string> = {
+  GO: "GO given. The application uploads it at its time.",
+  PLACED: "The application is uploading it, or looks up what became of the upload.",
+};
+
+/** What stands between a video and its upload by the application, and who can give it. */
+export function UploadMissing({ u }: { u: Pick<UploadStand, "switched_on" | "ready" | "missing"> }) {
+  if (u.ready) return <Notice tone="info"><span data-testid="yt-upload-ready">Everything is there: the application uploads it at its time.</span></Notice>;
+  if (!u.missing.length) return null;
+  return (
+    <div data-testid="yt-upload-missing">
+      <p className="small">Before the application may upload this video itself:</p>
+      <ul className="small">
+        {u.missing.map((m) => (
+          <li key={m.code} data-code={m.code}>
+            {m.what} <span className="muted">Who can give it: {m.who}.</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export function ManualRelease({ platform, jobId, version, roles, onDone }: { platform: ReleasePlatform; jobId: string; version: number; roles: string[] | null; onDone: () => void }) {
   const act = useAction();
   const api = releaseApi(platform);
@@ -47,13 +73,18 @@ export function ManualRelease({ platform, jobId, version, roles, onDone }: { pla
   const [hidden, setHidden] = useState(false); // YouTube: the person confirms that the video is private
   const load = useCallback(() => releaseApi(platform).status(jobId), [platform, jobId, version]); // eslint-disable-line react-hooks/exhaustive-deps
   const { state: st, refresh: reload } = useSandbox<ReleaseStatus>("connected-sandbox", load);
+  const [byApp, setByApp] = useState(true); // only where the application may upload at all
   const [f, setF] = useState({ link: "", ref: "", sha: "", reason: "", at: "" });
   if (st.error) return <ActionError error={st.error} testId="wa-release-error" />;
   const s = st.data;
   if (!s) return null;
   const r = s.release;
   const state = r?.state ?? null;
-  const step = !state || state === "REVOKED" || state === "EXPIRED" ? "request" : state === "REQUESTED" ? "review" : state === "REVIEWED" ? "go" : state === "GO" ? "place" : state === "PLACED" ? "receipt" : null;
+  const fresh = !state || state === "REVOKED" || state === "EXPIRED" || (r?.way === "application" && r.outcome === "NOT_PLACED");
+  const can = platform === "youtube" && !!s.upload?.switched_on;
+  const app = fresh ? can && byApp : r?.way === "application";
+  const open = app ? can : s.open;
+  const step = fresh ? "request" : state === "REQUESTED" ? "review" : state === "REVIEWED" ? "go" : app && (state === "GO" || state === "PLACED") ? "wait" : state === "GO" ? "place" : state === "PLACED" ? "receipt" : null;
   const need = step === "review" ? s.roles.review : step === "go" ? s.roles.go : s.roles.place;
   const block = roleBlock(roles, { anyOf: [need], what: "This step" });
   const field = (k: keyof typeof f, label: string, extra?: Record<string, unknown>) => (
@@ -72,7 +103,7 @@ export function ManualRelease({ platform, jobId, version, roles, onDone }: { pla
   const go = () =>
     act
       .run(async () => {
-        if (step === "request") return void (await api.request(jobId, { channel_url: f.link.trim(), reason: f.reason.trim() }));
+        if (step === "request") return void (await api.request(jobId, { channel_url: app ? "" : f.link.trim(), reason: f.reason.trim(), way: app ? "application" : "by_hand" }));
         if (!r) return;
         if (step === "receipt") {
           await api.receipt(r.release_id, { placement_url: f.link.trim(), observed_at: new Date(f.at).toISOString(), asset_sha256: r.asset_sha256, note: f.reason.trim(), visibility: platform === "youtube" ? "private" : null });
@@ -85,12 +116,19 @@ export function ManualRelease({ platform, jobId, version, roles, onDone }: { pla
         else await api.sign(r.release_id, step === "go" ? "go" : "review", { ...seen, evidence_ref: f.ref.trim(), evidence_sha256: f.sha.trim() });
       })
       .then(done);
-  const missing = f.reason.trim().length < 3 || ((step === "request" || step === "receipt") && !f.link.trim()) || (step === "receipt" && (!f.at || (platform === "youtube" && !hidden))) || ((step === "review" || step === "go") && (!f.ref.trim() || !/^[0-9a-f]{64}$/.test(f.sha.trim())));
+  const missing = f.reason.trim().length < 3 || ((step === "request" || step === "receipt") && !app && !f.link.trim()) || (step === "receipt" && (!f.at || (platform === "youtube" && !hidden))) || ((step === "review" || step === "go") && (!f.ref.trim() || !/^[0-9a-f]{64}$/.test(f.sha.trim())));
   return (
-    <section className="stack" data-testid="wa-release" data-open={s.open} data-state={state ?? "NONE"} aria-labelledby={`wa-rl-${jobId}`}>
+    <section className="stack" data-testid="wa-release" data-open={open} data-state={state ?? "NONE"} aria-labelledby={`wa-rl-${jobId}`}>
       <h3 id={`wa-rl-${jobId}`}>{say.title}</h3>
-      {s.open ? null : (
-        <div data-testid="wa-release-closed">
+      {s.upload && !["PUBLISHED", "PLACED"].includes(r?.outcome ?? state ?? "") ? <UploadMissing u={s.upload} /> : null}
+      {can && fresh ? (
+        <fieldset className="stack" data-testid="yt-release-way">
+          <legend className="small">Who uploads it</legend>
+          <label className="check-row"><input type="radio" name={`way-${jobId}`} checked={byApp} data-testid="yt-way-application" onChange={() => setByApp(true)} /> The application, at the planned time</label>
+          <label className="check-row"><input type="radio" name={`way-${jobId}`} checked={!byApp} data-testid="yt-way-by-hand" onChange={() => setByApp(false)} /> A person, by hand, as a private video</label>
+        </fieldset>
+      ) : null}
+      {open ? null : (        <div data-testid="wa-release-closed">
           <Notice tone="info">{say.closed} {s.reasons.map((x) => x.message).join(" ")}</Notice>
         </div>
       )}
@@ -103,8 +141,8 @@ export function ManualRelease({ platform, jobId, version, roles, onDone }: { pla
       {r ? (
         <>
           <p>
-            {r.outcome === "PUBLISHED" ? `${say.done} ` : r.outcome === "NOT_PLACED" ? `${say.not}. ` : ""}
-            {STAGE[r.state]} {["REQUESTED", "REVIEWED", "GO"].includes(r.state) ? `Valid until ${formatUtc(r.expires_at)}.` : ""}
+            {r.outcome === "PUBLISHED" ? (r.way === "application" ? "Uploaded by the application. " : `${say.done} `) : r.outcome === "NOT_PLACED" ? `${say.not}. ` : ""}
+            {(r.way === "application" ? APP_STAGE[r.state] : undefined) ?? STAGE[r.state]} {["REQUESTED", "REVIEWED", "GO"].includes(r.state) ? `Valid until ${formatUtc(r.expires_at)}.` : ""}
           </p>
           {r.decisions.length ? (
             <ul className="small">
@@ -117,15 +155,15 @@ export function ManualRelease({ platform, jobId, version, roles, onDone }: { pla
           ) : null}
         </>
       ) : null}
-      {s.open && step ? (
+      {open && step ? (
         <form
           className="stack"
           onSubmit={(e) => {
             e.preventDefault();
-            if (!missing && !block && !act.busy) void go();
+            if (step !== "wait" && !missing && !block && !act.busy) void go();
           }}
         >
-          {step === "request" ? field("link", "Link of the channel", { placeholder: say.channel }) : null}
+          {step === "request" && !app ? field("link", "Link of the channel", { placeholder: say.channel }) : null}
           {step === "review" || step === "go" ? field("ref", "Where the signed record is kept") : null}
           {step === "review" || step === "go" ? field("sha", "Checksum of the signed record") : null}
           {step === "receipt" ? field("link", say.link, { placeholder: say.example(r?.channel_url) }) : null}
@@ -137,10 +175,12 @@ export function ManualRelease({ platform, jobId, version, roles, onDone }: { pla
           ) : null}
           {field("reason", step === "receipt" ? "Note" : "Reason")}
           <div className="btn-row">
-            <button type="submit" className="btn btn-sm btn-primary" data-testid="wa-release-next" disabled={act.busy || missing || !!block}>
-              {step === "request" ? "Ask for the release" : step === "review" ? "Record my independent review" : step === "go" ? say.go : step === "place" ? "Open the work order" : say.record}
-            </button>
-            {r && (step === "receipt" || step === "review" || step === "go" || step === "place") ? (
+            {step === "wait" ? null : (
+              <button type="submit" className="btn btn-sm btn-primary" data-testid="wa-release-next" disabled={act.busy || missing || !!block}>
+                {step === "request" ? "Ask for the release" : step === "review" ? "Record my independent review" : step === "go" ? say.go : step === "place" ? "Open the work order" : say.record}
+              </button>
+            )}
+            {r && (step === "receipt" || step === "wait" || step === "review" || step === "go" || step === "place") ? (
               <button type="button" className="btn btn-sm btn-danger" data-testid="wa-release-stop" disabled={act.busy || f.reason.trim().length < 3} onClick={() => void act.run(async () => void (await api.stop(r.release_id, step === "receipt" ? "not-placed" : "revoke", f.reason.trim()))).then(done)}>
                 {step === "receipt" ? say.not : "Stop this release"}
               </button>

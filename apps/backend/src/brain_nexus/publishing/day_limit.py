@@ -59,9 +59,15 @@ WENT_OUT = ("CASE WHEN j.receipt ? 'release_id' AND j.receipt ? 'observed_at' TH
              " e.state='PUBLISHED') END")
 
 
-def _sent(conn: Connection, tenant: str, account: str, fmt: str, start: datetime, end: datetime, practice: bool) -> int:
+def _own(req: PublishRequest) -> str:
+    """The job a send belongs to: an upload of the application is written down before the gate decides, and never stands in its own way."""
+    kind, _, ref = req.idempotency_key.partition(":")
+    return ref.partition(":")[0] if kind == "pub" else ""
+
+
+def _sent(conn: Connection, tenant: str, account: str, fmt: str, start: datetime, end: datetime, practice: bool, own: str = "") -> int:
     """Pieces of the format that went out, or may have gone out, in this time."""
-    a = {"t": tenant, "a": account, "f": fmt, "s": start, "e": end, "p": practice}
+    a = {"t": tenant, "a": account, "f": fmt, "s": start, "e": end, "p": practice, "own": own}
     done = conn.execute(text(
         f"SELECT count(*) FROM (SELECT {WENT_OUT} AS at FROM publication_jobs j WHERE j.tenant_id=:t AND j.account_id=:a AND j.format=:f"
         " AND j.state='PUBLISHED' AND j.synthetic=:p) x WHERE x.at >= :s AND x.at < :e"), a).scalar_one()
@@ -72,7 +78,10 @@ def _sent(conn: Connection, tenant: str, account: str, fmt: str, start: datetime
             " AND r.created_at >= :s AND r.created_at < :e"), a).scalar_one()
     return done + conn.execute(text(  # a person holds the work order and may have posted it already
         "SELECT count(*) FROM manual_releases m JOIN publication_jobs j ON j.tenant_id=m.tenant_id AND j.job_id=m.job_id WHERE m.tenant_id=:t"
-        " AND j.account_id=:a AND j.format=:f AND j.state <> 'PUBLISHED' AND m.state='PLACED' AND m.updated_at >= :s AND m.updated_at < :e"),
+        " AND j.account_id=:a AND j.format=:f AND j.state <> 'PUBLISHED' AND m.state='PLACED' AND m.way='by_hand' AND m.updated_at >= :s AND m.updated_at < :e"),
+        a).scalar_one() + conn.execute(text(  # Mission 47: the application is uploading it, or does not know yet what became of it
+        "SELECT count(*) FROM application_uploads u JOIN publication_jobs j ON j.tenant_id=u.tenant_id AND j.job_id=u.job_id WHERE u.tenant_id=:t"
+        " AND j.account_id=:a AND j.format=:f AND u.state='SENDING' AND u.job_id::text <> :own AND u.created_at >= :s AND u.created_at < :e"),
         a).scalar_one()
 
 
@@ -101,14 +110,15 @@ def posting_times(conn: Connection, tenant: str, brand: str, account: str, platf
     return dict(row) if row else None
 
 
-def _last_out(conn: Connection, tenant: str, account: str, practice: bool) -> datetime | None:
+def _last_out(conn: Connection, tenant: str, account: str, practice: bool, own: str = "") -> datetime | None:
     """When the newest piece of the account went out, or may have gone out."""
-    a = {"t": tenant, "a": account, "p": practice}
+    a = {"t": tenant, "a": account, "p": practice, "own": own}
     held = ("SELECT max(r.created_at) FROM publication_jobs j JOIN publish_records r ON r.tenant_id=j.tenant_id AND r.idempotency_key=j.gate_key"
             " AND r.decision='ALLOW' WHERE j.tenant_id=:t AND j.account_id=:a AND j.state IN ('DELIVERING','RECONCILE_REQUIRED') AND j.synthetic"
             if practice else
-            "SELECT max(m.updated_at) FROM manual_releases m JOIN publication_jobs j ON j.tenant_id=m.tenant_id AND j.job_id=m.job_id"
-            " WHERE m.tenant_id=:t AND j.account_id=:a AND j.state <> 'PUBLISHED' AND m.state='PLACED'")
+            "SELECT max(at) FROM (SELECT m.updated_at AS at FROM manual_releases m JOIN publication_jobs j ON j.tenant_id=m.tenant_id AND j.job_id=m.job_id"
+            " WHERE m.tenant_id=:t AND j.account_id=:a AND j.state <> 'PUBLISHED' AND m.state='PLACED' AND m.way='by_hand' UNION ALL SELECT u.created_at"
+            " FROM application_uploads u WHERE u.tenant_id=:t AND u.account_id=:a AND u.state='SENDING' AND u.job_id::text <> :own) x")
     return conn.execute(text(f"SELECT greatest((SELECT max({WENT_OUT}) FROM publication_jobs j WHERE j.tenant_id=:t AND j.account_id=:a"
                              f" AND j.state='PUBLISHED' AND j.synthetic=:p), ({held}))"), a).scalar()
 
@@ -122,7 +132,7 @@ def too_soon(conn: Connection, req: PublishRequest) -> bool:
     conn.execute(text("SELECT pg_advisory_xact_lock(hashtext('gap:' || :t || ':' || :a))"), {"t": s.tenant_id, "a": r.account_id})
     if _placed(conn, req):
         return False
-    last = _last_out(conn, s.tenant_id, r.account_id, req.mode is PublishMode.sandbox)
+    last = _last_out(conn, s.tenant_id, r.account_id, req.mode is PublishMode.sandbox, _own(req))
     now = conn.execute(text("SELECT clock_timestamp()")).scalar_one()
     return last is not None and now - last < timedelta(minutes=got["min_gap_minutes"])
 
@@ -211,7 +221,7 @@ def day_full(conn: Connection, req: PublishRequest) -> bool:
     zone = zone_of(conn.execute(text("SELECT timezone FROM social_accounts WHERE tenant_id=:t AND account_id=:a"),
                                 {"t": s.tenant_id, "a": r.account_id}).scalar())
     start, end = bounds(conn.execute(text("SELECT clock_timestamp()")).scalar_one().astimezone(zone).date(), zone)
-    return _sent(conn, s.tenant_id, r.account_id, r.format, start, end, req.mode is PublishMode.sandbox) >= got["per_day"]
+    return _sent(conn, s.tenant_id, r.account_id, r.format, start, end, req.mode is PublishMode.sandbox, _own(req)) >= got["per_day"]
 
 
 def bounds(day: date, zone: ZoneInfo) -> tuple[datetime, datetime]:

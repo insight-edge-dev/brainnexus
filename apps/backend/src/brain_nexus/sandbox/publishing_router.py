@@ -18,6 +18,8 @@
 | POST | ``/youtube/jobs/from-approval`` (Idempotency-Key 8-200) | signed-in ``publisher``: job from an approved piece |
 | GET | ``/youtube/jobs/{job_id}/package`` · ``/package/download`` | internal: words, files, settings, instructions |
 | … | ``/youtube/jobs/{job_id}/release`` · ``/youtube/releases/{release_id}/…`` | release by hand (``release_routes``; closed by default) |
+| GET | ``/youtube/accounts/{account_id}/uploads`` | internal: what is missing for real uploads by the application, and what was sent (Mission 47) |
+| POST | ``/youtube/accounts/{account_id}/upload-permissions`` · ``/youtube/upload-permissions/{id}/end`` | signed-in ``release_human`` · every person with a release role |
 | GET | ``/youtube/readiness`` · ``/youtube/quota`` | platform administrator |
 | GET | ``/youtube/connections`` | internal |
 | POST | ``/youtube/accounts/{account_id}/oauth/start`` | human ``tenant_admin`` / ``publisher`` |
@@ -66,7 +68,7 @@ from brain_nexus.publishing.youtube import package as yt_package
 from brain_nexus.publishing.youtube.connections import YouTubeError
 from brain_nexus.publishing.youtube.performance import PiecePerformance
 from brain_nexus.publishing.youtube.viewing import Viewing
-from brain_nexus.sandbox.release_routes import release_routes, zipped
+from brain_nexus.sandbox.release_routes import StillMissing, release_routes, zipped
 from brain_nexus.sandbox.service import SandboxError, SandboxService, platform_only
 
 
@@ -325,6 +327,7 @@ class YouTubeReadinessView(_M):
     redirect_uris: list[str]
     real_transport_flag: bool
     connect_enabled: bool = False  # Mission 45: real channels may be connected here; never publishing
+    publish_enabled: bool = False  # Mission 47: the switch for uploads by the application; what is missing: /accounts/{id}/uploads
     real_transport_usable: Literal[False]
     quota: YouTubeQuotaConfig
     chunk_bytes: int
@@ -406,7 +409,7 @@ class YouTubeHealthView(_M):
     account_status: str
     connection: YouTubeConnectionView | None
     healthy: bool
-    readiness: Literal["SANDBOX_PUBLISH_READY", "CONNECTED_PUBLISHING_OFF", "UNHEALTHY", "NOT_CONNECTED"]
+    readiness: Literal["SANDBOX_PUBLISH_READY", "CONNECTED_PUBLISHING_OFF", "CONNECTED_RELEASE_NEEDED", "UNHEALTHY", "NOT_CONNECTED"]
     live_enabled: Literal[False]
     blockers: list[YouTubeReason]
     config: Literal["READY_FOR_SANDBOX", "NOT_READY"]
@@ -727,6 +730,62 @@ class YouTubeObservationList(_M):
     items: list[dict[str, Any]]
 
 
+class UploadPermissionBody(_M):
+    """A standing authorization: exact, limited and with an end (Mission 47)."""
+
+    format: Literal["short_video", "long_video"]
+    visibility: Literal["private", "unlisted", "public"]
+    per_day: int = Field(ge=1, le=20)
+    in_all: int = Field(ge=1, le=500)
+    expires_at: datetime
+    automation_id: str | None = Field(default=None, max_length=64, description="only what this automation makes; none: every ordinary piece of the channel and format")
+    reason: str = Field(min_length=3, max_length=500)
+    evidence_ref: str = Field(min_length=3, max_length=300)
+    evidence_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class UploadPermissionView(_M):
+    authorization_id: str
+    account_id: str
+    format: str
+    automation_id: str | None
+    category: str | None = Field(description="the category of the brand it was given for")
+    visibility: str
+    per_day: int
+    in_all: int
+    used: int
+    state: Literal["active", "used_up", "over", "ended"]
+    given_by: str
+    reason: str
+    created_at: str
+    expires_at: str
+    ended_at: str | None
+    ended_by: str | None
+    end_reason: str | None
+
+
+class ApplicationUpload(_M):
+    job_id: str
+    basis: Literal["GO", "STANDING"]
+    canary: bool = Field(description="the single first upload of this place")
+    visibility: str
+    seen_visibility: str | None = Field(description="as YouTube answered; private although another one was asked: YouTube locked it")
+    state: Literal["SENDING", "PUBLISHED", "NOT_SENT"]
+    video_id: str | None
+    created_at: str
+    ended_at: str | None
+
+
+class UploadsView(_M):
+    account_id: str
+    switched_on: bool
+    stage: Literal["closed", "trial", "open"]
+    category: str | None = Field(description="the main category of the brand now; a standing permission is given for it")
+    missing: list[StillMissing]
+    authorizations: list[UploadPermissionView]
+    uploads: list[ApplicationUpload]
+
+
 class YouTubeQuotaView(_M):
     day: str
     project_usage: dict[str, int]
@@ -960,6 +1019,22 @@ def build_publishing_routers(svc: SandboxService) -> list[APIRouter]:
         return zipped(S(request), svc.principal(authorization), job_id, "youtube", yt_package.archive, call)
 
     release_routes(yt, svc, S, call)
+
+    # ---- uploads by the application (Mission 47) -------------------------------------------------------------
+    @yt.get("/accounts/{account_id}/uploads", response_model=UploadsView)
+    def uploads(account_id: str, request: Request, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        return call(S(request).live.overview, svc.principal(authorization), account_id)
+
+    @yt.post("/accounts/{account_id}/upload-permissions", status_code=201, response_model=UploadPermissionView)
+    def give_upload_permission(account_id: str, body: UploadPermissionBody, request: Request,
+                               authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        b = body.model_dump()
+        return call(S(request).live.authorize, svc.principal(authorization), account_id, fmt=b.pop("format"), **b)
+
+    @yt.post("/upload-permissions/{authorization_id}/end", response_model=UploadPermissionView)
+    def end_upload_permission(authorization_id: str, body: PublicationReasonBody, request: Request,
+                              authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        return call(S(request).live.end, svc.principal(authorization), authorization_id, body.reason)
 
     # ---- youtube ---------------------------------------------------------------------------------------------
     @yt.get("/readiness", response_model=YouTubeReadinessView)

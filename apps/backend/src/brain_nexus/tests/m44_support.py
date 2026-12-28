@@ -25,6 +25,7 @@ GUARDIAN = ("guardian_end_items", "guardian_endings", "guardian_deliveries", "gu
             "guardian_alert_events", "guardian_alerts", "provider_plan_waits", "provider_plan_records", "connector_records", "event_keeping")  # Mission 45
 PLANS = ("prompt_trial_pieces", "prompt_trial_events", "prompt_trials", "prompt_model_tests", "brand_planning_decisions", "brand_planning_entries")  # Mission 45, 0088
 RELEASES = ("release_events", "release_decisions", "release_records")
+UPLOADS = ("application_uploads", "upload_authorization_ends", "upload_authorizations")  # Mission 47, 0127
 
 
 def drop_file_leftovers(c) -> None:
@@ -263,7 +264,7 @@ def drop_m44_rows(engine, *, keep: tuple[str, ...] = ()) -> None:
                   *RELEASES, *GUARDIAN, "access_refusals", "published_reviews", "role_judgements", "role_evaluations", *PLANS, *M45, "competitor_notes", "platform_admin_requests", "incident_acknowledgements", "voice_pronunciations", "content_strategies", "client_provider_choices", "provider_request_links", *STUDIO, *DEVELOPMENT, *CONTENT):
             if t not in keep and c.execute(text("SELECT to_regclass(:t)"), {"t": t}).scalar() is not None:
                 c.execute(text(f"DELETE FROM {t}"))
-        for t in ("manual_release_decisions", "manual_releases"):  # 0059, 0064: a release that another file recorded
+        for t in (*UPLOADS, "manual_release_decisions", "manual_releases"):  # 0059, 0064: a release that another file recorded
             if c.execute(text("SELECT to_regclass(:t)"), {"t": t}).scalar() is not None:
                 c.execute(text(f"DELETE FROM {t}"))
         if c.execute(text("SELECT to_regclass('provider_credit_readings')")).scalar() is not None:

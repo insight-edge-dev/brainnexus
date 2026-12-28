@@ -18,6 +18,10 @@ decides whether that person may, and keeps the record. It sends nothing itself. 
 * A YouTube video is released as a private upload only. A link counts once in the whole installation, and never when it comes
   from a stand-in.
 * A review lasts 72 hours, a GO 4 hours. Nothing is extended. A work order is handed out once.
+
+Mission 47 (PROPOSED): the way ``application``. The same request, independent review and GO by three people, for a video that the publisher
+worker uploads itself at the planned time (``live_upload``). Its switch is ``BN_YOUTUBE_PUBLISH_ENABLED``, its channel the connected one, its
+time and visibility stand on the release, and its GO lasts until 4 hours after the planned time. Nobody posts and nobody types a receipt.
 """
 
 from __future__ import annotations
@@ -41,8 +45,9 @@ from brain_nexus.media import media_status, output_class
 from brain_nexus.memory import revocation
 from brain_nexus.publishing import destinations, near_repeat, platform_rules, urgent
 from brain_nexus.publishing.day_limit import SENTENCE as WAITS, behind
-from brain_nexus.publishing.engine.service import PublishingEngine, _sha
+from brain_nexus.publishing.engine.service import CLOSED, PublishingEngine, _sha
 from brain_nexus.publishing.release_platforms import ReleaseError, ReleasePath, WhatsAppPath, YouTubePath
+from brain_nexus.publishing.live_upload import TEXT, WAY, LiveUploads, visibility_of
 from brain_nexus.publishing.whatsapp.adapter import WhatsAppAdapter
 
 SWITCH = "BN_MANUAL_RELEASE_ENABLED"
@@ -53,31 +58,33 @@ WAITING = ("PENDING", "HELD")
 JOB_HOLD = "MANUAL_RELEASE_OPEN"
 COLS = ("release_id, tenant_id, brand_id, account_id, job_id, approval_id, asset_sha256, content_sha256, platform,"
         " channel_url, environment, state, outcome, author_keys, signer_keys, requested_by, requester_key, reviewed_by, reviewer_key,"
-        " go_by, go_key, placed_by, placer_key, placement_url, expires_at, created_at, updated_at")
+        " go_by, go_key, placed_by, placer_key, placement_url, expires_at, created_at, updated_at, way, planned_at, visibility")
 SHOWN = ("release_id", "brand_id", "account_id", "job_id", "approval_id", "asset_sha256", "content_sha256", "platform", "channel_url",
          "environment", "state", "outcome", "requested_by", "reviewed_by", "go_by", "placed_by", "placement_url",
-         "expires_at", "created_at", "updated_at")
+         "expires_at", "created_at", "updated_at", "way", "planned_at", "visibility")
 REASONS = {
     "NOT_DEPLOYED": "This is a development or test installation. Real posts are only possible on a staging or production"
                     " server.",
     "SWITCHED_OFF": f"The manual release is switched off ({SWITCH} is not 1).",
+    "UPLOADS_OFF": TEXT["LIVE_PUBLISHING_OFF"][0],
 }
 
 
-def closed_reasons(settings: Any, environ: Mapping[str, str] | None = None) -> list[str]:
+def closed_reasons(settings: Any, environ: Mapping[str, str] | None = None, way: str = "by_hand") -> list[str]:
     """Why no manual release can be made here. Empty = the steps below may be used; it never means "approved"."""
     env = os.environ if environ is None else environ
     try:
         deployed = canonical_env(settings.env) in DEPLOYED and canonical_env(env.get("BN_ENV")) == canonical_env(settings.env)
     except ConfigError:
         deployed = False
-    return ([] if deployed else ["NOT_DEPLOYED"]) + ([] if env.get(SWITCH, "") == "1" else ["SWITCHED_OFF"])
+    switch, off = ("BN_YOUTUBE_PUBLISH_ENABLED", "UPLOADS_OFF") if way == WAY else (SWITCH, "SWITCHED_OFF")
+    return ([] if deployed else ["NOT_DEPLOYED"]) + ([] if env.get(switch, "") == "1" else [off])
 
 
 def open_release(conn: Connection, tenant: str, job_id: Any) -> dict[str, Any] | None:
-    """The open release that holds this job, if any."""
+    """The open release by hand that holds this job, if any. One of the application holds nothing: it is what the upload waits for."""
     r = conn.execute(text(f"SELECT {COLS} FROM manual_releases WHERE tenant_id=:t AND job_id=:j AND state = ANY(:s)"
-                          " AND (state='PLACED' OR expires_at > clock_timestamp())"),
+                          " AND way='by_hand' AND (state='PLACED' OR expires_at > clock_timestamp())"),
                      {"t": tenant, "j": uuid.UUID(str(job_id)), "s": list(OPEN)}).mappings().first()
     return dict(r) if r else None
 
@@ -93,6 +100,7 @@ class ManualRelease:
     whatsapp: WhatsAppAdapter
     environ: Mapping[str, str] | None = None
     clock: Callable[[], datetime] = field(default=lambda: datetime.now(timezone.utc))
+    live: LiveUploads | None = None  # Mission 47: the way ``application``
 
     def __post_init__(self) -> None:
         self.paths: dict[str, ReleasePath] = {x.platform: x for x in (WhatsAppPath(self.whatsapp), YouTubePath())}
@@ -102,9 +110,10 @@ class ManualRelease:
         return self.engine.db
 
     # ---- who ---------------------------------------------------------------------------------------------
-    def _person(self, p: Principal, role: str) -> str:
-        """The caller's human key. Everything that is not a signed-in person of this client's team is refused."""
-        if (why := closed_reasons(self.engine.settings, self.environ)):
+    def _person(self, p: Principal, role: str, way: str | None = "by_hand") -> str:
+        """The caller's human key. Everything that is not a signed-in person of this client's team is refused. ``way`` ``None``: taking
+        something back also works where nothing can be released."""
+        if way is not None and (why := closed_reasons(self.engine.settings, self.environ, way)):
             raise ReleaseError(409, "MANUAL_RELEASE_CLOSED", " ".join(REASONS[w] for w in why), {"reasons": why})
         if is_client(p):
             raise ReleaseError(403, "FORBIDDEN", "client users have no part in a release")
@@ -116,6 +125,11 @@ class ManualRelease:
         if role not in p.roles:
             raise ReleaseError(403, "RELEASE_ROLE_REQUIRED", f"the role {role} is required")
         return f"user:{p.user_id}"
+
+    def _way(self, p: Principal, release_id: str) -> str:
+        with self.db.scoped(p.scope.tenant_id) as conn:
+            return conn.execute(text("SELECT way FROM manual_releases WHERE tenant_id=:t AND release_id::text=:r"),
+                                {"t": p.scope.tenant_id, "r": str(release_id)}).scalar() or "by_hand"
 
     # ---- what --------------------------------------------------------------------------------------------
     def _job(self, conn: Connection, p: Principal, job_id: str) -> dict[str, Any]:
@@ -134,14 +148,20 @@ class ManualRelease:
             destinations=tuple(destinations.links(job["content"])),
             mode=PublishMode.live, author_id=job["created_by"], approval_id=job["approval_id"])
 
-    def _check_item(self, conn: Connection, p: Principal, job: dict[str, Any], release_id: Any) -> tuple[list[str], list[str]]:
+    def check_for_upload(self, conn: Connection, p: Principal, job: dict[str, Any]) -> tuple[list[str], list[str]]:
+        """The same questions for an upload of the application, before it and between its parts. An attempt that failed before a video
+        could exist may be repeated; the engine decides that."""
+        return self._check_item(conn, p, job, uuid.UUID(int=0), way=WAY, running=True)
+
+    def _check_item(self, conn: Connection, p: Principal, job: dict[str, Any], release_id: Any, *, way: str = "by_hand", running: bool = False
+                    ) -> tuple[list[str], list[str]]:
         """Everything about the item itself. Returns (keys of its authors, keys of its approvers)."""
         tenant, brand, sha = job["tenant_id"], job["brand_id"], job["asset_sha256"]
 
         def refuse(code: str, message: str) -> None:
             raise ReleaseError(409, code, message)
 
-        if job["state"] not in WAITING or job["attempts"]:
+        if job["state"] in CLOSED if running else job["state"] not in WAITING or job["attempts"]:
             refuse("JOB_NOT_WAITING", "only a job that was never handed over can be released")
         if output_class.is_test_client(conn, tenant):
             refuse("DEVELOPMENT_TEST_OUTPUT", "this is an internal test client; its material is never published")
@@ -170,7 +190,7 @@ class ManualRelease:
             refuse("APPROVER_NOT_SIGNED_IN", "every approver must be a person signed in through the identity provider")
         if AD.needs_financial(st):
             refuse("FINANCIAL_REVIEW_REQUIRED", "regulated content needs the sign-off of a financial reviewer")
-        self.paths[job["platform"]].check(conn, job)
+        self.paths[job["platform"]].check(conn, job, way)
         if (why := media_status.publication_refusal(conn, tenant, brand, sha, job["approval_id"])):
             refuse(why, media_status.WHY.get(why, "nobody has approved exactly this version for publication"))
         authors = AD.forbidden_keys(conn, row, AD._run_for(conn, tenant, str(row["approval_id"])))
@@ -249,12 +269,13 @@ class ManualRelease:
         brand = self.engine.get(p, job_id)["brand_id"]  # scope check
         with self.db.scoped(p.scope.tenant_id, brand) as conn:
             job = self.engine._job(conn, p.scope.tenant_id, job_id)
+            upload = self.live.of_job(conn, job) if self.live else None
             alike = near_repeat.view(conn, job, near_repeat.is_practice(conn, job)) if job["state"] in WAITING else None
             rid = conn.execute(text("SELECT release_id FROM manual_releases WHERE tenant_id=:t AND job_id=:j"
                                     " ORDER BY created_at DESC LIMIT 1"),
                                {"t": p.scope.tenant_id, "j": uuid.UUID(job_id)}).scalar()
             last = self._view(conn, p.scope.tenant_id, rid) if rid else None
-        return {"open": not why, "reasons": [{"code": w, "message": REASONS[w]} for w in why], "release": last, "alike": alike,
+        return {"open": not why, "reasons": [{"code": w, "message": REASONS[w]} for w in why], "release": last, "alike": alike, "upload": upload,
                 "roles": {"request": PUBLISHER_ROLE, "review": REVIEWER_ROLE, "go": GO_ROLE, "place": PUBLISHER_ROLE}}
 
     def package(self, p: Principal, job_id: str) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -265,28 +286,52 @@ class ManualRelease:
         return self.paths[platform].package(self.engine, p, job_id, self.status(p, job_id))
 
     # ---- the steps ---------------------------------------------------------------------------------------
-    def request(self, p: Principal, job_id: str, *, channel_url: str, reason: str) -> dict[str, Any]:
-        key = self._person(p, PUBLISHER_ROLE)
+    def _for_upload(self, conn: Connection, job: dict[str, Any]) -> tuple[str, str]:
+        """(channel link, visibility) of a release the application uploads itself. Refused before it takes the one place of the installation."""
+        if self.live is None or job["platform"] != "youtube":
+            raise ReleaseError(409, "NO_UPLOAD_HERE", "the application uploads to YouTube only")
+        place = self.live.place(conn, job["tenant_id"], job["brand_id"], job["property_id"], job["account_id"])
+        seen, now, at = visibility_of(job), self.clock(), job["not_before"]
+        no = place if isinstance(place, str) else "TRIAL_PRIVATE_ONLY" if place.canary and seen != "private" else "TIME_PASSED" \
+            if at is not None and at <= now else None
+        if no is None and place.canary and conn.execute(text(  # type: ignore[union-attr]
+                "SELECT 1 FROM application_uploads WHERE tenant_id=:t AND record_id=:r AND canary AND state <> 'NOT_SENT'"),
+                {"t": job["tenant_id"], "r": place.record["release_id"]}).first() is not None:  # type: ignore[union-attr]
+            no = "TRIAL_WAITS"
+        if no:
+            raise ReleaseError(409, no, TEXT[no][0])
+        if at is not None and at > now + REVIEW_FOR - GO_FOR:
+            raise ReleaseError(409, "TOO_EARLY", "a release is asked for at most 68 hours before the planned time")
+        return f"https://www.youtube.com/channel/{place.channel}", seen  # type: ignore[union-attr]
+
+    def request(self, p: Principal, job_id: str, *, channel_url: str = "", reason: str, way: str = "by_hand") -> dict[str, Any]:
+        key = self._person(p, PUBLISHER_ROLE, way)
         rid = uuid.uuid4()
         with self.db.scoped(p.scope.tenant_id) as conn:
             conn.execute(text("SELECT manual_releases_expire()"))
         try:
             with self.db.scoped(p.scope.tenant_id) as conn:
                 job = self._job(conn, p, job_id)
+                seen = None
+                if way == WAY:
+                    self.live and self.live.tidy(conn, job)  # an earlier GO that ran out unused makes room for a new one
+                    channel_url, seen = self._for_upload(conn, job)
                 channel_url = self.paths[job["platform"]].channel(conn, job, channel_url)
                 self._once(conn, job)
-                authors, signers = self._check_item(conn, p, job, rid)
+                authors, signers = self._check_item(conn, p, job, rid, way=way, running=way == WAY)
+                if way == WAY and key in authors:
+                    raise ReleaseError(409, "SAME_PERSON", "you made this piece: another publisher asks for its upload")
                 if behind(conn, self._request(p, job, rid)[1]):  # C097: the one place of the installation stays free for it
                     raise ReleaseError(409, urgent.FIRST, WAITS[urgent.FIRST])
                 conn.execute(text(
                     "INSERT INTO manual_releases (release_id, tenant_id, brand_id, account_id, job_id, approval_id,"
                     " asset_sha256, content_sha256, platform, channel_url, environment, state, author_keys, signer_keys, requested_by,"
-                    " requester_key, expires_at) VALUES (:r, :t, :b, :a, :j, :ap, :h, :c, :pl, :u, :env, 'REQUESTED', :au, :si,"
-                    " :by, :k, :exp)"),
+                    " requester_key, expires_at, way, planned_at, visibility) VALUES (:r, :t, :b, :a, :j, :ap, :h, :c, :pl, :u, :env, 'REQUESTED',"
+                    " :au, :si, :by, :k, :exp, :way, :at, :seen)"),
                     {"r": rid, "t": job["tenant_id"], "b": job["brand_id"], "a": job["account_id"], "j": job["job_id"],
                      "ap": job["approval_id"], "h": job["asset_sha256"], "c": _sha(job["content"]), "pl": job["platform"], "u": channel_url,
                      "env": canonical_env(self.engine.settings.env), "au": authors, "si": signers, "by": p.actor_id,
-                     "k": key, "exp": self.clock() + REVIEW_FOR})
+                     "k": key, "exp": self.clock() + REVIEW_FOR, "way": way, "at": job["not_before"] if way == WAY else None, "seen": seen})
                 self._decision(conn, p, job, rid, "REQUEST", key, reason)
                 return self._view(conn, p.scope.tenant_id, rid)
         except IntegrityError:
@@ -296,7 +341,8 @@ class ManualRelease:
     @staticmethod
     def _once(conn: Connection, job: dict[str, Any]) -> None:
         if conn.execute(text("SELECT 1 FROM manual_releases WHERE tenant_id=:t AND account_id=:a AND asset_sha256=:h"
-                             " AND (state='PLACED' OR outcome='PUBLISHED')"),
+                             " AND (state='PLACED' OR outcome='PUBLISHED') UNION ALL SELECT 1 FROM application_uploads WHERE tenant_id=:t AND"
+                             " account_id=:a AND asset_sha256=:h AND state <> 'NOT_SENT'"),
                         {"t": job["tenant_id"], "a": job["account_id"], "h": job["asset_sha256"]}).first() is not None:
             raise ReleaseError(409, "ALREADY_PUBLISHED", "this file or text was already posted to this channel")
 
@@ -314,14 +360,17 @@ class ManualRelease:
 
     def _sign(self, p: Principal, release_id: str, kind: str, role: str, before: str, after: str, asset: str, content: str,
               ref: str, sha: str, reason: str) -> dict[str, Any]:
-        key = self._person(p, role)
+        way = self._way(p, release_id)
+        key = self._person(p, role, way)
         if _bad_evidence(ref):
             raise ReleaseError(422, "SYNTHETIC_EVIDENCE", "the evidence must be a real signed record")
         with self.db.scoped(p.scope.tenant_id) as conn:
             r = self._load(conn, p, release_id, before)
             job = self._job(conn, p, str(r["job_id"]))
             self._same(r, job, asset, content)
-            authors, signers = self._check_item(conn, p, job, r["release_id"])
+            if way == WAY and (self._for_upload(conn, job)[0], job["not_before"]) != (r["channel_url"], r["planned_at"]):
+                raise ReleaseError(409, "JOB_CHANGED", "the channel or the time is no longer what the release names")
+            authors, signers = self._check_item(conn, p, job, r["release_id"], way=way, running=way == WAY)
             banned = {r["requester_key"], *r["author_keys"], *authors}
             banned |= {*r["signer_keys"], *signers} if kind == "REVIEW" else {r["reviewer_key"]}
             if key in banned:
@@ -331,9 +380,15 @@ class ManualRelease:
                 self._move(conn, r["release_id"], after, reviewed_by=p.actor_id, reviewer_key=key)
             else:
                 self._move(conn, r["release_id"], after, go_by=p.actor_id, go_key=key,
-                           expires_at=min(r["expires_at"], self.clock() + GO_FOR))
+                           expires_at=min(r["expires_at"], max(self.clock(), r["planned_at"] or self.clock()) + GO_FOR))
             self._decision(conn, p, job, r["release_id"], kind, key, reason, ref, sha)
             return self._view(conn, p.scope.tenant_id, r["release_id"])
+
+    @staticmethod
+    def _by_hand(r: dict[str, Any]) -> dict[str, Any]:
+        if r["way"] == WAY:
+            raise ReleaseError(409, "SENT_BY_THE_APPLICATION", "the application uploads this video itself and reads the receipt from YouTube")
+        return r
 
     def place(self, p: Principal, release_id: str, *, asset_sha256: str, content_sha256: str, reason: str) -> dict[str, Any]:
         """Hand the work order to the person who posts. From here on something may be public, so the job can only be closed
@@ -341,7 +396,7 @@ class ManualRelease:
         key = self._person(p, PUBLISHER_ROLE)
         try:
             with self.db.scoped(p.scope.tenant_id) as conn:
-                r = self._load(conn, p, release_id, "GO")
+                r = self._by_hand(self._load(conn, p, release_id, "GO"))
                 job = self._job(conn, p, str(r["job_id"]))
                 self._same(r, job, asset_sha256, content_sha256)
                 authors, _ = self._check_item(conn, p, job, r["release_id"])
@@ -379,7 +434,7 @@ class ManualRelease:
     def _receipt(self, p: Principal, key: str, release_id: str, link: str, observed_at: datetime, asset_sha256: str, note: str,
                  visibility: str | None) -> dict[str, Any]:
         with self.db.scoped(p.scope.tenant_id) as conn:
-            r = self._load(conn, p, release_id, "PLACED")
+            r = self._by_hand(self._load(conn, p, release_id, "PLACED"))
             job = self._job(conn, p, str(r["job_id"]))
             if key != r["placer_key"]:
                 raise ReleaseError(409, "NOT_THE_PUBLISHER", "the person who opened the work order records its receipt")
@@ -409,7 +464,7 @@ class ManualRelease:
         """The person who held the work order states that nothing was posted. The job is closed; a new try starts again."""
         key = self._person(p, PUBLISHER_ROLE)
         with self.db.scoped(p.scope.tenant_id) as conn:
-            r = self._load(conn, p, release_id, "PLACED")
+            r = self._by_hand(self._load(conn, p, release_id, "PLACED"))
             if key != r["placer_key"]:
                 raise ReleaseError(409, "NOT_THE_PUBLISHER", "the person who opened the work order says whether it was posted")
             job = self.engine._set(conn, self._job(conn, p, str(r["job_id"])), p.actor_id, "FAILED_TERMINAL",
@@ -421,11 +476,16 @@ class ManualRelease:
     def revoke(self, p: Principal, release_id: str, *, reason: str) -> dict[str, Any]:
         """Stopping is easy: any person with a part in releases can do it, at any step before the work order."""
         role = next((x for x in (GO_ROLE, REVIEWER_ROLE, PUBLISHER_ROLE) if x in p.roles), GO_ROLE)
-        key = self._person(p, role)
+        way = self._way(p, release_id)
+        key = self._person(p, role, None if way == WAY else way)
         with self.db.scoped(p.scope.tenant_id) as conn:
-            r = self._load(conn, p, release_id, "REQUESTED", "REVIEWED", "GO")
-            self._move(conn, r["release_id"], "REVOKED")
-            self._decision(conn, p, self._job(conn, p, str(r["job_id"])), r["release_id"], "REVOKE", key, reason)
+            r = self._load(conn, p, release_id, *(("REQUESTED", "REVIEWED", "GO", "PLACED") if way == WAY else ("REQUESTED", "REVIEWED", "GO")))
+            job = self._job(conn, p, str(r["job_id"]))
+            if r["state"] != "PLACED":
+                self._move(conn, r["release_id"], "REVOKED")
+            elif self.live is None or not self.live.tidy(conn, job, now=True):  # its upload began: only while nothing can exist on YouTube
+                raise ReleaseError(409, "UPLOAD_NOT_SETTLED", TEXT["UPLOAD_NOT_SETTLED"][0])
+            self._decision(conn, p, job, r["release_id"], "REVOKE", key, reason)
             return self._view(conn, p.scope.tenant_id, r["release_id"])
 
 

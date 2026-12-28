@@ -38,6 +38,7 @@ import { useShellStatus } from "../shell/ShellStatus";
 import { ActionStatus, ReasonDialog, RoleNote, useAction, type WorkspaceScope } from "../m37/common";
 import { ScopeTable } from "./ScopeTable";
 import { ChannelProfiles } from "../m45/ChannelProfile";
+import { UploadPermissions } from "../m47/UploadPermissions";
 import { WhatsAppPanel } from "./WhatsAppPanel";
 
 function avail<T>(p: Promise<T>) {
@@ -115,6 +116,7 @@ function YouTubeConnections({ mode, scope, brandId, under }: { mode: ApiMode; sc
                         acc={acc}
                         conn={c.items.find((x) => x.account_id === acc.account_id) ?? null}
                         block={block}
+                        roles={scope.roles}
                         onChanged={() => {
                           conns.refresh();
                           accounts.refresh();
@@ -133,7 +135,7 @@ function YouTubeConnections({ mode, scope, brandId, under }: { mode: ApiMode; sc
   );
 }
 
-function YouTubeAccountRow({ acc, conn, block, onChanged }: { acc: AccountRow; conn: YouTubeConnectionView | null; block: string | null; onChanged: () => void }) {
+function YouTubeAccountRow({ acc, conn, block, roles, onChanged }: { acc: AccountRow; conn: YouTubeConnectionView | null; block: string | null; roles: string[] | null; onChanged: () => void }) {
   const act = useAction();
   const router = useRouter();
   const [start, setStart] = useState<YouTubeOAuthStartView | null>(null);
@@ -270,6 +272,7 @@ function YouTubeAccountRow({ acc, conn, block, onChanged }: { acc: AccountRow; c
         </div>
       ) : null}
       {health ? <HealthPanel h={health} /> : null}
+      {conn && !conn.synthetic && !roles?.every((x) => x.startsWith("client_")) ? <UploadPermissions accountId={acc.account_id} roles={roles} /> : null}
       <ActionStatus a={act} testId="yt-action" />
       {revoking ? (
         <ReasonDialog
@@ -314,7 +317,7 @@ function HealthPanel({ h }: { h: YouTubeHealthView }) {
         <dd>{transportText(h.transport)}</dd>
         <dt>Live</dt>
         <dd>
-          <span className="badge badge-hold">OFF</span>
+          {h.readiness === "CONNECTED_RELEASE_NEEDED" ? "Only what people released" : <span className="badge badge-hold">OFF</span>}
         </dd>
       </dl>
       {h.blockers.length ? (

@@ -9,7 +9,8 @@ the validation rules (duration <= 180 s).
 Every delivery is reached only through ``publishing.gate.PublishGate.publish`` (sandbox mode; the engine passes this
 adapter as the per-call delivery). With the mock transport every receipt is ``synthetic: true``. The gate has no live
 mode, so a delivery over any other transport is refused here (``REAL_SEND_REQUIRES_LIVE_GATE``, Mission 42) before the
-asset is read, a token is refreshed or a single request is made: checking the receipt afterwards would be too late.
+asset is read, a token is refreshed or a single request is made: checking the receipt afterwards would be too late. Mission 47: the one
+exception is a send the gate allowed in live mode (``DeliveryContext.live``, with its check before every request that counts).
 
 Mission 44, one job makes at most one video:
 
@@ -327,7 +328,8 @@ class YouTubeAdapter:
         done = self._processing(video)
         if done == "failed" or not ours:
             return "NOT_SET:PROCESSING_FAILED" if ours else "NOT_SET:NOT_THE_UPLOAD_OF_THIS_JOB"
-        if ctx.guard is None or self.connections.transport.synthetic is not True or (formats.is_short(m) and done != "succeeded"):
+        real = self.connections.transport.synthetic is not True
+        if ctx.guard is None or (real and not ctx.live) or (formats.is_short(m) and done != "succeeded"):
             return WAITING
         try:
             image = self.assets.get(ctx.tenant_id, ctx.brand_id, m.thumbnail_sha256)
@@ -347,7 +349,8 @@ class YouTubeAdapter:
             return DeliveryResult("FAILED_TERMINAL" if terminal else "FAILED_RETRYABLE", e.code)
 
     def _deliver(self, ctx: DeliveryContext) -> DeliveryResult:
-        if self.connections.transport.synthetic is not True:  # before any side effect: an upload cannot be undone
+        # before any side effect: an upload cannot be undone. A stand-in never answers for a real release, and the other way round
+        if (self.connections.transport.synthetic is not True) != (ctx.live and ctx.guard is not None):
             return DeliveryResult("FAILED_TERMINAL", REAL_SEND_REFUSED)
         # the video: of a piece, the finished file its approval covers (``material`` proves that); else the job's own hash
         file_sha = ctx.content.get("media_sha256") or ctx.asset_sha256

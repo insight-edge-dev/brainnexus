@@ -100,6 +100,7 @@ ROLE_ACTIVITIES: dict[str, frozenset[str]] = {
 PUBLISHER_ENABLED_ENV, VAULT_KEY = "BN_PUBLISHER_WORKER_ENABLED", "BN_YOUTUBE_TOKEN_KEY"
 # What the publisher needs to renew an access token of a connected channel. Nothing else, and no other role.
 PUBLISHER_CREDENTIALS = (VAULT_KEY, "BN_YOUTUBE_TOKEN_KEY_ID", "GOOGLE_CLIENT_SECRET")
+PUBLISH_ENV = "BN_YOUTUBE_PUBLISH_ENABLED"  # Mission 47 (PROPOSED): uploads by the application, on a server only
 GENERATION_ENABLED_ENV = "BN_GENERATION_WORKER_ENABLED"
 GENERATION_CREDENTIALS = ("OPENAI_API_KEY", "ELEVENLABS_API_KEY", "HEYGEN_API_KEY")
 # What the generation worker reads itself from the root .env: these names and no others (dev.sh never reads a secret).
@@ -183,6 +184,16 @@ def guard(role: str, env: Mapping[str, str]) -> list[str]:
         cred = [k for k in cred if k not in MEDIA_CLOUDINARY_CREDENTIALS]
     if (env.get("BN_YOUTUBE_CONNECT_ENABLED") or "").strip().lower() in TRUTHY:
         out.append("BN_YOUTUBE_CONNECT_ENABLED belongs to the API alone (connecting a channel is a person's action)")
+    publish = (env.get(PUBLISH_ENV) or "0").strip()
+    if publish not in ("0", "1"):
+        out.append(f"{PUBLISH_ENV} must be 0 or 1")
+    elif publish == "1" and role != "publisher":
+        out.append(f"{PUBLISH_ENV} belongs to the publisher worker (and to the API, which only shows what is missing)")
+    elif publish == "1":
+        if not _present(env, "BN_ENV") or _canonical_env(env.get("BN_ENV")) not in DEPLOYED:
+            out.append(f"{PUBLISH_ENV}=1 is only for a staging or production server")
+        if gone := [k for k in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET") if not _present(env, k)]:
+            out.append(f"{PUBLISH_ENV}=1 needs " + ", ".join(gone))
     if held := [k for k in names if k.upper().startswith("BN_CALLBACK_KEY_")]:
         out.append("the keys of reporting sources belong to the API alone: " + ", ".join(held))
     if role == "publisher":
@@ -563,6 +574,10 @@ def _build_workers(role: str, client: Any, executor: ThreadPoolExecutor,
         settings = load_settings()
         db = Database(settings.app_dsn())
         _refuse_privileged_db_role(db, role)
+        if (env.get(PUBLISH_ENV) or "0").strip() == "1":
+            from brain_nexus.publishing.youtube.transport import this_is_the_worker
+
+            this_is_the_worker()  # Mission 47: this program, and no other, may start an upload
         services = factory.build_services(db, settings)
         acts = PublicationActivities(services)
         w = _make_worker(role, client, executor, [PublicationWorkflow],
@@ -720,6 +735,10 @@ async def _run(role: str, env: Mapping[str, str], health: _Health, stop: asyncio
             from brain_nexus.publishing.engine.receipts import start_receipt_loop
 
             start_receipt_loop(workers[0]._bn_services, pulse_stop, env.get)  # Mission 44: unknown outcomes
+            from brain_nexus.publishing.engine.due import start_figures_loop, start_upload_loop
+
+            start_upload_loop(workers[0]._bn_services, pulse_stop, env.get)  # Mission 47: does nothing unless uploads are open
+            start_figures_loop(workers[0]._bn_services, pulse_stop, env.get)
         runs = [asyncio.create_task(w.run()) for w in workers]
         health.set_state("polling")
         stopper = asyncio.create_task(stop.wait())

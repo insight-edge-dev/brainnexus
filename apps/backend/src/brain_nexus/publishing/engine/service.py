@@ -36,6 +36,10 @@ returned, accepted jobs are audited):
 **reconcile**: adapter lookup at the provider. Found -> verified -> ``PUBLISHED``; verifiably not published ->
 ``FAILED_RETRYABLE`` (a new attempt is allowed); unknown -> stays ``RECONCILE_REQUIRED`` and a human may resolve it
 (``resolve``) after checking the channel. Hooks (``on_published``) run after a publication (analytics ingestion).
+
+Mission 47 (PROPOSED): on a server with ``BN_YOUTUBE_PUBLISH_ENABLED=1`` a YouTube job is sent for real, and only with a permission of
+``publishing.live_upload``. Then the gate is asked in live mode with the evidence of that permission, the upload is written down before the
+attempt, and it ends together with the job. Every check above stays; without the permission the job is ``HELD`` with what is missing.
 """
 
 from __future__ import annotations
@@ -126,7 +130,7 @@ class Prepared:
 
 
 class _GateDelivery:
-    """The adapter wrapped as the gate's per-call sandbox delivery. Captures the adapter result for the engine.
+    """The adapter wrapped as the gate's per-call delivery (sandbox, or live for a released upload). Captures the adapter result for the engine.
 
     Mission 42: ``synthetic`` in the gate receipt is what the adapter's own receipt says, never an assumption. A
     success without ``synthetic: true`` is therefore denied by the gate and settled as RECONCILE_REQUIRED."""
@@ -136,7 +140,8 @@ class _GateDelivery:
         self.result: DeliveryResult | None = None
 
     def deliver(self, req: PublishRequest) -> dict:
-        if req.asset_sha256 != self.ctx.asset_sha256 or req.mode is not PublishMode.sandbox:
+        live = self.ctx.live
+        if req.asset_sha256 != self.ctx.asset_sha256 or req.mode is not (PublishMode.live if live else PublishMode.sandbox):
             self.result = DeliveryResult("FAILED_TERMINAL", "GATE_REQUEST_MISMATCH")
         else:
             try:  # the gate has just checked again; the adapter calls ``ctx.check`` before each request that counts
@@ -147,12 +152,14 @@ class _GateDelivery:
             except Exception as e:  # noqa: BLE001 - an adapter bug must never look like "nothing happened"
                 self.result = DeliveryResult("AMBIGUOUS", f"ADAPTER_ERROR_{type(e).__name__}"[:64])
         r = self.result
-        synthetic = r.outcome != "SUCCEEDED" or (r.receipt or {}).get("synthetic") is True
+        said = (r.receipt or {}).get("synthetic")
+        synthetic = (r.outcome == "SUCCEEDED" and said is not False) if live else (r.outcome != "SUCCEEDED" or said is True)
+        words = ("LIVE_DELIVERED", "LIVE_DELIVERY_AMBIGUOUS", "LIVE_DELIVERY_FAILED") if live else (
+            "SANDBOX_DELIVERED", "SANDBOX_DELIVERY_AMBIGUOUS", "SANDBOX_DELIVERY_FAILED")
         return {"delivery_ref": (r.receipt or {}).get("delivery_ref") if r.outcome == "SUCCEEDED" else None,
                 "platform": req.route.platform, "asset_sha256": req.asset_sha256, "synthetic": synthetic,
-                "source": "SYNTHETIC" if synthetic else "PROVIDER", "gate_reason": {"SUCCEEDED": "SANDBOX_DELIVERED",
-                                                       "AMBIGUOUS": "SANDBOX_DELIVERY_AMBIGUOUS"}.get(
-                    r.outcome, "SANDBOX_DELIVERY_FAILED")}
+                "source": "SYNTHETIC" if synthetic else "PROVIDER", "gate_reason": words[
+                    {"SUCCEEDED": 0, "AMBIGUOUS": 1}.get(r.outcome, 2)]}
 
 
 @dataclass
@@ -164,6 +171,7 @@ class PublishingEngine:
     retry: RetryPolicy = field(default_factory=RetryPolicy)
     clock: Callable[[], datetime] = field(default=lambda: datetime.now(timezone.utc))
     hooks: list[Callable[[Connection, dict[str, Any]], None]] = field(default_factory=list)
+    live: Any = None  # ``live_upload.LiveUploads`` (Mission 47); without it nothing real is ever sent
 
     def __post_init__(self) -> None:
         if self.gate is None:
@@ -438,13 +446,16 @@ class PublishingEngine:
                     ok=state not in ("DENIED", "HELD", "FAILED_TERMINAL", "FAILED_RETRYABLE", "RECONCILE_REQUIRED"))
         if code in connections.LIMITS:  # Mission 45 (R02-04): a limit of the platform stopped this account; a person hears of it now
             connections.on_limit(conn, job["tenant_id"], job["account_id"])
-        return self._job(conn, job["tenant_id"], str(job["job_id"]))
+        now = self._job(conn, job["tenant_id"], str(job["job_id"]))
+        if state in CLOSED and self.live is not None:
+            self.live.close(conn, now, actor)  # Mission 47: its upload and its release end with it
+        return now
 
-    def _ctx(self, job: dict[str, Any], actor: str, attempt: int) -> DeliveryContext:
+    def _ctx(self, job: dict[str, Any], actor: str, attempt: int, live: bool = False) -> DeliveryContext:
         return DeliveryContext(tenant_id=job["tenant_id"], brand_id=job["brand_id"], property_id=job["property_id"],
                                account_id=job["account_id"], job_id=str(job["job_id"]), attempt=attempt,
                                asset_sha256=job["asset_sha256"], content=dict(job["content"]), format=job["format"],
-                               actor_id=actor, synthetic=job["synthetic"], receipt=job["receipt"])
+                               actor_id=actor, synthetic=job["synthetic"], live=live, receipt=job["receipt"])
 
     def _delivery_principal(self, p: Principal, job: dict[str, Any]) -> Principal:
         """The caller's authority narrowed to the job's exact scope (never widened): the gate checks exact scope."""
@@ -469,8 +480,13 @@ class PublishingEngine:
 
         return open_release(conn, job["tenant_id"], job["job_id"]) is not None
 
-    def _hold_reason(self, conn: Connection, job: dict[str, Any], p: Principal) -> str | None:
-        """What holds a due job, read from the database: takeover, account status, approval of the exact asset."""
+    def _permission(self, conn: Connection, job: dict[str, Any]) -> Any:
+        """``None``: this job goes to the stand-in or to nothing. Otherwise the permission of a real upload, or the code of what is missing."""
+        return self.live.permission(conn, job) if self.live is not None and self.live.concerns(job) else None
+
+    def _hold_reason(self, conn: Connection, job: dict[str, Any], p: Principal, *, released: bool = False) -> str | None:
+        """What holds a due job, read from the database: takeover, account status, approval of the exact asset. ``released``: the caller has
+        asked for the permission of a real upload, and says itself what is missing."""
         if job["automated"] or not p.human:
             tk = takeover.state(conn, job["tenant_id"], job["brand_id"], lock="share")
             if tk["active"] or int(tk["fence"]) != int(job["takeover_fence"]):
@@ -483,7 +499,7 @@ class PublishingEngine:
                             {"t": job["tenant_id"], "a": job["account_id"]}).scalar()
         if acct in ("suspended", "disabled", "archived"):
             return f"ACCOUNT_{str(acct).upper()}"
-        if conn.execute(text(
+        if not released and conn.execute(text(
                 "SELECT 1 FROM approvals WHERE tenant_id=:t AND brand_id=:b AND approver_kind='HUMAN_PUBLICATION'"
                 " AND (approval_id=:a OR asset_sha256=:h) LIMIT 1"),
                 {"t": job["tenant_id"], "b": job["brand_id"], "a": job["approval_id"], "h": job["asset_sha256"]}).first():
@@ -506,11 +522,13 @@ class PublishingEngine:
         return fn(job["tenant_id"], job["account_id"]) if fn is not None else None
 
     @staticmethod
-    def _request(dp: Principal, job: dict[str, Any], key: str) -> PublishRequest:
+    def _request(dp: Principal, job: dict[str, Any], key: str, got: Any = None) -> PublishRequest:
+        """``got``: the permission of a real upload; its evidence goes to the gate, which looks at everything again itself."""
         return PublishRequest(route=Route(scope=dp.scope, platform=job["platform"], account_id=job["account_id"],
                                           format=job["format"]),
                               asset_sha256=job["asset_sha256"], idempotency_key=key, config_generation=1,
-                              mode=PublishMode.sandbox, author_id=job["created_by"], approval_id=job["approval_id"],
+                              mode=PublishMode.sandbox if got is None else PublishMode.live, evidence=() if got is None else got.evidence,
+                              author_id=job["created_by"], approval_id=job["approval_id"],
                               destinations=tuple(destinations.links(job["content"])))
 
     def _lookup_ctx(self, p: Principal, job: dict[str, Any], ad: PlatformAdapter) -> DeliveryContext:
@@ -520,8 +538,13 @@ class PublishingEngine:
         ctx = self._ctx(job, p.actor_id, attempt)
         try:
             if "publisher" in p.roles:
+                with self.db.scoped(job["tenant_id"], job["brand_id"]) as conn:
+                    got = self._permission(conn, job)
+                if isinstance(got, str):
+                    return ctx  # Mission 47: it may look, and adds nothing
                 dp = self._delivery_principal(p, job)
-                ctx.guard = self._guard(p, dp, job, ad, self._request(dp, job, f"pub:{job['job_id']}:{attempt}"),
+                ctx.live = got is not None
+                ctx.guard = self._guard(p, dp, job, ad, self._request(dp, job, f"pub:{job['job_id']}:{attempt}", got),
                                         job["attempts"], state="RECONCILE_REQUIRED")
         except EngineError:
             pass
@@ -535,7 +558,8 @@ class PublishingEngine:
         same = ("asset_sha256", "content", "approval_id", "account_id", "format")
 
         def check() -> None:
-            if ad.capabilities().synthetic is not True:  # no live mode exists: whatever the settings say
+            live = req.mode is PublishMode.live  # Mission 47: then the gate below asks ``live_upload`` for the permission once more
+            if (ad.capabilities().synthetic is not True) != live:
                 raise SendRefused("DENY", REAL_SEND_REFUSED)
             if (out := self.gate.recheck(dp, req)) is not None:
                 raise SendRefused(out.decision.value, out.reason)
@@ -550,7 +574,7 @@ class PublishingEngine:
                     raise SendRefused("HOLD", "ATTEMPT_SUPERSEDED")
                 if any(cur[k] != job[k] for k in same):
                     raise SendRefused("HOLD", "JOB_CHANGED")
-                if (why := self._hold_reason(conn, cur, p)):
+                if (why := self._hold_reason(conn, cur, p, released=live)):
                     raise SendRefused("HOLD", why)
                 conn.execute(text("UPDATE publication_jobs SET updated_at=now() WHERE job_id=:j"), {"j": cur["job_id"]})
 
@@ -595,12 +619,13 @@ class PublishingEngine:
             if job["attempts"] >= job["max_attempts"]:
                 out = self._set(conn, job, p.actor_id, "FAILED_TERMINAL", "MAX_ATTEMPTS", "failed")
                 return job_view({k: v for k, v in out.items() if k != "tenant_id"})
-            if (why := self._hold_reason(conn, job, p)):
+            got = self._permission(conn, job)
+            if (why := self._hold_reason(conn, job, p, released=got is not None) or (got if isinstance(got, str) else None)):
                 out = self._set(conn, job, p.actor_id, "HELD", why, "held")
                 return job_view({k: v for k, v in out.items() if k != "tenant_id"})
         chk = ad.check_account(tenant, job["account_id"])
         attempt = job["attempts"] + 1
-        ctx = self._ctx(job, p.actor_id, attempt)
+        ctx = self._ctx(job, p.actor_id, attempt, live=got is not None)
         blocked = None if chk.ok else chk.code
         dest = self._destination(ad, job) if blocked is None else None
         if blocked is None and job["destination_ref"] not in (None, dest):
@@ -613,17 +638,20 @@ class PublishingEngine:
             if job["state"] not in EXECUTABLE:
                 raise EngineError(409, "CONCURRENT_UPDATE", "publication job changed; reload")
             if blocked is None:
-                ask = self._request(dp, job, gate_key)
+                if got is not None and isinstance(got := self._permission(conn, job), str):
+                    blocked = got  # something changed since the first look
+                ask = self._request(dp, job, gate_key, None if isinstance(got, str) else got)
                 # said here without using up an attempt; the gate decides
-                blocked = day_limit.unknown(conn, ask) or platform_rules.automatic_refusal(conn, ask) or near_repeat.at_the_gate(conn, ask) \
-                    or day_limit.not_now(conn, ask)
+                blocked = blocked or day_limit.unknown(conn, ask) or platform_rules.automatic_refusal(conn, ask) or near_repeat.at_the_gate(conn, ask) \
+                    or day_limit.not_now(conn, ask) or (self.live.claim(conn, job, got, p.actor_id) if got is not None else None)
             if blocked:
                 out = self._set(conn, job, p.actor_id, "HELD", blocked, "held")
                 return job_view({k: v for k, v in out.items() if k != "tenant_id"})
             job = self._set(conn, job, p.actor_id, "DELIVERING", None, "attempt_started", attempts=attempt,
                             gate_key=gate_key, destination_ref=job["destination_ref"] or dest,
-                            detail={"attempt": attempt})
-        req = self._request(dp, job, gate_key)
+                            detail={"attempt": attempt, **({"permission": got.basis, "trial": got.canary} if got is not None else {})},
+                            **({"synthetic": False} if got is not None else {}))
+        req = self._request(dp, job, gate_key, got)
         ctx.guard = self._guard(p, dp, job, ad, req, attempt)
         delivery = _GateDelivery(ad, ctx)
         outcome = self.gate.publish(dp, req, delivery=delivery)  # the sole delivery gateway

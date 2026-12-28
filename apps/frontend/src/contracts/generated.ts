@@ -583,6 +583,20 @@ export interface AnswerIn {
   "ref": string;
 }
 
+export interface ApplicationUpload {
+  "basis": "GO" | "STANDING";
+  /** the single first upload of this place */
+  "canary": boolean;
+  "created_at": string;
+  "ended_at": string | null;
+  "job_id": string;
+  /** as YouTube answered; private although another one was asked: YouTube locked it */
+  "seen_visibility": string | null;
+  "state": "SENDING" | "PUBLISHED" | "NOT_SENT";
+  "video_id": string | null;
+  "visibility": string;
+}
+
 export interface Applications {
   "approved": number;
   "refused": number;
@@ -16612,8 +16626,10 @@ export interface ReleaseRecordList {
 }
 
 export interface ReleaseRequestBody {
-  "channel_url": string;
+  /** by hand: the link of the channel. The application uses the connected one */
+  "channel_url"?: string;
   "reason": string;
+  "way"?: "by_hand" | "application";
 }
 
 export interface ReleaseSignBody {
@@ -16641,6 +16657,7 @@ export interface ReleaseStatus {
   "reasons": ReleaseReason[];
   "release": ReleaseView | null;
   "roles": Record<string, string>;
+  "upload"?: UploadStand | null;
 }
 
 export interface ReleaseView {
@@ -16659,12 +16676,15 @@ export interface ReleaseView {
   "outcome": "PUBLISHED" | "NOT_PLACED" | null;
   "placed_by": string | null;
   "placement_url": string | null;
+  "planned_at"?: string | null;
   "platform": "whatsapp" | "youtube";
   "release_id": string;
   "requested_by": string;
   "reviewed_by": string | null;
   "state": "REQUESTED" | "REVIEWED" | "GO" | "PLACED" | "CLOSED" | "REVOKED" | "EXPIRED";
   "updated_at": string;
+  "visibility"?: "private" | "unlisted" | "public" | null;
+  "way"?: "by_hand" | "application";
 }
 
 export interface RenderBody {
@@ -19389,6 +19409,12 @@ export interface StepWord {
   "label": string;
 }
 
+export interface StillMissing {
+  "code": string;
+  "what": string;
+  "who": string;
+}
+
 export interface StillNeeded {
   "count": number;
   "kind": "steps" | "abilities" | "duties" | "waited_for" | "in_charge" | "misfit" | "took_over" | "runs" | "trials";
@@ -21431,6 +21457,47 @@ export interface UnknownResults {
   "taken_back": number;
 }
 
+export interface UploadPermissionBody {
+  /** only what this automation makes; none: every ordinary piece of the channel and format */
+  "automation_id"?: string | null;
+  "evidence_ref": string;
+  "evidence_sha256": string;
+  "expires_at": UtcTimestamp;
+  "format": "short_video" | "long_video";
+  "in_all": number;
+  "per_day": number;
+  "reason": string;
+  "visibility": "private" | "unlisted" | "public";
+}
+
+export interface UploadPermissionView {
+  "account_id": string;
+  "authorization_id": string;
+  "automation_id": string | null;
+  /** the category of the brand it was given for */
+  "category": string | null;
+  "created_at": string;
+  "end_reason": string | null;
+  "ended_at": string | null;
+  "ended_by": string | null;
+  "expires_at": string;
+  "format": string;
+  "given_by": string;
+  "in_all": number;
+  "per_day": number;
+  "reason": string;
+  "state": "active" | "used_up" | "over" | "ended";
+  "used": number;
+  "visibility": string;
+}
+
+export interface UploadStand {
+  "basis": "GO" | "STANDING" | null;
+  "missing": StillMissing[];
+  "ready": boolean;
+  "switched_on": boolean;
+}
+
 export interface UploadedAssetResponse {
   "brand_id": string;
   "byte_size": number;
@@ -21443,6 +21510,17 @@ export interface UploadedAssetResponse {
   "rights": RightsDecision;
   "sha256": string;
   "tenant_id": string;
+}
+
+export interface UploadsView {
+  "account_id": string;
+  "authorizations": UploadPermissionView[];
+  /** the main category of the brand now; a standing permission is given for it */
+  "category": string | null;
+  "missing": StillMissing[];
+  "stage": "closed" | "trial" | "open";
+  "switched_on": boolean;
+  "uploads": ApplicationUpload[];
 }
 
 export interface UrlCheckIn {
@@ -22582,7 +22660,7 @@ export interface YouTubeHealthView {
   "connection": YouTubeConnectionView | null;
   "healthy": boolean;
   "live_enabled": false;
-  "readiness": "SANDBOX_PUBLISH_READY" | "CONNECTED_PUBLISHING_OFF" | "UNHEALTHY" | "NOT_CONNECTED";
+  "readiness": "SANDBOX_PUBLISH_READY" | "CONNECTED_PUBLISHING_OFF" | "CONNECTED_RELEASE_NEEDED" | "UNHEALTHY" | "NOT_CONNECTED";
   "transport": string;
 }
 
@@ -22727,6 +22805,7 @@ export interface YouTubeReadinessView {
   "owner_actions_pending": string[];
   "project_id": string | null;
   "project_id_configured": boolean;
+  "publish_enabled"?: boolean;
   "quota": YouTubeQuotaConfig;
   "real_transport_flag": boolean;
   "real_transport_usable": false;
