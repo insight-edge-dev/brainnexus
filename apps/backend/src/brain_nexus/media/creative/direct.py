@@ -279,7 +279,8 @@ def _snap(points: list[tuple[float, float]], t: float, lo: float, hi: float) -> 
 def _staged(u: ContentUnit, length_s: float, say: tuple[Say, ...], has: Has, r: Rhythm) -> tuple[Shot, ...]:
     """A scene that is carried by its presenter and its diagram: the presenter stays on screen for all they say, first
     alone, then beside what they explain; without one, the place (if there is one) opens and the diagram builds up while
-    the voice explains it, in two views: the whole, then closer."""
+    the voice explains it, in two views: the whole, then closer. In a long lesson a scene goes on for longer than a drawing has
+    something new to show: between its views stands what the voice says (``_long_drawn``)."""
     n = max(1, round(length_s / (r.aim_s + 0.7)))
     first = Shot("", "wide", head=u.headline, highlight=u.highlight)
     if has.presenter:
@@ -297,6 +298,8 @@ def _staged(u: ContentUnit, length_s: float, say: tuple[Say, ...], has: Has, r: 
                 "", "diagram", graphic=True, look=2))
         if length_s < 2 * r.least_s + 0.6:
             plan = plan[:1]
+        elif r.aim_s > DRAWN_S:
+            plan = _long_drawn(length_s, has.picture, whole, closer) or plan
     # every second scene plays in a light room; inside a scene the light only comes closer, it never flips
     plan = [replace(s, tone=u.index % 2 + 2 * (s.look % 2)) if s.kind == "diagram" else s for s in plan]
     at = _staged_cuts(u, length_s, say, has, r, plan)
@@ -304,9 +307,13 @@ def _staged(u: ContentUnit, length_s: float, say: tuple[Say, ...], has: Has, r: 
             b - a for a, b in zip(at, at[1:], strict=False)) > STANDS_S:  # one framing never stands for so long
         plan = more[:len(plan) + 1]
         at = _staged_cuts(u, length_s, say, has, r, plan)
-    out, total = [], sum(b - a for s, a, b in zip(plan, at, at[1:], strict=False) if s.graphic) or 1.0
+    timed = [replace(s, start_s=a, end_s=b) for s, a, b in zip(plan, at, at[1:], strict=False)]
+    if any(s.kind == "type" for s in timed):
+        timed = _with_words(timed, u, say)
+    out, total = [], sum(s.seconds for s in timed if s.graphic) or 1.0
     done = 0.0
-    for s, a, b in zip(plan, at, at[1:], strict=False):
+    for s in timed:
+        a, b = s.start_s, s.end_s
         part = (0.0, 1.0)
         if s.graphic:  # built up for most of the time it is seen, then it stands to be read
             part = tuple(round(min(1.0, STARTS_AT + (1 - STARTS_AT) * x / total / BUILT_AT), 4) for x in (done, done + b - a))
@@ -316,11 +323,29 @@ def _staged(u: ContentUnit, length_s: float, say: tuple[Say, ...], has: Has, r: 
     return tuple(out)
 
 
+WHOLE_CLAUSE = 2.5
+DRAWN_S = 5.0  # one view of a drawing: longer than this it has nothing new to show
+
+
+def _long_drawn(length_s: float, picture: bool, whole: Shot, closer: Shot) -> list[Shot]:
+    """The pictures of a long scene that explains with a drawing: another page stands between two views of it, the scene's
+    photograph without words, or what the voice says just then."""
+    n = round(length_s / DRAWN_S)
+    if n < 3:
+        return []
+    page = Shot("", "type")
+    photo = [Shot("", "detail", look=1), Shot("", "detail", look=3)] if picture else [page, page]
+    again = replace(whole, head="", highlight="", look=2)
+    return [whole, photo[0], closer, page, again, photo[1], replace(closer, look=3)][:n]
+
+
 STANDS_S = 5.4
 
 
 def _staged_cuts(u: ContentUnit, length_s: float, say: tuple[Say, ...], has: Has, r: Rhythm, plan: list[Shot]) -> list[float]:
     points, k = _cut_points(say, length_s), len(plan)
+    if any(s.kind == "type" for s in plan):  # what stands on a page of words begins and ends with a clause where it can
+        points = [(t, c * WHOLE_CLAUSE) for t, c in points]
     at = [0.0]
     line = said(say, u.headline) if has.presenter and k > 1 and say else None
     after = next((w.start_s for w in say if w.start_s >= line[1] - 0.01), None) if line is not None and line[0] == say[0].start_s else None

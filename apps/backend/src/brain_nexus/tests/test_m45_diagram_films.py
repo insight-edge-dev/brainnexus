@@ -69,3 +69,35 @@ def test_a_short_that_explains_with_drawn_pictures_passes_every_check(tmp_path, 
     waits = ("R-", "V-PLACEHOLDER", "T-SCALE") + (("C-WORDING",) if lang == "hi" else ())
     bad = {k: v for k, v in faults(b, res).items() if not k.startswith(waits)}
     assert not bad, bad
+
+
+LONG_POINTS = (
+    "Position size: position sizing sets how large a trade is, so that the distance to the stop-loss and the size together stay inside the loss you "
+    "accepted before the trade. A stop-loss order closes a position at a pre-set level to limit a loss. Place it where your trade idea is proven wrong, "
+    "not where it feels comfortable.",
+    "Keeping a trading journal: a journal records why each position was opened, the planned exit and what happened. Reviewing it shows which habits help.",
+    "Risk per trade: risk management means deciding in advance how much of your account you are prepared to lose on a single trade, and writing that "
+    "limit down before you open a position.")
+
+
+@needs_render
+def test_a_long_lesson_without_photographs_keeps_moving_and_its_brand_name_can_be_read(tmp_path, monkeypatch):
+    """A long scene with one drawing: it goes on in views with pages of words between them, and never stands still."""
+    from brain_nexus.tests import test_m44_directed_pieces as pieces
+
+    planned = pieces.plan_assets
+    monkeypatch.setattr(pieces, "plan_assets", lambda *a, **k: [x for x in planned(*a, **k) if x.role != "artwork"])
+    topic = "How position sizing and a stop-loss work together"
+    words = B.CopyOverride(script_ref="production-run:r1", exact=True, headline=topic, hook="How do the size and the stop-loss work together?",
+                           key_message="Decide the loss first, then the size.", points=LONG_POINTS, takeaway=FRAME["en"][3])
+    b = B.build_batch(tenant_id=T, brand_id=BR, seed="s", requests=[B.BriefRequest(
+        topic=topic, format_key="longform_education", platform="youtube", copy_override=words, units=6, language="en")],
+        guide_for=lambda *_a: ReferenceGuide(light="dark")).briefs[0]
+    b = b.model_copy(update={"visual": b.visual.model_copy(update={"palette": derive_palette(BRAND, "brand_dark")})})
+    res = made(tmp_path, b)
+    drawn = [[s["kind"] for s in sc["shots"]] for sc in res["video"]["scenes"] if any(s.get("diagram") for s in sc["shots"])]
+    assert max(map(len, drawn)) >= 4 and all("type" in kinds for kinds in drawn if len(kinds) > 2)
+    checks = {c.check_id: c for c in _report(b, res).checks}
+    assert checks["V-STANDS"].passed, checks["V-STANDS"].detail
+    bad = {k: v for k, v in faults(b, res).items() if not k.startswith(("R-", "V-PLACEHOLDER", "T-SCALE"))}
+    assert not bad, bad

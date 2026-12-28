@@ -529,7 +529,8 @@ def stand(s: PageSpec, a: Area, *, under: bool = False, near: bool | None = None
     if under:
         return None
     if _aspect(s) == "16:9":
-        return OB.fit(s.thing, W * 0.6, W - 40 * u, a.y, a.low, page_h=H_, near=near)
+        # from closer it reaches down to the fine print, never under it: the brand's name stands at the right end of that line
+        return OB.fit(s.thing, W * 0.6, W - 40 * u, a.y, a.low, page_h=a.quiet_y + 10 * u if _signs(s) else H_, near=near)
     top = a.low - 20 * u - min(H_ * 0.34, (a.low - a.y) * 0.45)  # the words keep more than half of the height
     return OB.fit(s.thing, W * 0.42, W - 30 * u, top, a.low - 20 * u, page_h=a.low, near=False)
 
