@@ -32,8 +32,10 @@ value (`B/config/settings.py`).
 1. **Generation:** built (M45, PROPOSED ADR-0076 and ADR-0078), closed. What is left is for people: the Super Admin approves the amounts and a second person confirms them on
    the page Spending Approvals; the owner judges the way out (`D/topology/compose.generation.yml`).
 2. **Cloudinary:** built (M47), off. Left for people: the keys, the switch and one confirmation on the page "Media Storage".
-3. **YouTube:** connecting only and the release by hand are built and off; open: reviewed way out for the publisher, a live upload mode.
-4. **WhatsApp Channels:** posting by hand is built; it stays closed until ADR-0075 is accepted.
+3. **YouTube:** connecting, the upload by the application and the release by hand are built (M47) and off. Left for people: a Google project, a phone-verified test channel, the review
+   of the way out, the recorded checks and one private first upload.
+4. **WhatsApp Channels:** a person posts by hand with a prepared hand-over, because WhatsApp offers no official interface for Channels; closed until ADR-0075 is accepted.
+5. **AI review instead of a person for ordinary pieces, and releases that start by themselves:** built (M47), closed until the amendment is recorded on the page AI Governance Center.
 
 ## S1: missing before real content or a publication
 
@@ -43,7 +45,7 @@ value (`B/config/settings.py`).
 | 2 | **Creative quality not accepted.** The owner rejected the first four real pieces (pictures of other trades, slide look, too little presenter). New versions were composed from the same paid files; acceptance PENDING. What of them is left: "Creative defects" below | the owner looks at them on the development computer; they are not in the repository | wait for the owner's judgement per piece. Fix the engine for every piece, not for these four | `B/media/creative/director.py`, `category.py`, `diagrams.py`, `edit.py` |
 | 3 | **The stop-loss presenter Short is held** for two open points: the rights decision and the brand kit. The presenter is now visible 49 % of the time (45 % needed) after one more clip, ordered by the owner; 98 of 100 points. The leverage Short (98 points) is held for the rights decision | the checks of the piece on its page | a person decides the rights and settles the open point of the brand kit. No new order is needed for this | `B/media/creative/qc.py` |
 | 4 | **H.264 licence (D-9) undecided.** The media image contains an FFmpeg with OpenH264 | – | owner with legal advice, before the image is used outside the project | `docs/sandbox/B8_C_ffmpeg_licensing.md`, `apps/backend/Dockerfile` |
-| 5 | **No video was ever uploaded to YouTube.** Built, tested with a stand-in, all off (PROPOSED): connecting a channel, a release by hand, and since Mission 47 the upload by the application with its trial and standing permissions | piece page: "Plan for YouTube"; Workspace, Publishing: the release says why it is closed | security review; accept ADR-0083; the two YouTube switches; a firewall that limits the publisher worker to Google; the recorded checks and one private first upload; the AI review joined to `publishing/routine_verdict.py`. Steps: `PUBLISHING_ACTIVATION_GUIDE.md`, sections 2 to 6 | `B/publishing/live_upload.py`, `B/publishing/youtube/transport.py`, `B/publishing/gate.py`, `D/topology/compose.youtube-publish.yml` |
+| 5 | **No video was ever uploaded to YouTube.** Built, tested with a stand-in, all off (PROPOSED): connecting a channel, a release by hand, and since Mission 47 the upload by the application with its trial and standing permissions | piece page: "Plan for YouTube"; Workspace, Publishing: the release says why it is closed | security review; accept ADR-0083; the two YouTube switches; a firewall that limits the publisher worker to Google; the recorded checks and one private first upload. Steps: `PUBLISHING_ACTIVATION_GUIDE.md`, sections 2 to 6 | `B/publishing/live_upload.py`, `B/publishing/youtube/transport.py`, `B/publishing/gate.py`, `D/topology/compose.youtube-publish.yml` |
 | 6 | **No independent review, no named reviewers.** ADR-0072 to ADR-0078 and ADR-0083 are PROPOSED. ADR-0077 holds the values and rules chosen where the specification leaves them open; they are in use in development | `DECISIONS.md` | the owner names people; they review and sign | – |
 | 7 | **The GitHub repository is public, by the owner's explicit decision** (2026-12-26). Everybody can read the code, the documents and the history. Before the release the whole history was searched: no key or password was found | open its address in a private browser window | never commit a secret, a client's data or specification text; run `./dev.sh test security` before every push. The branches `main` and `development/dec21-home` had no protection rule on 2026-12-26: the owner should require the CI checks and one human review | repository settings |
 
@@ -65,7 +67,7 @@ value (`B/config/settings.py`).
 | 19 | **Alerts reach nobody** until a receiver is set; the watchdog has test receivers only | send a test alert | owner names the channel | `D/monitoring/alertmanager.yml.example`, `infra/watchdog/deploy.json` |
 | 20 | **Done (M45): studio requests and the repeat protection of the older routes are in the database** and survive a restart of the API | restart the API: open requests are still there | – | `B/sandbox/api_state.py`, migration 0062 |
 | 21 | **Built (M45), off by default: "Create content" can make the real piece.** The page shows the highest cost and what is missing, and a person confirms the amount. The money is allowed on the page "Spending approvals". Proved with stand-in providers only; no real order was made this way. Articles (M47, C065) go the same way, words only: they need a credit price that two administrators set, and they end with the approval, because publishing on a website is switched off | `/spending`, `/avatar-studio/plan` | the owner allows a first small budget and starts one piece in development, with `BN_CLIENT_SPENDING_ENABLED=1` and the generation worker | `B/media/client_spending.py`, `F/src/components/m45/` |
-| 22 | **Releases are unsigned** | `/platform/release` | the owner makes and registers a key | `tools/release/manifest.py`, `D/release/signers.json` |
+| 22 | **No release was signed on `main` yet.** Built (M47): GitHub builds, checks and signs each release of `main` once the owner sets one variable; servers verify it before they install. Rehearsed with an authority of its own | page Releases | the owner sets `BN_RELEASE_IMAGES_ENABLED` ([RELEASES.md](RELEASES.md)) | `.github/workflows/release-images.yml`, `B/core/release_provenance.py` |
 | 23 | **A managed database cannot be reached** by the migration and the core worker: internal networks only | use an outside `BN_PG_HOST` | bundled database for now, or a reviewed overlay | `D/compose.yml`, `D/topology/compose.workers.yml` |
 
 ## S3: limited
@@ -132,7 +134,8 @@ Defects, largest effect first. Fix them in the engine (`B/media/creative/`), for
 ## Never measured or tried
 
 A Linux server; HTTPS and certificate renewal; a real sign-in provider with the app on a server; load and many clients; pieces longer than the test clip on the media worker;
-backup to real storage; rollback between two releases; the release workflow; e-mail alerts.
+backup to real storage; the signed release workflow on `main`; e-mail alerts; the check of a provider key entered in the application; a real article; Cloudinary from a server;
+sign-in at Google and an upload; the hand-over of a WhatsApp post. Rolling back between two releases was rehearsed on a throwaway machine, also after a power cut.
 
 ## Documents that lag behind the code
 
@@ -143,6 +146,6 @@ backup to real storage; rollback between two releases; the release workflow; e-m
 | `docs/sandbox/PRODUCT_COMPLETION_MATRIX.csv` | "adapter ready, never called for real" for OpenAI, ElevenLabs, HeyGen; "no upload authorized" for Cloudinary: all were used in the paid test |
 | `docs/sandbox/DEFECT_REGISTER_M44.md`, D-01 and D-02 | "not yet seen with a real answer": seen since |
 | `docs/operations/M44_DEPLOYMENT_GAPS.md` | below its update table it keeps the original findings; most of group A is closed |
-| `CURRENT_STATUS.md` | its newest block is of 26 December; everything below it is history |
+| `CURRENT_STATUS.md` | only its newest block counts; everything below it is history |
 | `AI_DEPLOYMENT_HANDOVER.md`, section A | the counts of requirements come from Mission 38 and are more favourable than a later count; images and money spent are of 26 December |
 | `docs/operations/M44_DEPLOY_RUNBOOK.md`, section 3 | it does not say that the image workflow accepts only the newest commit of `main` with a green CI run |

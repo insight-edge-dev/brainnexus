@@ -1,4 +1,15 @@
-# Current Status — updated 2026-12-26 (Mission 44: creative correction, owner review pending; Production HOLD)
+# Current Status — updated 2026-12-28 (Mission 47: one complete release for a fresh server; Production HOLD)
+
+> ### Mission 47, 2026-12-28 night
+>
+> - One version holds everything of this mission: provider keys, budgets, people and roles, publishing accounts, uploads to YouTube, WhatsApp hand-over, articles, media at
+>   Cloudinary, trading signals, compliance notices, AI review, automatic releases. Database head `0129_ai_governance` (order: 0125, 0126, 0130, 0132, 0127, 0134, 0128, 0131, 0129).
+> - Built and switched off on a new server: real AI content, spending, publishing, Cloudinary. Each opens in the application after one switch in the form. The changes of the
+>   specification (ADR-0078 to ADR-0087) are PROPOSED; nobody has accepted them.
+> - **Start here:** `DEPLOYMENT_HANDOVER.md` for a server, `handover/KNOWN_ISSUES_AND_REMAINING_WORK.md` for what is open. **Nothing is deployed, nothing was published.**
+> - Never tried with the real service: listed at the end of the known issues. Production HOLD (T19, T47, T50, T51).
+
+> ### Before: 2026-12-26
 
 > ### Creative correction and deployment preparation, 2026-12-26 evening
 >
