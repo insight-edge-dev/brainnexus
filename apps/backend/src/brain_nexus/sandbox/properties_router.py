@@ -27,6 +27,7 @@ from brain_nexus.core.client_export import ClientExport
 from brain_nexus.core.clients import ClientError
 from brain_nexus.core.properties import PropertyStore
 from brain_nexus.sandbox.multiclient_router import STANDARD_ERRORS
+from brain_nexus.sandbox.second_person import SecondPerson
 from brain_nexus.sandbox.service import SandboxError
 
 Function = Literal["research", "content", "publishing", "analytics", "seo", "website", "cta"]
@@ -146,7 +147,7 @@ class RouteEvidenceIn(_In):
     reference: str | None = Field(default=None, min_length=3, max_length=300)
 
 
-class DestinationOut(BaseModel):
+class DestinationOut(SecondPerson):
     destination_id: str
     url: str
     label: str
@@ -158,9 +159,10 @@ class DestinationOut(BaseModel):
     decided_at: str | None
     note: str | None
     version: int
+    covers: str = Field(description="what an approval of this address holds for, in words")
 
 
-class PropertyRoute(BaseModel):
+class PropertyRoute(SecondPerson):
     route_id: str
     platform: str
     account_id: str | None
@@ -249,7 +251,7 @@ class NamedPerson(BaseModel):
     name: str
 
 
-class PropertyOut(PropertyRow):
+class PropertyOut(PropertyRow, SecondPerson):
     destinations: list[DestinationOut]
     routes: list[PropertyRoute]
     history: list[PropertyEvent]
@@ -316,7 +318,7 @@ class LaunchBrand(BaseModel):
     status: str
 
 
-class LaunchProperty(BaseModel):
+class LaunchProperty(SecondPerson):
     property_id: str
     brand_id: str
     brand_name: str | None

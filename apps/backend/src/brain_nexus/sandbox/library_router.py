@@ -16,6 +16,7 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, BackgroundTasks, Header, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
 
+from brain_nexus.core import ai_use
 from brain_nexus.memory import subject_guides
 from brain_nexus.memory.library import FILES, MAX_FILE, Library
 from brain_nexus.sandbox.category_router import STANDARD_ERRORS, UUID_RE
@@ -62,11 +63,14 @@ class LibraryFeedIn(LibraryDetails, LibraryContent):
     """Exactly one of: a file (name and content), a text, an address."""
     url: str | None = Field(default=None, max_length=2048)
     purpose: Literal["facts", "competitors"] = "facts"  # what is said about competitors waits for a second person and never proves a statement
+    ai_use: Literal["allowed", "refused"] | None = None  # may AI read it? None: nobody said it yet, so it does not (TR15-01)
+    ai_use_note: str | None = Field(default=None, max_length=1000)
     batch_id: str | None = Field(default=None, pattern=UUID_RE)
     synthetic: bool = False
 
 
 class LibraryVersionIn(LibraryContent):
+    after_version: int | None = Field(default=None, ge=1, description="the newest version the person saw; refused when there is a newer one")
     description: str | None = Field(default=None, max_length=4000)
     note: str | None = Field(default=None, max_length=500)
 
@@ -151,6 +155,10 @@ class LibraryEntry(_Out):
     owner: str
     trust: Trust
     permission_basis: Basis
+    ai_use: Literal["unknown", "allowed", "refused"]
+    ai_use_by: str | None = None
+    ai_use_at: str | None = None
+    ai_use_note: str | None = None
     source_url: str | None = None
     valid_from: str | None = None
     valid_until: str | None = None
@@ -166,6 +174,53 @@ class LibraryEntry(_Out):
     ended_by: str | None = None
     ended_at: str | None = None
     end_reason: str | None = None
+
+
+class AiUseSource(_Out):
+    """A source and what a person recorded about it: may AI read it? ``texts``: how many texts came from it."""
+    kind: Literal["source", "entry", "note", "research_source", "research_item"]
+    id: str
+    name: str
+    brand_id: str | None = None
+    url: str | None = None
+    permission_basis: str | None = None
+    texts: int
+    created_by: str | None = None
+    created_at: str | None = None
+    ai_use: Literal["unknown", "allowed", "refused"]
+    ai_use_by: str | None = None
+    ai_use_at: str | None = None
+    ai_use_note: str | None = None
+    sentence: str
+    may_decide: bool
+
+
+class AiUseOverview(_Out):
+    level: Literal["shared", "client"]
+    tenant_id: str
+    state: Literal["unknown", "allowed", "refused"]
+    sentence: str
+    counts: dict[str, int]
+    items: list[AiUseSource]
+    not_shown: int
+
+
+class AiUseRef(_In):
+    kind: Literal["source", "entry", "note", "research_source", "research_item"]
+    id: str = Field(pattern=UUID_RE)
+    brand_id: str | None = Field(default=None, max_length=128)
+
+
+class AiUseDecisionIn(_In):
+    items: list[AiUseRef] = Field(min_length=1, max_length=100)
+    answer: Literal["allowed", "refused"]
+    note: str = Field(min_length=3, max_length=1000)  # what it rests on: the contract, the terms, the word of the owner
+
+
+class AiUseDecision(_Out):
+    decided: int
+    ai_use: Literal["allowed", "refused"]
+    sentence: str
 
 
 class LibraryMayFeed(_Out):
@@ -404,6 +459,13 @@ def build_library_router(svc: Any) -> APIRouter:
                            node_id=node_id, brand_id=brand_id, agent=agent, tag=tag, trust=trust, review=review, purpose=purpose,
                            changed_from=changed_from, changed_until=changed_until, limit=limit, offset=offset)
 
+        def ai_use_overview(tenant_id: str, authorization: Auth = None, state: Literal["unknown", "allowed", "refused"] = "unknown"):
+            return guarded(ai_use.overview, svc.db, svc.principal(authorization, client_ok=True), level, tenant_id, state=state)
+
+        def ai_use_decide(tenant_id: str, body: AiUseDecisionIn, authorization: Auth = None):
+            return guarded(ai_use.decide, svc.db, svc.settings, svc.principal(authorization), level, tenant_id,
+                           [i.model_dump() for i in body.items], body.answer, body.note)
+
         def list_guides(tenant_id: str, authorization: Auth = None):
             return guarded(subject_guides.guides, lib(), svc.principal(authorization, client_ok=True), level, tenant_id)
 
@@ -472,6 +534,8 @@ def build_library_router(svc: Any) -> APIRouter:
 
         add("", list_entries, "GET", LibraryEntries, "list")
         add("", feed, "POST", LibraryFed, "feed", 202)
+        add("/ai-use", ai_use_overview, "GET", AiUseOverview, "ai_use")
+        add("/ai-use", ai_use_decide, "POST", AiUseDecision, "ai_use_decide")
         add("/guides", list_guides, "GET", SubjectGuides, "guides")
         add("/guides", save_guide, "POST", LibraryFed, "save_guide", 202)
         add("/jobs", jobs, "GET", LibraryJobs, "jobs")
