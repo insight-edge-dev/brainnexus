@@ -47,7 +47,7 @@ from typing import Any
 
 from sqlalchemy import Connection, text
 
-from brain_nexus.core.authz import Principal, is_client
+from brain_nexus.core.authz import Principal, is_client, property_in_scope
 from brain_nexus.core.contracts import format_utc
 from brain_nexus.core.separation import is_self_decision
 
@@ -76,6 +76,8 @@ FINANCIAL_PENDING = (409, "FINANCIAL_REVIEW_REQUIRED")
 
 NOT_PERSONAL = (403, "PERSONAL_ACCOUNT_REQUIRED")
 PUBLICATION_OPEN = (409, "PUBLICATION_REVIEW_OPEN")
+OTHER_PROPERTY = ((403, "SCOPE_DENIED"), "you work for one property, and this approval is not only about that property: somebody who works for"
+                  " the whole brand decides about it")
 
 
 class DecisionRefused(Exception):
@@ -416,10 +418,65 @@ def _forbidden_all(conn: Connection, tenant: str, rows: list[dict[str, Any]], ru
     return {a: {f"actor:{x}" for x in who} | {f"user:{users[x]}" for x in who if users.get(x)} for a, who in ids.items()}
 
 
+def properties_of(conn: Connection, tenant: str, approvals: Iterable[Any]) -> dict[str, tuple[str | None, frozenset[str | None]]]:
+    """Mission 46: the brand and the properties each of these approvals is about; ``None`` among them: the whole brand. An approval that
+    names no property belongs to that of its piece: of its production run, of the piece a version for a platform was made from, or of
+    all pieces an overview joins."""
+    from brain_nexus.core.content_passport import brand_claim
+    from brain_nexus.core.own_posts import properties_of as pieces
+
+    out: dict[str, tuple[str | None, frozenset[str | None]]] = {}
+    of: dict[str, set[str | None]] = {}  # approval without a property -> the properties of its piece
+    brands: dict[str, dict[str, tuple[str, str]]] = {}
+    for r in conn.execute(text("SELECT approval_id::text AS id, brand_id, property_id, subject_ref FROM approvals WHERE tenant_id=:t AND"
+                               " approval_id = ANY(:a)"), {"t": tenant, "a": [uuid.UUID(str(a)) for a in approvals]}).mappings():
+        out[r["id"]] = (r["brand_id"], frozenset({r["property_id"]}))
+        if r["property_id"] is None and r["brand_id"] is not None:
+            kind, ref = ((r["subject_ref"] or "") + ":").split(":")[:2]
+            brands.setdefault(r["brand_id"], {})[r["id"]] = (kind, ref)
+            of[r["id"]] = set()
+    for brand, asked in brands.items():
+        with brand_claim(conn, brand):
+            run_of = {a: ref for a, (kind, ref) in asked.items() if kind == "brain"}
+            for a, source, prop, fmt, body in conn.execute(text(
+                    "SELECT a.approval_id::text, n.source_run_id::text, n.property_id, n.format, n.body FROM native_versions n JOIN approvals a ON"
+                    " a.tenant_id = n.tenant_id AND a.subject_ref = 'native:' || n.native_id || ':' || n.revision WHERE n.tenant_id=:t AND"
+                    " a.approval_id::text = ANY(:a)"), {"t": tenant, "a": list(asked)}).all():
+                if source is not None:
+                    run_of[a] = source
+                    of[a] |= {prop} if prop else set()
+                elif fmt == "roundup":  # a question to the audience and the update of a day stay with the whole brand
+                    of[a] |= set().union(*pieces(conn, tenant, brand, [e["content_id"] for e in body.get("entries") or []]).values())
+            for e, prop, a in conn.execute(text(
+                    "SELECT execution_id::text, property_id, CASE WHEN objective->>'kind'='production_run_b9c' THEN result->'state'->>'approval_id' END"
+                    " FROM brain_executions WHERE tenant_id=:t AND property_id IS NOT NULL AND (execution_id::text = ANY(:e) OR"
+                    " (objective->>'kind'='production_run_b9c' AND result->'state'->>'approval_id' = ANY(:a)))"),
+                    {"t": tenant, "e": list(run_of.values()), "a": list(asked)}).all():
+                for k in {a, *(x for x, run in run_of.items() if run == e)} & asked.keys():
+                    of[k].add(prop)
+        for a in asked:
+            out[a] = (brand, frozenset(of[a] or {None}))
+    return out
+
+
+def of_others(conn: Connection, p: Principal, tenant: str, approvals: Iterable[Any]) -> set[str]:
+    """Mission 46: those of these approvals that somebody limited to one property may not decide: they are about the whole brand or
+    about another property. For people of the whole brand: none."""
+    if property_in_scope(p, None):
+        return set()
+    return {a for a, (_, props) in properties_of(conn, tenant, approvals).items() if not all(property_in_scope(p, x) for x in props)}
+
+
+def _only_theirs(conn: Connection, p: Principal, row: dict[str, Any]) -> None:
+    if of_others(conn, p, row["tenant_id"], [row["approval_id"]]):
+        raise DecisionRefused(*OTHER_PROPERTY)
+
+
 def why_not_all(conn: Connection, p: Principal, tenant: str, rows: list[dict[str, Any]],
                 runs: list[uuid.UUID] | None = None) -> dict[str, str | None]:
     """Why this account cannot decide about each of these open approvals, or None: the checks of ``decide`` about the
-    person, before they try (Mission 45). ROLE: the account may decide nothing. OWN_WORK: they made or asked for it.
+    person, before they try (Mission 45). ROLE: the account may decide nothing. OTHER_PROPERTY: they are limited to one property and
+    it is not only about that one (``of_others``). OWN_WORK: they made or asked for it.
     TAKEN_OVER: a person works on the piece. SIGNED: they signed this version and another person is needed.
     The decision itself stays with ``decide``."""
     if not is_decider(p):
@@ -437,11 +494,13 @@ def why_not_all(conn: Connection, p: Principal, tenant: str, rows: list[dict[str
     signed = {(str(a), int(v)) for a, v in conn.execute(text(
         "SELECT approval_id, content_version FROM approval_signoffs WHERE tenant_id=:t AND human_key=:m AND expires_at > :n AND"
         " approval_id = ANY(:a)"), {"t": tenant, "m": me, "n": _now(), "a": [uuid.UUID(str(r["approval_id"])) for r in rows]})}
+    others = of_others(conn, p, tenant, [r["approval_id"] for r in rows])
     out: dict[str, str | None] = {}
     for r in rows:
         a = str(r["approval_id"])
         out[a] = ("TAKEN_OVER" if a in held else
                   "OWN_WORK" if is_self_decision(r.get("author_id"), p.actor_id) or {me, f"actor:{p.actor_id}"} & banned[a] else
+                  "OTHER_PROPERTY" if a in others else
                   "SIGNED" if (a, int(r.get("content_version") or 1)) in signed else None)
     return out
 
@@ -530,8 +589,7 @@ def decide(conn: Connection, p: Principal, row: dict[str, Any], decision: str, *
         raise DecisionRefused(CONTENT_CHANGED, "the content changed since it was reviewed; review the new version",
                               {"content_version": version})
     if decision != "reject" and (stage := unfinished_stage(conn, tid, aid)):
-        raise DecisionRefused(NOT_FINISHED, "the media of this content is still being made; approve it when it can be"
-                                            " seen", {"stage": stage})
+        raise DecisionRefused(NOT_FINISHED, "the media of this content is not finished; approve it when it can be seen", {"stage": stage})
     run = _run_for(conn, tid, aid)
     req = requirement(conn, row, regulated_slugs=regulated_slugs, run=run)
     check_signer(p, human_required=req.human_required)
@@ -539,6 +597,7 @@ def decide(conn: Connection, p: Principal, row: dict[str, Any], decision: str, *
     banned = forbidden_keys(conn, row, run)
     if me in banned or f"actor:{p.actor_id}" in banned or is_self_decision(row.get("author_id"), p.actor_id):
         raise DecisionRefused(SELF, "the author or requester of a submission can never approve or reject it (R16-02)")
+    _only_theirs(conn, p, row)  # Mission 46
     st = state(conn, row, at=now, run=run, _req=req)
     live_mine = [s for s in _signoffs(conn, row) if s["content_version"] == version and s["human_key"] == me
                  and s["expires_at"] > now]
@@ -680,6 +739,7 @@ def ask_financial(conn: Connection, p: Principal, row: dict[str, Any], *, expect
 
     if is_client(p) or is_workload(p) or not p.human or not p.roles & ASKER_ROLES:
         raise DecisionRefused((403, "FORBIDDEN"), "a person of the client's team who makes or approves content asks for this")
+    _only_theirs(conn, p, row)
     with content_passport.brand_claim(conn, row.get("brand_id")):
         piece = str(row.get("subject_ref") or "").startswith("native:") or content_passport.run_of_approval(
             conn, row["tenant_id"], row["approval_id"]) is not None
@@ -707,6 +767,7 @@ def revise_content(conn: Connection, p: Principal, row: dict[str, Any], *, new_h
     ``GO`` back to ``PENDING``: a new independent approval is required. Only ever removes authority."""
     if is_client(p) or not p.roles & REVISER_ROLES:
         raise DecisionRefused((403, "FORBIDDEN"), f"one of the roles {sorted(REVISER_ROLES)} is required")
+    _only_theirs(conn, p, row)
     if row["decision"] in ("REVOKED", "REJECTED"):
         raise DecisionRefused((409, "APPROVAL_FINAL"), f"a {row['decision']} approval needs a new submission")
     version = int(row.get("content_version") or 1)
@@ -723,5 +784,5 @@ def revise_content(conn: Connection, p: Principal, row: dict[str, Any], *, new_h
 
 
 __all__ = ["DecisionRefused", "Outcome", "Requirement", "State", "ask_financial", "check_signer", "decide", "effective_policy",
-           "forbidden_keys", "human_key", "is_workload", "load", "needs_financial", "publish_authorization", "requirement",
+           "forbidden_keys", "human_key", "is_workload", "load", "needs_financial", "of_others", "properties_of", "publish_authorization", "requirement",
            "revise_content", "sign_ins", "signoff_ttl", "state", "void", "POLICY_SIGNERS", "FINANCIAL_ROLE", "CONTENT_ROLE"]
