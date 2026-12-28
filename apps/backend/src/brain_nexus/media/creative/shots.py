@@ -628,11 +628,12 @@ def _colours(s: PageSpec, tone: int) -> tuple[str, str]:
         if tone % 2 == 0:
             return mix(s.palette.primary, "#2A0810" if tone % 4 == 0 else "#5E121E", 0.86), WHITE
         return mix("#FBFAF7", "#D8402F", 0.07 if tone % 4 == 1 else 0.26), mix(s.palette.primary, "#05080C", 0.66)
-    if s.mood and tone % 4 == 3:  # inside one light the closer view keeps nearer to the wide one: a clear tint of the brand, never a grey
+    if s.mood and tone % 4 == 3:  # inside one light the closer view keeps nearer to the wide one: a clear tint of the brand, never a grey, and
+        # deep enough that the viewer sees a new picture (``watch``)
         h, _l, c = hls(s.palette.primary)
         if c < 0.22:  # a brand of ink and grey: its accent gives the warmth
             h, _l, c = hls(s.palette.accent)
-        return from_hls(h, 0.86, min(0.7, max(0.42, c)) if c > 0.08 else c), mix(s.palette.primary, "#05080C", 0.66)
+        return from_hls(h, 0.80, min(0.7, max(0.42, c)) if c > 0.08 else c), mix(s.palette.primary, "#05080C", 0.66)
     if tone % 4 == 2:  # the closer view of a dark scene: the same place, lit in the brand's own colour
         return ensure_contrast(mix(s.palette.primary, "#05080C", 0.06), WHITE, 6.0)[0], WHITE
     if tone % 4 == 3:  # the closer view of a light one
@@ -696,8 +697,9 @@ def note(s: PageSpec, a: Area, sh: Shot) -> str:
     rows = min(2, set_rows(s, sh.label, size * u, (tw - d - gap) / SLACK, 720))
     top = max(d, rows * size * u * _lead(s, 1.12) + 8 * u)
     y = a.y + 24 * u
+    # the number is no wider than its figures: a wider box reaches past the disc, and its contrast is then measured on the page behind
     badge = (f'<div data-layer="surface" data-el="badge" style="{_box(a.x, y + (top - d) / 2, d, d)}position:absolute;border-radius:50%;background:var(--accent)"></div>'
-             + _col(a.x, y + (top - d) / 2, d, d, f'<div data-layer="typography" data-el="pnum_{sh.n}" data-text="1" style="width:100%;text-align:center;font-size:{_px(64 * u)};'
+             + _col(a.x, y + (top - d) / 2, d, d, f'<div data-layer="typography" data-el="pnum_{sh.n}" data-text="1" style="align-self:center;font-size:{_px(64 * u)};'
                     f'line-height:1;font-weight:820;color:var(--on-accent)">{sh.n}</div>', just="center", gap=0, el="number"))
     name = _col(a.x + d + gap, y, tw - d - gap, top, _small(s, "note_name", sh.label, size, lines=2, weight=720), just="center", gap=0, el="name")
     rule = f'<div data-layer="surface" data-el="rule" style="{_box(a.x, y + top + 34 * u, tw, 4 * u)}position:absolute;background:{_rgb(ink, 0.24)}"></div>'
