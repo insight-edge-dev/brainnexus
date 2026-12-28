@@ -28,7 +28,7 @@ def _client_note(c, cid: str, title: str, content: str, *, approve: bool) -> str
     base = f"{A.C}/{cid}/client-intelligence"
     niches = A.ok(c.get(f"{A.C}/{cid}/brands/{cid}-one/niches", headers=W.h(f"{cid}:admin1")))["selections"]
     node = next(n["node_id"] for n in niches if n["is_primary"])
-    iid = A.ok(c.post(base, headers=W.h(f"{cid}:admin1"), json={
+    iid = A.ok(c.post(base, headers=W.h(f"{cid}:admin1"), json={"ai_use": "allowed",
         "title": title, "content": content, "node_id": node, "source_label": "synthetic notes", "synthetic": True}), 201)["item_id"]
     if approve:
         A.ok(c.post(f"{base}/{iid}/review", headers=W.h(f"{cid}:admin2"), json={"decision": "approve", "note": "checked"}))

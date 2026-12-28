@@ -74,7 +74,7 @@ def clean(admin_engine):
         c.execute(text("DELETE FROM manual_release_decisions"))
         c.execute(text("DELETE FROM manual_releases"))
         c.execute(text("DELETE FROM internal_test_clients WHERE tenant_id=:t"), {"t": T1})
-        for t in ("publish_records", "whatsapp_send_ledger", "publication_job_events", "publication_jobs"):
+        for t in ("publish_records", "whatsapp_send_ledger", "youtube_upload_sessions", "publication_job_events", "publication_jobs"):
             c.execute(text(f"DELETE FROM {t} WHERE brand_id=:b"), {"b": B})
 
 

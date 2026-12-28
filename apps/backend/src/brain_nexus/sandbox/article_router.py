@@ -63,6 +63,7 @@ def article_summary(view: dict[str, Any], decision: str | None = None) -> dict[s
             "failure_message": fail.get("message"), "hold_code": brief.get("hold_code"),
             "title": res.get("title") or draft.get("title") or brief.get("title"),
             "purpose": res.get("purpose") or brief.get("purpose"),
+            "opening": res.get("opening") or draft.get("intro"), "closing": res.get("closing") or draft.get("closing"),
             "uniqueness": dict(res.get("uniqueness") or brief.get("uniqueness") or {}), "sections": sections,
             "evidence_ids": list(res.get("evidence_ids") or draft.get("evidence_ids") or []),
             "evidence_gaps": list(res.get("evidence_gaps") or brief.get("evidence_gaps") or []),

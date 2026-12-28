@@ -11,6 +11,7 @@
  * voice selection (EN/HI) is not an automation field in this build (provider pipeline config; reported as a gap).
  */
 import { CreditsInput } from "../m44/CreditsInput";
+import { useAccountsTab } from "../m45/accountsTab";
 import { useCallback, useId, useState } from "react";
 import type { ApiMode } from "../../lib/mode";
 import Link from "next/link";
@@ -66,6 +67,7 @@ export function AccountPicker({
   disabled?: boolean;
   testId?: string;
 }) {
+  const tab = useAccountsTab();
   if (accounts === null)
     return (
       <p className="small muted" role="status" data-testid={`${testId}-loading`}>
@@ -75,7 +77,7 @@ export function AccountPicker({
   if (accounts.length === 0)
     return (
       <p className="small muted" data-testid={`${testId}-empty`}>
-        This brand has no accounts yet. Add one in the client workspace (Connected accounts).
+        This brand has no accounts yet. Add one in the client workspace under {tab}.
       </p>
     );
   return (

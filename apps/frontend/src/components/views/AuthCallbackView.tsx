@@ -10,11 +10,11 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { ApiMode } from "../../lib/mode";
 import { SandboxApiError } from "../../lib/sandbox-client";
-import { authApi, ownBrands, type OwnBrand } from "../../lib/auth-client";
+import { authApi, ownBrands, safeIdpUrl, type OwnBrand } from "../../lib/auth-client";
 import { errText } from "../forms/shared";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Notice, PageHeader } from "../ui/primitives";
-import { rememberClient, takeAsked, takeInvitation, takeNext } from "../../lib/sign-in-link";
+import { askedFor, rememberClient, rememberNext, takeAsked, takeInvitation, takeNext } from "../../lib/sign-in-link";
 import { sessionDisplayName } from "../../lib/session-reader";
 import { useShellStatus } from "../shell/ShellStatus";
 
@@ -23,6 +23,7 @@ type State = { kind: "idle" | "working" } | { kind: "done"; actor: string } | { 
 export function AuthCallbackView({ mode }: { mode: ApiMode }) {
   const offline = mode === "offline-demo";
   const [state, setState] = useState<State>({ kind: "idle" });
+  const [going, setGoing] = useState(false);
   const ran = useRef(false);
   const router = useRouter();
   const { refreshAuth } = useShellStatus();
@@ -60,6 +61,20 @@ export function AuthCallbackView({ mode }: { mode: ApiMode }) {
       },
     );
   }, [offline, refreshAuth, router]);
+  // The backend signs in to exactly what was asked for, so the brand needs a sign-in of its own. It starts here at once.
+  async function openBrand(client: string, brand: string, next: string | null) {
+    setGoing(true);
+    try {
+      rememberNext(next ?? "/");
+      askedFor(client, brand);
+      const url = safeIdpUrl((await authApi.login({ redirect_uri: `${window.location.origin}/auth/callback`, tenant_id: client, brand_id: brand })).authorization_url);
+      if (!url) throw new Error("The address of the sign-in service is not a safe one and was not opened.");
+      window.location.assign(url);
+    } catch (e) {
+      setGoing(false);
+      setState({ kind: "error", message: errText(e) });
+    }
+  }
   return (
     <>
       <PageHeader eyebrow="Administration · Access" title="Completing sign-in" subtitle="Exchanging the identity provider response for a server-side session." />
@@ -71,13 +86,13 @@ export function AuthCallbackView({ mode }: { mode: ApiMode }) {
         ) : state.kind === "brands" ? (
           <section className="card" data-testid="choose-brand">
             <div className="card-body stack">
-              <h2 style={{ margin: 0 }}>Choose a brand</h2>
-              <p style={{ margin: 0 }}>Your account belongs to {state.brands.length === 1 ? "one brand" : "single brands"} of this organization, so the sign-in needs the brand.</p>
+              <h2 style={{ margin: 0 }}>{state.brands.length === 1 ? "Open your brand" : "Choose a brand"}</h2>
+              <p style={{ margin: 0 }}>Your account belongs to {state.brands.length === 1 ? "one brand" : "single brands"} of this organization, so the sign-in needs the brand. The sign-in service may ask you once more who you are.</p>
               <div className="btn-row">
                 {state.brands.map((b) => (
-                  <Link key={b.brand_id} className="btn btn-primary" href={`/sign-in?${new URLSearchParams({ client: state.client, brand: b.brand_id, next: state.next ?? "/" })}`}>
+                  <button type="button" key={b.brand_id} className="btn btn-primary" disabled={going} onClick={() => void openBrand(state.client, b.brand_id, state.next)}>
                     {b.name}
-                  </Link>
+                  </button>
                 ))}
               </div>
             </div>
