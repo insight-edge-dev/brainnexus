@@ -109,6 +109,8 @@ EXPLAIN = {
     "PIECE_TAKEN_OVER": "a person has taken over this piece; it goes on when it is handed back",
     "PIECE_EDITED": "a person edited the piece; the edited version replaces what this run made",
     "PIECE_STOPPED": "a person took over this piece and stopped it",
+    "NEWER_VERSION": "a person already made a newer version of this piece, and that one counts. Open the piece to decide about it or "
+                     "to ask for another version",
     "TAKEOVER_ACTIVE": "a human has taken manual control of this brand; automation is blocked until hand-back",
     "TAKEOVER_FENCED": "a manual takeover happened after this run was queued; its result and approval request are void",
     "TOPIC_ALREADY_PLANNED": "this topic is already in the brand's calendar, so nothing was made twice. Give the automation "
@@ -1760,14 +1762,22 @@ class AutomationStore:
             executor, worker = self._who_executes(p, tid, r["brand_id"], executor)
             if r["status"] not in ("failed", "held"):
                 raise ClientError(409, "NOT_RETRYABLE", "only failed or held runs can be retried")
+            if piece_control.newer_version(conn, tid, r["run_id"]):  # Mission 46: it would stand in front of that version, as held
+                raise ClientError(409, "NEWER_VERSION", EXPLAIN["NEWER_VERSION"])
             piece_control.require_free(conn, tid, automation_run_id=r["run_id"])  # Mission 45
             if r["attempt"] >= MAX_ATTEMPTS:
                 raise ClientError(409, "RETRY_EXHAUSTED", f"at most {MAX_ATTEMPTS} attempts; escalate to a human")
             a = self._automation(conn, tid, str(r["automation_id"]))
+            # Mission 46: what was asked for is asked for again: the request with its subject, or the subject of a list that failed.
+            # A run that was held takes the next subject of the list; an automation changed since then follows its new version.
+            plan = (r["detail"] or {}).get("plan") or {}
+            event = plan.get("event_context")
+            same = event or plan.get("topic_rotation") and r["status"] == "failed" and r["automation_version"] == a["approved_version"]
             run, created = self._guard_and_queue(conn, p, tid, a, trigger=r["trigger"] if r["trigger"] != "schedule"
                                            else "manual", idem=f"{r['idempotency_key']}:retry:{r['attempt'] + 1}",
                                            account_id=r["account_id"], schedule_id=r["schedule_id"],
-                                           scheduled_for=r["scheduled_for"], attempt=r["attempt"] + 1)
+                                           scheduled_for=r["scheduled_for"], attempt=r["attempt"] + 1, priority=int(r["priority"]),
+                                           event=event, topic=plan.get("topic_hint") if same and not plan.get("topic_selection") else None)
         if executor is not None and run["status"] == "queued":
             run = self.execute(p, tid, run["run_id"], executor)
         elif created and worker:
@@ -2120,11 +2130,14 @@ class AutomationStore:
                                                                                        " detail of the production run"),
                                          "message": result.get("error")}
         human_author = not is_client(p) and p.human and (bool(p.roles & AUTHOR_ROLES) or is_platform_admin(p))
-        retry_ok = run["status"] in ("failed", "held") and run["attempt"] < MAX_ATTEMPTS
+        ended = run["status"] in ("failed", "held")
+        with self.db.scoped(tid) as conn:
+            newer = ended and piece_control.newer_version(conn, tid, run["run_id"])
+        retry_ok = ended and not newer and run["attempt"] < MAX_ATTEMPTS
         controls = {
             "retry": {"allowed": retry_ok and human_author, "attempt": run["attempt"], "max_attempts": MAX_ATTEMPTS,
                       "attempts_left": max(0, MAX_ATTEMPTS - run["attempt"]),
-                      "reason": None if retry_ok else ("RETRY_EXHAUSTED" if run["attempt"] >= MAX_ATTEMPTS and
+                      "reason": None if retry_ok else "NEWER_VERSION" if newer else ("RETRY_EXHAUSTED" if run["attempt"] >= MAX_ATTEMPTS and
                                                        run["status"] in ("failed", "held") else "NOT_RETRYABLE"),
                       "endpoint": f"POST /sandbox/v1/automations/runs/{run_id}/retry"},
             "cancel": {"allowed": run["status"] not in TERMINAL and human_author,
