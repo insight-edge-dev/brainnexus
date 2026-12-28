@@ -66,6 +66,7 @@ test("estimateText: per clip and per video; unknown stays unknown", () => {
   expect(estimateText(base)).toBe("1 clip (≤ 2376 chars each); cost unknown (PENDING_OWNER: no verified rate)");
   expect(estimateText({ ...base, per_clip_max_microcredits: 1_500_000, per_video_microcredits: 3_000_000 })).toBe("1 clip (≤ 2376 chars each); per clip ≤ $1.50; per video ≤ $3.00 worst case");
   expect(estimateText({ ...base, synthetic: true, per_clip_max_microcredits: 60, per_video_microcredits: 120 })).toContain("simulated; no spend");
+  expect(estimateText({ ...base, cost_note: "", per_clip_max_microcredits: null, per_video_microcredits: 3_000_000 })).toBe("1 clip (≤ 2376 chars each); per video ≤ $3.00 worst case"); // what a client reads: the sum only
 });
 
 test("jobView is deterministic per backend state and never invents success", () => {

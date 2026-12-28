@@ -605,13 +605,13 @@ class ProviderGateway:
         return dict(row) if row else None
 
     @staticmethod
-    def _pr_update(conn: Connection, request_id: uuid.UUID, **cols: Any) -> None:
+    def _pr_update(conn: Connection, request_id: uuid.UUID, *, cached_input_units: int | None = None, **cols: Any) -> None:
         sets = ", ".join(f"{k} = :{k}" for k in cols)
         conn.execute(text(f"UPDATE provider_requests SET {sets} WHERE request_id = :rid"), {"rid": request_id, **cols})
         if cols.get("state") not in (None, "SENT"):  # T29: every ended order is a usage line (contract K19)
             from brain_nexus.core.commercial.orders import record
 
-            record(conn, request_id)
+            record(conn, request_id, cached_input_units)
 
     @staticmethod
     def _provider_said(err: ProviderError | None) -> dict[str, Any]:
@@ -1283,7 +1283,8 @@ class ProviderGateway:
             late = None
             if now is not None and now["state"] in ("UNCERTAIN", "RECONCILED"):  # given up while this program was only slow
                 late = lo.late_success(self, conn, now, own, cost, status, attempts=attempts, provider_request_ref=resp.provider_request_ref,
-                                       input_units=usage.input_units, output_units=usage.output_units, credits_used=sc.used(resp))
+                                       input_units=usage.input_units, output_units=usage.output_units, credits_used=sc.used(resp),
+                                       cached_input_units=usage.cached_input_units)
                 if late not in ("SETTLED", "DECIDED"):
                     return GatewayOutcome(Decision.HOLD, "UNCERTAIN", rid, request_id=req_id, error=ProviderError(
                         ErrorKind.BUDGET_EXCEEDED, "the late answer waits for a person", charge=ChargeStatus.CONFIRMED))
@@ -1294,7 +1295,8 @@ class ProviderGateway:
                     self._pr_update(conn, req_id, state="UNCERTAIN", charge_status="CONFIRMED", attempts=attempts,
                                     error_kind=ErrorKind.BUDGET_EXCEEDED.value,
                                     provider_request_ref=resp.provider_request_ref, input_units=usage.input_units,
-                                    output_units=usage.output_units, cost_microcredits=cost, credits_used=sc.used(resp))
+                                    output_units=usage.output_units, cost_microcredits=cost, credits_used=sc.used(resp),
+                                    cached_input_units=usage.cached_input_units)
                     self._mark_uncertain(conn, rid)
                     self._staging(conn, p, scope, request, "UNCERTAIN", req_id, rid, charge_status="CONFIRMED",
                                   reason="ACTUAL_COST_OVER_CAP", input_units=usage.input_units,
@@ -1310,7 +1312,7 @@ class ProviderGateway:
                 self._pr_update(conn, req_id, state="SUCCEEDED", charge_status="CONFIRMED" if not resp.synthetic else "NONE",
                                 attempts=attempts, provider_request_ref=resp.provider_request_ref,
                                 input_units=usage.input_units, output_units=usage.output_units, cost_microcredits=cost,
-                                credits_used=sc.used(resp))
+                                credits_used=sc.used(resp), cached_input_units=usage.cached_input_units)
                 # Batch 6 lane A: provider-reported tokens + cost vs. the reserved estimate (variance)
                 self._staging(conn, p, scope, request, "SETTLED", req_id, rid, charge_status="CONFIRMED",
                               input_units=usage.input_units, output_units=usage.output_units, cost_microcredits=cost,

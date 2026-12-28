@@ -20,7 +20,9 @@ import { pickBrand, useConsoleResource } from "../../lib/use-workflow";
 import { formatUtc, humanize, workTitle } from "../../lib/format";
 import { MOCK_BRAIN_EXECUTIONS, MOCK_EVIDENCE_RUNS } from "../../mock/runs";
 import { MOCK_WORKFLOW_BRANDS } from "../../mock/workflows";
+import { portalKind, routeBlock } from "../../lib/portal";
 import { OwnRecordsOnly } from "../ClientReadGate";
+import { useShellStatus } from "../shell/ShellStatus";
 import { BrandSelect, FormErrors, errText, lenErr, newKey, SubmissionOutcome, useActor } from "../forms/shared";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
@@ -292,6 +294,8 @@ function EvidenceRuns({ mode, brand, actorId }: { mode: ApiMode; brand: string; 
   const id = useId();
   const [wf, setWf] = useState<EvidenceWorkflow>("W34");
   const pages = EVIDENCE_WORKFLOWS.find((w) => w.id === wf)?.pages;
+  const { portal } = useShellStatus();
+  const kind = portalKind(portal.status === "ok" ? portal.data : null);
   const load = useCallback(() => (brand ? runsApi.evidenceRuns(wf, brand) : Promise.resolve(EMPTY)), [brand, wf]);
   const runs = useConsoleResource<B6FRunList>(mode, load, MOCK_EVIDENCE_RUNS);
   return (
@@ -315,7 +319,7 @@ function EvidenceRuns({ mode, brand, actorId }: { mode: ApiMode; brand: string; 
             {pages.map((p, i) => (
               <span key={p.href}>
                 {i ? ", " : ""}
-                <Link href={p.href}>{p.label}</Link>
+                {routeBlock(kind, p.href) ? p.label : <Link href={p.href}>{p.label}</Link>}
               </span>
             ))}
             . Here it is checked against the records.
@@ -344,6 +348,9 @@ function EvidenceRuns({ mode, brand, actorId }: { mode: ApiMode; brand: string; 
 }
 
 export function RunsView({ mode }: { mode: ApiMode }) {
+  const { portal } = useShellStatus();
+  const kind = portalKind(portal.status === "ok" ? portal.data : null);
+  const closed = OTHER_CONSOLES.filter((c) => routeBlock(kind, c.href));
   const offline = mode === "offline-demo";
   const actorId = useActor(mode);
   const brands = useConsoleResource<BrandList>(mode, sandboxApi.brands, MOCK_WORKFLOW_BRANDS);
@@ -363,12 +370,17 @@ export function RunsView({ mode }: { mode: ApiMode }) {
             <section className="card card-pad" data-testid="runs-other-consoles">
               <h2>Other workflow consoles</h2>
               <ul style={{ margin: 0, paddingLeft: "1.1rem" }}>
-                {OTHER_CONSOLES.map((c) => (
+                {OTHER_CONSOLES.filter((c) => !routeBlock(kind, c.href)).map((c) => (
                   <li key={c.href}>
                     <Link href={c.href}>{c.label}</Link>
                   </li>
                 ))}
               </ul>
+              {closed.length ? (
+                <p className="small muted" data-testid="runs-kept-by-platform">
+                  Kept by the platform team: {closed.map((c) => c.label).join(", ")}.
+                </p>
+              ) : null}
             </section>
           </div>
         </>

@@ -14,7 +14,7 @@ import { registriesApi, stepsApi } from "../../lib/registries-client";
 import { ROLE_REQUIREMENTS, roleBlock } from "../../lib/roles";
 import { useSandbox } from "../../lib/use-sandbox";
 import { useClientRead } from "../ClientReadGate";
-import { newKey, useActorRoles } from "../forms/shared";
+import { newKey, useActorRoles, usePropertyLimit, YOUR_PROPERTY } from "../forms/shared";
 import { ActionError, ActionStatus, RoleNote, useAction } from "../m37/common";
 import { RegistryReview } from "./RegistryReview";
 
@@ -37,6 +37,7 @@ function Steps({ brandId }: { brandId: string }) {
   const load = useCallback(() => stepsApi.view(brandId), [brandId]);
   const { state, refresh } = useSandbox<View>("connected-sandbox", load);
   const roles = useActorRoles("connected-sandbox");
+  const limit = usePropertyLimit("connected-sandbox", YOUR_PROPERTY);
   const reading = useClientRead();
   const [edit, setEdit] = useState<string | null>(null);
   const block = roleBlock(roles, ROLE_REQUIREMENTS.registryAuthor);
@@ -57,7 +58,7 @@ function Steps({ brandId }: { brandId: string }) {
           ))}
         </ul>
       ) : null}
-      {reading ? null : <RoleNote reason={block} testId="next-steps-role" />}
+      {reading ? null : <RoleNote reason={block ?? limit} testId="next-steps-role" />}
       <ul className="list" style={{ margin: 0, padding: 0 }}>
         {v.pieces.map((x) => {
           const e = x.entry;
