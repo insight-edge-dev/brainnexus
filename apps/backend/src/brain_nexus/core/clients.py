@@ -349,13 +349,14 @@ class ClientStore:
         return {"items": rows, "total": total, "limit": limit, "offset": max(0, offset)}
 
     def _counts(self, tenant_id: str) -> dict[str, Any]:
+        from brain_nexus.core.properties import CONNECTED  # a real connection counts too, not only one of the stand-in
+
         with self.db.scoped(tenant_id) as conn:
             one = lambda sql: conn.execute(text(sql), {"t": tenant_id}).scalar_one()  # noqa: E731
             return {
                 "brands": one("SELECT count(*) FROM brands WHERE tenant_id=:t AND status <> 'archived'"),
                 "accounts": one("SELECT count(*) FROM social_accounts WHERE tenant_id=:t AND status <> 'archived'"),
-                "connected_accounts": one("SELECT count(*) FROM social_accounts WHERE tenant_id=:t"
-                                          " AND status = 'connected_synthetic'"),
+                "connected_accounts": one(f"SELECT count(*) FROM social_accounts a WHERE a.tenant_id=:t AND {CONNECTED}"),
                 "automations": one("SELECT count(*) FROM automations WHERE tenant_id=:t AND status <> 'archived'"),
                 "running_runs": one("SELECT count(*) FROM automation_runs WHERE tenant_id=:t"
                                     " AND status IN ('queued','running')"),

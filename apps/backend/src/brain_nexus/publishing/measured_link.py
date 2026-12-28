@@ -31,6 +31,7 @@ TEXT = {
     "OTHER_PLACE": "The text has no link: the registered pages were approved for other platforms or languages only.",
     "NOT_FITTING": f"The text has no link: no registered page fits this topic. Record one for it under {WHERE}, or one without a purpose.",
     "SWITCHED_OFF": f"The text has no link: this brand's link rule for the platform does not allow links. It is changed under Policy & Rights, Platform link rule.",
+    "WEBSITE": "The text has no link: it is an article for the website, and publishing there is switched off.",
     "TOO_LONG": "The text has no link: with it, the text would be longer than the platform allows."}
 
 

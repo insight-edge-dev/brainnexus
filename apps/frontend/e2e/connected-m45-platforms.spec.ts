@@ -153,8 +153,8 @@ const part = (...keys: string[]) => Object.fromEntries(keys.map((k) => [k, {}]))
 const CONTRACT: WebsiteContractView = {
   contract: "1", format: "web_page", on: false, tried_with: "stand-in", synthetic: true,
   missing: [{ code: "SITE_NOT_NAMED", text: "the real website and who runs it" }, { code: "BUILDER_SOURCE_MISSING", text: "the program that builds it" }, { code: "SITE_KEY_MISSING", text: "the key it accepts pages with" }],
-  page_schema: { properties: { ...part("site", "path", "expected_version", "language", "search"), blocks: { items: { discriminator: { mapping: part("heading", "list", "paragraph", "picture", "quote") } } }, ...part("claims", "links", "needs") } },
-  receipt_schema: { properties: part("ref", "key", "digest", "version", "state", "address", "before_version", "before_digest", "at", "synthetic") },
+  page_schema: { $defs: { Claim: { additionalProperties: false, properties: { text: { maxLength: 300 } } } }, properties: { ...part("site", "path", "expected_version", "language", "search"), blocks: { items: { discriminator: { mapping: part("heading", "list", "paragraph", "picture", "quote") } } }, ...part("claims", "links", "needs") } },
+  receipt_schema: { additionalProperties: false, properties: part("ref", "key", "digest", "version", "state", "address", "before_version", "before_digest", "at", "synthetic") },
 };
 
 test("the website: what is agreed with a builder, what is missing and which version, read only", async ({ page }) => {

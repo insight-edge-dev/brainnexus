@@ -20,7 +20,8 @@
 # database knows differently. Schedules are made again from the application's database; an unfinished run waits there for a person.
 # With A also not: accounts and passwords, provider keys, the .local folder. DIR holds everything about every client: delete it afterwards.
 set -euo pipefail
-E="${BN_MOVE_ETC:-/etc/brain-nexus}"; BN="${BN_MOVE_BN:-/usr/local/sbin/bn}"; MARK="${BN_MOVE_MARK:-/var/lib/brain-nexus/data-move}"
+unset BN_DEPLOY_ENV   # an exported value would win over deploy.env in Docker Compose and reach the other installation
+E="${BN_MOVE_ETC:-/etc/brain-nexus}"; BN="${BN_MOVE_BN:-/usr/local/sbin/bn}"; MARK="${BN_MOVE_MARK:-/var/lib/brain-nexus/data-move}"; PROMOTION="$(dirname "$MARK")/promotion"
 die() { echo "move-data: $*" >&2; exit 2; }
 say() { echo "move-data: $*"; }
 [ "$(id -u)" -eq 0 ] || die "run with sudo"
@@ -169,6 +170,9 @@ look_at_package() { # DIR -> DIR, DUMP, REV and the archives; changes nothing
   DIR="$(cd "$1" 2>/dev/null && pwd)" || die "no folder $1"
   OWN=0; APPDIR="$DIR"; MEDIA_TAR="$DIR/media_store.tar.gz"; RUNS_TAR="$DIR/production_runs.tar.gz"; PAID_TAR="$DIR/paid_media.tar.gz"; IDP=""
   if [ -d "$DIR/volumes" ] || [ -d "$DIR/keycloak" ]; then OWN=1; APPDIR="$DIR/$DB"; IDP="$DIR/keycloak"; local v; v="$(volume media)"; v="${v%media}"
+    # one exception: promote.sh recorded exactly this backup of this server's own staging installation, and production was never started
+    if [ ! -d "$APPDIR" ] && [ "$(val BN_DEPLOY_ENV)" = production ] && [ -s "$PROMOTION" ] && grep -qxF "from staging $DIR" "$PROMOTION" && ! grep -q '^started' "$PROMOTION"; then
+      APPDIR="$DIR/brain_nexus_staging"; v="${v/-production-/-staging-}"; say "a backup of the staging installation of this server"; fi
     [ -d "$APPDIR" ] || die "this backup holds no database $DB: it is of another kind of server"
     MEDIA_TAR="$DIR/volumes/${v}media.tar"; RUNS_TAR="$DIR/volumes/${v}production-runs.tar"; PAID_TAR="$DIR/volumes/${v}generation-paid.tar"; PAID="${PAID%/paid-media}"; whole "$IDP"; fi
   whole "$APPDIR"; DUMP="$FOUND"; [ "$OWN" = 0 ] || IDP_DUMP="$IDP/keycloak.dump"
@@ -258,9 +262,13 @@ P
     bn run --rm --no-deps -T migrate python scripts/deploy_db.py status | grep -q '"up_to_date": true' || die "first: install.sh backup, install.sh migrate"
     out="$(admin_run python scripts/deploy_db.py post-restore --confirm-restored)" || { echo "$out" >&2; die "do not start this server: the ledger of deletions or the hold is not right"; }
     python3 -I -c 'import json, sys; d = json.loads(sys.argv[1]); print("move-data: sessions of the old installation ended:", d["sessions_revoked"]); print("move-data: held until a person has compared it:", json.dumps(d["held"])); print("move-data: ledger of deletions:", d["tombstones"]["status"], "/ outside:", d["tombstones_offhost"]["status"])' "$out"
+    # what the record outside does not have yet goes there now; then it must cover every entry of this server
+    if more="$(python3 -I -c 'import json, sys; o = json.loads(sys.argv[1])["tombstones_offhost"]; print(o["local_records"] if o.get("behind_local") else "")' "$out")" && [ -n "$more" ]; then
+      admin_run python scripts/tombstone_ledger.py export >/dev/null && admin_run python scripts/tombstone_ledger.py verify --min-records "$more" >/dev/null || die "the record of deletions did not reach the bucket outside: do not start this server"
+      say "record of deletions outside: all $more entries"; fi
     [ "$(sql 'SELECT restore_state()')" = known ] || die "the mark of the move is missing: do not start this server"
     bn run --rm --no-deps -T migrate python scripts/deploy_db.py audit-verify >/dev/null || die "the audit trail is not valid"
-    echo "finished $(date -u +%Y-%m-%dT%H:%M:%SZ)" >>"$MARK"; say "ready: install.sh start" ;;
+    echo "finished $(date -u +%Y-%m-%dT%H:%M:%SZ)" | tee -a "$MARK" >/dev/null; [ ! -s "$PROMOTION" ] || tail -1 "$MARK" >>"$PROMOTION"; say "ready: install.sh start" ;;
   undo)
     look_at_package "$2"; [ -s "$MARK" ] && grep -q "^restored ${DIR##*/} " "$MARK" || die "this package was not restored here"
     if s="$(running)"; then die "$s has worked with the data already. Nothing was changed; use a backup of this server"; fi
@@ -269,7 +277,7 @@ P
       [ ! -s "$PAID_TAR" ] || ! docker volume inspect "$(paid_volume)" >/dev/null 2>&1 || in_paid python -c "$EMPTY" "$PAID" $how <"$PAID_TAR"; done
     ts="$(date -u +%Y%m%d%H%M%S)"; sql "ALTER DATABASE \"$DB\" RENAME TO \"${DB}_undone_$ts\"" postgres
     [ "$OWN" = 0 ] || { sql "ALTER DATABASE keycloak RENAME TO \"keycloak_undone_$ts\"" postgres; new_idp_db; }
-    bn run --rm --no-deps -T migrate python scripts/deploy_db.py provision; mv "$MARK" "$MARK.undone"
+    bn run --rm --no-deps -T migrate python scripts/deploy_db.py provision; mv "$MARK" "$MARK.undone"; [ ! -s "$PROMOTION" ] || sed -i '/^finished /d' "$PROMOTION"
     say "empty again. Set aside, for a person to delete later: databases named *_undone_$ts" ;;
   aside)
     [ "$4" = "$DB" ] || die "the database of this server is $DB: write --confirm $DB"

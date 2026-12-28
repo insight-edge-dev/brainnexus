@@ -13,7 +13,7 @@ from typing import Any
 AMOUNTS = frozenset({
     "actual_cost_microcredits", "cost_microcredits", "cost_bound_microcredits", "real_spent_microcredits", "spent_microcredits", "spent_elsewhere_microcredits",
     "estimated_upper_bound_microcredits", "requested_microcredits", "reserved_microcredits", "per_clip_max_microcredits", "per_video_microcredits", "usd_per_video_bound",
-    "rate_source", "cost_note", "cost_estimate_microcredits"})
+    "rate_source", "cost_note", "cost_estimate_microcredits", "real_reserved_or_consumed"})
 _IN_WORDS = re.compile(r"\b\d[\d,_ ]* ?micro(?:credits|_usd)\b")
 
 

@@ -24,6 +24,7 @@ from brain_nexus.core import approval_decision as AD
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.media import media_status, output_class
 from brain_nexus.memory import revocation
+from brain_nexus.publishing import routine, routine_verdict
 from brain_nexus.publishing.engine.service import EXECUTABLE, EngineError, PublishingEngine
 
 FORMAT = "channel_update"
@@ -73,6 +74,8 @@ def refusal(conn: Connection, tenant: str, brand: str, approval_id: Any, text_sh
         return "SAMPLE_WORDS", "The words of this piece are sample text. Only words written for a real piece can be posted."
     approved = conn.execute(text("SELECT asset_sha256 FROM approvals WHERE approval_id=:a"),
                             {"a": uuid.UUID(str(approval_id))}).scalar()
+    if (p.get("script") or {}).get("format") == "article":
+        return "WEBSITE_OFF", "This is an article for the website. It is not a post, and publishing on a website is switched off."
     if p.get("by_hand"):
         return "POSTED_BY_HAND", "A person posts this kind of update by hand. It is never planned here."
     if text_sha != p["post_sha256"] or p["sha256"] != approved:
@@ -89,7 +92,7 @@ def refusal(conn: Connection, tenant: str, brand: str, approval_id: Any, text_sh
         return why, "The piece this version was made from was withdrawn."
     found = {} if native else media_status.of(conn, tenant, brand, files, run_id=p["run_id"])
     for st in (found[f] for f in files) if files and not native else [media_status.of_approval(conn, tenant, brand, approval_id)]:
-        if st is None or st["release"] != "APPROVED_FOR_PUBLICATION":
+        if (st is None or st["release"] != "APPROVED_FOR_PUBLICATION") and not media_status.instead_of_approval(conn, st, approval_id, approved):
             st = st or {"code": None, "reason": None}
             return st["code"] or "NOT_APPROVED_FOR_PUBLICATION", st["reason"] or media_status.WAITING
     return None
@@ -109,9 +112,10 @@ def approved(conn: Connection, engine: PublishingEngine, tenant: str, brand: str
         no(why, "The approval was withdrawn. The piece must be approved again.")
     if (bad := media_status.problem(conn, tenant, brand, aid)):
         no(*bad)
-    if row["decision"] != "GO":
+    free = row["decision"] == "PENDING" and routine.covered(conn, aid, row["asset_sha256"])  # Mission 47
+    if row["decision"] != "GO" and not free:
         no("APPROVAL_NOT_GO", "This piece is not approved.")
-    if row["approver_kind"] != media_status.PUBLICATION_KIND:
+    if row["approver_kind"] != media_status.PUBLICATION_KIND and not free:
         no("REHEARSAL_APPROVAL", "This piece was approved for the rehearsal only. It needs an approval for publication.")
     if AD.publish_authorization(conn, row, row["asset_sha256"], regulated_slugs=engine.settings.regulated_properties):
         no("APPROVAL_NOT_VALID", "The approval expired or is not complete. The piece must be approved again.")
@@ -138,10 +142,15 @@ def _check(conn: Connection, engine: PublishingEngine, tenant: str, brand: str, 
 
 
 def read(engine: PublishingEngine, p: Principal, *, approval_id: str, account_id: str, idempotency_key: str, platform: str,
-         channel: str, check: Any) -> tuple[dict[str, Any], dict[str, Any], int]:
+         channel: str, check: Any, routine_piece: bool = False) -> tuple[dict[str, Any], dict[str, Any], int]:
     """``(piece, approval, earlier jobs of the piece on this channel)`` for a signed-in person with the publisher role. ``check``: the platform's own
-    reading of the piece (``_check``); ``channel``: how the platform's account is called in a sentence."""
-    if is_client(p) or AD.is_workload(p) or not p.human or not p.user_id:
+    reading of the piece (``_check``); ``channel``: how the platform's account is called in a sentence. ``routine_piece``: only
+    ``publishing.routine`` says so, for the worker, about a piece that a standing authorization covers on this channel."""
+    if routine_piece:
+        with engine.db.scoped(p.scope.tenant_id, p.scope.brand_id) as conn:
+            if routine_verdict.accepted(conn, routine.PART) is None:
+                raise EngineError(409, "PERSON_DECIDES", "A person plans this piece.")
+    elif is_client(p) or AD.is_workload(p) or not p.human or not p.user_id:
         raise EngineError(403, "SIGNED_IN_PERSON_REQUIRED", "Only a person signed in with an own account can plan a real post.")
     if "publisher" not in p.roles:
         raise EngineError(403, "PUBLISHER_REQUIRED", "Your account does not have the publisher role.")
@@ -164,12 +173,20 @@ def read(engine: PublishingEngine, p: Principal, *, approval_id: str, account_id
             raise EngineError(409, "WRONG_CHANNEL", "This channel does not belong to the brand of the piece.")
         if acct["platform"] != platform:
             raise EngineError(409, "WRONG_CHANNEL", f"This is not a {channel} channel.")
-        if acct["property_id"] != row["property_id"]:
+        if row["property_id"] is None:  # Mission 47: about the whole brand; it goes out under the property its channel is given to
+            if acct["property_id"] is None:
+                raise EngineError(409, AD.PLACE_MISSING, AD.PLACE_TEXT)
+        elif acct["property_id"] != row["property_id"]:
             raise EngineError(409, "WRONG_CHANNEL", "This channel belongs to another property than the piece.")
+        if row["decision"] == "PENDING" and not routine.covered(conn, approval_id, row["asset_sha256"], account_id):
+            raise EngineError(409, "APPROVAL_NOT_GO", "This piece is not approved.")
         if acct["status"] in ("suspended", "disabled", "archived"):
             raise EngineError(409, "CHANNEL_NOT_IN_USE", "This channel is not in use.")
         conn.execute(text("SELECT set_config('app.brand_id', :b, true)"), {"b": brand})
         got = check(conn, engine, t, brand, row)
+        if row["property_id"] is None and AD.under(conn, row, acct["property_id"], row["asset_sha256"],
+                                                   regulated_slugs=engine.settings.regulated_properties)[1]:
+            raise EngineError(409, "APPROVAL_NOT_VALID", "The approval is not enough for the property of this channel. The piece must be approved again.")
         if got.get("native") and got["native"]["platform"] != platform:
             raise EngineError(409, "OTHER_PLATFORM", f"This version was made for another platform than {channel}.")
         earlier = conn.execute(text(

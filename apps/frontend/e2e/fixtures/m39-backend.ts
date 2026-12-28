@@ -341,6 +341,8 @@ export function m39Gets(ctx: unknown): Record<string, unknown> {
   return {
     ...m38Gets(ctx),
     accounts: ACCOUNTS_M39,
+    "publishing/policies": { items: [] },
+    "publishing/hand-overs": { items: [] },
     "youtube/connections": YT_CONNECTIONS,
     "youtube/readiness": YT_READINESS,
     "youtube/quota": YT_QUOTA,

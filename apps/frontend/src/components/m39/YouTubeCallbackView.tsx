@@ -10,7 +10,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { ApiMode } from "../../lib/mode";
-import { callbackRedirectUri, parseCallback, scopeStatus, youtubeApi, type YouTubeConnectionView } from "../../lib/publishing-client";
+import { callbackRedirectUri, clientOfState, parseCallback, scopeStatus, youtubeApi, type YouTubeConnectionView } from "../../lib/publishing-client";
 import { formatUtc } from "../../lib/format";
 import { reported } from "../../lib/reported";
 import { Notice, PageHeader, StatusBadge } from "../ui/primitives";
@@ -61,7 +61,7 @@ function Connected() {
         return;
       }
       setPhase({ kind: "posting", mock: q.mock });
-      return youtubeApi.callback({ state, ...(q.error ? { error: q.error } : { code: q.code }), redirect_uri }).then(
+      return youtubeApi.callback({ state, ...(q.error ? { error: q.error } : { code: q.code }), redirect_uri }, clientOfState(state)).then(
         (c) => setPhase({ kind: "done", c, mock: q.mock }),
         (error: unknown) => setPhase({ kind: "failed", error, mock: q.mock, denied: !!q.error }),
       );

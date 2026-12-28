@@ -1373,7 +1373,8 @@ def build_content_router(svc: Any) -> APIRouter:
             with svc.db.scoped(tenant, src["brand_id"]) as conn:
                 o |= provider_hold.other_choices(conn, row)  # T23: the people of voices that are paid for, and the other engine a person chose while a provider was away
         o["wishes"] = _asked_for(d, src, said)
-        if purpose or not o.get("other_purpose") and ((src["state"] or {}).get("entry") or {}).get("entry_id"):
+        planned = ((src["state"] or {}).get("entry") or {}).get("entry_id") or (o.get("pipeline") == "article" and (src["state"] or {}).get("run"))
+        if purpose or not o.get("other_purpose") and planned:
             o["other_purpose"] = purpose or "A new version of a piece that was already planned."  # asked, or the first, back then
         topic = (src["state"] or {}).get("selected_topic") or o.get("topic")
         keep = ("automation_id", "language", "narration_language", "narration_voice_id", "studio", "design", "wishes", "text_only", "from_signal", "other_purpose")

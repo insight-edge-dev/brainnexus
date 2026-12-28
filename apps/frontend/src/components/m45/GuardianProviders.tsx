@@ -12,6 +12,7 @@ import { useSandbox } from "../../lib/use-sandbox";
 import { ActionError, ActionStatus, ReasonDialog, useAction } from "../m37/common";
 import { SectionGate } from "../m41/common";
 import { ConnectorRecordsCard } from "../m46/ConnectorRecords";
+import { ProviderKeysCard } from "../m47/ProviderKeys";
 import { EmptyState, Notice } from "../ui/primitives";
 import { Card, GuardianFrame, StateBadge } from "./GuardianFrame";
 
@@ -27,7 +28,8 @@ export function ProviderHealthView({ mode }: { mode: ApiMode }) {
   const [stating, setStating] = useState<ProviderRunway | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   return (
-    <GuardianFrame mode={mode} section="providers" title="Providers" subtitle="How long each balance lasts and what went wrong with orders. Nothing is topped up automatically.">
+    <GuardianFrame mode={mode} section="providers" title="Providers" subtitle="The keys, how long each balance lasts and what went wrong with orders. Nothing is topped up automatically.">
+      <ProviderKeysCard mode={mode} />
       <ActionStatus a={act} testId="balance" />
       <SectionGate state={r.state} retry={r.retry} what="The balances" testId="runway-state">
         {(d) => (
@@ -219,7 +221,7 @@ function BalanceForm({ x, busy, error, onCancel, onSend }: { x: ProviderRunway; 
 const CHARGED = { yes: "The provider has charged it.", no: "The provider charged nothing.", unknown: "Nobody knows yet whether it was charged." };
 
 /** Orders whose outcome nobody knows: never sent again, their amount reserved, until the provider or a person with evidence says what happened. */
-function OpenOrders({ mode }: { mode: ApiMode }) {
+export function OpenOrders({ mode }: { mode: ApiMode }) {
   const o = useSandbox<OpenOrderList>(mode, guardianApi.openOrders);
   const act = useAction();
   const [x, setX] = useState<OpenOrder | null>(null);
@@ -235,7 +237,7 @@ function OpenOrders({ mode }: { mode: ApiMode }) {
                 <div className="list-title">{pname(i.provider_id)} · {i.operation} · {i.client_name ?? i.tenant_id}{i.brand_name ? `, ${i.brand_name}` : ""}</div>
                 <div className="list-sub" style={{ whiteSpace: "normal" }}>Sent {formatUtc(i.sent_at)}. {i.why} {i.needs_person ? CHARGED[i.charged] : ""} Reserved: {balanceText(i.reserved_micro_usd, "usd_micro")}.{i.provider_ref ? <> Number at the provider: <code style={{ overflowWrap: "anywhere" }}>{i.provider_ref}</code></> : null}</div>
               </div>
-              {i.needs_person && !i.you_may_settle ? <span className="small muted" data-testid="open-order-who">A billing approver of this client settles it.</span> : null}
+              {i.needs_person && !i.you_may_settle ? <span className="small muted" data-testid="open-order-who">A billing approver of this client settles it. The Super Admin invites one on the client’s team page.</span> : null}
               {i.you_may_settle ? <button type="button" className="btn btn-sm" data-testid="open-order-settle" onClick={() => (act.reset(), setX(i))}>Settle…</button> : null}
             </li>))}</ul>
         ) : <EmptyState icon="check" title="Every order has a known outcome" />}

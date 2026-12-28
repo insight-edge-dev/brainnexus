@@ -37,7 +37,7 @@ cleanup() { local rc=$?
   fi; }
 trap cleanup EXIT
 
-csec="$(rnd)"; I=https://auth.bn.test/realms/brain-nexus
+csec="$(rnd)"; psec="$(rnd)"; I=https://auth.bn.test/realms/brain-nexus
 { echo "networks:"; for n in edge data db temporal-rpc idp-web idp-db; do printf '  %s: { name: %s-%s }\n' "$n" "$P" "$n"; done
   echo "volumes:"; for v in pgdata watchdog-state tombstones media production-runs idp-build; do printf '  %s: { name: %s-%s }\n' "$v" "$P" "$v"; done
   cat <<YML
@@ -59,12 +59,13 @@ services:
       - "$C/bundle.pem:/app/.venv/lib/python3.12/site-packages/certifi/cacert.pem:ro"
     networks: [edge, idp-web]
     healthcheck: { disable: true }
+    environment: { CHECK_PEOPLE_SECRET: "$psec" }
   browser:
     <<: *tool
     command: ["python", "-c", "import time; time.sleep(86400)"]
     networks: [edge]
     env_file: ["$w/backend.config.env"]  # the same sign-in settings as the API, for its own check of a token
-    environment: { CHECK_CLIENT_SECRET: "$csec", BN_IDP_CLIENT_SECRET_VALUE: "$csec", BN_ENV: staging }
+    environment: { CHECK_CLIENT_SECRET: "$csec", CHECK_PEOPLE_SECRET: "$psec", BN_IDP_CLIENT_SECRET_VALUE: "$csec", BN_ENV: staging }
 YML
 } >"$tmp/names.yml"
 
@@ -72,7 +73,8 @@ YML
   printf 'BN_MEDIA_ACCESS_SIGNING_KEY=%s\nBN_IDP_CLIENT_SECRET_VALUE=%s\n' "$(rnd)" "$csec"; } >"$tmp/app.env"
 printf 'POSTGRES_USER=bn_rc_admin\nPOSTGRES_PASSWORD=%s\nPOSTGRES_DB=postgres\n' "$(rnd)" | tee "$tmp/migration.env" >"$tmp/db-server.env"
 : >"$tmp/frontend.env"; : >"$tmp/temporal.env"
-printf 'KC_DB_PASSWORD=%s\nKC_BOOTSTRAP_ADMIN_CLIENT_SECRET=%s\nBN_IDP_CLIENT_SECRET_VALUE=%s\n' "$(rnd)" "$(rnd)" "$csec" >"$tmp/idp.env"
+printf 'KC_DB_PASSWORD=%s\nKC_BOOTSTRAP_ADMIN_CLIENT_SECRET=%s\nBN_IDP_CLIENT_SECRET_VALUE=%s\nBN_IDP_PEOPLE_SECRET=%s\n' "$(rnd)" "$(rnd)" "$csec" "$psec" >"$tmp/idp.env"
+printf 'BN_IDP_PEOPLE_SECRET=%s\n' "$psec" >"$tmp/people.env"
 # the settings of backend.config.env.example between its two marks, with this check's names in them
 sed -n '/^# KEYCLOAK-BEGIN/,/^# KEYCLOAK-END/s/^# \(BN_[A-Z_]*=\)/\1/p' "$D/backend.config.env.example" | tr -d '\r' \
   | sed -e 's/auth\.example\.invalid/auth.bn.test/g' -e 's/console\.example\.invalid/console.bn.test/g' >"$tmp/backend.config.env"
@@ -117,6 +119,7 @@ BN_CADDY_LOG_DIR=$C/caddy/log
 BN_AUTH_HOST=auth.bn.test
 BN_IDP_CADDYFILE=$w/auth.caddy
 BN_IDP_SECRETS_FILE=$w/idp.env
+BN_IDP_PEOPLE_SECRETS_FILE=$w/people.env
 BN_IDP_ADMIN_PORT=$ADMIN
 EOF
 
@@ -172,10 +175,34 @@ b owner_in
 b no_second_factor
 b tokens
 
+# --- people from the application itself (ADR-0086, PROPOSED), still without e-mail: no command on the server
+# as on a server that was installed before there was this group: the next start makes it, with the second factor
+docker exec -i "$(dc ps -q idp)" bash -s <<'IN' >/dev/null
+set -e; export KC_CLI_CLIENT_SECRET="$KC_BOOTSTRAP_ADMIN_CLIENT_SECRET"; k() { /opt/keycloak/bin/kcadm.sh "$@" --config /tmp/kk; }
+k config credentials --server http://localhost:8080 --realm master --client "$KC_BOOTSTRAP_ADMIN_CLIENT_ID" 2>/dev/null
+g="$(k get groups -r brain-nexus -q max=100 -c | tr '{' '\n' | sed -n 's/^"id":"\([0-9a-f-]*\)","name":"bn-billing-approvers".*/\1/p')"
+[ -n "$g" ]; k delete "groups/$g" -r brain-nexus; rm -f /tmp/kk
+IN
+adm setup >/dev/null; b door; dc exec -T mailsink python /check/idp_up_check.py door_behind
+b app_never mallory
+b app_invite rita platform-operator financial_reviewer; b app_first rita; b accept rita platform-operator; b app_in rita platform-operator financial_reviewer mfa
+b app_again rita platform-operator renew; b app_ended rita; b app_first rita; b app_in rita platform-operator financial_reviewer mfa
+b app_invite olaf platform-operator billing_approver; b app_first olaf; b accept olaf platform-operator; b app_in olaf platform-operator billing_approver mfa
+step "a reviewer was invited, signed in with an authenticator and got a new sign-in after a lost phone, all from the application"
+
 # --- now with e-mail (a restart of the provider: accounts and realm stay)
 printf 'BN_IDP_SMTP_HOST=mailsink\nBN_IDP_SMTP_PORT=2525\nBN_IDP_SMTP_FROM=signin@bn.test\nBN_IDP_SMTP_STARTTLS=false\nBN_IDP_SMTP_AUTH=false\n' >>"$tmp/deploy.env"
-dc up -d --wait idp; adm setup; b owner_in
+dc up -d --wait idp backend; adm setup; b owner_in
 b clients
+b app_invite mia client-a tenant_admin; b by_link mia account; b accept mia client-a; b app_in mia client-a tenant_admin mfa
+b app_invite cora client-a brand_editor mia; b by_link cora account; b accept cora client-a; b app_in cora client-a brand_editor
+b app_refused mia client-a billing_approver ROLE_BY_PLATFORM
+b app_invite cleo client-a billing_approver; b by_link cleo account; b accept cleo client-a; b app_in cleo client-a billing_approver mfa; b app_orders cleo client-a mia
+b app_roles cora client-a publisher; b app_ended cora; b app_in cora client-a publisher
+b app_life cora client-a suspended; b app_ended cora; b locked_out cora; b app_life cora client-a active; b app_in cora client-a publisher
+b app_again cora client-a renew; b app_ended cora; b by_link cora account; b app_in cora client-a publisher
+dc stop idp; b app_life cora client-a suspended no; b app_ended cora; dc up -d --wait idp; b app_again cora client-a repeat; b locked_out cora
+step "people of a client: invited, changed, suspended, taken back, renewed from the application; also finished after the provider was away"
 adm add bea@bn.test bn-client-admins; b by_link bea account; b invite bea client-b tenant_admin; b accept bea client-b; b member bea client-b tenant_admin client-a
 adm add ann@bn.test bn-client-viewers; b by_link ann account; b invite ann client-a client_viewer; b accept ann client-a; b portal ann client-a client-b
 b recover ann client-a; b recover owner platform-operator

@@ -45,9 +45,9 @@ test("a closed server says what is missing and who gives it; the Super Admin app
   await page.getByTestId("activation-total").fill("15");
   await expect(form).toContainText("One provider cannot have more than all together.");
   await page.getByTestId("activation-total").fill("25");
-  await page.getByTestId("activation-days").fill("93");
+  await page.getByTestId("activation-days").fill("3661");
   await expect(send).toBeDisabled();
-  await page.getByTestId("activation-days").fill("90");
+  await page.getByTestId("activation-days").fill(""); // no end date: it counts until somebody ends it
   await page.getByTestId("activation-accept").uncheck();
   await expect(send).toBeDisabled();
   await page.getByTestId("activation-accept").check();
@@ -57,7 +57,7 @@ test("a closed server says what is missing and who gives it; the Super Admin app
   await expect(page.getByTestId("activation-waiting")).toContainText("OpenAI USD 20.00, ElevenLabs USD 10.00, HeyGen USD 0.00, all together USD 25.00");
   await expect(page.getByTestId("activation-state")).toHaveText("Closed"); // one person opens nothing
   expect(posts(log.calls, "approve").map((c) => c.body)).toEqual([
-    { openai_microcredits: 20_000_000, elevenlabs_microcredits: 10_000_000, heygen_microcredits: 0, total_microcredits: 25_000_000, days: 90, config_sha256: "a".repeat(64), full_name: "Olga Owner", accept: true },
+    { openai_microcredits: 20_000_000, elevenlabs_microcredits: 10_000_000, heygen_microcredits: 0, total_microcredits: 25_000_000, days: null, config_sha256: "a".repeat(64), full_name: "Olga Owner", accept: true },
   ]);
 });
 
@@ -85,7 +85,7 @@ test("the reviewer sees only this section, checks every point and confirms; a re
   await expect(page.getByTestId("activation-state")).toHaveText("Closed");
   await send.click();
   await expect(page.getByTestId("activation-state")).toHaveText("Open");
-  await expect(page.getByTestId("activation-in-force")).toContainText("Until 27 Mar 2027, at most: OpenAI USD 20.00");
+  await expect(page.getByTestId("activation-in-force")).toContainText("Open until 27 Mar 2027, at most: OpenAI USD 20.00");
   await expect(page.getByTestId("activation-in-force")).toContainText("Approved by Olga Owner, confirmed by Rita Reviewer.");
   await expect(page.getByTestId("activation-accounts")).toContainText("The server reads them by itself");
   expect(posts(log.calls, "confirm")[1].body).toEqual({ approval_seq: 4, checks: ["prices", "ceilings", "clients", "stop"], full_name: "Rita Reviewer", accept: true });

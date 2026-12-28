@@ -75,6 +75,8 @@ def script(request: Any) -> dict[str, Any]:
     ev = re.findall(r"<<<EVIDENCE evidence_id=(\S+) trust=trusted [^\n]*>>>\n(.*?)\n<<<END", said, re.S)
     want = lambda k: re.search(rf"\b{k}=\W*(\w+)", said).group(1)  # noqa: E731
     n, per, spoken = int(want("points_min")), int(want("words_per_point")), want("spoken").lower() == "true"
+    article = re.search(r"\bformat=\W*article\b", said) is not None
+    n += article  # an article takes one section more than it must, for its length
     pics = {"opening": SCENES[0], "points": list(SCENES[1:n + 1]), "closing": SCENES[-1], "place": PLACE}
     face = bool(re.search(r"\bwords_opening_max=\W*\d", said))
     ends = {"treatment": "presenter" if face else "place", "diagram": ""}

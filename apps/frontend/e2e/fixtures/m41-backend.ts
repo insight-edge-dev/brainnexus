@@ -5,6 +5,7 @@
  * ids follow the backend's `pr-<uuid>` form. These are synthetic test fixtures, not evidence of any backend behaviour.
  */
 import type { Page } from "@playwright/test";
+import { NOT_CHECKED } from "./ai-governance";
 import { CTX_ADMIN, CTX_EDITOR, CTX_VIEWER, T, m37Gets } from "./m37-backend";
 
 export const CID = "pr-0b0f7d4e-58a8-4a59-9c5e-2f6b2c1f9a10";
@@ -246,6 +247,7 @@ export function m41Gets(kind: Portal, over: Record<string, unknown> = {}): Recor
     "content/board": board({ awaiting_approval: [summary()] }),
     [`content/items/${CID}`]: detail(),
     [`content/lifecycle/${CID}`]: lifecycle(),
+    [`ai-review/pieces/${RUN}`]: NOT_CHECKED(RUN),
     "content/requests": { can_accept_with_automation: false, can_submit: kind !== "viewer" && kind !== "admin", items: [], limit: 5, offset: 0, state_counts: [], total: 0 },
     "content/published": published(),
     "client-spending": { tenant_id: "fx-client-a", open: false, closed_because: { code: "CLIENT_SPENDING_OFF", provider_id: null, detail: "real AI content for clients is switched off on this installation", who: "the operator" }, may_approve: false, code_needed: true, command: null, budgets: [], standing: [], runs: [], automations: [], owner_limits: { by_provider: { openai: 0, elevenlabs: 0, heygen: 0 }, total_microcredits: 0, note: "" } },

@@ -34,7 +34,7 @@ VARIABLES: dict[str, bool] = {  # name -> is_secret
     # YouTube / Google (Mission 39 lane YT): presence only.
     "GOOGLE_PROJECT_ID": False, "GOOGLE_REDIRECT_URI": False, "GOOGLE_CLIENT_ID": True,
     "GOOGLE_CLIENT_SECRET": True, "YOUTUBE_API_KEY": True, "BN_YOUTUBE_TOKEN_KEY": True,
-    "BN_YOUTUBE_REAL_TRANSPORT": False, "BN_YOUTUBE_CONNECT_ENABLED": False,
+    "BN_YOUTUBE_REAL_TRANSPORT": False, "BN_YOUTUBE_CONNECT_ENABLED": False, "BN_YOUTUBE_PUBLISH_ENABLED": False,
     # Mission 39 lane I: Temporal mTLS, metrics exposure, tombstone ledger (local + off-host), log format.
     # (Provider credential presence for ElevenLabs/YouTube is reported in result['hardening']['provider_enablement'].)
     "BN_TEMPORAL_TLS_CA_FILE": False, "BN_TEMPORAL_TLS_CERT_FILE": False, "BN_TEMPORAL_TLS_KEY_FILE": False,
@@ -42,6 +42,8 @@ VARIABLES: dict[str, bool] = {  # name -> is_secret
     "BN_TOMBSTONE_LEDGER_PATH": False, "BN_TOMBSTONE_OFFHOST_BACKEND": False, "BN_TOMBSTONE_OFFHOST_DIR": False,
     "BN_TOMBSTONE_S3_ENDPOINT": False, "BN_TOMBSTONE_S3_BUCKET": False, "BN_TOMBSTONE_S3_ACCESS_KEY_ID": True,
     "BN_TOMBSTONE_S3_SECRET_ACCESS_KEY": True, "BN_LOG_FORMAT": False,
+    # Mission 47: accounts of people at the sign-in service, made by the application.
+    "BN_IDP_PEOPLE_URL": False, "BN_IDP_PEOPLE_SECRET": True,
     # Mission 44: signs the short-lived links to protected media (media/artifacts.py).
     "BN_MEDIA_ACCESS_SIGNING_KEY": True,
     # Mission 45: Guardian checks, places of the queue. The values behind BN_ALERT_<name> are named on the page Alert receivers.
@@ -49,8 +51,11 @@ VARIABLES: dict[str, bool] = {  # name -> is_secret
     "BN_ALERT_DELIVERY_ENABLED": False, "BN_PUBLIC_ORIGIN": False, "BN_MAX_RUNNING_RUNS": False,
     "BN_RESERVED_URGENT_RUNS": False, "BN_HOLD_LOW_PRIORITY_MEMORY_PERCENT": False,
     # Mission 45 (PROPOSED ADR-0076): real AI content for clients, off by default.
-    "BN_CLIENT_SPENDING_ENABLED": False, "BN_GENERATION_WORKER_ENABLED": False,
+    "BN_CLIENT_SPENDING_ENABLED": False, "BN_CLOUDINARY_ENABLED": False, "BN_GENERATION_WORKER_ENABLED": False,
     "BN_PROVIDER_ACCOUNTS": False,
+    # Mission 47 (PROPOSED ADR-0085): provider keys entered on the page; each secret half belongs to one program alone.
+    "BN_PROVIDER_KEYBOX_PUBLIC": False, "BN_PROVIDER_KEYBOX_SECRET": True, "BN_WEB_KEYBOX_PUBLIC": False, "BN_WEB_KEYBOX_SECRET": True,
+    "BN_PUBLISHER_KEYBOX_PUBLIC": False, "BN_PUBLISHER_KEYBOX_SECRET": True,
 }
 
 

@@ -41,6 +41,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_serializer
 from sqlalchemy import text
 
+from brain_nexus.core.contracts import format_utc
 from brain_nexus.media.creative.film_cut import Cut
 
 JOB_TYPES: tuple[str, ...] = ("video_render", "audio_voiceover", "subtitles", "image_static", "carousel",
@@ -458,7 +459,7 @@ class MediaJobStore:
             rows = conn.execute(text("SELECT attempt, from_state, to_state, cause, actor_id, created_at FROM"
                                      " media_job_events WHERE tenant_id=:t AND job_id=:j ORDER BY seq"),
                                 {"t": tenant_id, "j": job_id}).all()
-        return [{**dict(r._mapping), "created_at": r.created_at.isoformat()} for r in rows]
+        return [{**dict(r._mapping), "created_at": format_utc(r.created_at)} for r in rows]
 
     def mark_running(self, tenant_id: str, brand_id: str, job_id: str, attempt: int, *, activity_attempt: int,
                      worker_identity: str | None, stage: str | None, progress: int | None, actor: str) -> dict | None:
@@ -568,7 +569,7 @@ def job_store(get: Callable[[str], str | None] | None = None, *, db: Any = None,
         env = {k: v for k in (s3_store.BACKEND_ENV, *s3_store.ENV.values()) if (v := g(k))}
         return s3_store.store_from_env(None, env)
     if backend == "cloudinary":
-        names = (s3_store.BACKEND_ENV, "BN_MEDIA_STORE_DIR", cloudinary_store.CONFIG_ENV, cloudinary_store.INDEX_ENV,
+        names = (s3_store.BACKEND_ENV, "BN_MEDIA_STORE_DIR", "BN_ENV", cloudinary_store.ENABLED_ENV, cloudinary_store.CONFIG_ENV, cloudinary_store.INDEX_ENV,
                  cloudinary_store.GRANT_ENV, *cloudinary_store.CRED_ENV)
         env = {k: v for k in names if (v := g(k))}
         return s3_store.store_from_env(shared_store_root(get), env, db=db, index_only=index_only,

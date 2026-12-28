@@ -18,7 +18,7 @@ type Body = { pipeline: string; topic: string; design: { format: string; backgro
 test("every kind of piece starts as itself, with the presenter it needs", async ({ page }) => {
   const log = await install(page);
   await page.goto("/avatar-studio/plan");
-  for (const p of PIECES) {
+  for (const p of PIECES.filter((x) => x.ask)) {
     await page.getByTestId("plan-format").selectOption(p.v);
     await page.getByTestId("plan-work").click();
     await expect(page.getByTestId("plan-piece")).toHaveText(p.t);
@@ -30,6 +30,30 @@ test("every kind of piece starts as itself, with the presenter it needs", async 
     const b = posts(log.calls, "production/runs")[n].body as Body;
     expect([b.pipeline, b.design, b.studio.presenter]).toEqual([p.pipeline, { format: p.design }, p.presenter]);
   }
+});
+
+test("an article is words only: topic, language and purpose, no people, no picture and no day", async ({ page }) => {
+  const log = await install(page);
+  await page.goto("/workspace");
+  await page.getByTestId("create-topic").fill("Forex for beginners");
+  await page.getByTestId("create-format").selectOption("article");
+  await page.getByTestId("create-continue").click();
+  await expect(page.getByTestId("words-note")).toContainText("switched off");
+  for (const gone of ["plan-presenter", "plan-background", "plan-work"]) await expect(page.getByTestId(gone)).toHaveCount(0);
+  await expect(page.getByTestId("words-topic")).toHaveValue("Forex for beginners");
+  await page.getByTestId("plan-language").selectOption("hi");
+  await page.getByTestId("words-purpose").fill("For readers who know the basics");
+  await page.getByTestId("words-start").click();
+  await expect(page.getByTestId("words-open-item")).toHaveAttribute("href", `/content/pr-${RUN}`);
+  await expect(page.getByTestId("words-open-item")).toHaveText("Read and approve it");
+  await expect(page.getByTestId("real-look")).toBeEnabled();
+  expect(posts(log.calls, "production/runs").map((c) => c.body)).toEqual([
+    { brand_id: expect.any(String), pipeline: "article", topic: "Forex for beginners", language: "hi", text_only: true, other_purpose: "For readers who know the basics", ai_mode: "mock" }]);
+  // back to a piece with pictures: the choice of people is asked again
+  await page.getByTestId("plan-format").selectOption("carousel");
+  await expect(page.getByTestId("words-piece")).toHaveCount(0);
+  await expect(page.getByTestId("plan-work")).toBeEnabled();
+  expect(log.external).toEqual([]);
 });
 
 test("Plan: the background style travels with the format; automatic is not sent", async ({ page }) => {

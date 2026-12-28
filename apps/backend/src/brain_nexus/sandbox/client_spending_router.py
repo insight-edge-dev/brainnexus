@@ -53,7 +53,7 @@ class _Allow(_In):
     tenant_id: str | None = Field(default=None, pattern=ID, description="the client; needed for a platform administrator only")
     max_microcredits: int = Field(ge=1)
     per_run_max_microcredits: int = Field(ge=1, description="the most one piece may cost of it")
-    days: int = Field(ge=1, le=92, description="after so many days it ends by itself")
+    days: int | None = Field(default=None, ge=1, le=3660, description="after so many days it ends by itself; absent: it has no end")
     full_name: str = Field(min_length=3, max_length=120)
     reason: str = Field(min_length=3, max_length=300)
     code: str | None = CODE
@@ -87,7 +87,7 @@ class PaidPiece(_In):
     language: Literal["en", "hi"] | None = None
     studio: StudioRun | None = None
     design: DesignAsk | None = None
-    text_only: bool = Field(default=False, description="a WhatsApp update of words only: no picture is ordered")
+    text_only: bool = Field(default=False, description="a WhatsApp update of words only: no picture is ordered. An article is always words only")
 
     def run(self) -> ProductionRunCreate:
         fields = self.model_dump(exclude_none=True, exclude={"confirm", "max_microcredits", "code"})

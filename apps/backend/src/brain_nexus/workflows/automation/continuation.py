@@ -53,7 +53,21 @@ def decided(store: Any, tid: str, limit: int = SWEEP_LIMIT) -> list[str]:
         return [str(x) for x in conn.execute(text(
             f"SELECT r.run_id FROM automation_runs r JOIN approvals a ON a.tenant_id=r.tenant_id AND"
             f" a.approval_id::text = r.{_DECISION} WHERE r.tenant_id=:t AND r.status='awaiting_approval' AND"
-            " a.decision IN ('GO','REJECTED') ORDER BY r.created_at LIMIT :n"), {"t": tid, "n": limit}).scalars()]
+            " (a.decision IN ('GO','REJECTED') OR (a.decision='PENDING' AND EXISTS (SELECT 1 FROM ai_piece_listenings l WHERE l.tenant_id=a.tenant_id"
+            " AND l.approval_id=a.approval_id AND l.asset_sha256=a.asset_sha256))) ORDER BY a.decision='PENDING', r.created_at LIMIT :n"), {"t": tid, "n": limit}).scalars()]
+
+
+def _heard(conn: Any, svc: Any, tid: str, run: dict[str, Any], aid: str) -> bool:
+    """Mission 47 (PROPOSED ADR-0080): somebody listened to this open spoken piece, and nothing else stands in its way as a routine piece."""
+    from brain_nexus.core import ai_governance as AG
+    from brain_nexus.core.content_items import PIECE_PLATFORM
+
+    a = conn.execute(text("SELECT a.property_id, a.asset_sha256, (SELECT e.objective->>'pipeline' FROM ai_review_cases c JOIN brain_executions e ON"
+                          " e.execution_id=c.production_run_id AND e.tenant_id=c.tenant_id WHERE c.tenant_id=a.tenant_id AND c.approval_id=a.approval_id ORDER BY c.seq DESC LIMIT 1)"
+                          " AS pipeline FROM approvals a WHERE a.tenant_id=:t AND a.approval_id=:a"), {"t": tid, "a": uuid.UUID(aid)}).mappings().first()
+    return (a is not None and AG.heard(conn, tid, aid, a["asset_sha256"]) is not None and AG.routine_release(
+        conn, tenant_id=tid, brand_id=run["brand_id"], property_id=a["property_id"], approval_id=aid, asset_sha256=a["asset_sha256"],
+        platform=str(PIECE_PLATFORM.get(a["pipeline"]) or "unknown"), regulated_slugs=svc.settings.regulated_properties).passed)
 
 
 def sweep(svc: Any, app: Any, store: Any, tid: str) -> list[dict[str, Any]]:
@@ -123,7 +137,7 @@ def continue_run(svc: Any, app: Any, store: Any, tid: str, run_id: str) -> dict[
         aid, prod = TK.waiting_approval_id(run["detail"]), result.get("run_id")
         decision = conn.execute(text("SELECT decision FROM approvals WHERE tenant_id=:t AND approval_id=:a"),
                                 {"t": tid, "a": uuid.UUID(aid)}).scalar() if aid else None
-        if run["status"] != "awaiting_approval" or decision not in DECIDED or not prod:
+        if run["status"] != "awaiting_approval" or not prod or (decision not in DECIDED and not (decision == "PENDING" and _heard(conn, svc, tid, run, aid))):
             return {"run_id": str(rid), "status": run["status"], "reason": run["error_code"]}
         test = run["trigger"] == "test"
         ClientStore.require_executable(conn, tid, synthetic_test=test, brand=run["brand_id"], new_work=False)
@@ -135,7 +149,7 @@ def continue_run(svc: Any, app: Any, store: Any, tid: str, run_id: str) -> dict[
     if fenced:
         return _settle(store, tid, run, p.actor_id, "held", TK.FENCED, facts)
     if test:  # a test ends with the decision: it prepares no schedule
-        ok = decision == "GO"
+        ok = decision in ("GO", "PENDING")  # PENDING: somebody listened to a checked routine piece
         _release_topic(store, tid, run["brand_id"], prod, p.actor_id)
         return _settle(store, tid, run, p.actor_id, "succeeded" if ok else "held", None if ok else REJECTED, facts)
     with runner_session(p) as authorization:

@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # BRAIN NEXUS accounts at the sign-in provider (topology/compose.idp.yml, PROPOSED). TEMPLATE: run as root on the server.
 #   idp_admin.sh database              once, before the first start: role and database `keycloak` in the bundled PostgreSQL
-#   idp_admin.sh setup                 once, after the first start (again after changing BN_IDP_SMTP_*): console address, e-mail
+#   idp_admin.sh setup                 at every start (install.sh does it): console address, e-mail, the account with which the
+#                                      application manages people. For people themselves the page People & Access is the way
 #   idp_admin.sh first-admin EMAIL     the first Super Admin's account; prints the command that makes it one
-#   idp_admin.sh add EMAIL GROUP...    account of an invited person, e.g. bn-client-admins (the invitation is made in the app)
+#   idp_admin.sh add EMAIL bn-platform-admins    account of a further Super Admin; prints the next command. All other people: in the app
 #   idp_admin.sh groups EMAIL GROUP... exactly these groups from now on (the roles in the app are a second, separate limit)
 #   idp_admin.sh disable|enable EMAIL  sign-in off / on. The person's open session ends in the app: Team -> Suspend or Remove
 #   idp_admin.sh reset-password EMAIL  new one-time password (when no e-mail can be sent)
@@ -16,7 +17,7 @@
 # No password is an argument of any command, and none is stored. Settings: BN_DEPLOY_ENV=staging|production.
 set -euo pipefail
 P="${BN_COMPOSE_PROJECT:-brain-nexus-${BN_DEPLOY_ENV:?staging|production}}"
-usage() { sed -n '3,13p' "$0" >&2; exit 2; }
+usage() { sed -n '3,14p' "$0" >&2; exit 2; }
 cid() { docker ps -q --filter "label=com.docker.compose.project=$P" --filter "label=com.docker.compose.service=$1" | head -1 | grep . \
   || { echo "idp: service $1 of $P does not run" >&2; exit 2; }; }
 checked=0; args=()
@@ -84,6 +85,22 @@ case "$cmd" in
       k update "realms/$R" -s resetPasswordAllowed=false   # a link that can never arrive is not offered
       echo "idp: NO e-mail: links and password recovery are off (reset-password is the way)"
     fi
+    # a group that came later than the first installation (a new realm has it from idp/realm.json)
+    g=bn-billing-approvers
+    grep -q "^$g " <<<"$(k get groups -r "$R" -q max=100 -c | gids)" || k create groups -r "$R" -s "name=$g" >/dev/null 2>&1 || die "the group $g could not be made"
+    k add-roles -r "$R" --gname "$g" --rolename second-factor-required
+    # The application's own account (ADR-0086, PROPOSED): people of this realm, nothing else. Again and again the same result.
+    if [ -n "${BN_IDP_PEOPLE_SECRET:-}" ]; then
+      [[ "$BN_IDP_PEOPLE_SECRET" =~ ^[A-Za-z0-9]{32,}$ ]] || die "BN_IDP_PEOPLE_SECRET must be 32 or more letters and digits"
+      app="$(k get clients -r "$R" -q clientId=brain-nexus-people -c | tr -d '\n' | sed -n 's/^\[ *{ *"id" *: *"\([0-9a-f-]*\)".*/\1/p')"
+      about="$(printf '{"clientId":"brain-nexus-people","name":"Accounts of people, managed by the application","enabled":true,"protocol":"openid-connect","publicClient":false,"clientAuthenticatorType":"client-secret","secret":"%s","serviceAccountsEnabled":true,"fullScopeAllowed":true,"standardFlowEnabled":false,"implicitFlowEnabled":false,"directAccessGrantsEnabled":false,"redirectUris":[],"webOrigins":[]}' "$BN_IDP_PEOPLE_SECRET")"
+      if [ -n "$app" ]; then printf '%s' "$about" | k update "clients/$app" -r "$R" -m -f -; else app="$(printf '%s' "$about" | k create clients -r "$R" -i -f -)" || die "the application's account could not be made"; fi
+      # since 26.8 the provider's administration accepts only a token that was made for it; this scope says so and gives no right
+      api="$(k get client-scopes -r "$R" -c | gids | sed -n 's/^kc-admin-api //p')"
+      [ -z "$api" ] || k update "clients/$app/default-client-scopes/$api" -r "$R" -n -b '{}'
+      k add-roles -r "$R" --uusername service-account-brain-nexus-people --cclientid realm-management --rolename manage-users --rolename view-users
+      echo "idp: the application can manage people of this realm"
+    fi
     # master = the console's own accounts: used through the SSH tunnel only, so its pages live on that address. Last: this
     # changes who issues the token this script holds, so the token ends here.
     k update realms/master -s "attributes.frontendUrl=$KC_HOSTNAME_ADMIN" -s registrationAllowed=false -s resetPasswordAllowed=false \
@@ -98,7 +115,7 @@ case "$cmd" in
     for g in "$@"; do case "$known" in *"\"name\":\"$g\""*) ;; *) die "unknown group $g" ;; esac; done
     groups="$(printf '"%s",' "$@")"; verified=false; [ -n "${BN_IDP_SMTP_HOST:-}" ] || verified=true
     todo='"UPDATE_PASSWORD"'
-    case " $* " in *" bn-platform-admins "*|*" bn-client-admins "*|*" bn-client-approvers "*|*" bn-financial-reviewers "*) todo="$todo,\"CONFIGURE_TOTP\"" ;; esac
+    case " $* " in *" bn-platform-admins "*|*" bn-client-admins "*|*" bn-client-approvers "*|*" bn-financial-reviewers "*|*" bn-billing-approvers "*) todo="$todo,\"CONFIGURE_TOTP\"" ;; esac
     id="$(printf '{"username":"%s","email":"%s","enabled":true,"emailVerified":%s,"groups":[%s],"requiredActions":[%s]}' \
       "$email" "$email" "$verified" "${groups%,}" "$todo" | k create users -r "$R" -i -f -)"
     if [ -n "${BN_IDP_SMTP_HOST:-}" ]; then
@@ -111,7 +128,11 @@ case "$cmd" in
     if [ "$cmd" = first-admin ]; then
       echo "idp: now, once:  bn run --rm --no-deps backend python scripts/deploy_identity.py bootstrap-admin --issuer $KC_HOSTNAME/realms/$R --subject $id --actor owner --confirm-first-admin"
       echo "idp: then the person signs in at https://$BN_PUBLIC_HOST/sign-in?client=platform-operator"
-    fi ;;
+    fi
+    if [ "$cmd" = add ]; then case " $* " in *" bn-platform-admins "*)
+      echo "idp: now ask for the role (put in the three names and the reason; you type this yourself):"
+      echo "  bn run --rm --no-deps backend python scripts/deploy_identity.py request-admin --issuer $KC_HOSTNAME/realms/$R --subject $id --actor SHORT-NAME --person \"FULL NAME\" --requested-by \"YOUR FULL NAME\" --reason \"WHY\""
+      echo "idp: then a Super Admin who is there already says yes on the page People & Access" ;; esac; fi ;;
   groups)
     need "$1"; shift; known="$(k get groups -r "$R" -q max=100 -c | gids)"
     for g in "$@"; do grep -q "^$g " <<<"$known" || die "unknown group $g"; done

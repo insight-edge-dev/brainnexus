@@ -215,6 +215,7 @@ def extra_context(brain: CentralBrain, p: Principal, req: ObjectiveRequest,
 def _approval_facts(brain: CentralBrain, tenant: str, brand: str, approval_id: str | None) -> dict[str, Any] | None:
     if not approval_id:
         return None
+    from brain_nexus.core import ai_governance as AG
     from brain_nexus.core import approval_decision as AD
 
     with brain.db.scoped(tenant, brand) as conn:
@@ -230,10 +231,13 @@ def _approval_facts(brain: CentralBrain, tenant: str, brand: str, approval_id: s
             why = AD.publish_authorization(conn, AD.load(conn, r["approval_id"]), None)
             if why is not None:
                 decision = f"HELD:{why}"
+        # Mission 47: an open approval whose piece went on as routine. It stays PENDING; only the preparation may use it
+        went = AG.went_on(conn, AD.load(conn, r["approval_id"]), regulated_slugs=brain.settings.regulated_properties) if decision == "PENDING" else None
     if r is None:
         return None
     now = datetime.now(timezone.utc)
-    return {"approval_id": str(r["approval_id"]), "decision": decision, "asset_sha256": r["asset_sha256"] or "",
+    return {"approval_id": str(r["approval_id"]), "decision": decision, **({"routine": {"case_id": str(went["case_id"]), "allowed_by": went["allowed_by"],
+                                                                                        "rehearsal": went["rehearsal"]}} if went else {}), "asset_sha256": r["asset_sha256"] or "",
             "level": r["level"], "approver_human": bool(r["approver_human"]), "approver_kind": r["approver_kind"],
             "approver_id": r["approver_id"], "author_id": r["author_id"],
             "age_days": round((now - r["created_at"]).total_seconds() / 86400, 3),
@@ -437,8 +441,26 @@ def on_content_decision(brain: CentralBrain, actor: str, row: dict[str, Any], ap
                                       "APPROVED" if decision == "GO" else "REJECTED", actor=actor,
                                       reason=f"content approval {decision}", correlation_id=row["correlation_id"])
             changed.append(e["entry_id"])
+        elif decision == "REJECTED" and e["status"] in ("APPROVED", "SCHEDULE_PREPARED"):  # Mission 47: it had gone on as routine; the person ends that
+            cal, t, b = brain.calendar, row["tenant_id"], row["brand_id"]
+            for i in cal.intents(t, b, entry_id=e["entry_id"]):
+                if i["state"] == "PREPARED":
+                    cal.cancel_intent(t, b, i["intent_id"], actor=actor, reason="a person refused the piece", correlation_id=row["correlation_id"])
+            cal.transition(t, b, e["entry_id"], "REJECTED", actor=actor, reason="content approval REJECTED", correlation_id=row["correlation_id"])
+            changed.append(e["entry_id"])
+    return changed
+
+
+def on_routine(brain: CentralBrain, tenant: str, brand: str, approval_id: str, *, allowed_by: str, correlation_id: str) -> list[str]:
+    """Mission 47: a checked routine piece goes on. The calendar says how: no person approved it."""
+    changed = []
+    for e in brain.calendar.by_link(tenant, brand, "approval_id", approval_id):
+        if e["status"] == "AWAITING_APPROVAL":
+            brain.calendar.transition(tenant, brand, e["entry_id"], "APPROVED", actor="system:routine-operation", correlation_id=correlation_id,
+                                      reason=f"checked by AI agents; routine operation switched on by {allowed_by}. No person approved this piece")
+            changed.append(e["entry_id"])
     return changed
 
 
 __all__ = ["extra_context", "w05_inputs", "w14_inputs", "finalize_w05", "finalize_w14", "on_portfolio_decision",
-           "on_content_decision"]
+           "on_content_decision", "on_routine"]

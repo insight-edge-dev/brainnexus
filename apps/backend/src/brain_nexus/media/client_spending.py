@@ -2,7 +2,7 @@
 beyond RC4; sandbox, pre-T00).
 
 * **Budgets** (``allow``, ``end``): the Super Admin or the client's billing approver allows a client, or one brand of it, so
-  much from one provider in each day, week or month, for at most 92 days. Every record is kept and audited.
+  much from one provider in each day, week or month, with or without an end date. Every record is kept and audited.
 * **Standing approvals** (``allow`` with an automation): one automation, one total, an end date. Without one an automation
   only simulates.
 * **Offer and start** (``offer``, ``start``): what a piece may cost at most and what is missing, before anybody confirms. The
@@ -29,6 +29,7 @@ from sqlalchemy import Connection, text
 
 from brain_nexus.connectors import activation_b91 as act
 from brain_nexus.connectors import client_spend as cs
+from brain_nexus.core import provider_prices
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import (
     CLIENT_ADMIN_ROLE,
@@ -195,8 +196,9 @@ class ClientSpending:
             "b": r["brand_id"], "p": r["provider_id"], "d": r["period"],
             "s": r["seq"] if r["automation_id"] else None}).one()
         used = int(spent) + int(reserved) + int(unclear) + int(held)
-        state = "ended" if r["kind"] == "END" else "expired" if r["expires_at"] <= now else \
-            "prices_changed" if r["config_sha256"] != config else "used_up" if used >= r["max_microcredits"] else "in_force"
+        claim(conn, self.settings, config)
+        state = "ended" if r["kind"] == "END" else "expired" if r["expires_at"] is not None and r["expires_at"] <= now else \
+            "prices_changed" if r["config_sha256"] != config and not provider_prices.accepted(conn, r["provider_id"], config, r["config_sha256"]) else "used_up" if used >= r["max_microcredits"] else "in_force"
         return {**{k: row(r)[k] for k in ("seq", "brand_id", "provider_id", "automation_id", "period", "max_microcredits",
                                           "per_run_max_microcredits", "human_name", "human_role", "reason", "expires_at",
                                           "created_at")},
@@ -206,7 +208,7 @@ class ClientSpending:
 
     def allow(self, p: Principal, tenant_id: str | None, *, brand_id: str | None, provider_id: str | None = None,
               automation_id: str | None = None, period: str, max_microcredits: int, per_run_max_microcredits: int,
-              days: int, full_name: str, reason: str, code: str | None) -> dict[str, Any]:
+              days: int | None = None, full_name: str, reason: str, code: str | None) -> dict[str, Any]:
         """A budget (``provider_id``) or a standing approval (``automation_id``); it replaces the one in force for the same
         scope. What was spent in the period keeps counting."""
         t, b = self._scope(p, tenant_id, brand_id)
@@ -221,8 +223,8 @@ class ClientSpending:
         if not 0 < per_run_max_microcredits <= max_microcredits <= cap:
             raise ClientError(422, "CLIENT_LIMIT_INVALID", f"the amount for one piece is at most the whole amount, and that is at "
                                                            f"most USD {usd(cap)}: the owner's limit")
-        if not 1 <= days <= cs.MAX_DAYS:
-            raise ClientError(422, "VALIDATION_FAILED", f"an approval ends after 1 to {cs.MAX_DAYS} days")
+        if days is not None and not 1 <= days <= cs.MAX_DAYS:
+            raise ClientError(422, "VALIDATION_FAILED", f"an approval ends after 1 to {cs.MAX_DAYS} days, or has no end")
         if not act.valid_full_name(full_name):
             raise ClientError(422, "FULL_NAME_REQUIRED", "give your first and last name")
         attestation = self._person(p, code, full_name)
@@ -235,7 +237,7 @@ class ClientSpending:
             self._automation(t, str(b), automation_id)
         return self._record(p, t, b, role, "APPROVE", provider_id, automation_id, full_name, reason, period=period,
                             most=max_microcredits, run=per_run_max_microcredits, config=gw.provider_config_sha256, how=attestation,
-                            until=datetime.now(timezone.utc) + timedelta(days=days) - timedelta(minutes=1))
+                            until=None if days is None else datetime.now(timezone.utc) + timedelta(days=days, minutes=-1))
 
     def _open(self, gw: Any, tenant: str) -> dict[str, int]:
         """The ceilings of this installation; refused where nothing may be spent."""
@@ -339,9 +341,10 @@ class ClientSpending:
                 **({"openai_image": sel.pictures} if sel.pictures != "openai_image" else {}),
                 **({"video_1": sel.broll} if sel.broll == "elevenlabs_clip" else {})}
 
-    def highest(self, gw: Any, format_key: str, narrator: str = "elevenlabs", makers: Mapping[str, str] | None = None
-                ) -> tuple[dict[str, int], list[str]]:
-        """``({provider: most microcredits}, problems)`` of one piece, from its fixed maximum and the confirmed prices only."""
+    def highest(self, gw: Any, format_key: str, narrator: str = "elevenlabs", makers: Mapping[str, str] | None = None,
+                checks: int = 0) -> tuple[dict[str, int], list[str]]:
+        """``({provider: most microcredits}, problems)`` of one piece, from its fixed maximum and the confirmed prices only.
+        ``checks``: requests of the AI agents that check the finished piece (``ai_governance.requests_of``)."""
         from brain_nexus.media.benchmark.costs import orders_of
         from brain_nexus.media.piece_limits import MOST
 
@@ -366,6 +369,13 @@ class ClientSpending:
             if total is None and f"CLIENT_PRICES_NOT_CONFIRMED:{prov}" not in missing:
                 missing.append(f"CLIENT_PRICES_NOT_CONFIRMED:{prov}")
             out[prov] = out.get(prov, 0) + planned
+        if checks:
+            from brain_nexus.media.benchmark.costs import PRICES
+
+            prov = self._provider("openai_text")
+            out[prov] = out.get(prov, 0) + checks * int(prices.get("openai_text", PRICES["openai_text"]["upper"]))
+            if "openai_text" not in prices and f"CLIENT_PRICES_NOT_CONFIRMED:{prov}" not in missing:
+                missing.append(f"CLIENT_PRICES_NOT_CONFIRMED:{prov}")
         if gw.provider_config_sha256 is None and not missing:
             missing.append("CLIENT_PRICES_NOT_CONFIRMED")
         return out, missing
@@ -468,26 +478,37 @@ class ClientSpending:
         t, b = self._scope(p, None if not is_platform_admin(p) else p.scope.tenant_id, brand_id)
         return t, str(b), replace(p, scope=Scope(tenant_id=t, brand_id=b, property_id=p.scope.property_id))
 
+    def _checks(self, t: str, b: str) -> int:
+        from brain_nexus.core.ai_governance import requests_of
+
+        with self.db.scoped(t, b) as conn:
+            return requests_of(conn, t, b)
+
     def _offer(self, who: Principal, t: str, b: str, body: Any, automation: str | None = None
                ) -> tuple[dict[str, Any], dict[str, int], str | None]:
         from brain_nexus.agents.central_brain import production_b9c_handover as HO
         from brain_nexus.media.creative import language as lang
-        from brain_nexus.media.creative.brief import is_financial
+        from brain_nexus.media.creative.brief import notice_for
 
+        lang.fresh()
         fmt = self._format(body)
         gw = self.gateway()
         people, narrator = self._people(gw, who, body, fmt)
         makers = self._makers(who, body)
-        planned, codes = self.highest(gw, fmt, narrator, makers)
+        planned, codes = self.highest(gw, fmt, narrator, makers, self._checks(t, b))
         if automation is None and (not who.human or HO.delegation(who) is None):
             codes.append("PAID_START_NOT_ALLOWED")
         with self.db.scoped(t, b) as conn:
             if (no := cs.closed(None, self.settings, conn, gw.provider_config_sha256)) is not None:
                 codes.insert(0, no)
-            codes += [c for c in cs.run_problems(conn, self.settings, planned, gw.provider_config_sha256, automation) if c not in codes]
+            codes += [c for c in cs.run_problems(conn, self.settings, planned, gw.provider_config_sha256, automation, body.pipeline, body.property_id)
+                      if c not in codes]
         if not HO.generation_ready():
             codes.append("GENERATION_WORKER_REQUIRED")
-        if fmt != "text_only" and cs.deployed(self.settings) and lang.drafts(body.language or "en") and is_financial(body.topic or ""):
+        kind, sentence = notice_for("general", body.topic or "")  # words only carry the financial notice, no other
+        with lang.for_brand(t, b):
+            draft = lang.draft(body.language or "en", sentence)
+        if draft and cs.deployed(self.settings) and (fmt != "text_only" or kind == "finance"):
             codes.append("WORDING_NOT_APPROVED")  # only a first look: ``generation.open_order`` asks again with the finished words
         # prices nobody confirmed cannot have changed: say it once
         if any(c.startswith("CLIENT_PRICES_NOT_CONFIRMED") for c in codes):
@@ -518,7 +539,7 @@ class ClientSpending:
         body = body.model_copy(update={"ai_mode": "real", "ai_scope": "script", "max_microcredits": max_microcredits})
         if self._known(t, idem):  # a repeat: its money is already set aside, an offer would count it twice
             gw, fmt = self.gateway(), self._format(body)
-            planned, config = self.highest(gw, fmt, self._people(gw, who, body, fmt)[1], self._makers(who, body))[0], gw.provider_config_sha256
+            planned, config = self.highest(gw, fmt, self._people(gw, who, body, fmt)[1], self._makers(who, body), self._checks(t, b))[0], gw.provider_config_sha256
         else:
             offer, planned, config = self._offer(who, t, b, body)
             if is_client_person(p):
@@ -547,24 +568,28 @@ class ClientSpending:
     def for_automation(self, runner: Principal, body: Any, trigger: str) -> tuple[Any, list[dict[str, Any]]]:
         """``(PaidStart | None, why it is simulated)`` for a run of an automation. Only a standing approval in force makes it
         real; a test of a workflow and a run that a person starts by hand never are. ``runner``: the brand's automation identity, which can order nothing itself."""
+        return self.automatic(runner, body, trigger)[:2]
+
+    def automatic(self, runner: Principal, body: Any, trigger: str) -> tuple[Any, list[dict[str, Any]], dict[str, int]]:
+        """The same with the most this piece may order (provider -> microcredits), which a run that waits for a budget needs later."""
         from brain_nexus.agents.central_brain.production_b9c import PaidStart
 
         t, b, a = runner.scope.tenant_id, str(runner.scope.brand_id), body.automation_id
         if a is None or trigger == "test":
-            return None, []
+            return None, [], {}
         with self.db.scoped(t, b) as conn:
             last = conn.execute(text("SELECT kind FROM client_spend_approvals WHERE tenant_id=:t AND brand_id=:b AND"
                                      " automation_id=:a ORDER BY seq DESC LIMIT 1"), {"t": t, "b": b, "a": a}).scalar()
         if last is None:
-            return None, [cs.problem("CLIENT_STANDING_MISSING")]
+            return None, [cs.problem("CLIENT_STANDING_MISSING")], {}
         if last != "APPROVE":
-            return None, [cs.problem("CLIENT_STANDING_ENDED")]
+            return None, [cs.problem("CLIENT_STANDING_ENDED")], {}
         if trigger == "manual":  # nobody confirmed a price for it; a person makes a real piece under "Create content"
-            return None, [cs.problem("CLIENT_STANDING_NOT_BY_HAND")]
+            return None, [cs.problem("CLIENT_STANDING_NOT_BY_HAND")], {}
         offer, planned, config = self._offer(runner, t, b, body, a)
         if offer["missing"]:
-            return None, offer["missing"]
-        return PaidStart(planned, config, "STANDING_APPROVAL", a), []
+            return None, offer["missing"], planned
+        return PaidStart(planned, config, "STANDING_APPROVAL", a), [], planned
 
 
 __all__ = ["APPROVER_ROLE", "CODE_HOURS", "ClientSpending", "new_code", "usd"]

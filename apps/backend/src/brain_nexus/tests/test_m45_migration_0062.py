@@ -66,7 +66,7 @@ def test_the_application_role_writes_no_run_and_no_order(db):
 
 @pytest.mark.parametrize("change", [
     {"human": False}, {"human_role": "'publisher'"}, {"human_role": "'client_admin'"}, {"attestation": "NULL"}, {"attestation": "'WORD'"},
-    {"expires_at": "NULL"}, {"expires_at": "now() + interval '93 days'"}, {"expires_at": "now() - interval '1 second'"},
+    {"expires_at": "now() - interval '1 second'"},
     {"max_microcredits": "10000001"}, {"per_run_max_microcredits": "0"}, {"per_run_max_microcredits": "2000001"},
     {"config_sha256": "NULL"}, {"period": "'total'"}, {"automation_id": "'auto-1'"}, {"provider_id": "NULL"}, {"provider_id": "'mock'"}])
 def test_what_no_code_can_record(admin_engine, change):

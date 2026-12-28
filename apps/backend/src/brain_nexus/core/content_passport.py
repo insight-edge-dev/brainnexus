@@ -29,6 +29,7 @@ from typing import Any
 from sqlalchemy import Connection, text
 
 from brain_nexus.core.check_words import said
+from brain_nexus.core.compliance_notices import is_draft
 
 LABELS = {"words": "Words", "title": "Title", "description": "Text under the piece", "media": "Picture or video",
           "thumbnail": "Cover picture", "voice": "Voice", "captions": "Captions", "sources": "Sources",
@@ -251,12 +252,12 @@ def of_run(conn: Connection, tenant: str, row: dict[str, Any], *, bound: dict[st
     """The passport of a production run as its records are now. ``bound``: the passport its approval is about. A link that
     could be added since then is an offer, not a change: nobody's approved words change by themselves."""
     from brain_nexus.core import related_content
-    from brain_nexus.core.content_items import FORMAT_PLATFORM
+    from brain_nexus.core.content_items import PIECE_PLATFORM
     from brain_nexus.media import rights_records
 
     run, brand = _read(row), str(row["brand_id"])
     fmt = str((_obj(row["objective"]) or {}).get("pipeline") or "piece")
-    platform = str(FORMAT_PLATFORM.get(fmt) or "unknown")
+    platform = str(PIECE_PLATFORM.get(fmt) or "unknown")
     cid = content_id_of(conn, tenant, row)
     link, offers = related_content.next_step(conn, tenant, brand, cid), []
     was = next((c["detail"] for c in (bound or {}).get("components") or [] if c["key"] == "cta"), None)
@@ -382,8 +383,8 @@ def _checks(conn: Connection, tenant: str, run: _Run, live: Live, w: dict[str, A
                                       platform=live.platform, language=w["language"] or "en", piece=piece_key(live))
     if not run.real_words:
         out.append(check("words", "fail", "The words are sample text of a practice run."))
-    elif run.state.get("draft_wording"):
-        out.append(check("words", "fail", "A required sentence is still a draft."))
+    elif is_draft(conn, run.state):
+        out.append(check("words", "fail", "The wording of a required sentence is not approved (any more)."))
     else:
         out.append(check("words", limit["state"], *limit["reasons"]))
 

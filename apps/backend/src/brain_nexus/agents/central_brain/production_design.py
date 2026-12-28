@@ -33,7 +33,7 @@ from typing import Any
 
 FORMAT = {"shorts": ("faceless_short", "youtube", "9:16"), "longform": ("longform_education", "youtube", "16:9"),
           "static": ("educational_graphic", "whatsapp", "1:1"), "whatsapp": ("social_static", "whatsapp", "1:1"),
-          "carousel": ("carousel", "whatsapp", "1:1")}
+          "carousel": ("carousel", "whatsapp", "1:1"), "article": ("article", "website", "1:1")}  # an article is words only
 PLACEHOLDER_HOLDS = frozenset({"P-NARRATION", "P-PRESENTER"})  # mock voice / presenter: not repairable, not a defect
 STAND_IN = "V-PLACEHOLDER"  # the piece contains a stand-in: it holds a real run and marks a simulated one
 NEVER = "test fixture, never publishable"
@@ -47,7 +47,7 @@ MAX_POINTS = 8
 REAL_PIECE: dict[str, int] = {
     "educational_graphic": 100_000, "social_static": 100_000, "financial_infographic": 100_000, "youtube_thumbnail": 100_000,
     "carousel": 500_000, "faceless_short": 700_000, "motion_graphic": 1_000_000, "presenter_short": 5_500_000,
-    "hybrid_short": 7_500_000, "longform_education": 1_600_000}
+    "hybrid_short": 7_500_000, "longform_education": 1_600_000, "article": 0}
 BUSY_WAIT_S, BUSY_PAUSE_S = 900.0, 5.0
 ALSO = {"youtube_thumbnail": ("youtube", "16:9"), "social_static": ("whatsapp", "1:1"), "educational_graphic": ("whatsapp", "1:1"),
         "financial_infographic": ("whatsapp", "4:5"), "motion_graphic": ("youtube", "9:16"), "presenter_short": ("youtube", "9:16"),
@@ -291,10 +291,20 @@ def _brief(ctx: Any, item: dict[str, Any], run_id: str, *, whole: bool = False) 
 def _drafts(brief: dict[str, Any], lang: str | None) -> list[str]:
     """Names of the required sentences this piece shows in a wording that no named person has approved yet."""
     from brain_nexus.agents.central_brain.compliance import FINANCE_DISCLAIMER
-    from brain_nexus.media.creative.language import draft
+    from brain_nexus.media.creative.language import draft, for_brand
 
-    return [("finance_disclaimer" if d["text"] == FINANCE_DISCLAIMER else "notice") + f":{lang}"
-            for d in brief.get("disclaimers") or [] if lang and draft(lang, d["text"])]
+    with for_brand(brief.get("tenant_id"), brief.get("brand_id")):
+        return [("finance_disclaimer" if d["text"] == FINANCE_DISCLAIMER else "notice") + f":{lang}"
+                for d in brief.get("disclaimers") or [] if lang and draft(lang, d["text"])]
+
+
+def _notices(brief: dict[str, Any], lang: str | None, production: dict[str, Any]) -> list[str]:
+    """Digests of the approved notices the piece shows: when one of them ends, the release holds the piece."""
+    from brain_nexus.media.creative.language import for_brand, used
+
+    with for_brand(brief.get("tenant_id"), brief.get("brand_id")):
+        now = used(lang or "en", [d["text"] for d in brief.get("disclaimers") or []])
+    return sorted({*(str(n["sha256"]) for n in production.get("notices_used") or []), *(n.sha256 for n in now)})
 
 
 def _only_stand_ins(production: dict[str, Any]) -> bool:
@@ -567,6 +577,7 @@ def render(ctx: Any, rec: Any) -> dict[str, Any] | None:
               "placeholders": [c["check_id"] for c in (rep.get("qc") or {}).get("checks") or []
                                if not c.get("passed") and c.get("check_id") in PLACEHOLDER_HOLDS],
               "draft_wording": _drafts(brief, lang),
+              "notices_used": _notices(brief, lang, production),
               "main_sha256": [f["sha256"] for f in main], "repair": repaired, "points_left_out": brief["_points_left_out"] or [],
               "real_media": {k: v for k, v in real.items() if k != "provider_media"} if real else None,
               "media_job_id": (production.get("media_job") or {}).get("job_id"),

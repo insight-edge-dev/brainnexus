@@ -253,7 +253,9 @@ def test_real_mode_fails_closed_without_any_provider_request(env, admin_engine):
     assert v["run_status"] == "COMPLETED_WITH_HOLDS", [(i, s["status"], s["reason"][:200]) for i, s in st.items()]
     assert st[6]["status"] == "BLOCKED" and st[6]["reason"].startswith("REAL_SCRIPT_MISSING"), st[6]
     assert "TEST_ENVIRONMENT" in st[6]["reason"]
-    assert {s["status"] for i, s in st.items() if i > 6} == {"BLOCKED"}, {i: s["status"] for i, s in st.items()}
+    # the look into the brand's memory (7) runs beside the script (STAGE_WAITS), orders nothing and may be done before it stops
+    assert st[7]["status"] in ("BLOCKED", "PASS", "HELD"), st[7]
+    assert {s["status"] for i, s in st.items() if i > 7} == {"BLOCKED"}, {i: s["status"] for i, s in st.items()}
     for i in AI_STAGES:
         p = st[i]["provenance"] or {}
         assert p.get("kind") in (None, "deterministic") and not p.get("requests") and p.get("reservation") is None, (i, p)

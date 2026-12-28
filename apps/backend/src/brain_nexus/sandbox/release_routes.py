@@ -3,7 +3,7 @@
 | Method | Path below the platform's prefix | Who |
 |---|---|---|
 | GET | ``/jobs/{job_id}/release`` | internal: is a release by hand possible here, and the last one |
-| POST | ``/jobs/{job_id}/release`` | signed-in ``publisher``; closed by default |
+| POST | ``/jobs/{job_id}/release`` | signed-in ``publisher``; closed by default. ``way`` ``application`` (Mission 47): the server uploads it itself |
 | POST | ``/releases/{release_id}/review`` · ``/go`` | signed-in ``release_reviewer`` · ``release_human`` |
 | POST | ``/releases/{release_id}/place`` · ``/receipt`` · ``/not-placed`` | signed-in ``publisher`` |
 | POST | ``/releases/{release_id}/revoke`` | signed-in person with one of these roles |
@@ -66,6 +66,10 @@ class ReleaseView(_M):
     expires_at: WireTime
     created_at: WireTime
     updated_at: WireTime
+    way: Literal["by_hand", "application"] = "by_hand"
+    planned_at: WireTime | None = None
+    visibility: Literal["private", "unlisted", "public"] | None = None
+    authorization_id: str | None = Field(default=None, description="the standing permission a hand-over rests on")
     decisions: list[ReleaseDecision]
 
 
@@ -96,35 +100,57 @@ class AlikeBody(_M):
     reason: str = Field(min_length=3, max_length=500)
 
 
+class StillMissing(_M):
+    """What stands between this and a real upload, in plain words, and who can give it."""
+
+    code: str
+    what: str
+    who: str
+
+
+class UploadStand(_M):
+    """Mission 47: the upload of this job by the application itself."""
+
+    switched_on: bool
+    ready: bool
+    basis: Literal["GO", "STANDING"] | None
+    missing: list[StillMissing]
+
+
 class ReleaseStatus(_M):
     open: bool
     reasons: list[ReleaseReason]
     release: ReleaseView | None
     alike: Alike | None
+    upload: UploadStand | None = None
     roles: dict[str, str]
 
 
 class ReleaseRequestBody(_M):
-    channel_url: str = Field(min_length=10, max_length=200)
+    channel_url: str = Field(default="", max_length=200, description="by hand, the first time: the link of the channel. Later the last one counts")
     reason: str = Field(min_length=3, max_length=500)
+    way: Literal["by_hand", "application"] = "by_hand"
 
 
 class ReleasePlaceBody(_M):
     asset_sha256: str = Field(pattern=_SHA)
     content_sha256: str = Field(pattern=_SHA)
-    reason: str = Field(min_length=3, max_length=500)
+    reason: str = Field(default="", max_length=500)
 
 
 class ReleaseSignBody(ReleasePlaceBody):
-    evidence_ref: str = Field(min_length=3, max_length=300)
-    evidence_sha256: str = Field(pattern=_SHA)
+    """The decision itself is the record. Only a record that is kept somewhere else is named, with its checksum."""
+
+    reason: str = Field(min_length=3, max_length=500)
+    evidence_ref: str | None = Field(default=None, min_length=3, max_length=300)
+    evidence_sha256: str | None = Field(default=None, pattern=_SHA)
 
 
 class ReleaseReceiptBody(_M):
     placement_url: str = Field(min_length=10, max_length=300)
-    observed_at: datetime
+    observed_at: datetime | None = Field(default=None, description="when the person saw the post; none: now")
     asset_sha256: str = Field(pattern=_SHA)
-    note: str = Field(min_length=3, max_length=500)
+    note: str = Field(default="", max_length=500)
     visibility: Literal["private", "unlisted", "public"] | None = None  # YouTube: how the person sees it in YouTube Studio
 
 
@@ -192,4 +218,4 @@ def release_routes(r: APIRouter, svc: SandboxService, S: Callable[[Request], Any
         return call(S(request).release.revoke, svc.principal(authorization), release_id, reason=body.reason)
 
 
-__all__ = ["ReleaseStatus", "ReleaseView", "release_routes", "zipped"]
+__all__ = ["ReleaseStatus", "ReleaseView", "StillMissing", "release_routes", "zipped"]

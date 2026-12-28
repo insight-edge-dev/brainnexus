@@ -190,7 +190,7 @@ def test_every_format_a_run_can_make_has_a_shape_and_a_ceiling():
     makes = {x for v in pd.MAKES.values() for x in v} | {v[0] for v in pd.FORMAT.values()}
     assert makes == set(sc.SHAPES) == set(pd.REAL_PIECE)
     for f in makes:  # a picture for every scene the script can have
-        kind = f in ("educational_graphic", "social_static", "financial_infographic", "youtube_thumbnail")
+        kind = f in ("educational_graphic", "social_static", "financial_infographic", "youtube_thumbnail", "article")  # one picture, or none
         assert kind or MOST[f].pictures >= sc.SHAPES[f].points[1] + 2, f
     with pytest.raises(ValueError):
         pb.ProductionRunCreate(brand_id="b", pipeline="static", design={"format": "presenter_short"})

@@ -131,6 +131,7 @@ def _require_as_before(conn, tenant_id, brand_id, function, property_id=None, **
     return a.property_id
 
 
+_GUARD_OF_0129 = {"on": False}  # True while the module under test proves the refusal of 0129 itself
 _GUARD_OF_0067 = {"on": False}  # True while the module under test proves the refusal of 0067 itself (``as_in_production``)
 
 
@@ -146,11 +147,19 @@ def _downgrade_past_0067(real):
                     c.execute(text("DELETE FROM member_access_grants"))
                     c.execute(text("DELETE FROM property_events"))
             eng.dispose()
+        if not _GUARD_OF_0129["on"]:
+            from brain_nexus.tests.amendment_support import forget, forget_reviews
+
+            eng = create_engine(load_settings().admin_dsn(TEST_DB_NAME))
+            with eng.begin() as c:
+                forget(c)
+                forget_reviews(c)
+            eng.dispose()
         eng = create_engine(load_settings().admin_dsn(TEST_DB_NAME))
         with eng.begin() as c:  # the records of the shared fixture are no decisions of a person: 0124 would refuse to drop them
-            if c.execute(text("SELECT to_regclass('work_exceptions')")).scalar():
-                c.execute(text("SET LOCAL session_replication_role = replica"))
-                c.execute(text("DELETE FROM work_exceptions WHERE actor_id = :a"), {"a": EXCEPTION_OF_TESTS})
+            from brain_nexus.tests.m44_support import forget_decisions
+
+            forget_decisions(c, EXCEPTION_OF_TESTS)
         eng.dispose()
         if not str(rev).startswith("0116"):  # test_m45_migration_0116 proves that guard; every way further down passes it first
             from brain_nexus.tests.m44_support import forget_ai_use
@@ -266,7 +275,7 @@ def insert_approval(admin_engine, **over) -> uuid.UUID:
 
 # Rows of these tables make a downgrade below them refuse, by design: nothing of a client is ever deleted by a migration.
 # Children first. ``provider_requests`` and the selection rules are emptied only of the rows the guards ask about.
-_GUARDED = ("reseller_client_notes", "reseller_clients", "reseller_look_records", "reseller_looks", "resellers", "role_change_events", "role_changes", "plan_step_events", "priority_question_ends", "priority_questions", "daily_plans", "plan_forecasts", "media_asset_scopes", "member_access_grants", "property_events", "platform_admin_requests", "incident_acknowledgements", "manual_release_decisions", "manual_releases", "content_strategies", "studio_favourites", "studio_rights",
+_GUARDED = ("spending_budget_waits", "spending_budget_notices", "spending_budgets", "application_uploads", "upload_authorization_ends", "upload_authorizations", "trading_signal_events", "trading_signals", "finance_record_events", "finance_records", "reseller_client_notes", "reseller_clients", "reseller_look_records", "reseller_looks", "resellers", "role_change_events", "role_changes", "plan_step_events", "priority_question_ends", "priority_questions", "daily_plans", "plan_forecasts", "media_asset_scopes", "member_access_grants", "property_events", "platform_admin_requests", "incident_acknowledgements", "manual_release_decisions", "manual_releases", "content_strategies", "studio_favourites", "studio_rights",
             "studio_selections", "studio_collection_items", "studio_collection_clients", "studio_collections",
             "owner_decisions", "development_ledger", "development_shutdowns", "development_authorizations",
             "provider_request_links", "client_provider_choices", "creative_briefs", "media_rights_decisions",
@@ -279,7 +288,7 @@ _GUARDED = ("reseller_client_notes", "reseller_clients", "reseller_look_records"
 def downgradable(admin_engine):
     """The shared throwaway database without the rows that other test modules left behind and that the guards of the later
     migrations refuse to drop. For the round trips of older migrations: each proves its own guard, not those of the others."""
-    from brain_nexus.tests.m44_support import CONTENT, GUARDIAN, PLANS, RELEASES, drop_file_leftovers, drop_guarded_rows, drop_m45_conversions, drop_publishing_facts
+    from brain_nexus.tests.m44_support import AUTOMATIC, CONTENT, GUARDIAN, PLANS, RELEASES, drop_file_leftovers, drop_guarded_rows, drop_m45_conversions, drop_publishing_facts
 
     drop_m45_conversions(admin_engine)  # 0071
     with admin_engine.begin() as c:
@@ -290,7 +299,7 @@ def downgradable(admin_engine):
         # 0070: every approval of a piece records its passport; 0084: settings of a channel and what a figure means
         c.execute(text("DELETE FROM registry_reviews WHERE entry_id IN (SELECT entry_id FROM registry_entries WHERE registry = 'metric')"))
         c.execute(text("DELETE FROM registry_entries WHERE registry = 'metric'"))
-        for t in (*RELEASES, *GUARDIAN, "access_refusals", "published_reviews", "role_judgements", "role_evaluations", *PLANS, *CONTENT, "channel_format_settings", "channel_profiles", *_GUARDED):
+        for t in (*AUTOMATIC, *RELEASES, *GUARDIAN, "access_refusals", "published_reviews", "role_judgements", "role_evaluations", *PLANS, *CONTENT, "channel_format_settings", "channel_profiles", *_GUARDED):
             c.execute(text(f"DELETE FROM {t}"))
         c.execute(text("UPDATE properties SET kind = 'generic' WHERE kind = 'adjacent'"))  # 0104
         for t in ("shared_knowledge_items", "client_intelligence_items"):  # 0079 checks every row on the way down

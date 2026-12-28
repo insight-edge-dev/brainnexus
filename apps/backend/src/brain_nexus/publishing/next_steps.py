@@ -26,7 +26,7 @@ def _pieces(conn: Connection, tenant: str, brand: str) -> list[dict[str, Any]]:
     for r in conn.execute(text(
             "SELECT execution_id, idempotency_key, objective->>'pipeline' AS format, coalesce(result->'state'->>'title', objective->>'topic', '')"
             " AS title, result->'state'->'script'->>'closing' AS closing, result->'state'->>'approval_id' AS approval_id FROM brain_executions WHERE"
-            " tenant_id=:t AND brand_id=:b AND objective->>'kind'='production_run_b9c' AND NOT (objective ? 'test') AND"
+            " tenant_id=:t AND brand_id=:b AND objective->>'kind'='production_run_b9c' AND objective->>'pipeline' IS DISTINCT FROM 'article' AND NOT (objective ? 'test') AND"
             " result->'state'->>'approval_id' IS NOT NULL ORDER BY created_at DESC, execution_id LIMIT :n"), {"t": tenant, "b": brand, "n": SHOWN}).mappings():
         cid = content_id_of(conn, tenant, dict(r))
         x = out.setdefault(cid, {"content_id": cid, "title": r["title"] or "No title", "platform": platform_of(r["format"]),

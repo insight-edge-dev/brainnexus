@@ -115,6 +115,9 @@ def test_down_and_up_again(settings, admin_engine):
             assert c.execute(text("SELECT to_regproc('privacy_reach')")).scalar_one() is None
         _alembic("upgrade", REV)
         with admin_engine.connect() as c:
-            assert c.execute(text(body)).scalar_one() == now and ours(c) == there
+            tables = set(c.execute(text("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")).scalars())
+            assert c.execute(text(body)).scalar_one() == now and ours(c) == [r for r in there if r[0] in tables]  # tables of later migrations are not there yet
     finally:
         bootstrap.migrate(settings)
+    with admin_engine.connect() as c:
+        assert c.execute(text(body)).scalar_one() == now and ours(c) == there

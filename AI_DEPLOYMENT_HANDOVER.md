@@ -81,7 +81,7 @@ Browser ─https─ Caddy ── Next.js (3000) ── FastAPI (8000) ── Pos
 | **Automation Studio** | Visual workflows with versions, approval, schedules, test runs, takeover | `B/workflows/automation/` (`store.py`, `definition.py`, `execution.py`); page `/automations` | – | Temporal |
 | **Creative engine** | Brief → direction → storyboard → pictures, diagrams, voice, presenter → finished file → checks → limited repair | `B/media/creative/produce.py`; `director.py`, `storyboard.py`, `category.py`, `diagrams.py`, `edit.py`, `qc.py`, `repair.py`; formats `formats.py` | `BN_FFMPEG_PATH`, `BN_MEDIA_FFMPEG_LICENSE_POLICY`, `BN_MEDIA_H264_ENCODERS` | FFmpeg, Node, Chromium (media image) |
 | **Media processing** | Runs render jobs, one at a time by default | `B/workflows/media_worker.py`, `media_activities.py`, `B/media/media_job_exec.py`; self-check `python -m brain_nexus.media.render.selfcheck` | `BN_WORKER_MEDIA_MEMORY`, `BN_MEDIA_SCRATCH_SIZE` | media image. **The API image has no FFmpeg, on purpose** |
-| **Cloudinary** | Approved main media store, private delivery. **Off:** the server uses the `media` volume | `B/media/cloudinary_store.py`, `cloudinary_ops.py` | `BN_MEDIA_STORE_BACKEND`, `BN_MEDIA_CLOUDINARY_CONFIG`; overlay `D/topology/compose.media-egress.yml` | security review of egress, recorded activation |
+| **Cloudinary** | Private second place for finished media. **Off:** the server uses the `media` volume alone | `B/media/cloudinary_store.py`, `cloudinary_ops.py`, `store_activation.py` | `BN_CLOUDINARY_ENABLED` in the form; overlays `D/topology/compose.cloudinary.yml`, with real content also `compose.cloudinary-generation.yml` | the record of one person: page "Media Storage" (Super Admin) or `install.sh cloudinary` |
 | **Workers and scheduler** | One process per role with a strict guard on what it may hold | `python -m brain_nexus.workflows.worker_main check\|run --role core\|media\|publisher\|generation` | `BN_WORKER_*`; status on port 8091 | Temporal. `generation` starts **only** with `BN_ENV=dev` |
 | **Sign-in (OpenID Connect, Keycloak proposed)** | People sign in at a provider; roles come from the app's memberships, cut down by the provider's groups | `B/core/oidc.py`, `sessions.py`, `identity_admin.py`, `invitations.py`; `/auth/v1/*` | `BN_OIDC_*`, `BN_AUTH_*`; Keycloak overlay `compose.idp.yml` (see E) | https name, two-step sign-in |
 | **YouTube** | Connect, plan an upload from an approved piece, statistics. Only the mock may send | `B/publishing/youtube/` (`connections.py`, `from_approved.py`, `adapter.py`, `analytics.py`) | `BN_YOUTUBE_REDIRECT_URIS`, `BN_YOUTUBE_TOKEN_KEY` | gates, open work in H |
@@ -153,7 +153,7 @@ bn() { sudo docker compose -f $D/compose.yml -f $D/topology/compose.workers.yml 
 `/readyz` may also report `objectstore: unavailable`; it does not decide readiness.
 
 **Note on images.** The workflow `.github/workflows/release-images.yml` accepts only the newest commit of `main` with a successful CI run, and only
-when the owner has set `BN_RELEASE_IMAGES_ENABLED=true`. If that is not possible yet, build on a **staging** server from the
+when the owner has set `BN_RELEASE_IMAGES_ENABLED=true`. It also makes the signed release for the page Releases ([handover/RELEASES.md](handover/RELEASES.md)). If that is not possible yet, build on a **staging** server from the
 release folder (the same commands CI uses):
 
 ```bash
@@ -306,7 +306,7 @@ Steps: [handover/PUBLISHING_ACTIVATION_GUIDE.md](handover/PUBLISHING_ACTIVATION_
 | Creative engine with real provider media | **Implemented but not fully verified** | four pieces; owner acceptance PENDING. A second AI judged the revised pieces: graphic competitive (narrowly), thumbnail and leverage Short acceptable with defects, stop-loss Short not acceptable yet. Defects C1 to C12: `handover/KNOWN_ISSUES_AND_REMAINING_WORK.md` |
 | Sign-in form, invitation page, sign-in bound to the browser, `/providers` fix | **Implemented but not fully verified** | made on 2026-12-26; confirm in the release, then with the real provider |
 | HTTPS, backup to real storage, monitoring, rollback | **Implemented but not fully verified** | never on a server |
-| Cloudinary on a server | **Partially implemented** | overlay ready; needs review of the way out |
+| Cloudinary on a server | **Built (M47), off** | proved with a stand-in only; never run against the real service from a server |
 | YouTube | **Partially implemented** | H |
 | WhatsApp Channels, posting by hand | **Production activation required** | built; closed until ADR-0075 is accepted, then T47, T50, T51 |
 | Plans and limits | **Partially implemented** | credit allocation is display only; a changed plan does not change limits; no billing |

@@ -21,7 +21,8 @@ from pydantic import BaseModel, ConfigDict
 # REFUSED (Mission 44): a check made right before sending said no while nothing could exist on the platform yet.
 Outcome = Literal["SUCCEEDED", "FAILED_RETRYABLE", "FAILED_TERMINAL", "AMBIGUOUS", "REFUSED"]
 # The gate delivers in sandbox mode only. An adapter whose transport is not synthetic refuses with this code before
-# anything leaves the process (Mission 42); a real send needs the live gate (T19 -> T47 -> T50 named human GO -> T51).
+# anything leaves the process (Mission 42); a real send needs the live gate (T19 -> T47 -> T50 named human GO -> T51). Mission 47: that gate is
+# ``publishing.live_upload``; only its permission sets ``DeliveryContext.live``.
 REAL_SEND_REFUSED = "REAL_SEND_REQUIRES_LIVE_GATE"
 
 
@@ -73,6 +74,7 @@ class DeliveryContext:
     format: str
     actor_id: str
     synthetic: bool = True
+    live: bool = False  # Mission 47: people released exactly this send; without it an adapter on a real way out refuses
     # Mission 44: the approval, asset hash, channel, kill switch, owner toggle and live flag, read again from the
     # database. An adapter calls ``check`` before every request that could make the publication exist.
     guard: Callable[[], None] | None = field(default=None, repr=False, compare=False)

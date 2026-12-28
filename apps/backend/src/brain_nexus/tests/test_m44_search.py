@@ -34,6 +34,7 @@ from brain_nexus.tests.m44_support import drop_m44_rows
 from brain_nexus.tests.test_m41_le_benchmark_live_db import (  # noqa: F401 - fixtures
     ENV_ON, SHA, _in, live_gw, operator, people, scope)
 from brain_nexus.tests.test_m44_development_mode import mark
+from brain_nexus.tests.wire_rules import wire_errors
 
 FACTS = [
     ("How a SIP works", "A systematic investment plan puts a fixed amount in a mutual fund on the same day every month."),
@@ -205,6 +206,7 @@ def test_the_platform_changes_the_words_and_nobody_else(c, db):
     try:
         assert (out["source"], out["version"]) == ("platform", 1) and compose(c, q)["items"][0]["title"] == right
         groups = A.ok(c.get(f"{P}/search-terms", headers=W.h("padmin1")))["groups"]
+        assert not wire_errors({"groups": groups}) and not wire_errors(out)  # else the page cannot be shown after the first change
         assert len(groups) == len(search.default_groups()) and next(g for g in groups if g["key"] == "sip")["source"] == "file"
         with db.scoped(ONE) as conn, pytest.raises(DBAPIError):  # not the platform's transaction
             conn.execute(text("UPDATE search_terms SET active=false WHERE key='emergency_fund'"))

@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import logging
 import re
 import uuid
 from collections.abc import Collection, Iterator, Sequence
@@ -47,6 +48,7 @@ from brain_nexus.core.commercial import brand_limits, subscriptions, wallet
 from brain_nexus.core.contracts import EventStatus, format_utc
 from brain_nexus.core.guardian.inventory import blocked as ran_out
 from brain_nexus.core.separation import own_accounts, verdict
+from brain_nexus.core.spending_budgets import WAIT
 from brain_nexus.core.work_control import PAUSED, STOP_STAGES, TAKEN_OVER
 from brain_nexus.infra.db import Database
 from brain_nexus.publishing.accounts import INELIGIBLE_STATUSES  # Mission 38 lane E: suspended accounts too
@@ -57,6 +59,7 @@ from brain_nexus.workflows.automation import routing as R
 from brain_nexus.workflows.automation import schedule as S
 from brain_nexus.workflows.automation import schedule_proposal as SP
 
+LOG = logging.getLogger("brain_nexus.automation")
 AUTHOR_ROLES = frozenset({"tenant_admin", "brand_editor", "publisher"})
 APPROVER_ROLES = frozenset({"sandbox_approver", "tenant_admin"})
 RUNNER_ROLE = "automation_runner"
@@ -106,6 +109,7 @@ EXPLAIN = {
     "CONTINUATION_FAILED": "the run failed after the approval; see the run's stages",
     "EXECUTION_ERROR": "the production pipeline raised an unexpected error; the run can be retried",
     "WORK_PAUSED": "a platform administrator stopped this work; it goes on by itself when the stop ends",
+    "BUDGET_WAIT": "a spending limit is reached; it goes on by itself when a new period begins or somebody raises the limit",
     "PIECE_TAKEN_OVER": "a person has taken over this piece; it goes on when it is handed back",
     "PIECE_EDITED": "a person edited the piece; the edited version replaces what this run made",
     "PIECE_STOPPED": "a person took over this piece and stopped it",
@@ -1322,6 +1326,10 @@ class AutomationStore:
             version = a["approved_version"]
             if not version:
                 raise ClientError(409, "APPROVAL_REQUIRED", "the automation has no approved version")
+        if trigger == "schedule" and conn.execute(text(  # Mission 47: one piece waits for the budget, not one more with each slot
+                "SELECT 1 FROM automation_runs WHERE tenant_id=:t AND automation_id=:a AND status='queued' AND error_code=:e LIMIT 1"),
+                {"t": tid, "a": uuid.UUID(str(a["automation_id"])), "e": WAIT}).first() is not None:
+            raise ClientError(409, WAIT, EXPLAIN[WAIT])
         v = self._version(conn, a["automation_id"], version)
         targets = self._defn_accounts(v["definition"])
         if account_id is None and len(targets) == 1:  # the one account this automation is for (Mission 44, D-38)
@@ -1630,18 +1638,21 @@ class AutomationStore:
             run = row(r)
         try:
             result = executor(p, run["detail"]["plan"], {**run, "property_id": prop})
-            if (halt := (result.get("waiting_for") or {}).get("stage")) in STOP_STAGES:  # it goes on from there afterwards
+            if (halt := (result.get("waiting_for") or {}).get("stage")) in (*STOP_STAGES, "budget"):  # it goes on from there afterwards
                 with self.db.scoped(tid) as conn:
                     self._audit(conn, tid, run["brand_id"], p.actor_id, "automation.run_paused", run_id,
-                                {"production_run_id": result.get("run_id")})
-                    return self._wait_for_resume(conn, run_id, result, PAUSED if halt == "paused" else TAKEN_OVER)
+                                {"production_run_id": result.get("run_id"), "stage": halt})
+                    return self._wait_for_resume(conn, run_id, result, WAIT if halt == "budget" else PAUSED if halt == "paused" else TAKEN_OVER)
             status = RUN_STATUS.get(result.get("run_status", "FAILED"), "failed")
+            if result.get("routine") and result.get("run_status") == "AWAITING_EVIDENCE":  # Mission 47: it waits for no person
+                status = "succeeded"
             err = None if status != "failed" else result.get("error_code") or result.get("run_status")
         except RunBusy:
             raise
         except ClientError as e:
             result, status, err = {"error": e.message}, "failed", e.code
         except Exception as e:  # noqa: BLE001 - recorded, never swallowed silently
+            LOG.exception("automation run %s failed: %s", run_id, type(e).__name__)
             result, status, err = {"error": type(e).__name__}, "failed", "EXECUTION_ERROR"
         with self.db.scoped(tid) as conn:
             # Mission 38 fence: a takeover that committed while this run was in flight (stale worker) voids its
@@ -1841,7 +1852,8 @@ class AutomationStore:
                         {"queued": len(out["queued"]), "skipped": len(out["skipped"]), "missed": out["missed"]})
             queued = conn.execute(text(
                 "SELECT run_id, automation_id, priority FROM automation_runs WHERE tenant_id=:t AND status='queued'"
-                " AND (CAST(:b AS text) IS NULL OR brand_id = :b) ORDER BY priority, created_at"), {"t": tid, "b": brand}).all()
+                " AND coalesce(error_code, '') <> :w AND (CAST(:b AS text) IS NULL OR brand_id = :b) ORDER BY priority, created_at"),
+                {"t": tid, "b": brand, "w": WAIT}).all()
         if executor is None and not worker:
             return out
         # fairness inside a client: urgent work first (Mission 45, T09), then round-robin across automations; the client's
@@ -2047,8 +2059,8 @@ class AutomationStore:
         with self.db.scoped(tid) as conn:
             return [str(x) for x in conn.execute(text(
                 "SELECT run_id FROM automation_runs WHERE tenant_id=:t AND brand_id=:b AND status='queued'"
-                " AND trigger='schedule' AND run_id <> :x ORDER BY created_at"),
-                {"t": tid, "b": brand, "x": uuid.UUID(exclude)}).scalars()]
+                " AND coalesce(error_code, '') <> :w AND trigger='schedule' AND run_id <> :x ORDER BY created_at"),
+                {"t": tid, "b": brand, "w": WAIT, "x": uuid.UUID(exclude)}).scalars()]
 
     def _remove_temporal(self, tid: str, sid: str) -> None:
         from brain_nexus.workflows.automation import temporal_schedules as TS

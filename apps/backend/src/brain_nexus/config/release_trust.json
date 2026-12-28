@@ -1,0 +1,13 @@
+{
+  "name": "GitHub Actions of this repository, workflow Release images",
+  "issuer": "https://token.actions.githubusercontent.com",
+  "repository": "insight-edge-dev/brainnexus",
+  "repository_id": "1500399384",
+  "owner_id": "266049256",
+  "workflow": ".github/workflows/release-images.yml",
+  "ref": "refs/heads/main",
+  "triggers": ["workflow_dispatch", "workflow_run"],
+  "runner": "github-hosted",
+  "images": "ghcr.io/insight-edge-dev/brain-nexus-",
+  "trusted_root": "sigstore_trusted_root.json"
+}

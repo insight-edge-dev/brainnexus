@@ -155,6 +155,23 @@ const priceVersion = (version: number, state: PriceVersion["second"]["state"], o
   second: { kind: "CREDIT_PRICE", ref: String(version), state, own, person_name: state === "refused" ? "Second Person" : null, reason: state === "refused" ? "too low" : null, decided_by: null, decided_at: null },
 });
 
+test("a plan can include articles, also when the price list does not ask for a price of an article", async ({ page }) => {
+  const terms = { price_month_paisa: 100_000, price_year_paisa: null, credits_month_microcredits: 100 * M, credits_year_microcredits: 1200 * M, trial_days: 0, trial_microcredits: 0, grace_days: 5, unused_credits: "end", pipelines: ["static"], platforms: null, add_ons: [] };
+  const v = { version: 1, status: "EXAMPLE" as const, terms, person_name: "Example Person", reason: "an example", recorded_by: "fx-other", recorded_at: T, second: { ...priceVersion(1, "not_needed").second, kind: "PLAN_TERMS" as const, ref: "fx-plan:1" } };
+  const plans: PlansWithTerms = { items: [{ plan_id: "fx-plan", name: "Example plan", active: true, version: 1, limits: {}, terms: v, history: [v] }], pipelines: { static: "Picture", shorts: "Short video", article: "Article" } };
+  const now: PriceVersions = { in_force: 1, pipelines: { static: "Picture", shorts: "Short video" }, work: { article: "Article" }, extra_key: "extra_percent", spread_note: "", items: [{ ...priceVersion(1, "not_needed"), in_force: true }] };
+  const log = await installM37(page, { ...m37Gets(CTX_ADMIN), [`${P}/plans`]: plans, [`${P}/prices`]: now }, (c) => (c.path === `${P}/plans/fx-plan/terms` ? { status: 201, body: plans } : undefined));
+  await page.goto("/platform/commercial/prices");
+  await page.getByTestId("terms-edit").click();
+  await expect(page.getByTestId("terms-p:article")).not.toBeChecked();
+  await page.getByTestId("terms-p:article").check();
+  await page.getByTestId("terms-dialog-person_name").fill("Example Person");
+  await page.getByTestId("terms-dialog-reason").fill("with articles");
+  await page.getByTestId("terms-dialog-submit").click();
+  await expect(page.getByTestId("terms-dialog")).toBeHidden();
+  expect((posts(log.calls, `${P}/plans/fx-plan/terms`)[0].body as { terms: { pipelines: unknown } }).terms.pipelines).toEqual(["static", "article"]);
+});
+
 test("a price can name single pictures and extra work, and what has no price is said", async ({ page }) => {
   const now: PriceVersions = {
     in_force: 1, pipelines: { static: "Picture" }, work: { picture: "Single picture", film_minute: "Film from a media job, one minute" }, extra_key: "extra_percent", spread_note: "",

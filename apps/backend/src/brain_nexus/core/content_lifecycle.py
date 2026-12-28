@@ -110,11 +110,13 @@ def phases(f: Facts, stages: list[dict[str, Any]], *, requested_at: str | None, 
         status in STOP_LABEL and any(i < 16 and s not in FINAL_STAGE for i, _, s, _ in f.stages)))
     if f.approval is not None and not not_yet:
         a = approval or {}
-        pending = f.approval == "PENDING"
+        pending = f.approval == "PENDING" and status != "scheduled"  # Mission 47: a routine piece went on; nobody approved it
         out["awaiting_approval"] = _phase("awaiting_approval", "current" if pending else "done",
                                           started=a.get("requested_at"), finished=None if pending else a.get("decided_at"),
                                           note=action if pending else None)
-        if not pending:
+        if f.approval == "PENDING" and not pending:
+            out["awaiting_approval"] = _phase("awaiting_approval", "done", started=a.get("requested_at"), note="checked by AI agents as routine; no person approved it")
+        elif not pending:
             out["approved"] = _phase("approved", "done" if f.approval == "GO" else "rejected",
                                      started=a.get("decided_at"), finished=a.get("decided_at"), note=a.get("note"))
     s17 = by.get(17) or {}

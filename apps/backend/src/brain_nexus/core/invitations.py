@@ -55,7 +55,7 @@ from brain_nexus.core.access_grants import first_mode
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import ClientError, ClientStore, require_client_admin, row, target_tenant
 from brain_nexus.core.identity_admin import subject_hash
-from brain_nexus.core.team import TeamStore, check_accounts, check_roles
+from brain_nexus.core.team import TeamStore, check_accounts, check_roles, money_role
 from brain_nexus.infra.db import Database
 
 TOKEN_PREFIX = "bninv1."
@@ -178,6 +178,24 @@ class InvitationStore:
                 "accept": {"start": "/sandbox/v1/invitations/accept/start",
                            "complete": "/sandbox/v1/invitations/accept/complete"}}
 
+    def replay(self, p: Principal, tenant_id: str, body: dict[str, Any], key: str | None) -> dict[str, Any] | None:
+        """The stored answer for a repeated request, or None."""
+        tid = target_tenant(p, tenant_id)
+        require_client_admin(p, tid)
+        if not key:
+            return None
+        with self.db.scoped(tid) as conn:
+            return self._replay(conn, tid, key, request_digest(body))
+
+    def may_invite(self, p: Principal, tenant_id: str, body: dict[str, Any]) -> str:
+        """The rules that need no other record, before anything outside the application is asked."""
+        tid = target_tenant(p, tenant_id)
+        require_client_admin(p, tid)
+        money_role(p, check_roles(body["roles"], body.get("brand_id")), body.get("brand_id"))
+        if body["actor_id"] == p.actor_id:
+            raise ClientError(403, "SELF_ESCALATION", "a member cannot invite itself")
+        return tid
+
     def create(self, p: Principal, tenant_id: str, body: dict[str, Any], *,
                idempotency_key: str | None = None) -> dict[str, Any]:
         tid = target_tenant(p, tenant_id)
@@ -190,6 +208,7 @@ class InvitationStore:
                 return prior
         brand = body.get("brand_id")
         roles = check_roles(body["roles"], brand)
+        money_role(p, roles, brand)
         email = normalize_email(body.get("email"))
         subject = body.get("subject")
         if not email and not subject:

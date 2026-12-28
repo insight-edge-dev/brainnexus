@@ -26,8 +26,9 @@ staging and production templates, then checks statically:
   P9  production workers on another host (media host) carry Temporal mTLS settings
   P11 the publisher worker (Mission 44; compose.publisher.yml): only with the profile, off unless switched on, no egress,
       no network shared with backend/frontend/proxy, real transport pinned off, and its secrets file loaded by it alone
-  P14 the media-store overlay (compose.media-egress.yml, in no default command): only the two workers get the way out,
-      and the media worker gets the Cloudinary keys and nothing else; without the overlay P3 holds unchanged
+  P14 media also at Cloudinary (compose.cloudinary.yml, with real AI content also compose.cloudinary-generation.yml; in no default
+      command): the API and the worker for real AI content get the three keys, nobody else; the core and the media worker learn only
+      that the store is in use; no new way out for anybody (P3 holds unchanged); the publisher worker gets nothing of it
   P16 the overlay for connecting YouTube channels (compose.youtube-connect.yml, PROPOSED, in no default command): the switch,
       the key for the stored grants and its file reach the API alone; off unless switched on; publishing stays pinned off
   P17 the overlay for link checks and alert receivers (compose.guardian-egress.yml, PROPOSED, in no default command): only the
@@ -39,6 +40,8 @@ staging and production templates, then checks statically:
       with its profile, every switch 0 in the template, a way out of its own that no other service joins, no network shared with
       backend/frontend/proxy, the three provider keys and the way to write the account reading for it alone. Whether it may order
       anything is asked in the database (two people, then a budget), not here
+  P18 uploads by the application (Mission 47, PROPOSED; compose.youtube-publish.yml): off by default; the publisher worker alone has the
+      network with a way out, reads the videos without changing them, and passes its guard with keys and switches filled in
   P10 production application host: the backend (API Temporal client) and both workers carry Temporal mTLS settings
       (Mission 39 lane I; compose.workers-mtls.yml)
   D1  Dockerfiles: digest-pinned bases, final-stage non-root USER, HEALTHCHECK, package managers removed
@@ -77,12 +80,19 @@ EXCEPTIONS: dict[str, dict[str, str]] = {
 }
 # with or without a registry address in front (ghcr.io/<owner>/brain-nexus-backend@sha256:...)
 OWN_IMAGES = re.compile(r"^(?:[a-z0-9.-]+(?::\d+)?/)?(?:[a-z0-9._-]+/)*brain-nexus-(backend|frontend|media)@sha256:")
+PUBLISHER_EGRESS = "publisher-egress"  # the way out of worker-publisher, of nobody else (compose.youtube-publish.yml only)
 GENERATION_EGRESS = "generation-egress"  # the way out of worker-generation, of nobody else (compose.generation.yml only)
-MEDIA_EGRESS = "media-egress"  # the one network with a way out that a worker may join (compose.media-egress.yml only)
+STORE_MODE = ("BN_CLOUDINARY_ENABLED", "BN_MEDIA_STORE_BACKEND")  # what a program learns of the managed media store (compose.cloudinary.yml only)
+KEY_HOLDERS = ("backend", "worker-generation")  # of the three Cloudinary keys
 GUARDIAN_EGRESS = "guardian-egress"  # the way out of the core worker for its checks (compose.guardian-egress.yml only)
 GUARDIAN_SWITCHES = ("BN_DESTINATION_CHECKS_ENABLED", "BN_ALERT_DELIVERY_ENABLED")
 # the switch for connecting a channel and the key for the stored grants: the API alone (compose.youtube-connect.yml)
 CONNECT_ONLY = ("BN_YOUTUBE_CONNECT_ENABLED", "BN_YOUTUBE_TOKEN_KEY")
+PUBLISH_SWITCH = "BN_YOUTUBE_PUBLISH_ENABLED"
+# the account with which the API manages people at the sign-in provider (compose.idp.yml)
+PEOPLE_ONLY, PEOPLE_PORT = ("BN_IDP_PEOPLE_URL", "BN_IDP_PEOPLE_SECRET"), "8443"
+# the halves that open what a Super Admin entered on the page Providers: each in one program (PROPOSED ADR-0085)
+KEYBOX_OWNER = {worker_main.KEYBOX: "worker-generation", worker_main.PUBLISHER_KEYBOX: "worker-publisher", worker_main.WEB_KEYBOX: "backend"}
 SECRET_NAME = re.compile(r"(PASSWORD|PASSWD|SECRET|TOKEN|PRIVATE_KEY|API_KEY|HMAC_KEY|_PWD)$")
 SECRET_NAME_OK = re.compile(r"(_FILE|_KEY_ID|_DIR|_REF)$")
 LOOPBACK = {"127.0.0.1", "::1", "localhost"}
@@ -114,8 +124,8 @@ def _exc(name: str, check: str) -> bool:
 
 
 def check_project(cfg: dict[str, Any], *, kind: str, mesh_addr: str | None = None,
-                  env_name: str = "staging", media_egress: bool = False, connect: bool = False,
-                  guardian: bool | None = None) -> list[str]:
+                  env_name: str = "staging", cloudinary: bool = False, connect: bool = False,
+                  guardian: bool | None = None, publish: bool | None = None) -> list[str]:
     """Pure invariant check of one rendered compose project (``docker compose config --format json``).
 
     ``kind``: ``app`` (application host: compose.yml + overlays), ``media-host`` or ``watchdog-host``."""
@@ -206,10 +216,9 @@ def check_project(cfg: dict[str, Any], *, kind: str, mesh_addr: str | None = Non
         for other in ("postgres", "backend", "frontend", "proxy", "watchdog", "migrate"):
             if other in services and mnets & _nets(services[other]):
                 v.append(f"P3 worker-media shares network(s) {sorted(mnets & _nets(services[other]))} with {other}")
-        egress = media_egress and kind == "app"
-        if kind == "app" and mnets - internal - ({MEDIA_EGRESS} if egress else set()):
+        if kind == "app" and mnets - internal:
             v.append(f"P3 worker-media is on non-internal network(s) {sorted(mnets - internal)} (egress)")
-        if m.get("env_file") and not egress:
+        if m.get("env_file"):
             v.append("P3 worker-media loads an env_file (it must hold no secret)")
         for g in worker_main.guard("media", {k: str(x) for k, x in (m.get("environment") or {}).items()}):
             v.append(f"P3 worker-media guard: {g}")
@@ -218,16 +227,20 @@ def check_project(cfg: dict[str, Any], *, kind: str, mesh_addr: str | None = Non
             missing = [k for k in worker_main.TLS_FILES if not (m.get("environment") or {}).get(k)]
             if missing:
                 v.append(f"P9 worker-media (media host, production) lacks {missing}")
-    # P14 the media-store overlay: the way out belongs to the two workers and carries only the media keys
-    if media_egress:
-        on = sorted(n for n, s in services.items() if MEDIA_EGRESS in _nets(s))
-        if on != ["worker-core", "worker-media"]:
-            v.append(f"P14 {MEDIA_EGRESS} must hold exactly the two workers, found {on}")
-        held = {k for k, x in ((m or {}).get("environment") or {}).items() if SECRET_NAME.search(k) and x}
-        if held - set(worker_main.MEDIA_CLOUDINARY_CREDENTIALS):
-            v.append(f"P14 worker-media holds more than the media keys: {sorted(held)}")
-    elif MEDIA_EGRESS in networks:
-        v.append(f"P14 {MEDIA_EGRESS} exists outside its overlay")
+    # P14 media also at Cloudinary: who learns of it, and who holds the keys
+    for name, s in sorted(services.items()):
+        senv = s.get("environment") or {}
+        knows = {str(senv.get(k) or "") for k in STORE_MODE}
+        makes_media = name in ("backend", "worker-core", "worker-media", "worker-generation")
+        if cloudinary and makes_media and knows != {"1", "cloudinary"}:
+            v.append(f"P14 {name} does not learn that the managed store is in use: its files would not be sent, or not be found")
+        if knows != {""} and not (cloudinary and makes_media):
+            v.append(f"P14 {name} is told to use the managed store")
+        held = [k for k in worker_main.MEDIA_CLOUDINARY_CREDENTIALS if senv.get(k)]
+        if held and not (cloudinary and name in KEY_HOLDERS):
+            v.append(f"P14 {name} holds {held}")
+        if cloudinary and name in KEY_HOLDERS and len(held) != 3:
+            v.append(f"P14 {name} does not receive all three Cloudinary keys")
     # P4 core worker
     c = services.get("worker-core")
     if c is not None:
@@ -248,13 +261,31 @@ def check_project(cfg: dict[str, Any], *, kind: str, mesh_addr: str | None = Non
         for other in ("backend", "frontend", "proxy"):
             if other in services and pnets & _nets(services[other]):
                 v.append(f"P11 worker-publisher shares network(s) {sorted(pnets & _nets(services[other]))} with {other}")
-        if pnets - internal:
+        if pnets - internal != (set() if publish is None else {PUBLISHER_EGRESS}):
             v.append(f"P11 worker-publisher is on non-internal network(s) {sorted(pnets - internal)} (egress)")
         if "publisher" not in (pub.get("profiles") or []):
             v.append("P11 worker-publisher is not behind the profile 'publisher'")
         for k in ("BN_YOUTUBE_REAL_TRANSPORT", "BN_LIVE_PUBLISHING"):
             if str(penv.get(k)) != "0":
                 v.append(f"P11 worker-publisher does not pin {k}=0")
+    # P18 uploads by the application (Mission 47, PROPOSED). ``publish``: None = without the overlay, else switched on or off
+    joined = sorted(n for n, s in services.items() if PUBLISHER_EGRESS in _nets(s))
+    if joined != ([] if publish is None else ["worker-publisher"]) or (publish is None and PUBLISHER_EGRESS in networks):
+        v.append(f"P18 {PUBLISHER_EGRESS} belongs to the publisher worker in its own overlay, found {joined}")
+    for name, svc in sorted(services.items()):
+        senv = svc.get("environment") or {}
+        if PUBLISH_SWITCH in senv and (publish is None or name not in ("backend", "worker-publisher")):
+            v.append(f"P18 {name} receives {PUBLISH_SWITCH}")
+        elif PUBLISH_SWITCH in senv and str(senv[PUBLISH_SWITCH]) != ("1" if publish else "0"):
+            v.append(f"P18 {name}: uploads by the application are not off by default")
+    if publish is not None and pub is not None:
+        for k in ("BN_YOUTUBE_REAL_TRANSPORT", "BN_LIVE_PUBLISHING", "BN_PROVIDER_REAL_ENABLED"):
+            for name in ("backend", "worker-publisher"):
+                if str(((services.get(name) or {}).get("environment") or {}).get(k)) != "0":
+                    v.append(f"P18 {name} does not pin {k}=0 beside the upload switch")
+        for vol in pub.get("volumes") or []:
+            if isinstance(vol, dict) and str(vol.get("target")).startswith("/var/lib/brainnexus/media") and not vol.get("read_only"):
+                v.append("P18 worker-publisher can change the finished videos (mount them read-only)")
     # P16 the worker for real AI content (Mission 45, PROPOSED)
     gen = services.get("worker-generation")
     if gen is not None:
@@ -291,12 +322,23 @@ def check_project(cfg: dict[str, Any], *, kind: str, mesh_addr: str | None = Non
             v.append("P15 idp has no fixed https host name that the proxy answers for on the edge network")
         if "sslmode=verify-full" not in str((idp.get("environment") or {}).get("KC_DB_URL")):
             v.append("P15 idp does not verify the certificate of its database")
+        # the way on which the API manages people (Mission 47, PROPOSED): over the proxy, on a port nobody can reach from outside
+        url = str(((services.get("backend") or {}).get("environment") or {}).get("BN_IDP_PEOPLE_URL") or "")
+        if url != f"{host}:{PEOPLE_PORT}":
+            v.append("P15 the API does not manage people over the inner https address of the proxy")
+        if any(str(p.get("target") if isinstance(p, dict) else str(p).rsplit(":", 1)[-1]).split("/")[0] == PEOPLE_PORT
+               for s in services.values() for p in s.get("ports") or []):
+            v.append(f"P15 port {PEOPLE_PORT}, which manages people, is published")
+    for name, svc in services.items():
+        if name not in ("backend", "idp") and (held := [k for k in PEOPLE_ONLY if k in (svc.get("environment") or {})]):
+            v.append(f"P15 {name} receives {held}, which only the API may hold")
     # P16 connecting YouTube channels: the API alone (Mission 45, PROPOSED)
     for name, svc in services.items():
         senv = svc.get("environment") or {}
         if name != "backend" and (
                 held := [k for k in CONNECT_ONLY if k in senv and (name, k) != ("worker-publisher", worker_main.VAULT_KEY)]):
             v.append(f"P16 {name} receives {held}, which only the API may hold")
+        v += [f"P16 {name} receives {k}, which only {own} may hold" for k, own in KEYBOX_OWNER.items() if k in senv and name != own]
     benv = (services.get("backend") or {}).get("environment") or {}
     if CONNECT_ONLY[0] in benv:
         if str(benv[CONNECT_ONLY[0]]) != ("1" if connect else "0"):
@@ -409,11 +451,13 @@ def filled_secrets_violations(files: list[Path], env_file: Path, profiles: list[
     text = (DEPLOY / "secrets" / "app.env.example").read_text(encoding="utf-8")
     names = sorted(set(re.findall(r"^#? ?([A-Z][A-Z0-9_]+)=$", text, re.M)))
     app, conf = tmp / "BN_APP_SECRETS_FILE.placeholder", tmp / "BN_BACKEND_CONFIG_FILE.placeholder"
+    web = tmp / "BN_WEB_SECRETS_FILE.placeholder"  # the API's own file: a worker that got it would fail its guard below
     v: list[str] = [] if len(names) >= 10 else [f"P13 app.env.example names not recognised ({len(names)})"]
     try:
         for store, other in (("s3", "CLOUDINARY_"), ("cloudinary", "BN_MEDIA_S3_")):
             held = [n for n in names if not n.startswith(other)]
             app.write_text("".join(f"{n}={'x' * 40}\n" for n in held), encoding="utf-8")
+            web.write_text(f"{worker_main.WEB_KEYBOX}={'x' * 40}\n", encoding="utf-8")
             conf.write_text(f"BN_MEDIA_STORE_BACKEND={store}\nBN_MEDIA_ARTIFACT_STORE_SCOPE=media-artifacts\n",
                             encoding="utf-8")
             services = compose_config(files, env_file, profiles)["services"]
@@ -428,9 +472,9 @@ def filled_secrets_violations(files: list[Path], env_file: Path, profiles: list[
                     env.update({worker_main.PUBLISHER_ENABLED_ENV: "1", worker_main.VAULT_KEY: "x" * 40})
                 v += [f"P13 {name} ({store}, secrets filled in): {g}" for g in worker_main.guard(role, env)]
             api = services["backend"].get("environment") or {}
-            v += [f"P13 backend does not receive {n}" for n in held if not api.get(n)]
+            v += [f"P13 backend does not receive {n}" for n in (*held, worker_main.WEB_KEYBOX) if not api.get(n)]
     finally:
-        for f in (app, conf):
+        for f in (app, conf, web):
             f.write_text("", encoding="utf-8")
     return v
 
@@ -440,9 +484,12 @@ def generation_key_violations(files: list[Path], env_file: Path, profiles: list[
     accepts them. It orders nothing by that: the database asks for the approval of two people and for a budget."""
     text = (DEPLOY / "secrets" / "generation.env.example").read_text(encoding="utf-8")
     names = re.findall(r"^([A-Z][A-Z0-9_]+)=$", text, re.M)
-    v = [] if sorted(names) == sorted(worker_main.GENERATION_CREDENTIALS) else [f"P16 generation.env.example names {names}"]
+    v = [] if sorted(names) == sorted((*worker_main.GENERATION_CREDENTIALS, worker_main.KEYBOX)) else [f"P16 generation.env.example names {names}"]
     own, on = tmp / "BN_GENERATION_SECRETS_FILE.placeholder", tmp / "generation-on.env"
-    own.write_text("".join(f"{n}={'x' * 40}\n" for n in names), encoding="utf-8")
+    from brain_nexus.connectors import keybox
+
+    fake = {worker_main.KEYBOX: "11" * 32}
+    own.write_text("".join(f"{n}={fake.get(n, 'x' * 40)}\n" for n in names), encoding="utf-8")
     on.write_text(env_file.read_text(encoding="utf-8") + "BN_GENERATION_WORKER_ENABLED=1\nBN_GENERATION_REAL_ENABLED=1\n"
                   "BN_CLIENT_SPENDING_ENABLED=1\n", encoding="utf-8")
     try:
@@ -458,7 +505,7 @@ def generation_key_violations(files: list[Path], env_file: Path, profiles: list[
                 v.append(f"P16 {name} is switched to real calls together with the generation worker")
             continue
         v += [f"P16 {name} does not receive {n}" for n in names if n not in got]
-        refused = worker_main.guard("generation", env)
+        refused = worker_main.guard("generation", {**env, keybox.PUBLIC_ENV["generation"]: keybox.public_of(bytes.fromhex(fake[worker_main.KEYBOX])).hex()})
         if refused:
             v.append(f"P16 {name} refuses its own settings: {refused}")
     return v
@@ -509,6 +556,33 @@ def run_all() -> dict[str, Any]:
             report["combinations"].append({"name": f"{label} ({env_name})", "services": sorted(cfg["services"]),
                                            "violations": found})
             report["violations"] += [f"[{label} ({env_name})] {x}" for x in found]
+            # uploads by the application (opt-in overlay, PROPOSED), together with connecting: off as rendered, then on with its keys filled in
+            for on in (False, True):
+                label = f"app: compose + workers + YouTube uploads (opt-in, {'on' if on else 'off'})"
+                penv, text, filled = tmp / f"pub-{env_name}.env", env.read_text(encoding="utf-8"), {}
+                for var, tpl in (("BN_PUBLISHER_SECRETS_FILE", "publisher.env.example"), ("BN_YOUTUBE_CONNECT_SECRETS_FILE", "youtube-connect.env.example")):
+                    names = filled[var] = re.findall(r"^([A-Z][A-Z0-9_]+)=$", (DEPLOY / "secrets" / tpl).read_text(encoding="utf-8"), re.M)
+                    keys = tmp / f"{var}.uploads"
+                    keys.write_text("".join(f"{n}={('7' * 64) if n.endswith('_KEYBOX_SECRET') else 'x' * 40}\n" for n in names) if on else "", encoding="utf-8")
+                    text += f"{var}={keys.as_posix()}\n"
+                penv.write_text(text + ("BN_YOUTUBE_CONNECT_ENABLED=1\nBN_YOUTUBE_PUBLISH_ENABLED=1\nBN_PUBLISHER_WORKER_ENABLED=1\n" if on else ""), encoding="utf-8")
+                pfiles = [base, workers, *mtls, TOPO / "compose.publisher.yml", TOPO / "compose.youtube-connect.yml", TOPO / "compose.youtube-publish.yml"]
+                cfg = compose_config(pfiles, penv, [*profiles, "publisher"])
+                # P6 looks for values written into the compose files; these come from their own files
+                found = [x for x in check_project(cfg, kind="app", env_name=env_name, connect=on, publish=on)
+                         if not (x.startswith("P6 ") and any(f"secret-like {n} " in x for ns in filled.values() for n in ns))]
+                got = {n: cfg["services"].get(n, {}).get("environment") or {} for n in ("backend", "worker-publisher")}
+                found += [f"P18 {n} does not get the switch" for n, e in got.items() if PUBLISH_SWITCH not in e]
+                found += [f"P18 worker-publisher does not receive {n}" for n in filled["BN_PUBLISHER_SECRETS_FILE"] if on and not got["worker-publisher"].get(n)]
+                if on:
+                    from brain_nexus.connectors import keybox
+
+                    pair = {keybox.PUBLIC_ENV["publisher"]: keybox.public_of(bytes.fromhex("7" * 64)).hex()}  # both halves come from make_server_files.example.py
+                    found += [f"P18 worker-publisher guard: {g}" for g in worker_main.guard("publisher", {**{k: str(x) for k, x in got["worker-publisher"].items()}, **pair})]
+                if "worker-publisher" in compose_config(pfiles, penv, profiles)["services"]:
+                    found.append("P18 worker-publisher starts without its profile")
+                report["combinations"].append({"name": f"{label} ({env_name})", "services": sorted(cfg["services"]), "violations": found})
+                report["violations"] += [f"[{label} ({env_name})] {x}" for x in found]
             # the worker for real AI content (Mission 45, PROPOSED): its profile is in no default command
             label = "app: compose + workers + generation (profile)"
             gfiles = [base, workers, *mtls, TOPO / "compose.generation.yml"]
@@ -523,22 +597,24 @@ def run_all() -> dict[str, Any]:
                                            "violations": found})
             report["violations"] += [f"[{label} ({env_name})] {x}" for x in found]
             # the managed media store (opt-in overlay), with its three keys filled in (fake values)
-            label = "app: compose + workers + media egress (opt-in)"
             menv, keys = tmp / f"media-{env_name}.env", tmp / "BN_MEDIA_SECRETS_FILE.placeholder"
             keys.write_text("".join(f"{n}={'x' * 40}\n" for n in worker_main.MEDIA_CLOUDINARY_CREDENTIALS), encoding="utf-8")
-            menv.write_text(env.read_text(encoding="utf-8") + f"BN_MEDIA_SECRETS_FILE={keys.as_posix()}\n"
-                            f"BN_MEDIA_CLOUDINARY_CONFIG_FILE={keys.as_posix()}\n", encoding="utf-8")
-            cfg = compose_config([base, workers, TOPO / "compose.media-egress.yml", *mtls], menv, profiles)
+            menv.write_text(env.read_text(encoding="utf-8") + f"BN_MEDIA_SECRETS_FILE={keys.as_posix()}\n", encoding="utf-8")
             names = worker_main.MEDIA_CLOUDINARY_CREDENTIALS
-            # P6 looks for values written into the compose files; these three come from their own file
-            found = [x for x in check_project(cfg, kind="app", env_name=env_name, media_egress=True)
-                     if not (x.startswith("P6 ") and any(f"secret-like {n} " in x for n in names))]
-            for name in ("backend", "worker-core", "worker-media"):
-                got = cfg["services"][name].get("environment") or {}
-                found += [f"P14 {name} does not receive {n}" for n in names if not got.get(n)]
-            report["combinations"].append({"name": f"{label} ({env_name})", "services": sorted(cfg["services"]),
-                                           "violations": found})
-            report["violations"] += [f"[{label} ({env_name})] {x}" for x in found]
+            cl, pub = TOPO / "compose.cloudinary.yml", TOPO / "compose.publisher.yml"
+            clgen = [TOPO / "compose.generation.yml", cl, TOPO / "compose.cloudinary-generation.yml"]  # the order of install.example.sh
+            for label, files, prof in (("app: compose + workers + publisher + Cloudinary (opt-in)", [base, workers, *mtls, pub, cl], "publisher"),
+                                       ("app: compose + workers + generation + Cloudinary (opt-in)", [base, workers, *mtls, *clgen], "generation")):
+                cfg = compose_config(files, menv, [*profiles, prof])
+                # P6 looks for values written into the compose files; these three come from their own file
+                found = [x for x in check_project(cfg, kind="app", env_name=env_name, cloudinary=True)
+                         if not (x.startswith("P6 ") and any(f"secret-like {n} " in x for n in names))]
+                if prof == "generation":
+                    found += generation_key_violations(files, menv, [*profiles, prof], tmp)
+                report["combinations"].append({"name": f"{label} ({env_name})", "services": sorted(cfg["services"]),
+                                               "violations": found})
+                report["violations"] += [f"[{label} ({env_name})] {x}" for x in found]
+            keys.write_text("", encoding="utf-8")
             # connecting YouTube channels (opt-in overlay, PROPOSED): off as rendered, then switched on with its keys filled in
             for on in (False, True):
                 label = f"app: compose + workers + YouTube connection (opt-in, {'on' if on else 'off'})"
@@ -579,9 +655,16 @@ def run_all() -> dict[str, Any]:
             # the sign-in provider (opt-in overlay, PROPOSED), on top of the full application host
             label = "app: compose + workers + proxy + db-tls + sign-in provider (opt-in)"
             ienv = render_env(TOPO / "idp.env.example", tmp)
-            ienv.write_text(env.read_text(encoding="utf-8") + ienv.read_text(encoding="utf-8"), encoding="utf-8")
+            keys = tmp / "BN_IDP_PEOPLE_SECRETS_FILE.placeholder"  # its one secret filled in (fake value)
+            keys.write_text(f"BN_IDP_PEOPLE_SECRET={'x' * 40}\n", encoding="utf-8")
+            ienv.write_text(env.read_text(encoding="utf-8") + ienv.read_text(encoding="utf-8")
+                            + f"BN_IDP_PEOPLE_SECRETS_FILE={keys.as_posix()}\n", encoding="utf-8")
             cfg = compose_config([base, workers, *mtls, proxy, dbtls, TOPO / "compose.idp.yml"], ienv, profiles)
-            found = check_project(cfg, kind="app", env_name=env_name)
+            # P6 looks for values written into the compose files; this one comes from its own file
+            found = [x for x in check_project(cfg, kind="app", env_name=env_name)
+                     if not (x.startswith("P6 ") and "secret-like BN_IDP_PEOPLE_SECRET " in x)]
+            if not (cfg["services"]["backend"].get("environment") or {}).get("BN_IDP_PEOPLE_SECRET"):
+                found.append("P15 the API does not receive the secret of its account that manages people")
             if "idp" not in cfg["services"]:
                 found.append("P15 idp is not in the rendered project")
             realm = [str(x.get("source")) for x in cfg["services"].get("idp", {}).get("volumes") or []

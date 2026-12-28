@@ -39,6 +39,18 @@ def quoted(v):
     return f"'{v}'"
 
 
+def keybox_public(secret):
+    """The public half of a box for provider keys: the web backend closes with it, only the program with the secret half opens (X25519, by OpenSSL)."""
+    der = bytes.fromhex("302e020100300506032b656e04220420" + secret)
+    try:
+        r = subprocess.run(["openssl", "pkey", "-inform", "DER", "-pubout", "-outform", "DER"], input=der, capture_output=True)
+    except FileNotFoundError:
+        raise SystemExit("openssl is missing: install it (1.1.1 or newer)")
+    if r.returncode or len(r.stdout) != 44:
+        raise SystemExit("openssl could not make the public half of a box for provider keys: version 1.1.1 or newer is needed")
+    return r.stdout[-32:].hex()
+
+
 def template(*names):
     return "\n".join((D / n).read_text(encoding="utf-8").replace("\r\n", "\n").rstrip("\n") for n in names) + "\n"
 
@@ -64,7 +76,11 @@ KEYS = ("OPENAI_API_KEY", "ELEVENLABS_API_KEY", "HEYGEN_API_KEY", "HEYGEN_WEBHOO
         "CLOUDINARY_CLOUD_NAME", "CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET")
 
 
-SWITCHES = ("BN_REAL_CONTENT_ENABLED", "BN_CLIENT_SPENDING_ENABLED", "BN_MANUAL_RELEASE_ENABLED", "BN_YOUTUBE_CONNECT_ENABLED")
+SWITCHES = ("BN_REAL_CONTENT_ENABLED", "BN_CLIENT_SPENDING_ENABLED", "BN_MANUAL_RELEASE_ENABLED", "BN_YOUTUBE_CONNECT_ENABLED", "BN_YOUTUBE_PUBLISH_ENABLED",
+            "BN_CLOUDINARY_ENABLED")
+CLOUDINARY = ("CLOUDINARY_CLOUD_NAME", "CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET")
+# One box each for the generation worker, the web backend and the publisher worker (PROPOSED ADR-0085)
+BOXES = ("PROVIDER", "WEB", "PUBLISHER")
 # For real AI content, neither of them secret: the price list that people compare with the pages of the providers, and which providers are used
 ACTIVATION = ("providers.json", "provider_gateway.json")
 MANIFEST = ("release-manifest.json", "release-manifest.json.sig")   # for publishing and for the checks of a release on production
@@ -138,10 +154,11 @@ def main(form):
     if bad := [k for k in SWITCHES if o.get(k, "0") not in ("0", "1")]:
         raise SystemExit("must be 0 or 1: " + ", ".join(bad))
     on = {k: o.get(k, "0") for k in SWITCHES}
-    if on["BN_YOUTUBE_CONNECT_ENABLED"] == "1" and (gone := [k for k in ("GOOGLE_PROJECT_ID", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET") if not o.get(k)]):
-        raise SystemExit("BN_YOUTUBE_CONNECT_ENABLED=1 needs " + ", ".join(gone))
-    if on["BN_REAL_CONTENT_ENABLED"] == "1" and not any(o.get(k) for k in ("OPENAI_API_KEY", "ELEVENLABS_API_KEY", "HEYGEN_API_KEY")):
-        raise SystemExit("BN_REAL_CONTENT_ENABLED=1 needs at least one of OPENAI_API_KEY, ELEVENLABS_API_KEY, HEYGEN_API_KEY")
+    for switch, three in (("BN_YOUTUBE_CONNECT_ENABLED", ("GOOGLE_PROJECT_ID", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET")), ("BN_CLOUDINARY_ENABLED", CLOUDINARY)):
+        if on[switch] == "1" and 0 < len(gone := [k for k in three if not o.get(k)]) < 3:  # all here, or all on the page Providers
+            raise SystemExit("belong together, fill all three or none: missing " + ", ".join(gone))
+    if on["BN_YOUTUBE_PUBLISH_ENABLED"] == "1" and on["BN_YOUTUBE_CONNECT_ENABLED"] != "1":
+        raise SystemExit("BN_YOUTUBE_PUBLISH_ENABLED=1 needs BN_YOUTUBE_CONNECT_ENABLED=1: only a connected channel can receive a video")
     os.umask(0o077)
     staging, root = env == "staging", ov.parent / env
     out = root / "etc-brain-nexus"
@@ -154,7 +171,9 @@ def main(form):
     f = root / "internal-secrets.env"
     s = read(f)
     want = ["BN_PROTO_APP_PASSWORD", "BN_PROTO_AUDIT_HMAC_KEY", "BN_MEDIA_ACCESS_SIGNING_KEY", "BN_METRICS_TOKEN", "POSTGRES_PASSWORD",
-            "POSTGRES_PWD", "KC_DB_PASSWORD", "KC_BOOTSTRAP_ADMIN_CLIENT_SECRET", "BN_IDP_CLIENT_SECRET_VALUE", "BN_YOUTUBE_TOKEN_KEY"]
+            "POSTGRES_PWD", "KC_DB_PASSWORD", "KC_BOOTSTRAP_ADMIN_CLIENT_SECRET", "BN_IDP_CLIENT_SECRET_VALUE", "BN_YOUTUBE_TOKEN_KEY",
+            "BN_IDP_PEOPLE_SECRET",
+            *(f"BN_{x}_KEYBOX_SECRET" for x in BOXES)]
     for k in ("BN_PROTO_AUDIT_HMAC_KEY", "BN_YOUTUBE_TOKEN_KEY"):
         if o.get(k) and not re.fullmatch(r"(?:[0-9a-fA-F]{2}){32,}", o[k]):
             raise SystemExit(f"{k} must be 64 or more hexadecimal characters")
@@ -170,7 +189,8 @@ def main(form):
                 h.write(f"{k}={s[k]}\n")
         f.chmod(0o600)
     s.update({k: o[k] for k in want if o.get(k)})
-    audit_id = o.get("BN_PROTO_AUDIT_KEY_ID") or f"audit-{env}-2026-12"
+    # promote.example.sh: the key id of the staging installation goes along, or nobody could check its audit trail
+    audit_id = o.get("BN_PROTO_AUDIT_KEY_ID") or s.get("BN_PROTO_AUDIT_KEY_ID") or f"audit-{env}-2026-12"
 
     missing = []
 
@@ -201,6 +221,8 @@ def main(form):
         "BN_BACKUP_METRICS_HOST_DIR": "/var/lib/node_exporter/textfile",
         "BN_GENERATION_WORKER_ENABLED": on["BN_REAL_CONTENT_ENABLED"], "BN_GENERATION_REAL_ENABLED": on["BN_REAL_CONTENT_ENABLED"],
         "BN_CLIENT_SPENDING_ENABLED": on["BN_CLIENT_SPENDING_ENABLED"], "BN_YOUTUBE_CONNECT_ENABLED": on["BN_YOUTUBE_CONNECT_ENABLED"],
+        "BN_YOUTUBE_PUBLISH_ENABLED": on["BN_YOUTUBE_PUBLISH_ENABLED"], "BN_PUBLISHER_WORKER_ENABLED": on["BN_YOUTUBE_PUBLISH_ENABLED"],
+        "BN_CLOUDINARY_ENABLED": on["BN_CLOUDINARY_ENABLED"],
         **({"BN_RELEASE_MANIFEST": "/run/brain-nexus/release-manifest.json",
             "BN_RELEASE_MANIFEST_FILE": "/etc/brain-nexus/generation/release-manifest.json"} if manifest else {}),
         **({"BN_RELEASE_MANIFEST_SIG_FILE": "/etc/brain-nexus/generation/release-manifest.json.sig"} if signature else {}),
@@ -216,6 +238,7 @@ def main(form):
     cfg = a + block + fill(z, {
         **({"BN_TOMBSTONE_OFFHOST_BACKEND": "s3", "BN_TOMBSTONE_S3_ENDPOINT": led, "BN_TOMBSTONE_S3_BUCKET": v("BN_TOMBSTONE_S3_BUCKET"),
             "BN_TOMBSTONE_S3_REGION": v("BN_TOMBSTONE_S3_REGION")} if ledger else {"BN_TOMBSTONE_OFFHOST_BACKEND": "off"}), "BN_METRICS_ENABLED": "1",
+        **{f"BN_{x}_KEYBOX_PUBLIC": keybox_public(s[f"BN_{x}_KEYBOX_SECRET"]) for x in BOXES},
         **given("GOOGLE_PROJECT_ID", "ELEVENLABS_VOICE_ID_EN", "ELEVENLABS_VOICE_ID_HI", "ELEVENLABS_MODEL_ID"),
         "GOOGLE_REDIRECT_URI": f"https://{host}/oauth/youtube/callback", "BN_MANUAL_RELEASE_ENABLED": on["BN_MANUAL_RELEASE_ENABLED"]})
     app = fill(template("secrets/app.env.example"), {
@@ -230,17 +253,22 @@ def main(form):
         "secrets/migration.env": fill(template("secrets/migration.env.example"), pg, add=False),
         "secrets/temporal.env": fill(template("secrets/temporal.env.example"), {"DB": "postgres12", "DB_PORT": "5432", "POSTGRES_USER": "temporal",
                                      "POSTGRES_PWD": s["POSTGRES_PWD"], "POSTGRES_SEEDS": "postgres"}, add=False),
-        "secrets/idp.env": fill(template("secrets/idp.env.example"), {**{k: s[k] for k in ("KC_DB_PASSWORD", "KC_BOOTSTRAP_ADMIN_CLIENT_SECRET", "BN_IDP_CLIENT_SECRET_VALUE")},
+        "secrets/idp.env": fill(template("secrets/idp.env.example"), {**{k: s[k] for k in ("KC_DB_PASSWORD", "KC_BOOTSTRAP_ADMIN_CLIENT_SECRET", "BN_IDP_CLIENT_SECRET_VALUE", "BN_IDP_PEOPLE_SECRET")},
                                 **given("BN_IDP_SMTP_USER", "BN_IDP_SMTP_PASSWORD")}, add=False),
+        "secrets/people.env": fill(template("secrets/people.env.example"), {"BN_IDP_PEOPLE_SECRET": s["BN_IDP_PEOPLE_SECRET"]}, add=False),
+        "secrets/web.env": fill(template("secrets/web.env.example"), {"BN_WEB_KEYBOX_SECRET": s["BN_WEB_KEYBOX_SECRET"]}, add=False),
         "secrets/frontend.env": template("secrets/frontend.env.example"),  # stays without values on purpose
         "secrets/metrics-token": s["BN_METRICS_TOKEN"] + "\n",
         # read by nothing until their gates are open and their overlay is added to `bn`
-        "secrets/generation.env": fill(template("secrets/generation.env.example"), given("OPENAI_API_KEY", "ELEVENLABS_API_KEY", "HEYGEN_API_KEY"), add=False),
-        "secrets/media.env": fill(template("secrets/media.env.example"), given("CLOUDINARY_CLOUD_NAME", "CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET"), add=False),
+        "secrets/generation.env": fill(template("secrets/generation.env.example"), {"BN_PROVIDER_KEYBOX_SECRET": s["BN_PROVIDER_KEYBOX_SECRET"],
+                                       **given("OPENAI_API_KEY", "ELEVENLABS_API_KEY", "HEYGEN_API_KEY")}, add=False),
+        "secrets/media.env": fill(template("secrets/media.env.example"), given(*CLOUDINARY), add=False),
         "secrets/guardian.env": fill(template("secrets/guardian.env.example"), given("BN_ALERT_SENDER", "BN_ALERT_CHAT"), add=False),
         "secrets/youtube-connect.env": fill(template("secrets/youtube-connect.env.example"), {"BN_YOUTUBE_TOKEN_KEY": s["BN_YOUTUBE_TOKEN_KEY"],
                                             **given("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET")}, add=False),
-        "secrets/publisher.env": fill(template("secrets/publisher.env.example"), {"BN_YOUTUBE_TOKEN_KEY": s["BN_YOUTUBE_TOKEN_KEY"]}, add=False),
+        "secrets/publisher.env": fill(template("secrets/publisher.env.example"), {"BN_YOUTUBE_TOKEN_KEY": s["BN_YOUTUBE_TOKEN_KEY"],
+                                      "BN_PUBLISHER_KEYBOX_SECRET": s["BN_PUBLISHER_KEYBOX_SECRET"],
+                                      **(given("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET") if on["BN_YOUTUBE_PUBLISH_ENABLED"] == "1" else {})}, add=False),
         "proxy/Caddyfile": template("proxy/Caddyfile.example"), "proxy/auth.caddy": template("proxy/auth.caddy.example"),
         "backup-recipients.txt": v("BN_BACKUP_AGE_PUBLIC_KEY") + "\n",
         "backup.env": fill(template("backup/backup.env.example"), {
@@ -257,6 +285,10 @@ def main(form):
     print("taken from the form: " + (", ".join(k for k in want if o.get(k)) or "no internal secret"))
     if not o.get("BN_IDP_SMTP_HOST"):
         print("no BN_IDP_SMTP_HOST: allowed, but there are no invitation links by e-mail and no password recovery by e-mail")
+    if on["BN_YOUTUBE_CONNECT_ENABLED"] == "1" and not o.get("GOOGLE_CLIENT_ID"):
+        print("no Google client in the form: a Super Admin enters it in the application (Guardian, Providers)")
+    if on["BN_CLOUDINARY_ENABLED"] == "1" and not o.get(CLOUDINARY[0]):
+        print("no Cloudinary keys in the form: a Super Admin enters them in the application (Guardian, Providers)")
     if not ledger:
         print("no BN_TOMBSTONE_S3_ENDPOINT: allowed with staging rules, required in production")
     print("switched on: " + (", ".join(k for k in SWITCHES if on[k] == "1") or "nothing: no real content, no spending, no publishing"))

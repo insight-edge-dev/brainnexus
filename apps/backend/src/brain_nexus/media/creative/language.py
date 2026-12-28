@@ -3,17 +3,25 @@
 Nothing here translates. A Hindi piece is made from Hindi words the client approved; this module only knows the fixed
 labels the layouts add themselves, which script a text is written in, and the few Hindi phrases that must never appear
 in educational finance content. The Hindi labels and phrases are SANDBOX TEXT pending the compliance owner. The
-required sentences (disclaimer, calculation note) exist in English only: ``wording.json`` takes an approved Hindi version
-with the name of the approver and the date. Until then a Hindi piece shows the English sentence in its draft and is held.
+other versions of the required sentences (disclaimer, notes) start as proposals in ``wording.json``. What a piece may show on a server is the
+version in force: approved by a named person on the page "Compliance notices" (``core.compliance_notices``, Mission 47), for everybody or for
+one brand. Without one a proposal is shown in development and tests only.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
+import logging
 import re
+import time
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from brain_nexus.media.subtitles import visible_len
 
@@ -38,7 +46,7 @@ LABELS: dict[str, dict[str, str]] = {
            "tell_ai_voice": "Made with AI: the voice in this video is AI-generated.",
            "tell_ai_voice_visuals": "Made with AI: the voice and images in this video are AI-generated.",
            "tell_ai_presenter_voice": "Made with AI: the presenter and voice in this video are AI-generated, not a real person.",
-           "part": "Part {i} of {n}", "intro": "Introduction", "summary": "Summary"},
+           "part": "Part {i} of {n}", "intro": "Introduction", "summary": "Summary", "source": "Source: ", "sources": "Sources: "},
     "hi": {"myth": "भ्रम", "fact": "सच", "vs": "या", "myth_or_fact": "भ्रम या सच?", "recap": "मुख्य बातें",
            "recap_lead": "मुख्य बातें: ", "more": "ये भी याद रखें", "remember": "याद रखने की बातें",
            "check_lead": "शुरू करने से पहले देखें: ", "save": "बाद के लिए सहेज लें।",
@@ -53,7 +61,7 @@ LABELS: dict[str, dict[str, str]] = {
            "tell_ai_voice": "AI की मदद से बना: इस वीडियो की आवाज़ AI से बनाई गई है।",
            "tell_ai_voice_visuals": "AI की मदद से बना: इस वीडियो की आवाज़ और चित्र AI से बनाए गए हैं।",
            "tell_ai_presenter_voice": "AI की मदद से बना: इस वीडियो के प्रस्तुतकर्ता और आवाज़ AI से बनाए गए हैं, कोई असली व्यक्ति नहीं।",
-           "part": "भाग {i} / {n}", "intro": "परिचय", "summary": "सारांश"}}
+           "part": "भाग {i} / {n}", "intro": "परिचय", "summary": "सारांश", "source": "स्रोत: ", "sources": "स्रोत: "}}
 
 # what the viewer can do with a piece, by what the piece is for (the first that fits)
 _NEXT = (("save_list", re.compile(r"\b(check ?list|\blist\b|before (you )?(sign|buy|rent|start)\w*)\b|सूची|जाँच", re.I)),
@@ -117,26 +125,127 @@ def _wording() -> dict[str, dict[str, dict[str, str]]]:
     return {k: v for k, v in doc.items() if isinstance(v, dict)}
 
 
+# ---- notices in force (``core.compliance_notices``) ---------------------------------------------------------------------------------
+@dataclass(frozen=True)
+class Notice:
+    """One version of a notice that a named person approved and that is in force."""
+    category: str
+    language: str
+    text: str
+    version: int
+    sha256: str
+
+
+def notice_sha256(category: str, language: str, text: str, tenant: str | None = None, brand: str | None = None) -> str:
+    """What a decision is about: exactly these words, in this language, for this category, for everybody or for one brand."""
+    return hashlib.sha256(json.dumps([tenant, brand, category, language, text], ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
+
+
+@lru_cache(maxsize=1)
+def built_in() -> dict[str, str]:
+    """{category: the English sentence the software itself puts on every piece of it}."""
+    from brain_nexus.agents.central_brain.compliance import FINANCE_DISCLAIMER
+    from brain_nexus.media.creative.brief import CATEGORY_NOTICE
+    from brain_nexus.media.creative.illustration import DIAGRAM_NOTE
+
+    return {"financial": FINANCE_DISCLAIMER, "healthcare": CATEGORY_NOTICE["healthcare"], "real_estate": CATEGORY_NOTICE["real_estate"],
+            "general": CATEGORY_NOTICE["general"], "diagram": DIAGRAM_NOTE}
+
+
+# Who knows them: a program with a database asks it (``compliance_notices.install``); a media worker has none and gets them with its job
+# (``given``). Nobody to ask, or no answer: nothing is approved.
+KEEP_S = 2.0
+_SOURCE: list[Callable[[str | None, str | None], Iterable[Notice]] | None] = [None]
+_KNOWN: dict[tuple[str | None, str | None], tuple[float, dict[tuple[str, str], Notice]]] = {}
+_GIVEN: ContextVar[dict[tuple[str, str], Notice] | None] = ContextVar("notices_of_this_job", default=None)
+_FOR: ContextVar[tuple[str | None, str | None]] = ContextVar("the_brand_a_notice_is_for", default=(None, None))
+
+
+def set_source(source: Callable[[str | None, str | None], Iterable[Notice]] | None) -> None:
+    _SOURCE[0] = source
+    _KNOWN.clear()
+
+
+def fresh() -> None:
+    """The next question asks the database again: for the places that decide, where a withdrawal has to count at once."""
+    _KNOWN.clear()
+
+
+@contextmanager
+def for_brand(tenant: str | None, brand: str | None) -> Iterator[None]:
+    """Whose piece is made or judged here: a notice of its own brand comes before the one for everybody."""
+    token = _FOR.set((tenant, brand))
+    try:
+        yield
+    finally:
+        _FOR.reset(token)
+
+
+@contextmanager
+def given(notices: Iterable[Notice | dict[str, Any]]) -> Iterator[None]:
+    rows = [n if isinstance(n, Notice) else Notice(**n) for n in notices]
+    token = _GIVEN.set({(n.category, n.language): n for n in rows})
+    try:
+        yield
+    finally:
+        _GIVEN.reset(token)
+
+
+def _in_force() -> dict[tuple[str, str], Notice]:
+    if (own := _GIVEN.get()) is not None:
+        return own
+    key, now = _FOR.get(), time.monotonic()
+    known = _KNOWN.get(key)
+    if known is not None and now - known[0] < KEEP_S:
+        return known[1]
+    source = _SOURCE[0]
+    try:
+        got = {(n.category, n.language): n for n in source(*key)} if source is not None else {}
+    except Exception:  # noqa: BLE001 - without an answer nothing counts as approved
+        logging.getLogger(__name__).warning("the notices in force could not be read; none counts now", exc_info=True)
+        got = {}
+    if len(_KNOWN) > 500:
+        _KNOWN.clear()
+    _KNOWN[key] = (now, got)
+    return got
+
+
+def notice(language: str, sentence: str) -> Notice | None:
+    """The version in force of a required English sentence in ``language``."""
+    category = next((k for k, v in built_in().items() if v == sentence), None)
+    return _in_force().get((category, language)) if category else None
+
+
+def used(language: str, sentences: Iterable[str]) -> list[Notice]:
+    """The approved versions a piece with these English sentences shows."""
+    return sorted({n for s in sentences if (n := notice(language, s)) is not None}, key=lambda n: n.sha256)
+
+
 def approved(language: str, sentence: str) -> str | None:
-    """The approved wording of a required English sentence in ``language``; None: a person has to decide on one."""
-    if language == "en" or not sentence:
+    """The approved wording of a required English sentence in ``language``; None: a person has to decide on one. The English sentence of
+    the software stands until another English version is in force."""
+    if not sentence:
+        return sentence
+    if (n := notice(language, sentence)) is not None:
+        return n.text
+    if language == "en":
         return sentence
     e = _wording().get(language, {}).get(sentence) or {}
-    return e["text"] if e.get("text") and _is_approved(e) else None
+    return e["text"] if e.get("text") and _in_file(e) else None
 
 
 DRAFT = "draft_testing"
 DRAFT_NOTE = "draft wording: a financial reviewer must approve it before publication"
 
 
-def _is_approved(e: dict[str, str]) -> bool:
+def _in_file(e: dict[str, str]) -> bool:
     return bool(e.get("approved_by") and e.get("approved_at"))
 
 
 def draft(language: str, sentence: str) -> str | None:
     """A wording that may be shown in development and tests only, until a financial reviewer has approved it."""
     e = _wording().get(language, {}).get(sentence) or {} if language != "en" else {}
-    return e["text"] if e.get("text") and e.get("status") == DRAFT and not _is_approved(e) else None
+    return e["text"] if e.get("text") and e.get("status") == DRAFT and approved(language, sentence) is None else None
 
 
 def shown(language: str, sentence: str) -> str:
@@ -150,6 +259,12 @@ def drafts(language: str) -> dict[str, str]:
     return {t: s for s in _wording().get(language, {}) if (t := draft(language, s)) is not None}
 
 
+def first_texts() -> list[tuple[str, str, str]]:
+    """(category, language, text) of the software itself: the English sentences and their proposals in other languages."""
+    out = [(k, "en", v) for k, v in built_in().items()]
+    return out + [(k, code, e["text"]) for code, all_ in _wording().items() for k, v in built_in().items() if (e := all_.get(v)) and e.get("text")]
+
+
 def label(language: str, key: str, **kw: object) -> str:
     return LABELS.get(language, LABELS["en"])[key].format(**kw)
 
@@ -158,5 +273,6 @@ def sentences(text: str) -> list[str]:
     return [x.strip() for x in re.split(r"(?<=[.?!।॥])\s+", text) if x.strip()]
 
 
-__all__ = ["DRAFT_NOTE", "LABELS", "Language", "PROHIBITED_HI", "approved", "ascii_digits", "devanagari_share", "draft", "drafts", "gloss", "is_financial_hi",
-           "label", "matches", "prohibited", "sentences", "shown", "visible_len"]
+__all__ = ["DRAFT_NOTE", "LABELS", "Language", "Notice", "PROHIBITED_HI", "approved", "ascii_digits", "built_in", "devanagari_share", "draft", "drafts",
+           "first_texts", "for_brand", "fresh", "given", "gloss", "is_financial_hi", "label", "matches", "notice", "notice_sha256", "prohibited",
+           "sentences", "set_source", "shown", "used", "visible_len"]

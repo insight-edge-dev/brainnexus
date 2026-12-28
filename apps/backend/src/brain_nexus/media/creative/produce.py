@@ -27,7 +27,7 @@ import hashlib
 import io
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
@@ -1616,15 +1616,32 @@ def _off_subject(brief: StructuredCreativeBrief, direction: Any, media: PM.Provi
     return out
 
 
+def required_sentences(brief: StructuredCreativeBrief) -> list[str]:
+    """The fixed English sentences whose version in the language of the piece it shows. A named source is no such sentence."""
+    out = [d.text for d in brief.disclaimers if d.kind != "source"]
+    if brief.audience.language != "en" and len(out) == len(brief.disclaimers) == 1 and DR.direction_for(brief) is None and any(
+            s in ill.DIAGRAMS for s in unit_scenes(brief)):
+        out.append(ill.DIAGRAM_NOTE)  # a directed piece says it in its diagram
+    return out
+
+
 def draft_wording(brief: StructuredCreativeBrief) -> list[str]:
     """The required sentences this piece can only show in a wording that nobody has approved yet. Allowed in development
-    and tests; refused in staging and production (``WORDING_NOT_APPROVED``)."""
+    and tests; refused in staging and production (``WORDING_NOT_APPROVED``), where a sentence that has no wording at all in the
+    language of the piece is refused too (``WORDING_MISSING``): the check would hold the finished piece, and by then it is paid."""
     import os
 
     from brain_nexus.config.environment import DEPLOYED, canonical_env, image_profile
 
-    drafts = [d.text for d in brief.disclaimers if lang.draft(brief.audience.language, d.text)]
-    if drafts and (canonical_env(os.environ.get("BN_ENV")) in DEPLOYED or image_profile() == "production"):
+    language, needed = brief.audience.language, required_sentences(brief)
+    server = canonical_env(os.environ.get("BN_ENV")) in DEPLOYED or image_profile() == "production"
+    lang.fresh()  # a withdrawn approval counts from here on
+    with lang.for_brand(brief.tenant_id, brief.brand_id):
+        drafts = [s for s in needed if lang.draft(language, s)]
+        missing = [s for s in needed if lang.shown(language, s) == s] if server and language != "en" else []
+    if missing:
+        raise CreativeProductionError("WORDING_MISSING", "a required sentence has no wording in the language of the piece", {"sentences": missing})
+    if drafts and server:
         raise CreativeProductionError("WORDING_NOT_APPROVED", "a required sentence has no approved wording in the "
                                       f"language of the piece ({lang.DRAFT_NOTE})", {"sentences": drafts})
     return drafts
@@ -1637,9 +1654,10 @@ def _says_why(make: Any) -> Any:
     from brain_nexus.media.creative.diagrams import DiagramError
 
     @wraps(make)
-    def run(*a: Any, **kw: Any) -> dict[str, Any]:
+    def run(ctx: Any, brief: StructuredCreativeBrief, *a: Any, **kw: Any) -> dict[str, Any]:
         try:
-            return make(*a, **kw)
+            with lang.for_brand(brief.tenant_id, brief.brand_id):
+                return make(ctx, brief, *a, **kw)
         except DiagramError as e:
             raise CreativeProductionError("DIAGRAM_NOT_DRAWN", str(e)) from e
     return run
@@ -1709,6 +1727,7 @@ def produce_brief(ctx: Any, brief: StructuredCreativeBrief, *, aspects: tuple[st
                               "format_key": brief.format_key, "format_kind": brief.format_kind,
                               "platform": brief.platform, "aspects": list(asp), "scale": scale, "synthetic": synthetic,
                               "fixture": media.fixture, "require_real": require_real, "brand_name": media.brand_name, "draft_wording": unapproved,
+                              "notices_used": [asdict(n) for n in lang.used(brief.audience.language, required_sentences(brief))],
                               **({"brand_logo": logos} if logos else {}),
                               "publish_status": "BLOCKED", "approval_effect": "NONE",
                               "provider_inputs": [i.model_dump(mode="json") for i in media.inputs],
@@ -1820,6 +1839,12 @@ def dispatch(ctx: Any, brief: StructuredCreativeBrief, *, artwork_results: dict[
         idempotency_key = idempotency_key and f"{idempotency_key}-logo-{_sha(json.dumps(brand_logo, sort_keys=True).encode())[:12]}"
         idempotency_key = idempotency_key or ("real-" if require_real else "auto-") + "creative_render-" + _sha(json.dumps(
             [params, brand_logo], sort_keys=True, default=str).encode())[:48]
+    with lang.for_brand(brief.tenant_id, brief.brand_id):
+        words = lang.used(brief.audience.language, required_sentences(brief))
+    if words:  # the worker has no database to ask
+        internal["notices"] = [asdict(n) for n in words]
+        idempotency_key = (idempotency_key or ("real-" if require_real else "auto-") + "creative_render-" + _sha(json.dumps(
+            params, sort_keys=True, default=str).encode())[:48]) + f"-w-{_sha(json.dumps([n.sha256 for n in words]).encode())[:12]}"
     if require_real:
         internal["require_real"] = True
         # the mode is no client parameter, so it is part of the job's key: a draft of the same brief is another job

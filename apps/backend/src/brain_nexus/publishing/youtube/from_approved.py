@@ -31,6 +31,7 @@ from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.media import media_status, rights_records
 from brain_nexus.media.creative.language import label
 from brain_nexus.publishing.engine.service import EngineError, PublishingEngine, _sha
+from brain_nexus.publishing import routine
 from brain_nexus.publishing.platforms import formats
 from brain_nexus.publishing.whatsapp import from_approved as piece_of
 from brain_nexus.publishing.youtube import files
@@ -83,7 +84,8 @@ def refusal(conn: Connection, tenant: str, brand: str, approval_id: Any, asset_s
             return dev.OUTPUT_CODE, "One of the files is a development test. Such files are never published."
     row = conn.execute(text("SELECT asset_sha256, approver_kind, decision FROM approvals WHERE approval_id=:a AND tenant_id=:t"
                             " AND brand_id=:b"), {"a": approval_id, "t": tenant, "b": brand}).mappings().first()
-    real = row is not None and row["approver_kind"] == media_status.PUBLICATION_KIND
+    free = row is not None and row["decision"] == "PENDING" and routine.covered(conn, approval_id, asset_sha)  # Mission 47
+    real = free or row is not None and row["approver_kind"] == media_status.PUBLICATION_KIND
     if not video and not real:
         return None  # a rehearsal with a file of its own: the approval of that hash is checked by the engine and the gate
     if row is None:
@@ -92,7 +94,7 @@ def refusal(conn: Connection, tenant: str, brand: str, approval_id: Any, asset_s
     if p is None:
         return "SAMPLE_WORDS", "The words of this piece are sample text. Only words written for a real piece can be posted."
     lang = p["script"].get("language") or "en"
-    if row["decision"] != "GO" or asset_sha != row["asset_sha256"] or asset_sha != p["sha256"]:
+    if (row["decision"] != "GO" and not free) or asset_sha != row["asset_sha256"] or asset_sha != p["sha256"]:
         return "CONTENT_CHANGED", "This is not the approved version of the piece. It must be approved again."
     if p["files"] != [video]:
         return ("CONTENT_CHANGED", "The video is not the finished file that was approved.") if len(p["files"]) == 1 else (
@@ -109,7 +111,9 @@ def refusal(conn: Connection, tenant: str, brand: str, approval_id: Any, asset_s
         code, name = EXTRA.get(key, ("VIDEO", "video"))
         st = native if native and key != "thumbnail_sha256" else media_status.of(
             conn, tenant, brand, [sha], run_id=None if key == "thumbnail_sha256" else p["run_id"])[sha]
-        if st["release"] != "APPROVED_FOR_PUBLICATION" and (real or not st["rehearsed"]):
+        if free and key != "thumbnail_sha256" and st["code"] is None:
+            pass  # its own files: only the decision of a person is missing, and an authorization takes its place
+        elif st["release"] != "APPROVED_FOR_PUBLICATION" and (real or not st["rehearsed"]):
             return st["code"] or f"{code}_NOT_APPROVED", f"The {name}: {st['reason'] or media_status.WAITING}"
         if real and "youtube" not in rights_records.effective(conn, tenant, brand, sha)["uses"]:
             return "RIGHTS_NOT_CLEARED", f"The rights of the {name} are not cleared for YouTube."
@@ -117,7 +121,7 @@ def refusal(conn: Connection, tenant: str, brand: str, approval_id: Any, asset_s
 
 
 def _ready(engine: PublishingEngine, p: Principal, *, approval_id: str, account_id: str, idempotency_key: str,
-           decisions: dict[str, Any], expect: tuple[str, str] | None = None) -> tuple[dict[str, Any], dict[str, Any], int]:
+           decisions: dict[str, Any], expect: tuple[str, str] | None = None, by_routine: bool = False) -> tuple[dict[str, Any], dict[str, Any], int]:
     """``(content, approval, earlier jobs)`` of the job these decisions make; every refusal happens here."""
     try:
         d = Decisions.model_validate(decisions)
@@ -130,7 +134,7 @@ def _ready(engine: PublishingEngine, p: Principal, *, approval_id: str, account_
         return piece_of.approved(conn, eng, tenant, brand, row, one_file="YouTube video")
 
     got, row, again = piece_of.read(engine, p, approval_id=approval_id, account_id=account_id, platform="youtube",
-                                      idempotency_key=idempotency_key, channel="YouTube", check=check)
+                                      idempotency_key=idempotency_key, channel="YouTube", check=check, routine_piece=by_routine)
     if expect and expect[0] != got["sha256"]:
         raise EngineError(409, "CONTENT_CHANGED", "This is not the version that was approved. Open the piece again.")
     content = {**d.model_dump(mode="json", exclude_none=True), **words(got), "format": "long_video", "media_sha256": got["files"][0],
@@ -151,11 +155,14 @@ def _ready(engine: PublishingEngine, p: Principal, *, approval_id: str, account_
 
 def plan(engine: PublishingEngine, p: Principal, *, approval_id: str, account_id: str, idempotency_key: str,
          decisions: dict[str, Any], expect: tuple[str, str] | None = None, not_before: datetime | None = None,
-         seen: str | None = None) -> tuple[bool, dict[str, Any]]:
+         seen: str | None = None, by_routine: bool = False, only_format: str | None = None) -> tuple[bool, dict[str, Any]]:
     """``(created, job)``. ``expect``: the approved hash and the format the caller believes in, when it names them. ``seen``:
-    the fingerprint of the preview the person agreed to."""
+    the fingerprint of the preview the person agreed to. ``by_routine``: the worker plans a piece that a standing authorization
+    covers (``publishing.routine``), and only in the format it names."""
     content, row, again = _ready(engine, p, approval_id=approval_id, account_id=account_id, idempotency_key=idempotency_key,
-                                   decisions=decisions, expect=expect)
+                                   decisions=decisions, expect=expect, by_routine=by_routine)
+    if only_format is not None and content["format"] != only_format:
+        raise EngineError(409, "WRONG_FORMAT", "The standing authorization names another format.")
     if seen is not None and seen != _sha(content):
         raise EngineError(409, "PREVIEW_CHANGED", "This is no longer what the preview showed. Look at the preview again.")
     return piece_of.submit(engine, p, row, idempotency_key=idempotency_key, account_id=account_id, asset_sha256=row["asset_sha256"],

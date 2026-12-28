@@ -28,9 +28,9 @@ class ReleaseRecordIn(_In):
     scope_brand: str = Field(min_length=1, max_length=64)
     scope_property: str = Field(min_length=1, max_length=128)
     platform: Platform
-    builder: str = Field(min_length=1, max_length=128, description="sign-in name of who built it")
-    qa: str = Field(min_length=1, max_length=128, description="sign-in name of who checks it on the test server")
-    human: str = Field(min_length=1, max_length=128, description="sign-in name of the independent person")
+    builder: str | None = Field(default=None, min_length=1, max_length=128, description="sign-in name of who built it")
+    qa: str | None = Field(default=None, min_length=1, max_length=128, description="sign-in name of who checks it on the test server")
+    human: str | None = Field(default=None, min_length=1, max_length=128, description="sign-in name of the independent person")
     expires_at: AwareDatetime
 
 

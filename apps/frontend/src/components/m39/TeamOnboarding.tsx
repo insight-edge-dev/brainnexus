@@ -13,7 +13,7 @@ import { invitationLink } from "../../lib/sign-in-link";
 import type { BrandOut, InvitationIn } from "../../contracts/generated";
 import type { ApiMode } from "../../lib/mode";
 import { EMAIL, INVITATION_STATUSES, INVITE_ROLES, MEMBER_TRANSITIONS, TTL_MAX_H, TTL_MIN_H, invitationsApi, memberLifecycleApi, type InvitationCreated, type InvitationOut } from "../../lib/onboarding-client";
-import type { TeamMember } from "../../lib/multiclient-client";
+import { mayGive, moneyRoleError, type TeamMember } from "../../lib/multiclient-client";
 import { formatUtc, humanize } from "../../lib/format";
 import { NOT_REPORTED, reported } from "../../lib/reported";
 import { roleBlock, ROLE_REQUIREMENTS } from "../../lib/roles";
@@ -22,6 +22,11 @@ import { useSandbox } from "../../lib/use-sandbox";
 import { EmptyState, Notice, StatusBadge } from "../ui/primitives";
 import { SectionState } from "../ui/resource";
 import { ActionStatus, ReasonDialog, RoleNote, useAction, type WorkspaceScope } from "../m37/common";
+import { SignInNote, SignInOutcome, useSignInOutcome } from "../m47/PeopleSignIn";
+import { peopleApi, type SignInResult, type SignInService } from "../../lib/people-client";
+
+/** What the team needs to know of the page: a client's workspace has it, and the page People & access for the platform's own people. */
+export type TeamScope = Pick<WorkspaceScope, "tenantId" | "roles" | "actorId"> & { client: { state: { data: { brands: BrandOut[] } | null } } };
 
 const SAFE_ACTOR = /^[A-Za-z0-9_.:@-]{3,128}$/;
 const ACCOUNT_ID = /^[A-Za-z0-9_.:-]{2,64}$/;
@@ -49,6 +54,8 @@ export function invitationErrors(v: { actor: string; name: string; roles: string
   if (!v.name.trim()) e.push("Name: write how the person is called");
   if (v.roles.length === 0) e.push("Roles: choose at least one");
   if (v.roles.includes("tenant_admin") && v.brand) e.push("An administrator is there for the whole client: choose All brands");
+  const money = moneyRoleError(v.roles, v.brand);
+  if (money) e.push(money);
   if (v.email.trim() && !EMAIL.test(v.email.trim())) e.push("Email: this is not an email address");
   if (!v.email.trim() && !v.subject.trim()) e.push("Identity: write the email address the person signs in with");
   if (v.ttl.trim()) {
@@ -60,7 +67,7 @@ export function invitationErrors(v: { actor: string; name: string; roles: string
   return e;
 }
 
-export function InvitationsPanel({ mode, scope }: { mode: ApiMode; scope: WorkspaceScope }) {
+export function InvitationsPanel({ mode, scope, service = null, offer, onSignIn }: { mode: ApiMode; scope: TeamScope; service?: SignInService | null; offer?: readonly string[]; onSignIn?: () => void }) {
   const tid = scope.tenantId as string;
   const [status, setStatus] = useState("");
   const load = useCallback(() => avail(invitationsApi.list(tid, status || null)), [tid, status]);
@@ -70,6 +77,7 @@ export function InvitationsPanel({ mode, scope }: { mode: ApiMode; scope: Worksp
   const [created, setCreated] = useState<InvitationCreated | null>(null);
   const [revoking, setRevoking] = useState<InvitationOut | null>(null);
   const [formKey, setFormKey] = useState(0);
+  const outcome = useSignInOutcome(tid);
   const sid = useId();
   return (
     <section className="card" aria-labelledby="inv-h" data-testid="ws-invitations">
@@ -91,7 +99,8 @@ export function InvitationsPanel({ mode, scope }: { mode: ApiMode; scope: Worksp
         </div>
       </div>
       <div className="card-body stack">
-        {created ? <TokenOnce client={tid} inv={created} onDismiss={() => setCreated(null)} /> : null}
+        {created ? <TokenOnce key={created.invitation_id} client={tid} inv={created} onDismiss={() => setCreated(null)} /> : null}
+        {outcome.view}
         <SectionState state={list.state} retry={list.retry} what="Invitations" contract="GET /sandbox/v1/clients/{tenant_id}/invitations" testId="inv-state">
           {(d) =>
             d.items.length === 0 ? (
@@ -148,7 +157,10 @@ export function InvitationsPanel({ mode, scope }: { mode: ApiMode; scope: Worksp
           key={formKey}
           brands={scope.client.state.data?.brands ?? []}
           busy={act.busy}
-          disabledReason={block}
+          service={service}
+          offer={offer}
+          mine={scope.roles}
+          disabledReason={block ?? (service && !service.may_invite ? "Only the platform administrator can invite people on this server." : null)}
           onSubmit={(body) =>
             void act
               .run(async () => {
@@ -157,7 +169,10 @@ export function InvitationsPanel({ mode, scope }: { mode: ApiMode; scope: Worksp
                 setFormKey((k) => k + 1);
                 return `Invitation for ${r.actor_id} created; it expires ${formatUtc(r.expires_at)}.`;
               })
-              .then(list.refresh)
+              .then(() => {
+                list.refresh();
+                onSignIn?.();
+              })
           }
         />
         <RoleNote reason={block} testId="inv-role-note" />
@@ -175,11 +190,13 @@ export function InvitationsPanel({ mode, scope }: { mode: ApiMode; scope: Worksp
             void act
               .run(async () => {
                 const r = await invitationsApi.revoke(tid, revoking.invitation_id, revoking.version, reason);
+                outcome.show(revoking.actor_id, revoking.display_name, r.sign_in);
                 return `Invitation ${r.status}.`;
               })
               .then(() => {
                 setRevoking(null);
                 list.refresh();
+                onSignIn?.();
               })
           }
         >
@@ -192,6 +209,8 @@ export function InvitationsPanel({ mode, scope }: { mode: ApiMode; scope: Worksp
 
 export function TokenOnce({ client, inv, onDismiss }: { client: string; inv: InvitationCreated; onDismiss: () => void }) {
   const [copied, setCopied] = useState<"no" | "yes" | "link" | "failed">("no");
+  const [signIn, setSignIn] = useState<SignInResult | null>(inv.sign_in ?? null);
+  const again = useAction();
   const token = inv.token;
   if (token == null) {
     // Idempotent replay of an earlier create: the backend never re-reveals a token (it keeps only its hash).
@@ -237,6 +256,18 @@ export function TokenOnce({ client, inv, onDismiss }: { client: string; inv: Inv
             I have handed it over: hide it
           </button>
         </div>
+        {signIn ? (
+          <SignInOutcome
+            key={signIn.one_time_password ?? signIn.text}
+            r={signIn}
+            name={inv.display_name}
+            busy={again.busy}
+            // the address was confirmed in the form a moment ago; the same step is only tried again
+            onRepeat={() => void again.run(async () => setSignIn(await peopleApi.act(client, inv.actor_id, { action: "repeat", address_checked: true })))}
+            onHide={() => setSignIn(null)}
+          />
+        ) : null}
+        <ActionStatus a={again} testId="inv-sign-in" />
       </div>
     </div>
   );
@@ -245,7 +276,7 @@ export function TokenOnce({ client, inv, onDismiss }: { client: string; inv: Inv
 /** The person starts without any brand; an administrator then chooses them under Access. */
 const CHOOSE = "*choose";
 
-function InvitationForm({ brands, busy, disabledReason, onSubmit }: { brands: BrandOut[]; busy: boolean; disabledReason: string | null; onSubmit: (b: InvitationIn) => void }) {
+function InvitationForm({ brands, busy, disabledReason, service, offer, mine, onSubmit }: { brands: BrandOut[]; busy: boolean; disabledReason: string | null; service: SignInService | null; offer?: readonly string[]; mine: readonly string[] | null | undefined; onSubmit: (b: InvitationIn) => void }) {
   const id = useId();
   const [actor, setActor] = useState("");
   const [name, setName] = useState("");
@@ -255,7 +286,12 @@ function InvitationForm({ brands, busy, disabledReason, onSubmit }: { brands: Br
   const [subject, setSubject] = useState("");
   const [ttl, setTtl] = useState("");
   const [accounts, setAccounts] = useState("");
+  const [checked, setChecked] = useState(false);
+  const offered = (offer ?? INVITE_ROLES).filter((r) => (!service || service.roles.includes(r)) && mayGive(r, mine));
+  const byHand = !!service && !service.mail; // no e-mail service: whoever invites stands for the address
   const errs = invitationErrors({ actor, name, roles, brand, email, subject, ttl, accounts });
+  if (service && !email.trim() && subject.trim()) errs.push("Email: the sign-in is made for this address");
+  if (byHand && service.may_invite && !checked) errs.push("Email: check the address with the person and tick the box");
   return (
     <form
       className="card card-pad stack"
@@ -275,10 +311,12 @@ function InvitationForm({ brands, busy, disabledReason, onSubmit }: { brands: Br
           ...(email.trim() ? { email: email.trim() } : {}),
           ...(subject.trim() ? { subject: subject.trim() } : {}),
           ...(ttl.trim() ? { expires_in_hours: Number(ttl) } : {}),
+          ...(byHand ? { address_checked: checked } : {}),
         });
       }}
     >
       <h3 id={`${id}-h`}>Invite a person</h3>
+      {service ? <SignInNote service={service} /> : null}
       <div className="form-grid">
         <div className="field">
           <label htmlFor={`${id}-a`}>User ID</label>
@@ -292,14 +330,14 @@ function InvitationForm({ brands, busy, disabledReason, onSubmit }: { brands: Br
         <div className="field">
           <label htmlFor={`${id}-e`}>Email the person signs in with</label>
           <input id={`${id}-e`} className="input" type="email" autoComplete="off" data-testid="inv-email" value={email} maxLength={254} onChange={(e) => setEmail(e.target.value)} aria-describedby={`${id}-e-h`} />
-          <span id={`${id}-e-h`} className="field-hint">It must be exactly the confirmed address of the account they sign in with, not a second address.</span>
+          <span id={`${id}-e-h`} className="field-hint">{service ? "The sign-in is made for this address. Somebody who has one already keeps it." : "It must be exactly the confirmed address of the account they sign in with, not a second address."}</span>
         </div>
-        <div className="field">
+        {service ? null : <div className="field">
           <label htmlFor={`${id}-s`}>ID in the sign-in service (optional)</label>
           <input id={`${id}-s`} className="input" autoComplete="off" data-testid="inv-subject" value={subject} maxLength={255} onChange={(e) => setSubject(e.target.value)} aria-describedby={`${id}-s-h`} />
           <span id={`${id}-s-h`} className="field-hint">Only when you know it; the email address is enough.</span>
-        </div>
-        <div className="field">
+        </div>}
+        {offer ? null : <><div className="field">
           <label htmlFor={`${id}-b`}>Brands the person sees</label>
           <select id={`${id}-b`} className="select" data-testid="inv-brand" value={brand} onChange={(e) => setBrand(e.target.value)}>
             <option value="">Every brand of the organization</option>
@@ -315,7 +353,7 @@ function InvitationForm({ brands, busy, disabledReason, onSubmit }: { brands: Br
           <label htmlFor={`${id}-x`}>Only these accounts (optional)</label>
           <input id={`${id}-x`} className="input" data-testid="inv-accounts" value={accounts} placeholder="all accounts" onChange={(e) => setAccounts(e.target.value)} aria-describedby={`${id}-x-h`} />
           <span id={`${id}-x-h`} className="field-hint">IDs of accounts, separated by commas. Empty means every account of the brands above.</span>
-        </div>
+        </div></>}
         <div className="field">
           <label htmlFor={`${id}-t`}>The link works for (hours)</label>
           <input id={`${id}-t`} className="input" inputMode="numeric" data-testid="inv-ttl" value={ttl} placeholder="72" onChange={(e) => setTtl(e.target.value)} />
@@ -324,14 +362,17 @@ function InvitationForm({ brands, busy, disabledReason, onSubmit }: { brands: Br
       <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}>
         <legend className="field-label">Roles</legend>
         <div className="chip-row">
-          {INVITE_ROLES.map((r) => (
+          {offered.map((r) => (
             <label key={r} className="check-row">
               <input type="checkbox" data-testid={`inv-role-${r}`} checked={roles.includes(r)} onChange={(e) => setRoles(e.target.checked ? [...roles, r] : roles.filter((x) => x !== r))} /> {roleText(r)}
             </label>
           ))}
         </div>
-        <span className="field-hint">A role counts only when the sign-in service gives it to the person too. Administrators, approvers, billing approvers and financial reviewers need a second factor to sign in. The financial reviewer signs content under financial rules.</span>
+        <span className="field-hint">{service ? "The sign-in service gets the same roles in the same step. " : "A role counts only when the sign-in service gives it to the person too. "}Administrators, approvers, billing approvers and financial reviewers need a second factor to sign in. The financial reviewer signs content under financial rules.{offered.some((r) => r === "billing_approver") ? " A billing approver settles orders whose cost is unclear and allows spending, for this organization only." : ""}</span>
       </fieldset>
+      {byHand && service.may_invite ? (
+        <label className="check-row"><input type="checkbox" data-testid="inv-checked" checked={checked} onChange={(e) => setChecked(e.target.checked)} /> <span>I checked this e-mail address with the person myself. This server sends no e-mail, so nothing else proves it.</span></label>
+      ) : null}
       {errs.length ? (
         <ul className="muted small" data-testid="inv-errors">
           {errs.map((x) => (
@@ -351,7 +392,7 @@ function InvitationForm({ brands, busy, disabledReason, onSubmit }: { brands: Br
 // ---- member lifecycle -----------------------------------------------------------------------------------------
 const VERB: Record<string, string> = { active: "Reactivate", suspended: "Suspend", removed: "Remove" };
 
-export function MemberLifecycle({ tid, m, block, busyOuter, onChanged }: { tid: string; m: TeamMember; block: string | null; busyOuter: boolean; onChanged: () => void }) {
+export function MemberLifecycle({ tid, m, block, busyOuter, onChanged }: { tid: string; m: TeamMember; block: string | null; busyOuter: boolean; onChanged: (signIn?: SignInResult | null) => void }) {
   const act = useAction();
   const [to, setTo] = useState<"active" | "suspended" | "removed" | null>(null);
   const [history, setHistory] = useState(false);
@@ -386,18 +427,20 @@ export function MemberLifecycle({ tid, m, block, busyOuter, onChanged }: { tid: 
           busy={act.busy}
           testId="team-lc-dialog"
           onCancel={() => setTo(null)}
-          onConfirm={(reason) =>
+          onConfirm={(reason) => {
+            let signIn: SignInResult | null | undefined;
             void act
               .run(async () => {
                 const r = await memberLifecycleApi.transition(tid, m.actor_id, to, m.version as number, reason);
+                signIn = r.sign_in;
                 return `${m.actor_id} is now ${reported(r.status ?? null)}.`;
               })
               .then((ok) => {
                 // The dialog closes either way so a refusal (e.g. LAST_ADMIN) is visible in the row; reload only on success.
                 setTo(null);
-                if (ok) onChanged();
-              })
-          }
+                if (ok) onChanged(signIn);
+              });
+          }}
         >
           <p>
             {to === "removed"

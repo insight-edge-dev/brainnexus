@@ -226,16 +226,22 @@ const SIGNAL_MAP_OPAQUE = /\.audience\.by_signal$/;
 const STUDIO_OPAQUE = /\.voice\.characteristics$/;
 /** Mission 45: the passport counts the checked statements per verdict ("SUPPORTED": 2); those keys are data. Only that map is exempt. */
 const PASSPORT_OPAQUE = /^\$\.components\[\d+\]\.detail\.verdicts$/;
+/** Mission 47: the agreement with a website is told as two JSON Schema documents (keys such as "$defs", "maxLength"). Only they are exempt. */
+const WEBSITE_OPAQUE = /^\$\.(page_schema|receipt_schema)$/;
+/** Mission 47: the rules of the channels name each category by its identifier; those keys are data. Only that map is exempt. */
+const POLICY_OPAQUE = /\.category_names$/;
 export function opaqueFor(path: string): ((p: string) => boolean) | undefined {
   const own = pathOpaque(path);
   return own ? (p) => SIGNAL_MAP_OPAQUE.test(p) || own(p) : (p) => SIGNAL_MAP_OPAQUE.test(p);
 }
 function pathOpaque(path: string): ((p: string) => boolean) | undefined {
+  if (/^publishing\/website-contract(\?|$)/.test(path)) return (p) => WEBSITE_OPAQUE.test(p);
   if (path.startsWith("studio/people")) return (p) => STUDIO_OPAQUE.test(p);
   if (/^content\/items\/[^/]+\/passport(\?|$)/.test(path)) return (p) => PASSPORT_OPAQUE.test(p);
   if (path === "whatsapp/readiness") return (p) => WA_READINESS_OPAQUE.test(p);
   if (/^whatsapp\/accounts\/[^/]+\/qr$/.test(path)) return (p) => WA_QR_OPAQUE.test(p);
   if (/^whatsapp\/accounts\/[^/]+\/(ledger|events)(\?|$)/.test(path)) return (p) => WA_DETAIL_OPAQUE.test(p);
+  if (/^publishing\/policies([/?]|$)/.test(path)) return (p) => POLICY_OPAQUE.test(p);
   if (path.startsWith("publishing/jobs")) return (p) => PUBLICATION_OPAQUE.test(p);
   if (path === "youtube/readiness") return (p) => YT_READINESS_OPAQUE.test(p);
   if (path === "youtube/quota" || path.startsWith("youtube/quota?")) return (p) => YT_QUOTA_OPAQUE.test(p);

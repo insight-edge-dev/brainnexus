@@ -29,6 +29,7 @@ from brain_nexus.core.service_names import OriginRecord
 from brain_nexus.core.team import TeamStore
 from brain_nexus.publishing.accounts import AccountStore
 from brain_nexus.sandbox.models import ErrorBody
+from brain_nexus.sandbox.people_sign_in import SignInResult, follow, managed
 from brain_nexus.sandbox.service import SandboxError
 from brain_nexus.workflows.automation import definition as D
 from brain_nexus.workflows.automation import schedule_proposal as SP
@@ -417,6 +418,10 @@ class AccountOut(_Out):
     authorization_state: str
     credential_configured: bool
     platform_state: str
+    connection_state: str = Field(description="what is really there: connected, renewal_failed, needs_sign_in, permission_missing, disconnected, test, by_hand,"
+                                  " not_ready, waiting, not_connected, paused, off, closed, unavailable or archived")
+    connection_text: str
+    next_statuses: list[str] = Field(description="where this account can go from here")
     live_enabled: Literal[False]
     version: int
 
@@ -540,6 +545,10 @@ class TeamMember(BaseModel):
     version: int
     created_at: str
     updated_at: str
+
+
+class TeamMemberChanged(TeamMember):
+    sign_in: SignInResult | None = None  # Mission 47: what happened at the sign-in service
 
 
 class TeamList(BaseModel):
@@ -769,11 +778,14 @@ def build_multiclient_routers(svc: Any) -> list[APIRouter]:
     def add_member(tenant_id: str, body: TeamMemberIn, authorization: str | None = Header(default=None)):
         return call(team.add, svc.principal(authorization), tenant_id, body.model_dump())
 
-    @cl.patch("/{tenant_id}/team/{actor_id}", response_model=TeamMember)
+    @cl.patch("/{tenant_id}/team/{actor_id}", response_model=TeamMemberChanged)
     def update_member(tenant_id: str, actor_id: str, body: TeamMemberPatch,
                       authorization: str | None = Header(default=None)):
-        return call(team.update, svc.principal(authorization), tenant_id, actor_id,
-                    body.model_dump(exclude_unset=True))
+        p, acc = svc.principal(authorization), managed(svc, authorization)
+        if acc and body.status == "active":
+            call(acc.may_give, p)
+        out = call(team.update, p, tenant_id, actor_id, body.model_dump(exclude_unset=True))
+        return {**out, "sign_in": follow(svc, p, tenant_id, actor_id) if body.roles is not None or body.status is not None else None}
 
     @cl.get("/{tenant_id}/notifications", response_model=NotificationList)
     def notifications(tenant_id: str, limit: int = 50, offset: int = 0, unread: bool | None = None,

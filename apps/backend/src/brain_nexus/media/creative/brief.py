@@ -1444,7 +1444,7 @@ def build_brief(*, tenant_id: str, brand_id: str, req: BriefRequest, design: Des
                                       "that shows a figure", status=calc.disclosure_status))
     named = req.copy_override.sources if req.copy_override else ()
     if named:
-        disclaimers.append(Disclaimer(kind="source", text=("Source: " if len(named) == 1 else "Sources: ")
+        disclaimers.append(Disclaimer(kind="source", text=lang.label(req.language, "source" if len(named) == 1 else "sources")
                                       + "; ".join(named) + ".", placement="footer of every unit without a figure note",
                                       status="NAMED_BY_THE_SCRIPT_PENDING_HUMAN_REVIEW"))
     if units[0].role == "checklist" and units[0].points and not _supplied(topic):

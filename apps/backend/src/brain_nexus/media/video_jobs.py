@@ -39,6 +39,7 @@ from typing import Any
 from sqlalchemy import text
 from sqlalchemy.engine import Connection
 
+from brain_nexus.core.contracts import format_utc
 from brain_nexus.media import video_tasks
 
 STATES = ("PREPARED", "SUBMITTED", "PROCESSING", "COMPLETED", "FAILED", "CANCELLED", "UNCERTAIN", "REFUSED", "HELD")
@@ -168,7 +169,7 @@ class VideoJobStore:
             rows = conn.execute(text("SELECT seq, from_state, to_state, cause, actor_id, created_at FROM"
                                      " video_job_events WHERE job_id=:j AND brand_id=:b ORDER BY seq"),
                                 {"j": uuid.UUID(job_id), "b": brand_id}).mappings().all()
-        return [{**dict(r), "created_at": r["created_at"].isoformat()} for r in rows]
+        return [{**dict(r), "created_at": format_utc(r["created_at"])} for r in rows]
 
     def chain(self, conn: Connection, base_key: str) -> list[dict[str, Any]]:
         """Every attempt row of one billable key (``base`` and ``base:rN``), newest attempt first."""

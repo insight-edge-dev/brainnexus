@@ -23,7 +23,13 @@ REPO = Path(__file__).resolve().parents[5]
 SECRET = "throwaway-value-that-must-not-be-printed"
 # The digest of the files that decide about money, for this number. Change both together, or neither: with a new number every server stops
 # making real content until the Super Admin and the reviewer have looked again. A comment or a wording may keep the number.
-SAFEGUARDS, DIGEST = 1, "0f0f6ed7485d2ef97edf12c90747e24ca88a9da9705df2f4164feba49cd7dca5"
+# Mission 47 keeps it: ``client_spending.py`` only asks another place before an order whether the wording of a notice may be used (the approved
+# notices, 0126), and refuses one case more (words only, about money). Prices, ceilings, budgets, reservations and the way to stop, which are what
+# the two people confirmed (``CHECKS``), are the same. The budgets of the Super Admin (0128, PROPOSED ADR-0079) are asked as well: they only
+# refuse more, never allow more than what the two people confirmed. ``provider_prices.py`` says on the page that a key was withdrawn (display only). Articles
+# count under the same budgets as every other piece.
+# The money for the AI agents that check a piece is set aside before it starts: more is held back inside the same limits, nothing more is allowed.
+SAFEGUARDS, DIGEST = 1, "9c63f55f61cf1b832686470a00ad6315604995cfffb813fa3fb7b75900b0e3dc"
 
 
 def test_nobody_changes_the_rules_about_money_without_deciding_whether_people_look_again():
@@ -141,7 +147,10 @@ def test_the_form_opens_nothing_by_itself_and_keeps_the_three_controls_apart(for
     rc, env, _ = form(BN_CLIENT_SPENDING_ENABLED="1")
     assert rc == 0 and (env["BN_CLIENT_SPENDING_ENABLED"], env["BN_GENERATION_REAL_ENABLED"]) == ("1", "0")
     assert form(BN_REAL_CONTENT_ENABLED="yes")[0] == "must be 0 or 1: BN_REAL_CONTENT_ENABLED"
-    assert "GOOGLE_CLIENT_ID" in form(BN_YOUTUBE_CONNECT_ENABLED="1")[0]
+    # the Google client: whole in the form, or (Mission 47, PROPOSED ADR-0085) not at all and entered on the page Providers; never half
+    assert "GOOGLE_CLIENT_ID" in form(BN_YOUTUBE_CONNECT_ENABLED="1", GOOGLE_PROJECT_ID="bn-test")[0]
+    rc, env, out = form(BN_YOUTUBE_CONNECT_ENABLED="1", GOOGLE_PROJECT_ID="")
+    assert rc == 0 and env["BN_YOUTUBE_CONNECT_ENABLED"] == "1" and "a Super Admin enters it in the application" in out
     assert "providers.json, provider_gateway.json" in form(BN_REAL_CONTENT_ENABLED="1")[0]
 
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # BRAIN NEXUS first installation on one Ubuntu 24.04 server, in the only order that works. TEMPLATE: run as root on the server
 # after host/bootstrap.example.sh, from the release folder. Every step can be repeated; it stops at the first problem.
-# Production HOLD: this installs the application. It switches no paid provider and no publishing on by itself: the four switches are in the form,
+# Production HOLD: this installs the application. It switches no paid provider and no publishing on by itself: the switches are in the form,
 # and behind each of them the program still asks for what people approved (DEPLOYMENT_HANDOVER.md, section 11).
 #   install.sh keys FORM ENV   optional: copies only the keys of outside services from an existing .env into the form. Nothing uses them yet
 #   install.sh files FORM  FORM = your filled copy of infra/deploy/server.env.example. Makes the missing internal secrets once, puts all
@@ -16,6 +16,8 @@
 #   install.sh health      what a person would look at; ends with an error if anything is not right
 #   install.sh read-accounts   only by hand, a person at a terminal: plan, voices, presenters and balance of the provider accounts. Free reads.
 #                          Normally not needed: the worker for real content does it by itself once a day while real content is open
+#   install.sh cloudinary      only with BN_CLOUDINARY_ENABLED=1, by ONE person at a terminal, once: asks for name and limits. From then on
+#                          finished media is also kept at Cloudinary; the page Media Storage does the same. `cloudinary-stop` ends every new upload, `cloudinary-status` only looks
 # Afterwards `bn` is the command for everything else: bn ps, bn logs --tail 100 backend, bn stop proxy. Never: bn down -v
 set -euo pipefail
 E=/etc/brain-nexus
@@ -54,12 +56,18 @@ if [ "$step" = files ]; then
   for u in service timer; do install -m 0644 "$D/backup/brain-nexus-backup.$u.example" "/etc/systemd/system/brain-nexus-backup.$u"; done
   systemctl daemon-reload
   more=""; [ "$(val BN_YOUTUBE_CONNECT_ENABLED)" != 1 ] || more+=" -f $D/topology/compose.youtube-connect.yml"
+  if [ "$(val BN_YOUTUBE_PUBLISH_ENABLED)" = 1 ]; then more+=" -f $D/topology/compose.publisher.yml -f $D/topology/compose.youtube-publish.yml --profile publisher"
+  else old="$(docker ps -aq --filter "label=com.docker.compose.project=brain-nexus-$env" --filter label=com.docker.compose.service=worker-publisher 2>/dev/null || true)"
+    [ -z "$old" ] || { docker rm -f $old >/dev/null; say "the publisher worker is stopped and removed: nothing is uploaded any more"; }; fi
   if [ "$(val BN_GENERATION_WORKER_ENABLED)" = 1 ]; then more+=" -f $D/topology/compose.generation.yml --profile generation"
   else old="$(docker ps -aq --filter "label=com.docker.compose.project=brain-nexus-$env" --filter label=com.docker.compose.service=worker-generation 2>/dev/null || true)"
     [ -z "$old" ] || { docker rm -f $old >/dev/null; say "the worker for real content is stopped and removed; its files stay"; }; fi
+  if [ "$(val BN_CLOUDINARY_ENABLED)" = 1 ]; then more+=" -f $D/topology/compose.cloudinary.yml"  # behind compose.generation.yml
+    [ "$(val BN_GENERATION_WORKER_ENABLED)" != 1 ] || more+=" -f $D/topology/compose.cloudinary-generation.yml"; fi
   cat >/usr/local/sbin/bn <<B
 #!/usr/bin/env bash
 # Docker Compose for Brain Nexus with all its files (written by install.sh). Never: bn down -v
+unset BN_DEPLOY_ENV   # deploy.env says which installation this is; an exported value would win and reach the other one
 exec docker compose -f $D/compose.yml -f $D/topology/compose.workers.yml -f $D/topology/compose.workers-mtls.yml -f $D/topology/compose.db-tls.yml \\
   -f $D/topology/compose.proxy.yml -f $D/topology/compose.idp.yml$more --env-file $E/deploy.env --profile bundled-db --profile bundled-temporal "\$@"
 B
@@ -73,6 +81,8 @@ bn() { /usr/local/sbin/bn "$@"; }
 psql_in() { bn exec -T postgres sh -c 'psql -q -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d postgres'; }
 has() { [ "$(printf '%s' "$1" | bn exec -T postgres sh -c 'psql -X -At -U "$POSTGRES_USER" -d postgres')" = 1 ]; }
 real() { [ "$(val BN_GENERATION_WORKER_ENABLED)" = 1 ]; }
+publishes() { [ "$(val BN_YOUTUBE_PUBLISH_ENABLED)" = 1 ]; }
+store() { bn run --rm --no-deps -T backend python scripts/cloudinary_tool.py server-status; }
 py() { bn exec -T "$1" python -c "import urllib.request as u; print(u.urlopen('$2', timeout=5).read().decode()[:400])"; }
 
 case "$step" in
@@ -90,6 +100,8 @@ case "$step" in
     bn run --rm --no-deps -T backend python -m brain_nexus.config.check >/tmp/bn-check.json || { grep -A12 '"refusals"' /tmp/bn-check.json; die "the application refuses these settings"; }
     for r in core media; do bn run --rm --no-deps -T "worker-$r" python -m brain_nexus.workflows.worker_main check --role "$r" >/dev/null || die "worker $r refuses these settings"; done
     say "API and both workers accept the settings"
+    if publishes; then bn run --rm --no-deps -T worker-publisher python -m brain_nexus.workflows.worker_main check --role publisher >/dev/null || die "worker publisher refuses these settings"
+      say "the publisher worker accepts the settings. It uploads only what people released: page Publishing says what is missing"; fi
     if real; then bn run --rm --no-deps -T worker-generation python -m brain_nexus.workflows.worker_main check --role generation >/tmp/bn-gen.json 2>&1 \
         || { tail -c 600 /tmp/bn-gen.json >&2; die "the worker for real content refuses these settings"; }
       say "the worker for real content accepts the settings; it orders nothing until two people open it on the page Spending approvals"; fi ;;
@@ -119,6 +131,9 @@ case "$step" in
       || die "the tables do not belong to this release. Newer release: backup, then migrate. Older release: only a restore helps (DEPLOYMENT_HANDOVER.md, Rollback)"
     m=/var/lib/brain-nexus/data-move
     [ ! -s "$m" ] || grep -q '^finished ' "$m" || die "moved data waits for its last step: move_data.sh finish"
+    p=/var/lib/brain-nexus/promotion   # promote.sh: from staging to production rules, or the way back
+    [ ! -s "$p" ] || grep -q '^finished ' "$p" || die "the switch of this server is not ended: move_data.sh restore and finish, or promote.sh back --confirm staging"
+    [ ! -s "$p" ] || echo "started $(date -u +%Y-%m-%dT%H:%M:%SZ)" >>"$p"
     bn up -d --wait --wait-timeout 420 idp; /usr/local/sbin/idp_admin.sh setup
     # files that people replaced under the same name are read only by a new container
     ! real || bn up -d --no-deps --force-recreate backend worker-core worker-generation
@@ -135,14 +150,26 @@ case "$step" in
     if real; then py worker-generation http://127.0.0.1:8091/status | grep -q polling && say "ok    worker generation takes work" || { say "NOT   worker generation"; bad=1; }
       [ -n "$(find "$E/generation/accounts" -name provider_accounts.json -mtime -7 2>/dev/null)" ] || say "LOOK  provider accounts not read in the last 7 days. Right while nobody opened real content; otherwise: bn logs worker-generation"
     else say "off   real AI content"; fi
+    if publishes; then py worker-publisher http://127.0.0.1:8091/status | grep -q polling && say "ok    worker publisher takes work" || { say "NOT   worker publisher"; bad=1; }
+    else say "off   uploads to YouTube by the application"; fi
+    if [ "$(val BN_CLOUDINARY_ENABLED)" = 1 ]; then store >/dev/null 2>&1 && say "ok    finished media also goes to Cloudinary" \
+        || say "LOOK  nothing goes to Cloudinary (media is kept on this server): the Super Admin connects it on the page Media Storage"
+    else say "off   media at Cloudinary"; fi
     n="$(bn ps -a --format '{{.Service}} {{.Status}}' | grep -vE 'healthy\)' || true)"; [ -z "$n" ] && say "ok    every service healthy" || { say "NOT   healthy: $n"; bad=1; }
-    p="$(docker ps --format '{{.Ports}}' | grep -oE '(0\.0\.0\.0|\[::\]):[0-9]+->' | sort -u | tr '\n' ' ')"; say "open to the outside: $p"
+    # also a website on one fixed address of the server; only loopback is not "outside"
+    p="$(docker ps --format '{{.Ports}}' | { grep -oE '[^ ,]+:[0-9]+->' || true; } | { grep -vE '^(127\.|\[::1\])' || true; } | sort -u | tr '\n' ' ')"; say "open to the outside: ${p:-nothing}"
     [ "$bad" = 0 ] || die "not healthy" ;;
   read-accounts)
     real || die "BN_REAL_CONTENT_ENABLED is 0"; new=/run/brain-nexus/accounts-new
     # the program itself refuses to do this for anybody but a person at a terminal
     bn run --rm --no-deps -v "$E/generation/accounts:$new" -e BN_PROVIDER_ACCOUNTS=$new/provider_accounts.json -e BN_HEYGEN_CATALOG=$new/heygen_catalog.json \
       worker-generation python scripts/activate_benchmark.py --read-accounts ;;
-  *) sed -n '6,19p' "$0" >&2; exit 2 ;;
+  cloudinary|cloudinary-stop)
+    # the program refuses anybody but a person at a terminal. No request to Cloudinary, no cost: it is one record with limits
+    [ "$step" = cloudinary-stop ] || [ "$(val BN_CLOUDINARY_ENABLED)" = 1 ] || die "BN_CLOUDINARY_ENABLED is 0 in the form"
+    w=activate; [ "$step" = cloudinary ] || w=stop
+    bn run --rm --no-deps backend python scripts/cloudinary_tool.py "server-$w" "${@:2}" ;;
+  cloudinary-status) store || true ;;
+  *) sed -n '6,20p' "$0" >&2; exit 2 ;;
 esac
 say "$step done"

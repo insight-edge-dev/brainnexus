@@ -1,0 +1,29 @@
+# BRAIN NEXUS media also at Cloudinary (OP-12): OVERLAY after compose.workers.yml. OFF BY DEFAULT, IN NO DEFAULT COMMAND. PROPOSED (Mission 47).
+# The installer adds it when the form says BN_CLOUDINARY_ENABLED=1, and with real AI content also compose.cloudinary-generation.yml.
+#
+# How it works: every file is written to the `media` volume of this server first, as without this overlay, and stays there. A finished file
+# that people approved, or marked as reusable, is then ALSO sent to Cloudinary, as a private ("authenticated") file. The API sends it.
+# So nothing is lost by switching on or off: the server's own copy is always there, and the nightly backup holds it.
+#
+# What it changes, and nothing else (rule P14 of tools/ci/topology_check.py):
+#   - the API gets the three Cloudinary keys from their own file (BN_MEDIA_SECRETS_FILE, secrets/media.env.example). It has a way out already;
+#     the file may be without values: then a Super Admin enters the keys in the application (Guardian, Providers; PROPOSED ADR-0085);
+#   - both workers learn that the store is in use, and get NO key and NO way out: what they make goes to the disk, and the API sends it.
+#     The publisher worker is not named here: it gets nothing;
+#   - it sends nothing until ONE named person opened the store at the terminal (install.example.sh cloudinary), with limits and an end date.
+# The host or provider firewall should allow 443 to api.cloudinary.com and res.cloudinary.com.
+x-media-store: &media-store
+  BN_CLOUDINARY_ENABLED: "1"
+  BN_MEDIA_STORE_BACKEND: cloudinary
+  BN_MEDIA_ARTIFACT_STORE_SCOPE: media-artifacts
+  BN_MEDIA_CLOUDINARY_INDEX_DIR: /var/lib/brainnexus/media/_cloudinary
+
+services:
+  backend:
+    environment: *media-store
+    env_file:
+      - ${BN_MEDIA_SECRETS_FILE:-/etc/brain-nexus/secrets/media.env}
+  worker-core:
+    environment: *media-store
+  worker-media:
+    environment: *media-store

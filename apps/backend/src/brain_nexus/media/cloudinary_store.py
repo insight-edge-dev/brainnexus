@@ -108,6 +108,8 @@ CONFIG_ENV = "BN_MEDIA_CLOUDINARY_CONFIG"
 INDEX_ENV = "BN_MEDIA_CLOUDINARY_INDEX_DIR"
 GRANT_ENV = "BN_MEDIA_CLOUDINARY_GRANT_FILE"
 STORE_DIR_ENV = "BN_MEDIA_STORE_DIR"
+ENABLED_ENV = "BN_CLOUDINARY_ENABLED"  # a server: the one switch of the form (infra/deploy/server.env.example)
+EVERY_CLIENT = "*"  # server settings only; one client or brand is switched off with the owner switches
 API_BASE = "https://api.cloudinary.com/v1_1"
 MAX_URL_TTL_S = 300
 SERVER_DOWNLOAD_TTL_S = 60
@@ -229,16 +231,30 @@ class CloudinaryCredentials:
             raise CloudinaryNotConfigured("Cloudinary credentials are malformed (" + ", ".join(CRED_ENV) + ")")
         self._cloud, self._key, self._secret = SecretStr(cloud_name), SecretStr(api_key), SecretStr(api_secret)
 
+    @staticmethod
+    def given(env: Mapping[str, str]) -> dict[str, str]:
+        """The three values that count now. On a server what a Super Admin entered on the page Providers goes before the settings file
+        (PROPOSED ADR-0085); read at every use, so another key counts without a restart."""
+        if on_server(env):
+            from brain_nexus.connectors import app_secrets
+
+            return app_secrets.values(PROVIDER_ID, CRED_ENV, env)
+        return {n: (env.get(n) or "").strip() for n in CRED_ENV}
+
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> CloudinaryCredentials:
-        missing = [n for n in CRED_ENV if not (env.get(n) or "").strip()]
+        return cls.of(cls.given(env))
+
+    @classmethod
+    def of(cls, given: Mapping[str, str]) -> CloudinaryCredentials:
+        missing = [n for n in CRED_ENV if not given[n]]
         if missing:
             raise CloudinaryNotConfigured(f"Cloudinary credentials missing: {missing}")  # names only, never values
-        return cls(*(env[n].strip() for n in CRED_ENV))
+        return cls(*(given[n] for n in CRED_ENV))
 
-    @staticmethod
-    def presence(env: Mapping[str, str]) -> dict[str, bool]:
-        return {n: bool((env.get(n) or "").strip()) for n in CRED_ENV}
+    @classmethod
+    def presence(cls, env: Mapping[str, str]) -> dict[str, bool]:
+        return {n: bool(v) for n, v in cls.given(env).items()}
 
     def __repr__(self) -> str:
         return "CloudinaryCredentials(<redacted>)"
@@ -275,7 +291,8 @@ class StoreSettings(BaseModel):
     public_id_root: str = Field(default="bn", pattern=r"^[a-z][a-z0-9-]{0,15}$")
     delivery_type: Literal["authenticated", "private"] = "authenticated"
     allowed_tenants: tuple[str, ...] = Field(min_length=1, max_length=200)
-    cost_basis: Literal["PENDING_OWNER", "OWNER_ATTESTED_FREE_PLAN"] = "PENDING_OWNER"
+    # SERVER_RECORD: a server; what the account may cost and hold is in the recorded activation (migration 0126)
+    cost_basis: Literal["PENDING_OWNER", "OWNER_ATTESTED_FREE_PLAN", "SERVER_RECORD"] = "PENDING_OWNER"
     rate_card: Literal["PENDING_OWNER"] = "PENDING_OWNER"
     direct_download_urls: bool = False
     max_download_url_ttl_s: int = Field(default=120, ge=1, le=MAX_URL_TTL_S)
@@ -293,7 +310,7 @@ class StoreSettings(BaseModel):
     @field_validator("allowed_tenants")
     @classmethod
     def _tenants(cls, v: tuple[str, ...]) -> tuple[str, ...]:
-        if any(not _SCOPE_ID.match(t or "") for t in v):
+        if any(not _SCOPE_ID.match(t or "") for t in v if t != EVERY_CLIENT):
             raise ValueError("allowed_tenants holds an invalid tenant id")
         return tuple(sorted(set(v)))
 
@@ -303,6 +320,9 @@ class StoreSettings(BaseModel):
         if set(v) != set(RESOURCE_TYPES) or any(not 1 <= int(n) <= MAX_ASSET_BYTES for n in v.values()):
             raise ValueError(f"max_bytes needs image, video and raw limits of 1..{MAX_ASSET_BYTES} bytes")
         return dict(v)
+
+    def allows(self, tenant_id: str) -> bool:
+        return tenant_id in self.allowed_tenants or (self.cost_basis == "SERVER_RECORD" and EVERY_CLIENT in self.allowed_tenants)
 
     def config_sha256(self) -> str:
         body = json.dumps(self.model_dump(mode="json", by_alias=True), sort_keys=True, separators=(",", ":"))
@@ -315,7 +335,10 @@ class StoreSettings(BaseModel):
             raise CloudinaryNotConfigured(f"the Cloudinary store config is missing ({CONFIG_ENV}; "
                                           "./dev.sh cloudinary prepare-config)")
         try:
-            return cls.model_validate(json.loads(p.read_text(encoding="utf-8")))
+            s = cls.model_validate(json.loads(p.read_text(encoding="utf-8")))
+            if s.cost_basis == "SERVER_RECORD" or EVERY_CLIENT in s.allowed_tenants:
+                raise ValueError("a file cannot claim the settings of a server")
+            return s
         except (OSError, ValueError, ValidationError) as e:
             fields = sorted({".".join(str(x) for x in err.get("loc", ())) for err in e.errors()}) \
                 if isinstance(e, ValidationError) else []
@@ -330,7 +353,37 @@ def settings_problems(s: StoreSettings) -> list[str]:
         out.append("COST_BASIS_PENDING_OWNER")
     if s.delivery_type == "private" and not s.strict_transformations_confirmed:
         out.append("PRIVATE_DERIVED_VERSIONS_PUBLIC")  # docs: derived versions of private assets are public
+    if s.cost_basis == "SERVER_RECORD" and (s.delivery_type != "authenticated" or s.direct_download_urls):
+        out.append("SERVER_DELIVERY_MUST_STAY_PRIVATE")
     return out
+
+
+def on_server(env: Mapping[str, str] | None = None) -> bool:
+    """Mission 47: the managed store of a server. There the server's own disk stays the first place of every file, the managed store holds
+    a second, private copy of the finished ones, and one recorded decision of a person opens it (``cloudinary_ops.activate``)."""
+    from brain_nexus.config.environment import DEPLOYED, ConfigError, canonical_env
+
+    e = os.environ if env is None else env
+    if (e.get(ENABLED_ENV) or "").strip() != "1":
+        return False
+    try:
+        return canonical_env(e.get("BN_ENV")) in DEPLOYED
+    except ConfigError:
+        return False
+
+
+def settings_from(env: Mapping[str, str]) -> StoreSettings:
+    """A server has no settings file to keep: private delivery, every client, the limits of the recorded activation."""
+    if not on_server(env):
+        return StoreSettings.load(default_config_path(env))
+    from brain_nexus.config.environment import canonical_env
+
+    return StoreSettings(environment=canonical_env(env.get("BN_ENV")), allowed_tenants=(EVERY_CLIENT,), cost_basis="SERVER_RECORD")
+
+
+def account_tag(creds: CloudinaryCredentials) -> str:
+    """Which account an activation is about, without its name. Another account needs a decision of its own."""
+    return hashlib.sha256(b"bn.cloudinary.account|" + creds._cloud_name().encode("utf-8")).hexdigest()[:32]
 
 
 def default_config_path(env: Mapping[str, str] | None = None) -> Path:
@@ -771,8 +824,9 @@ def _shared_transport() -> httpx.BaseTransport:  # pragma: no cover - the real t
 
 def require_real_execution(transport: httpx.BaseTransport) -> None:
     """Mission 42: the environment emergency switch covers Cloudinary like every other provider. Over the real HTTP
-    transport nothing is sent (and no signed URL is issued) unless ``BN_PROVIDER_REAL_ENABLED=1`` outside tests."""
-    if isinstance(transport, httpx.HTTPTransport) and not real_execution_enabled():
+    transport nothing is sent (and no signed URL is issued) unless ``BN_PROVIDER_REAL_ENABLED=1`` outside tests. A server keeps that switch
+    at 0 in every program but the generation worker; its own switch for this store is ``BN_CLOUDINARY_ENABLED``."""
+    if isinstance(transport, httpx.HTTPTransport) and not (real_execution_enabled() or on_server()):
         raise CloudinaryNotAuthorized(("REAL_EXECUTION_DISABLED",))
 
 
@@ -792,10 +846,12 @@ class CloudinaryAssetStore(CloudinaryIndexView):
             raise CloudinaryNotAuthorized(("ACTIVATION_RECORD_MISSING",))
         if probs := settings_problems(settings):
             raise CloudinaryNotAuthorized(probs)
-        auth = governor.authorization()  # may raise CloudinaryNotAuthorized (every missing record listed)
-        if auth.config_sha256 != settings.config_sha256():
+        # A server's files on its own disk stay readable before anybody activated this store: there each request is asked for itself.
+        self.server = settings.cost_basis == "SERVER_RECORD"
+        auth = None if self.server else governor.authorization()  # may raise CloudinaryNotAuthorized (every missing record listed)
+        if auth is not None and auth.config_sha256 != settings.config_sha256():
             raise CloudinaryNotAuthorized(("OWNER_VERIFICATION_STALE",))
-        if not auth.readable_tenants & set(settings.allowed_tenants):
+        if auth is not None and not auth.readable_tenants & set(settings.allowed_tenants):
             raise CloudinaryNotAuthorized(("NO_AUTHORIZED_TENANT",))
         self._creds, self.gov, self.auth = creds, governor, auth
         self._transport = transport if transport is not None else _shared_transport()
@@ -811,7 +867,7 @@ class CloudinaryAssetStore(CloudinaryIndexView):
 
     # -- authorization + usage
     def _require(self, tenant_id: str, op: Op) -> None:
-        if tenant_id not in self.settings.allowed_tenants:
+        if not self.settings.allows(tenant_id):
             raise CloudinaryNotAuthorized(("TENANT_NOT_ALLOWLISTED",), "tenant is not in the verified allow-list")
         require_real_execution(self._transport)
         self.gov.require(tenant_id, op)
@@ -947,7 +1003,8 @@ class CloudinaryAssetStore(CloudinaryIndexView):
         obj = self._upload(tenant_id, brand_id, sha, rt, pid, data, info)
         rec = StoredAsset(sha256=sha, tenant_id=tenant_id, brand_id=brand_id, byte_size=len(data), info=info,
                           provenance=provenance, label=label[:200])
-        self._cache_write(tenant_id, brand_id, sha, data)
+        if not self.server:  # a server keeps the file itself (``tiered_store``): no second copy on the same disk
+            self._cache_write(tenant_id, brand_id, sha, data)
         self._write_index(tenant_id, brand_id, sha, "objects", obj)
         self._write_index(tenant_id, brand_id, sha, "meta", json.loads(rec.model_dump_json()))  # last = committed
         return rec
@@ -1172,7 +1229,8 @@ class CloudinaryAssetStore(CloudinaryIndexView):
         data = self._download(obj)
         if hashlib.sha256(data).hexdigest() != sha:
             raise AssetCorrupted(f"content hash mismatch for {sha[:12]}")  # never served, never cached
-        self._cache_write(tenant_id, brand_id, sha, data)
+        if not self.server:
+            self._cache_write(tenant_id, brand_id, sha, data)
         self._record(tenant_id, brand_id, f"cld:dl:{uuid.uuid4().hex}", "SETTLED", "delivery",
                      output_units=len(data), asset_sha256=sha)
         return data
@@ -1234,11 +1292,11 @@ class CloudinaryAssetStore(CloudinaryIndexView):
         return {"url": url, "expires_at_epoch": int(params["expires_at"]), "ttl_s": ttl, "persisted": False}
 
     # -- recovery + purge (operator paths)
-    def list_remote(self, tenant_id: str, brand_id: str | None = None, *, max_pages: int = 20) -> dict[str, Any]:
+    def list_remote(self, tenant_id: str, brand_id: str | None = None, *, max_pages: int = 20, op: Op = "read") -> dict[str, Any]:
         """docs (resource listing): GET /resources/:resource_type/:type?prefix=&max_results=500&next_cursor= for
         every resource type, bounded. Returns ``{"resources": [...], "truncated": bool}``."""
         _check(tenant_id, brand_id or "x")
-        self._require(tenant_id, "read")
+        self._require(tenant_id, op)
         prefix = "/".join((self.settings.public_id_root, self.settings.environment, tenant_id)) + "/"
         if brand_id:
             prefix += f"{brand_id}/"
@@ -1292,8 +1350,9 @@ class CloudinaryAssetStore(CloudinaryIndexView):
 
 def admin_ping(creds: CloudinaryCredentials, *, transport: httpx.BaseTransport | None = None,
                timeout_s: float = 15.0) -> dict[str, Any]:
-    """docs (ping): ONE ``GET /ping`` on the Admin API (Basic auth; free, read-only, rate-limited). Only the
-    interactive human ``./dev.sh cloudinary check`` calls it (never a test with a real transport, never an agent).
+    """docs (ping): ONE ``GET /ping`` on the Admin API (Basic auth; free, read-only, rate-limited). Only a person
+    calls it: ``./dev.sh cloudinary check``, or a Super Admin on the page Providers of a server (``core.provider_keys``);
+    never a test with a real transport, never an agent.
     Returns the status and the documented rate-limit headers; never a credential or a URL."""
     t = transport if transport is not None else _shared_transport()
     require_real_execution(t)
@@ -1347,14 +1406,15 @@ def store_from_env(env: Mapping[str, str], *, db: Any = None, local_root: str | 
     """``BN_MEDIA_STORE_BACKEND=cloudinary``: the index-only view, or the full store governed by the database
     (``db`` given: live activation records) or by a database-issued grant. Never falls back to another store."""
     root = index_root_from(env, local_root)
-    settings = StoreSettings.load(default_config_path(env))
-    if index_only:
+    settings = settings_from(env)
+    # a worker of a server without the keys works with the server's own disk and uploads nothing (compose.cloudinary.yml)
+    if index_only or (not any((given := CloudinaryCredentials.given(env)).values()) and on_server(env)):
         return CloudinaryIndexView(root, settings)
-    creds = CloudinaryCredentials.from_env(env)
+    creds = CloudinaryCredentials.of(given)
     if db is not None:
         from brain_nexus.media.cloudinary_ops import DbGovernor
 
-        gov: Governor = DbGovernor(db, settings)
+        gov: Governor = DbGovernor(db, settings, account=account_tag(creds) if on_server(env) else None)
     else:
         gov = GrantGovernor.from_file(grant_path_from(env, root), creds, settings, root)
     return CloudinaryAssetStore(creds, settings, gov, index_root=root, transport=transport, owner_check=owner_check)

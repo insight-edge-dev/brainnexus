@@ -50,7 +50,7 @@ from brain_nexus.publishing.progress import WORDS as PROGRESS
 # Alembic head (Mission 41 central merges: 0041 Cloudinary store -> 0042 content items -> 0043 category intelligence).
 # Single constant read by the
 # migration tip tests; the orchestrator updates it when a later migration lands.
-SCHEMA_REVISION = "0125_generation_activation"
+SCHEMA_REVISION = "0129_ai_governance"
 
 
 def run_root(key: str) -> str:
@@ -67,10 +67,11 @@ STATUS_LABELS = {"researching": "Researching", "planning": "Planning", "generati
                  "publishing": "Publishing", "published": "Published", "failed": "Failed", "held": "Held",
                  "cancelled": "Cancelled"}
 FORMAT_LABELS = {"whatsapp": "WhatsApp post", "shorts": "YouTube Short", "longform": "YouTube long-form video",
-                 "static": "Static creative", "carousel": "Carousel"}
+                 "static": "Static creative", "carousel": "Carousel", "article": "Article"}
 LANGUAGES = {"en": "English", "hi": "Hindi"}
 FORMAT_PLATFORM = {"whatsapp": "whatsapp", "static": "whatsapp", "carousel": "whatsapp", "shorts": "youtube",
-                   "longform": "youtube"}
+                   "longform": "youtube"}  # what a plan can count
+PIECE_PLATFORM = {**FORMAT_PLATFORM, "article": "website"}  # where a finished piece belongs
 PRODUCTION_KIND = "production_run_b9c"
 AUTOMATION_PREFIX = "production-b9c:automation:"
 REGEN_PREFIX = "content-regen:"
@@ -185,7 +186,7 @@ def _channel_label(channel_id: str | None, brand_id: str) -> str | None:
     m = re.match(rf"^{re.escape(brand_id)}-(whatsapp|youtube)-(\d+)$", channel_id)
     if m:
         return f"{'WhatsApp' if m.group(1) == 'whatsapp' else 'YouTube'} channel {m.group(2)}"
-    return channel_id
+    return "Website" if channel_id == f"{brand_id}-website" else channel_id
 
 
 def _explain(code: str | None) -> str | None:
@@ -216,6 +217,7 @@ class Facts:
     made_later: bool = False                 # its files were stored after the run, which itself made none (Mission 46)
     edited: bool = False                     # a person's edited version: a person also plans when it goes out (Mission 45)
     taken_over: str | None = None            # who has the piece in hand now
+    article: bool = False                    # Mission 47, C065: publishing on a website is switched off, so its way ends with the decision
     schedule_state: str | None = None        # schedule_intents.state (PREPARED/CANCELLED/SUPERSEDED)
     publications: tuple[tuple[str, bool, bool], ...] = ()  # (state, synthetic, verified: platform_ref + receipt)
     stalled: bool = False
@@ -223,8 +225,9 @@ class Facts:
 
 
 # what has to happen before a planned publication goes out (publishing.progress)
-NEXT_STEP = {"PLANNED": "people release it by hand", "WAITING_FOR_RELEASE": "people release it by hand",
+NEXT_STEP = {"PLANNED": "people release it", "WAITING_FOR_RELEASE": "people release it",
              "RELEASED": "the publisher posts it once and records the link",
+             "WILL_BE_SENT": "the application uploads it at its time",
              "PLAN_AGAIN": "a person plans this publication again"}
 
 
@@ -283,8 +286,8 @@ def derive(f: Facts) -> tuple[str, str, str | None]:
     for state, synthetic, verified in f.publications:
         if state == "PUBLISHED" and not synthetic and verified:
             return "published", "a verified platform receipt is recorded", None
-    if f.progress == "UPLOADED_PRIVATE":
-        return "publishing", PROGRESS["UPLOADED_PRIVATE"][1], "a person makes the video public on YouTube and records its link"
+    if f.progress in ("UPLOADED_PRIVATE", "UPLOADED_BY_APP", "KEPT_PRIVATE"):
+        return "publishing", PROGRESS[f.progress][1], "a person makes the video public on YouTube and records its link"
     for state, synthetic, _ in f.publications:
         if state in ("PENDING", "DELIVERING", "RECONCILE_REQUIRED") and not synthetic:
             return "publishing", PROGRESS[f.progress][1] if f.progress else f"publication job {state}", None
@@ -323,6 +326,8 @@ def derive(f: Facts) -> tuple[str, str, str | None]:
             return "approved", f"approved; its publishing time was {f.schedule_state.lower()}", None
         if f.test:
             return "approved", "approved in a test run: a test ends here, nothing is scheduled or published", None
+        if f.article:
+            return "approved", "approved by an independent approver; an article is not posted, because publishing on a website is switched off", None
         if f.edited:
             return "approved", "approved by an independent approver", "a person plans when it goes out"
         if f.automation_status == "awaiting_approval":  # Mission 43: the automation goes on by itself
@@ -340,6 +345,8 @@ def derive(f: Facts) -> tuple[str, str, str | None]:
     if f.approval == "PENDING" and making and f.exec_status == "RUNNING":  # nothing to look at yet (Mission 43)
         return STAGE_PHASE.get(making[0], "generating"), \
             f"stage {making[0]} ({making[1].replace('_', ' ')}) in progress; approval opens when it is finished", None
+    if f.approval == "PENDING" and f.schedule_state == "PREPARED":  # Mission 47: a routine piece; no person approved it
+        return "scheduled", "checked by AI agents as routine and its time is prepared; no person approved it, and nothing is published without that", None
     if f.approval == "PENDING":
         return "awaiting_approval", "an independent approver decides this version", \
             "an independent approver approves, rejects or requests a revision"
@@ -786,7 +793,7 @@ class ContentCenter:
             waiting_stage=(r["waiting_for"] or {}).get("stage") if isinstance(r["waiting_for"], dict) else None,
             stages=tuple((s["index"], s["key"], s["status"], s["reason"]) for s in stages),
             withdrawn=(ap or {}).get("revoked_reason"), made_later=str(r["execution_id"]) in d.later,
-            edited="manual_edit" in (r["objective"] or {}), taken_over=holder,
+            edited="manual_edit" in (r["objective"] or {}), taken_over=holder, article=(r["objective"] or {}).get("pipeline") == "article",
             approval=decision, decision_note=(ap or {}).get("decision_note"), revision_feedback=fb,
             schedule_state=intent["state"] if intent else None,
             publications=tuple((p["state"], bool(p["synthetic"]), _verified(p)) for p in pubs),
@@ -885,7 +892,7 @@ class ContentCenter:
                     "platform": acc["platform"], "handle": acc["handle"], "status": acc["status"]}
         elif channel:
             dest = {"kind": "channel", "id": channel, "label": _channel_label(channel, brand or ""),
-                    "platform": FORMAT_PLATFORM.get(pipeline or ""), "handle": None, "status": None}
+                    "platform": PIECE_PLATFORM.get(pipeline or ""), "handle": None, "status": None}
         else:
             dest = None
         intent = ctx["intent"]
@@ -899,7 +906,7 @@ class ContentCenter:
             "topic": state.get("selected_topic") or obj.get("topic") or (a or {}).get("topic"), "format": pipeline,
             "format_label": FORMAT_LABELS.get(pipeline or "", pipeline),
             "language": str(obj["language"])[:32] if obj.get("language") else None,
-            "platform": (dest or {}).get("platform") or FORMAT_PLATFORM.get(pipeline or ""), "destination": dest,
+            "platform": (dest or {}).get("platform") or PIECE_PLATFORM.get(pipeline or ""), "destination": dest,
             "automation": ({"automation_id": str(a["automation_id"]), "name": a.get("automation_name"),
                             "run_id": str(a["run_id"]), "trigger": a["trigger"], "attempt": int(a["attempt"])}
                            if a else None),
@@ -913,7 +920,7 @@ class ContentCenter:
             "version": len(versions), "versions_count": len(versions),
             "production_run_id": str(cur.prun["execution_id"]) if cur.prun else None,
             "approval_id": str(ap["approval_id"]) if ap else None, "approval_decision": ap["decision"] if ap else None,
-            "may_decide": p is not None and status == "awaiting_approval" and self._no_decision(p, d, cur, facts, ap) is None,
+            "may_decide": p is not None and (status == "awaiting_approval" or facts.approval == "PENDING" and status == "scheduled") and self._no_decision(p, d, cur, facts, ap) is None,
             "scheduled_at": _ts(planned or (intent["scheduled_at"] if intent and intent["state"] == "PREPARED" else None)),
             "publication_progress": progress.leading(pb["progress"] for pb in ctx["pubs"]),
             "published_at": None,

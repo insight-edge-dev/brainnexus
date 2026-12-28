@@ -104,6 +104,7 @@ NOT_REACHED = ("Backups made before: they end with their own retention period. A
                " again.", "Copies that a provider keeps under its own terms: ask the provider.",
                "What was already published on a channel: remove it there.")
 NOT_FINISHED, FILES_LISTED = "privacy.deletion_not_finished", "privacy.deletion_files_listed"
+ELSEWHERE_ERASED = "privacy.managed_files_erased"  # Mission 47: what the managed media store of a server gave back, before the records went
 LOSS_STATED, LOSS_CONFIRMED = "privacy.files_lost_stated", "privacy.files_lost_confirmed"
 CAME_BACK_LATER = ("Files that two people said are lost: when their storage comes back after this deletion was finished, they are still on it and nothing looks"
                    " for them. Delete them there by hand.")
@@ -212,6 +213,21 @@ def deletion_begun(conn: Connection, tenant: str) -> bool:
     """The records of this client were erased, or are being erased: nothing of it is taken in from elsewhere any more."""
     return bool(conn.execute(text("SELECT EXISTS (SELECT 1 FROM audit_log WHERE tenant_id=:t AND event->'envelope'->>'event_type' = :e)"),
                              {"t": tenant, "e": FILES_LISTED}).scalar_one())
+
+
+def _managed_store(db: Any) -> Any:
+    """The managed media store of a server while its switch is on and this program holds the keys; else None (media on this disk only)."""
+    from brain_nexus.media import cloudinary_store
+    from brain_nexus.media.media_jobs import job_store
+    from brain_nexus.media.store import MediaStoreError
+
+    if (os.environ.get("BN_MEDIA_STORE_BACKEND") or "").strip().lower() != "cloudinary" or not cloudinary_store.on_server():
+        return None
+    try:
+        store = job_store(db=db)
+    except (MediaStoreError, ValueError):
+        return None
+    return store if isinstance(getattr(store, "managed", None), cloudinary_store.CloudinaryAssetStore) else None
 
 
 class Privacy:
@@ -605,6 +621,10 @@ class Privacy:
                     "SELECT count(*) FROM media_assets a WHERE tenant_id=:t AND brand_id=:b AND (backend <> 'local' OR EXISTS (SELECT 1 FROM"
                     " media_storage_objects o WHERE o.asset_id=a.asset_id)) AND coalesce((SELECT e.state_after FROM media_asset_events e WHERE"
                     " e.asset_id=a.asset_id ORDER BY e.created_at DESC, e.event_id DESC LIMIT 1), '') <> 'PURGED'"), {"t": tenant, "b": b}).scalar_one()
+                elsewhere += conn.execute(text(  # sent, and nobody knows whether it arrived
+                    "SELECT count(*) FROM media_upload_tasks k WHERE k.tenant_id=:t AND k.brand_id=:b AND k.state='UNCERTAIN' AND NOT EXISTS (SELECT 1 FROM"
+                    " media_assets a JOIN media_storage_objects o ON o.asset_id=a.asset_id WHERE a.tenant_id=k.tenant_id AND a.brand_id=k.brand_id AND"
+                    " a.sha256=k.sha256)"), {"t": tenant, "b": b}).scalar_one()
         with self.db.scoped(tenant) as conn:
             places = self._places(conn, tenant, brands, str(rid), here)
             missing = self._away(conn, tenant, str(rid)) if begun else [m for m in places if not m["found"]]
@@ -771,8 +791,9 @@ class Privacy:
         if x["closed"]:
             out.append(("DATA_OUT_OF_REACH", "the deletion cannot reach these records; the operator must open them to it first (a migration with"
                         " privacy_reach()): " + ", ".join(x["closed"])))
-        if x["files_elsewhere"]:
-            out.append(("FILES_ELSEWHERE", f"{x['files_elsewhere']} files lie in the external media store; the operator must delete them there first"))
+        if x["files_elsewhere"] and _managed_store(self.db) is None:
+            out.append(("FILES_ELSEWHERE", f"{x['files_elsewhere']} files lie in the external media store; the operator must delete them there first, or"
+                        " switch that store on again on this server and repeat this"))
         if x["missing"] and "confirmed" not in x["loss"]:
             out.append((NOT_REACHED_NOW, "on record, but not found where it is stored: " + ", ".join(f"{m['place']} ({m['records']})" for m in x["missing"]) +
                         ". If the storage cannot be reached now, try again later. If it is lost for good, one person of the platform says so and a second one confirms it"))
@@ -802,6 +823,7 @@ class Privacy:
                     raise ClientError(409, "ALREADY_RUNNING", "somebody is carrying out this deletion right now")
                 x = self._plan(tenant, request_id)
                 self._allowed(alone, tenant, x)
+                self._erase_elsewhere(p, tenant, x)
                 if self._erase_records(p, tenant, request_id):
                     self._erase_files(p, tenant, request_id)
         except DBAPIError as e:
@@ -811,6 +833,34 @@ class Privacy:
                 raise ClientError(409, "NOT_ALLOWED_NOW", "the database refused the deletion: not approved, still waiting, on legal hold, or the client is not archived") from None
             raise
         return self.overview(p)
+
+    def _erase_elsewhere(self, p: Principal, tenant: str, x: dict[str, Any]) -> None:
+        """The client's files at the managed store of a server, first: the records say what lies there. An empty listing ends it, not the records.
+        Its number goes on record at once."""
+        from brain_nexus.media.cloudinary_ops import purge_client
+        from brain_nexus.media.cloudinary_store import CloudinaryNotAuthorized
+        from brain_nexus.media.store import MediaStoreError
+
+        if (store := _managed_store(self.db)) is None:
+            return
+        try:
+            gone = purge_client(store, tenant)
+        except CloudinaryNotAuthorized as e:
+            if not x["files_elsewhere"] and "STORE_NOT_ACTIVATED" in e.codes:  # nothing was ever sent there
+                return
+            raise ClientError(503, "MEDIA_STORE_NOT_REACHED", "the external media store may not be used now, so the client's files there cannot be deleted; nothing"
+                              " else was erased", {"codes": list(e.codes)}) from None
+        except (MediaStoreError, ValueError) as e:
+            raise ClientError(503, "MEDIA_STORE_NOT_REACHED", "the external media store did not confirm that every file of the client is deleted; no record was"
+                              " erased. Try again later", {"codes": [str(getattr(e, "code", type(e).__name__))]}) from None
+        if gone["files"]:
+            with self.db.scoped(tenant) as conn:
+                audit_both(conn, self.settings, tenant, p.actor_id, ELSEWHERE_ERASED, f"privacy:{x['id']}", {"request": str(x["id"]), **gone})
+
+    @staticmethod
+    def _erased_elsewhere(conn: Connection, tenant: str, request_id: str) -> int:
+        return int(conn.execute(text("SELECT coalesce(sum((event->'detail'->>'files')::bigint), 0) FROM audit_log WHERE tenant_id=:t AND event->'envelope'->>'event_type'"
+                                     " = :e AND event->'detail'->>'request' = :r"), {"t": tenant, "e": ELSEWHERE_ERASED, "r": request_id}).scalar_one())
 
     def _erase_records(self, p: Principal, tenant: str, request_id: str) -> bool:
         """Asked again under the lock, then every record in one transaction, with the list of the folders. True: no record is left."""
@@ -947,7 +997,7 @@ class Privacy:
                                   ". If an order is running, try again when it is done. Otherwise a person looks at them, removes them or puts them"
                                   " elsewhere, and then the deletion is carried out again", {"files": strange})
             so_far = {k: v for k, v in so_far.items() if k not in ("erased_in", "lost_in", "files_not_matched")}
-            proof = {"finished": True, **so_far, "kept": self._kept(conn, tenant)}
+            proof = {"finished": True, **so_far, "kept": self._kept(conn, tenant), "files_erased_elsewhere": self._erased_elsewhere(conn, tenant, str(rid))}
             proof["sha256"] = hashlib.sha256(_json(proof).encode()).hexdigest()
             conn.execute(text("UPDATE privacy_requests SET state='done', done_by=:a, done_at=clock_timestamp(), result=CAST(:r AS jsonb) WHERE"
                               " request_id=:i"), {"a": p.actor_id, "r": _json(proof), "i": rid})

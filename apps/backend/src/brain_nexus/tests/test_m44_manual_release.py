@@ -32,7 +32,7 @@ from brain_nexus.publishing.whatsapp import config as wc
 from brain_nexus.publishing.whatsapp.mock_transport import MockGatewayTransport
 from brain_nexus.tests import test_m39_wa_api as WA
 from brain_nexus.tests.conftest import T1
-from brain_nexus.tests.m44_support import cleared_build
+from brain_nexus.tests.m44_support import UPLOADS, cleared_build
 
 B, PROP, PROP_REG, OTHER = "brand-m44rel", "prop-m44rel", "prop-m44rel-reg", "tenant-m44rel-other"
 CHANNEL = "https://whatsapp.com/channel/0029VaRelease0001"
@@ -71,8 +71,8 @@ def clean(admin_engine):
     yield
     with admin_engine.begin() as c:
         c.execute(text("SET LOCAL session_replication_role = replica"))
-        c.execute(text("DELETE FROM manual_release_decisions"))
-        c.execute(text("DELETE FROM manual_releases"))
+        for t in (*UPLOADS, "manual_release_decisions", "manual_releases"):
+            c.execute(text(f"DELETE FROM {t}"))
         c.execute(text("DELETE FROM internal_test_clients WHERE tenant_id=:t"), {"t": T1})
         for t in ("publish_records", "whatsapp_send_ledger", "youtube_upload_sessions", "publication_job_events", "publication_jobs"):
             c.execute(text(f"DELETE FROM {t} WHERE brand_id=:b"), {"b": B})

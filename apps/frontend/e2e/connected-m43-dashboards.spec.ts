@@ -6,6 +6,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { bytesText, tierText } from "../src/lib/media-library-client";
 import { clientReadHref, clientReadOf, withClient } from "../src/lib/client-read";
+import { opaqueFor } from "../src/lib/sandbox-client";
+import { validateWire } from "../src/contracts/validate";
 import { CTX_ADMIN, CTX_EDITOR, T, client, err, installM37, m37Gets, posts, summary, type Call, type Handler } from "./fixtures/m37-backend";
 import { CID, m41Gets } from "./fixtures/m41-backend";
 
@@ -22,7 +24,7 @@ const adminGets = (over: Record<string, unknown> = {}) => ({
 const READ = "tenant=fx-client-a&brand=fx-brand-a";
 
 test.describe("a Super Admin reads a client's pages", () => {
-  const COVERED = /^(brands|channels)$|^(creative|media|platforms|analytics|cockpit)\//;
+  const COVERED = /^(brands|channels)$|^(creative|media|platforms(?!\/switches)|analytics|cockpit)\//;
 
   for (const path of ["/media", "/platforms", "/analytics", "/cockpit"]) {
     test(`${path}: every request names the client and the brand, and nothing on the page can change a record`, async ({ page }) => {
@@ -36,8 +38,8 @@ test.describe("a Super Admin reads a client's pages", () => {
       for (const c of log.calls.filter((x) => COVERED.test(x.path))) {
         expect([c.method, c.path, q(c).get("tenant_id"), q(c).get("brand_id")]).toEqual(["GET", c.path, "fx-client-a", "fx-brand-a"]);
       }
-      // the principal and the platform lists are the administrator's own
-      for (const c of log.calls.filter((x) => x.path === "context" || x.path.startsWith("platform/"))) expect(q(c).get("tenant_id")).toBeNull();
+      // the principal, the platform lists and the switches of the installation are the administrator's own
+      for (const c of log.calls.filter((x) => x.path === "context" || x.path === "platforms/switches" || x.path.startsWith("platform/"))) expect(q(c).get("tenant_id")).toBeNull();
       await expect(page.locator("main form button[type=submit]:enabled")).toHaveCount(0);
     });
   }
@@ -68,9 +70,18 @@ test.describe("a Super Admin reads a client's pages", () => {
     expect(clientReadHref("/media", scope)).toBe("/media?tenant=a&brand=b");
     expect(withClient("creative/assets?limit=5", scope)).toBe("creative/assets?limit=5&tenant_id=a&brand_id=b");
     expect(withClient("creative/assets?brand_id=other", scope)).toBe("creative/assets?brand_id=b&tenant_id=a");
-    for (const p of ["conversions?start=2026-12-01", "next-steps", "channel-growth", "result-origins", "playlists"]) expect(withClient(p, scope)).toContain("tenant_id=a&brand_id=b");
-    for (const p of ["context", "platform/clients", "mediation/x", "next-steps-of-others", "webhooks/conversions"]) expect(withClient(p, scope)).toBe(p);
+    for (const p of ["conversions?start=2026-12-01", "next-steps", "channel-growth", "result-origins", "playlists", "platforms/channels"]) expect(withClient(p, scope)).toContain("tenant_id=a&brand_id=b");
+    for (const p of ["context", "platform/clients", "platforms/switches", "platforms/switches?client=a", "mediation/x", "next-steps-of-others", "webhooks/conversions"]) expect(withClient(p, scope)).toBe(p);
     expect(withClient("creative/assets", null)).toBe("creative/assets");
+  });
+
+  test("a map whose keys are data can be shown in the two places that send one, and nowhere else (Mission 47)", () => {
+    const rules = { items: [{ category_names: { "29733426-2ff1-4ce8-ac76-6f9a91d5c9d5": "Forex" } }] };
+    const site = { page_schema: { $defs: { Claim: { maxLength: 3 } } }, receipt_schema: { additionalProperties: false } };
+    for (const [answer, path] of [[rules, "publishing/policies?brand_id=b"], [site, "publishing/website-contract?brand_id=b"]] as const) {
+      expect(validateWire(answer, "$", opaqueFor(path)).ok).toBe(true);
+      expect(validateWire(answer, "$", opaqueFor("publishing/anything")).ok).toBe(false);
+    }
   });
 });
 

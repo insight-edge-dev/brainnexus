@@ -24,6 +24,7 @@ BLOCKED. It refuses to run when the approver is the requester.
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
@@ -55,7 +56,7 @@ class ScenarioSpec:
     platform: str
     channel_no: int
     fmt: str | None            # calendar entry format (None = the channel's native format)
-    route: str                 # "pipeline" (W06) or "calendar"
+    route: str                 # "pipeline" (W06), "calendar" or "article" (W11, in no calendar)
     render_kind: str
     slot: str
     review_capability: str     # the run's final review step
@@ -75,6 +76,8 @@ SCENARIOS: dict[str, ScenarioSpec] = {
     "carousel": ScenarioSpec("carousel", "Carousel creative (W10 carousel)", "W10", "whatsapp", 3, "carousel",
                              "calendar", "static", "11:00", "C034", "WhatsApp carousel post"),
 }
+# C065: a production run makes it as well, words only. No scenario: the website is switched off, so nothing is planned or posted.
+ARTICLE = ScenarioSpec("article", "Article (W11)", "W11", "website", 1, None, "article", "text", "12:00", "O41", "article")
 
 
 def _now() -> str:
@@ -117,6 +120,7 @@ class ScenarioRunner:
                  out_dir: Path, planned_date: date | None = None, topic: str | None = None,
                  operator: Identity | None = None, run_tag: str | None = None):
         self.api, self.author, self.approver, self.operator = api, author, approver, operator
+        self.figures: Callable[[], tuple[dict[str, Any], dict[str, Any]]] | None = None
         self.brand_id, self.property_id = brand_id, property_id
         self.out_dir = Path(out_dir)
         self.planned_date = planned_date or (date.today() + timedelta(days=150))
@@ -126,6 +130,7 @@ class ScenarioRunner:
         self._category_cache: dict[str, Any] | None = None
         self.language: str | None = None  # Mission 44: set by a production run that names one
         self.test_run = False  # Mission 44: the sandbox test of a workflow definition
+        self.article_refs: tuple[str, ...] = ()  # C065: the approved notes an article is about, the nearest first
 
     # ---- identities -----------------------------------------------------------------------------------------
     def _actor(self, who: Identity) -> dict[str, Any]:
@@ -298,7 +303,7 @@ class ScenarioRunner:
         _expect(brand is not None, "brand listed")
         code, chans = self.api.get("/sandbox/v1/channels", self.author)
         ch = next((c for c in self.api.ok(code, chans, 200)["items"] if c["channel_id"] == st["channel"]), None)
-        _expect(ch is not None and ch["planning_scope"] is True and ch["live_enabled"] is False,
+        _expect(ch is not None and (ch["planning_scope"] is True or spec.route == "article") and ch["live_enabled"] is False,
                 "channel in planning scope with live publishing off")
         st["brand"] = brand
         st["tenant_id"] = next(s["tenant_id"] for s in ctx["scopes"] if s["brand_id"] == self.brand_id)
@@ -354,6 +359,9 @@ class ScenarioRunner:
     # ---- 3 ----------------------------------------------------------------------------------------------------
     def _s3_plan(self, spec, st, rec):
         cat = self._category(st)  # HOLDs before anything is written when no category is on record
+        if spec.route == "article":
+            self._written(spec, st, rec, cat, {}, self._article_run())
+            return
         body = {"brand_id": self.brand_id, "channel_id": st["channel"], "planned_date": self.planned_date.isoformat(),
                 "slot_local": spec.slot, "topic": self._topic(spec), "category": cat["value"]}
         if self.property_id:
@@ -373,12 +381,29 @@ class ScenarioRunner:
             code, gen = self.api.post(f"/sandbox/v1/calendar/entries/{entry['entry_id']}/generate", self.author)
             gen = self.api.ok(code, gen, 202)
             run = gen["execution"]
+        self._written(spec, st, rec, cat, entry, (gen, run))
+
+    def _article_run(self) -> tuple[dict[str, Any], dict[str, Any]]:
+        """W11 for this subject. An article has no day in the calendar: nobody can publish it here."""
+        title = " ".join(self.topic.split())
+        title = title if len(title) >= 5 else f"{title}: what to know"
+        cut = lambda n: title if len(title) <= n else title[:n + 1].rsplit(" ", 1)[0][:n].rstrip(" ,;:")  # noqa: E731
+        code, gen = self.api.post("/sandbox/v1/articles", self.author, {
+            "brand_id": self.brand_id, "title": cut(120), "purpose": f"Explain the subject from the approved notes: {title}"[:400],
+            "audience": "readers of the brand", "primary_keyword": cut(60) if " " in cut(60) else f"{cut(50)} basics",
+            "knowledge_refs": list(self.article_refs)[:12],
+            **({} if re.search(r"[A-Za-z]{3}", title) else {"slug": f"article-{self.run_tag}"})})  # an address has Latin letters only
+        gen = self.api.ok(code, gen, 202)
+        return gen, gen
+
+    def _written(self, spec, st, rec, cat, entry, made):
+        gen, run = made
         st["gen"], st["run"] = gen, run
         code, full = self.api.get(f"/sandbox/v1/brain/executions/{run['execution_id']}", self.author)
         full = self.api.ok(code, full, 200)
         plan = full["plan"]
         steps = [(s["step_id"], s["role_id"], s.get("capability_id"), s["disposition"]) for s in plan["steps"]]
-        rec.evidence = {"entry_id": entry["entry_id"], "entry_workflow_id": entry.get("workflow_id"),
+        rec.evidence = {"entry_id": entry.get("entry_id"), "entry_workflow_id": entry.get("workflow_id"),
                         "execution_id": full["execution_id"], "status": full["status"],
                         "spec_workflow_id": full["spec_workflow_id"], "plan_sha256": plan["plan_sha256"],
                         "steps": steps, "spend": plan.get("spend"), "approval": plan.get("approval"),
@@ -464,11 +489,12 @@ class ScenarioRunner:
     def _s6_compliance(self, spec, st, rec):
         res = st["full"]["result"]
         review = self._steps(st).get(spec.review_capability, {}).get("output") or {}
+        decision = review.get("disposition") if spec.route == "article" else review.get("decision")  # the record of W11 names it so
         # Mission 41 Lane G (finding 11): the finance-only rules follow the run's own classification (as in stage 4)
         financial = is_financial(st["full"])
         policy = claims_adapter.policy_findings(res["payload"], financial=financial)
         run = st["run"]
-        rec.evidence = {"review_capability": spec.review_capability, "decision": review.get("decision"),
+        rec.evidence = {"review_capability": spec.review_capability, "decision": decision,
                         "financial": financial,
                         "requires_qualified_human": review.get("requires_qualified_human"),
                         "approval_level": res.get("approval_level"), "approver_role": res.get("approver_role"),
@@ -478,7 +504,7 @@ class ScenarioRunner:
                         "mandatory_reviews": run.get("mandatory_reviews")}
         self._art(st, rec, "compliance.json", {"review": review, "policy_findings": policy,
                                                 "approval_level": res.get("approval_level")})
-        _expect(review.get("decision") == "HOLD_FOR_HUMAN_APPROVAL", "review holds for human approval")
+        _expect(decision == "HOLD_FOR_HUMAN_APPROVAL", "review holds for human approval")
         _expect(not any(f["severity"] == "BLOCK" for f in policy), "no blocking content-policy finding")
         rec.reason = f"{spec.review_capability} HOLD_FOR_HUMAN_APPROVAL; level {res.get('approval_level')}"
 
@@ -736,25 +762,30 @@ class ScenarioRunner:
                     and sched.get("published") is not True and d["receipts_all_synthetic"])
         return self._guard("real_publishing_refused", check)
 
-    def _real_spend_totals(self) -> dict[str, int]:
-        """Real (non-mock) reserved+consumed microcredits and real calls visible to the author right now. On a shared
-        test DB other suites may legitimately exercise the gated real path with a fake adapter, so the scenario
-        checks that it ADDS none (delta 0) instead of assuming a clean database."""
+    def _installation(self) -> tuple[dict[str, Any], dict[str, Any]]:
+        """What the installation spent and its AI services. A client's own person may not read these two lists, so a
+        production run is given ``figures`` by the server and never asks for them in that person's name."""
+        if self.figures is not None:
+            return self.figures()
         code, sp = self.api.get("/sandbox/v1/spend", self.author)
         sp = self.api.ok(code, sp, 200)
         code, pv = self.api.get("/sandbox/v1/providers", self.author)
         pv = self.api.ok(code, pv, 200)
+        return sp, pv
+
+    def _real_spend_totals(self) -> dict[str, int]:
+        """Real (non-mock) reserved+consumed microcredits and real calls visible to the author right now. On a shared
+        test DB other suites may legitimately exercise the gated real path with a fake adapter, so the scenario
+        checks that it ADDS none (delta 0) instead of assuming a clean database."""
+        sp, pv = self._installation()
         return {"reserved_or_consumed": sum(p["reserved_microcredits"] + p["consumed_microcredits"]
                                             for p in sp["providers"] if p["kind"] == "real"),
                 "calls": sum(p["real_calls_total"] for p in pv["items"] if p["kind"] == "real")}
 
     def _neg_spend(self, spec, st) -> NegativeCheck:
         def check(d: dict[str, Any]) -> bool:
-            code, sp = self.api.get("/sandbox/v1/spend", self.author)
-            sp = self.api.ok(code, sp, 200)
+            sp, pv = self._installation()
             real = [p for p in sp["providers"] if p["kind"] == "real"]
-            code, pv = self.api.get("/sandbox/v1/providers", self.author)
-            pv = self.api.ok(code, pv, 200)
             real_pv = [p for p in pv["items"] if p["kind"] == "real"]
             code, t = self.api.post("/sandbox/v1/creative/tasks/prepare", self.author, {
                 "brand_id": self.brand_id, "kind": "image", "provider_id": "openai",

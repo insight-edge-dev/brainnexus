@@ -23,7 +23,7 @@ from sqlalchemy import Connection, text
 from brain_nexus.config.settings import Settings
 from brain_nexus.connectors.provider_gateway import ProviderGateway
 from brain_nexus.core import audit
-from brain_nexus.core import approval_subjects
+from brain_nexus.core import approval_subjects, compliance_notices
 from brain_nexus.core.access_scope import ASKED, READING, whole_client
 from brain_nexus.core.authz import WHOLE_BRAND, AuthError, DevTokenAuthenticator, Principal, is_client, property_in_scope, require_role
 from brain_nexus.core.build_info import running_build
@@ -246,6 +246,7 @@ class SandboxService:
         self.authn = authn
         self.state = ApiState(db, settings.sandbox_state_file)
         self._brain = None
+        compliance_notices.install(db)  # which notices a person approved
 
     @property
     def brain(self):

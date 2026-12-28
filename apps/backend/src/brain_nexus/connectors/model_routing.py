@@ -240,7 +240,11 @@ CLIP_PURPOSES: dict[str, tuple[Operation, Complexity]] = {
 }
 # The words of a real piece: only the model the owner verified for it writes them, never the general route.
 SCRIPT_PURPOSES: dict[str, tuple[Operation, Complexity]] = {"script_writing": (Operation.STRUCTURED, Complexity.COMPLEX)}
-_ALL_PURPOSES = {**PURPOSES, **CLIP_PURPOSES, **SCRIPT_PURPOSES}
+# Mission 47: who checks a piece that a model wrote. A model of its own when the owner verified one for it; else the one that writes the
+# scripts (the record then says that it is the same), else the general route. Never an unverified one.
+REVIEW_PURPOSES: dict[str, tuple[Operation, Complexity]] = {
+    k: (Operation.STRUCTURED, Complexity.COMPLEX) for k in ("content_review", "review_check", "policy_check", "release_review", "release_check", "release_security")}
+_ALL_PURPOSES = {**PURPOSES, **CLIP_PURPOSES, **SCRIPT_PURPOSES, **REVIEW_PURPOSES}
 PURPOSE_OPTION = "purpose"
 CANDIDATE_STATUSES = frozenset({"DOCS_READ_UNVERIFIED", "OWNER_REJECTED", "OWNER_VERIFIED"})
 _PURPOSE_SOURCES = frozenset({"PENDING_OWNER", "OWNER_VERIFIED", "AI_DOCS_READ"})  # AI_DOCS_READ: Batch 9 lane 1
@@ -359,7 +363,10 @@ def resolve_purpose(request: ProviderRequest, purpose_routes: Iterable[PurposeRo
     op, _ = _ALL_PURPOSES[purpose]
     if request.operation not in _COMPATIBLE[op]:
         raise ProviderError(ErrorKind.INVALID_REQUEST, f"purpose {purpose} cannot serve {request.operation.value}")
-    pr = next((p for p in purpose_routes if p.provider_id == request.provider_id and p.purpose == purpose), None)
+    mine = [p for p in purpose_routes if p.provider_id == request.provider_id]
+    pr = next((p for p in mine if p.purpose == purpose), None)
+    if purpose in REVIEW_PURPOSES and (pr is None or not pr.usable):
+        pr = next((p for p in mine if p.purpose in SCRIPT_PURPOSES and p.usable), pr)
     if pr is not None and pr.usable and request.model_id is None:
         if rates is not None and not rate_known(rates.get((request.provider_id, pr.model_id or ""))):
             raise ProviderError(ErrorKind.NOT_AUTHORIZED, f"rate UNKNOWN for the {purpose} route")

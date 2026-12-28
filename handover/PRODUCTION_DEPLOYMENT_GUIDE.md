@@ -39,7 +39,7 @@ on a server of its own, with the same image digests.
 - [ ] `bn config --quiet`; `config.check` says `"valid": true`; both worker checks are clean (R4)
 - [ ] Database started and provisioned
 - [ ] Temporal: role, two databases, tables, server, namespace
-- [ ] Backup made, then migration; `status` says `"up_to_date": true`, head `0125_generation_activation` or the newer one of your release. The numbers are not the order: the last steps are `0120`, `0122`, `0116`, `0118`, `0121`, `0123`, `0124`, `0125`
+- [ ] Backup made, then migration; `status` says `"up_to_date": true`, head `0129_ai_governance` or the newer one of your release. The numbers are not the order: the last steps are `0120`, `0122`, `0116`, `0118`, `0121`, `0123`, `0124`, `0125`, `0126`, `0130`, `0132`, `0127`, `0134`, `0128`, `0131`, `0129`
 
 ## 5. Start and first sign-in
 

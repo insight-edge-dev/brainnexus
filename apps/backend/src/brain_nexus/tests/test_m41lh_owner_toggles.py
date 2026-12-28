@@ -486,7 +486,8 @@ def test_off_refuses_delivery_at_the_publish_gate(db, settings, gclient):
 
 # ---- 7. the Cloudinary governor refuses under an owner OFF ------------------------------------------------------
 def test_cloudinary_governor_lists_the_owner_off(db, settings, gclient):
-    gov = DbGovernor(db, SimpleNamespace(config_sha256=lambda: "c" * 64, allowed_tenants=frozenset({G})))
+    gov = DbGovernor(db, SimpleNamespace(config_sha256=lambda: "c" * 64, allowed_tenants=frozenset({G}), allows=lambda t: t == G,
+                                      cost_basis="OWNER_ATTESTED_FREE_PLAN"))
     with db.scoped(G) as conn:
         assert OT.OFF_CODE not in gov.problems(conn, G, "write")
     OwnerToggles(db, settings).set(_gadmin(), {"scope_kind": "provider", "scope_key": "cloudinary",

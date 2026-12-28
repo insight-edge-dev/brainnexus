@@ -11,6 +11,8 @@
   - **development testing** (PROPOSED ADR-0072): when the owner's development authorization decides for the client, it
     replaces the three records and the GO. Every upload counts against its number of uploads and the storage limit of
     the installation; a stopped test stays viewable until the authorization ends; media workers get no grant;
+  - **a server** (``BN_CLOUDINARY_ENABLED=1``, PROPOSED ADR): the one record of ``media.store_activation`` replaces the three records and
+    the GO; the switches of the owner, the kill switches and the staging shutdown stay;
   - usage lines go to ``staging_usage_records`` (NON_BILLABLE; model id ``cloudinary:<meter>``; cost UNKNOWN until a
     rate card exists: prices are PENDING_OWNER, never invented).
 
@@ -18,7 +20,8 @@
   against the same records; upload tickets pre-reserved; HMAC-bound to the account secret, see ``cloudinary_store``).
 * ``ingest_usage``: loads the usage journal of database-less processes into the ledger (idempotent).
 * ``purge``: the audited operator purge of ONE ``PURGE_PENDING`` asset (Admin API delete, then a human ``PURGED``
-  event). Never automatic: only ``./dev.sh cloudinary purge`` (interactive human) calls it.
+  event). Never automatic: only ``./dev.sh cloudinary purge`` (interactive human) calls it. On a server a person removes
+  a file in the media library (``library.purge_local``).
 * ``reconcile``: database records vs the Cloudinary listing (missing, orphaned, mismatched, purge incomplete).
 * ``migration_plan``: which local assets WOULD be uploaded (no upload, no request).
 * ``usage_summary``: bytes and operations per meter for one brand.
@@ -67,11 +70,15 @@ class DbGovernor:
     source = "DB"
 
     def __init__(self, db: Any, settings: cs.StoreSettings, *, actor_id: str = ACTOR,
-                 environ: Mapping[str, str] | None = None, app_settings: Any = None):
+                 environ: Mapping[str, str] | None = None, app_settings: Any = None, account: str | None = None):
+        """``account``: the digest of the account whose keys the store holds (``cloudinary_store.account_tag``; a server only)."""
         self.db, self.settings, self.actor_id, self.environ = db, settings, actor_id[:128], environ
+        self.server, self.account = settings.cost_basis == "SERVER_RECORD", account
         self.app_settings = app_settings
 
     def development(self, conn: Any, tenant_id: str) -> dict[str, Any] | None:
+        if self.server:
+            return None
         if self.app_settings is None:
             from brain_nexus.config.settings import load_settings
 
@@ -79,6 +86,10 @@ class DbGovernor:
         return dev.current(conn, tenant_id, cs.PROVIDER_ID, environ=self.environ, settings=self.app_settings)
 
     def _record_codes(self, conn: Any, tenant_id: str, op: str, nbytes: int) -> set[str]:
+        if self.server:
+            from brain_nexus.media import store_activation
+
+            return set(store_activation.problems(conn, self.account, nbytes=nbytes, write=op == "write"))
         a = self.development(conn, tenant_id)
         if a is None:
             return {p["code"] for p in act.activation_problems(
@@ -97,16 +108,17 @@ class DbGovernor:
     # -- decisions (deterministic; every missing pre-condition listed)
     def problems(self, conn: Any, tenant_id: str, op: str, brand_id: str | None = None, nbytes: int = 0) -> list[str]:
         codes = self._record_codes(conn, tenant_id, op, nbytes)
+        own = not (self.server and op == "purge")  # Mission 47: a client that was switched off can still be deleted
         # Mission 41 lane H (QA501-Q03-03): an owner OFF of the client (or of this brand) or of the Cloudinary route
-        if OT.off_ref(conn, tenant_id, brand_id, "provider", cs.PROVIDER_ID) is not None:
+        if own and OT.off_ref(conn, tenant_id, brand_id, "provider", cs.PROVIDER_ID) is not None:
             codes.add(OT.OFF_CODE)
         if conn.execute(text("SELECT 1 FROM kill_switches WHERE enabled=false AND ((level='global' AND key='*') OR"
-                             " (level='tenant' AND key=:t) OR (level='brand' AND key=:b) OR (level='provider' AND key=:p))"),
-                        {"t": tenant_id, "b": brand_id or "", "p": cs.PROVIDER_ID}).first() is not None:
+                             " (level='tenant' AND key=:t AND :own) OR (level='brand' AND key=:b AND :own) OR (level='provider' AND key=:p))"),
+                        {"t": tenant_id, "b": brand_id or "", "p": cs.PROVIDER_ID, "own": own}).first() is not None:
             codes.add("KILL_SWITCH")  # Mission 42: the same switches the provider gateway obeys, reads included
         if su.shutdown_active(conn, tenant_id, self.environ):
             codes.add("STAGING_SHUTDOWN")
-        if tenant_id not in self.settings.allowed_tenants:
+        if not self.settings.allows(tenant_id):
             codes.add("TENANT_NOT_ALLOWLISTED")
         if op != "write":
             codes -= GO_CODES
@@ -157,7 +169,7 @@ class DbGovernor:
             su.record(conn, line.tenant_id, self.event(line))
 
     def event(self, line: cs.UsageLine) -> su.UsageEvent:
-        attested = self.settings.cost_basis == "OWNER_ATTESTED_FREE_PLAN"
+        attested = self.settings.cost_basis in ("OWNER_ATTESTED_FREE_PLAN", "SERVER_RECORD")
         priced = line.kind != "RESERVED"
         return su.UsageEvent(
             kind=line.kind, request_key=line.request_key[:200], provider_id=cs.PROVIDER_ID, actor_id=self.actor_id,
@@ -179,6 +191,8 @@ def issue_grant(db: Any, creds: cs.CloudinaryCredentials, settings: cs.StoreSett
         raise ValueError("hours must be within (0, 24]")
     now = time.time() if now is None else now
     gov = DbGovernor(db, settings, actor_id=actor_id)
+    if gov.server:  # there a media worker writes to the server's own disk and never talks to the managed store
+        raise cs.CloudinaryNotAuthorized(("SERVER_NEEDS_NO_WORKER_GRANTS",))
     gid = secrets.token_hex(16)
     payload: dict[str, Any] = {"schema": cs.GRANT_SCHEMA, "grant_id": gid, "config_sha256": settings.config_sha256(),
                                "issued_at": now, "issued_by": actor_id[:128], "tenants": {}}
@@ -252,7 +266,7 @@ def start_pulse(db: Any, env: Mapping[str, str], stop: threading.Event) -> threa
     the last pulse ages out and the media workers stop by themselves."""
     from brain_nexus.media.s3_store import selected_backend
 
-    if selected_backend(env) != cs.BACKEND:
+    if selected_backend(env) != cs.BACKEND or cs.on_server(env):
         return None
     try:
         root, settings = cs.index_root_from(env), cs.StoreSettings.load(cs.default_config_path(env))
@@ -364,6 +378,22 @@ def purge(db: Any, app_settings: Any, store: Any, tenant_id: str, brand_id: str,
             "state": out["state"], "network_calls": store.network_calls}
 
 
+def purge_client(store: Any, tenant_id: str) -> dict[str, int]:
+    """The deletion of a whole client on a server (``core.commercial.privacy``, which asked for every permission before): each file under its
+    folder at the managed store, known to a record or not. Finished only when the listing is empty; a break in between is simply repeated."""
+    prefix = "/".join((store.settings.public_id_root, store.settings.environment, tenant_id)) + "/"
+    done = size = 0
+    while found := store.list_remote(tenant_id, op="purge")["resources"]:
+        before = done
+        for r in found:
+            brand, _, sha = r["public_id"].removeprefix(prefix).rpartition("/")
+            if store.purge_object(tenant_id, brand, sha, r) == "deleted":
+                done, size = done + 1, size + int(r.get("bytes") or 0)
+        if done == before:  # listed, and yet nothing to delete
+            raise cs.CloudinaryError("CLOUDINARY_PURGE_UNCONFIRMED", "the store still lists files that it says are deleted", status=502, retryable=True)
+    return {"files": done, "bytes": size}
+
+
 # ---- reconcile + plan + usage -----------------------------------------------------------------------------------------
 def _brands(db: Any, tenant_id: str) -> list[str]:
     with db.scoped(tenant_id) as conn:
@@ -374,11 +404,10 @@ def _brands(db: Any, tenant_id: str) -> list[str]:
 def db_objects(db: Any, tenant_id: str, brand_id: str) -> list[dict[str, Any]]:
     from brain_nexus.media.lifecycle import MediaAssetRegistry
 
-    out = []
-    for a in MediaAssetRegistry(db).list(tenant_id, brand_id, limit=500):
-        if a["backend"] == cs.BACKEND or a.get("storage_object"):
-            out.append(a)
-    return out
+    with db.scoped(tenant_id, brand_id) as conn:  # every one: a record that is left out here would make its object look like nobody's
+        rows = conn.execute(text(f"SELECT * FROM ({MediaAssetRegistry._SELECT} WHERE a.tenant_id=:t AND a.brand_id=:b) x WHERE x.backend=:be OR"
+                                 " x.storage_object IS NOT NULL ORDER BY x.created_at DESC, x.asset_id"), {"t": tenant_id, "b": brand_id, "be": cs.BACKEND}).mappings().all()
+    return [MediaAssetRegistry._view(r) for r in rows]
 
 
 def reconcile(db: Any, store: Any, tenant_id: str, brand_id: str | None = None) -> dict[str, Any]:
@@ -417,7 +446,7 @@ def reconcile(db: Any, store: Any, tenant_id: str, brand_id: str | None = None) 
             matched += 1
     for pid in sorted(set(have) - set(want)):
         orphaned.append({"public_id": pid, "bytes": have[pid].get("bytes")})
-    return {"event": "cloudinary-reconcile", "tenant_id": tenant_id, "brand_id": brand_id, "matched": matched,
+    return {"event": "cloudinary-reconcile", "tenant_id": tenant_id, "brand_id": brand_id, "matched": matched, "listed": len(have),
             "missing": missing, "orphaned": orphaned, "mismatched": mismatched, "purge_incomplete": purge_incomplete,
             "listing_truncated": bool(listing.get("truncated")), "repairs_made": 0,
             "network_calls": getattr(store, "network_calls", None)}
@@ -467,5 +496,5 @@ def usage_summary(conn: Any, tenant_id: str, brand_id: str) -> dict[str, Any]:
             "price": "PENDING_OWNER", "billing_scope": su.BILLING_SCOPE}
 
 
-__all__ = ["ACTOR", "DbGovernor", "db_objects", "ingest_usage", "issue_grant", "migration_plan", "purge",
+__all__ = ["ACTOR", "DbGovernor", "db_objects", "ingest_usage", "issue_grant", "migration_plan", "purge", "purge_client",
            "reconcile", "release_grant", "storage_identity", "usage_summary"]
