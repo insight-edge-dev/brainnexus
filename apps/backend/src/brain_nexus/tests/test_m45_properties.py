@@ -363,6 +363,8 @@ def test_an_address_counts_only_after_another_person_approved_it(c, world, db):
     rest = json.dumps({k: v for k, v in p.items() if k != "people"})
     assert all(json.dumps(x["actor_id"]) in rest for x in p["people"])  # nobody else of the team is named
     no(c.post(url, headers=H("admin"), json={"url": "https://example.com/shop", "label": "Shop", "purpose": "shop"}), 409, "DESTINATION_EXISTS")
+    no(c.post(url, headers=H("admin"), json={"url": "https://Example.com/shop/?utm_source=x", "label": "Shop", "purpose": "shop"}), 409, "DESTINATION_EXISTS")
+    assert d["covers"].startswith("This page only.")
 
     def refusal(u: str, tenant=A):
         with db.scoped(tenant) as conn:
@@ -378,8 +380,8 @@ def test_an_address_counts_only_after_another_person_approved_it(c, world, db):
     say = f"{url}/{d['destination_id']}/decision"
     no(c.post(say, headers=H("author"), json={"expected_version": 0, "decision": "approve"}), 403, "FORBIDDEN")
     ok(c.post(say, headers=H("approver"), json={"expected_version": 0, "decision": "approve"}))
-    assert refusal("https://example.com/shop") is None and refusal("https://EXAMPLE.com/shop/book?a=1") is None
-    for other in ("https://example.com/shopping", "https://example.com/", "https://example.com.evil.test/shop", "https://example.com/shop/../x",
+    assert refusal("https://example.com/shop") is None and refusal("https://EXAMPLE.com/shop/?utm_source=x") is None
+    for other in ("https://example.com/shopping", "https://example.com/", "https://example.com/shop/book", "https://example.com/shop?a=1", "https://example.com.evil.test/shop", "https://example.com/shop/../x",
                   "http://example.com/shop", "https://example.com/shop/%2e%2e/x"):
         assert refusal(other) is not None, other
     assert refusal("https://example.com/shop", B) == "DESTINATION_NOT_APPROVED"  # not visible to another client

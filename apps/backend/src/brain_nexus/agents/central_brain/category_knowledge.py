@@ -369,6 +369,10 @@ def why_this_topic(db: Any, p: Any, tenant_id: str, brand_id: str, execution_id:
             for lv, v in by_level.items() if v) + ".")
     else:
         parts.append("No step used category knowledge or brand memory (not reported means none was recorded).")
+    voice = brand_voice.of_execution({"context": context})
+    if voice and voice.get("refs"):
+        read = [n for k, n in (("promise", "its promise"), ("rhythm", "how often it posts"), ("series", "its series")) if k in voice["settings"]]
+        parts.append(f"The {voice['sources'][next(k for k in ('promise', 'rhythm', 'series') if k in voice['settings'])]}, was read: {', '.join(read)}.")
     influence = _influence(ex["choice"], context)
     if influence and influence["learning"]:
         n, syn = len(influence["learning"]), sum(1 for r in influence["learning"] if r["synthetic"])
@@ -383,7 +387,7 @@ def why_this_topic(db: Any, p: Any, tenant_id: str, brand_id: str, execution_id:
             "rationale": " ".join(parts), "references": refs,
             "counts": {"context": sum(1 for r in refs if r["usage"] == "context"),
                        "provided": sum(1 for r in refs if r["usage"] == "provided"), "cited": cited},
-            "influence": influence, "client_voice": brand_voice.for_people(brand_voice.of_execution({"context": context})), "synthetic": any(r["synthetic"] for r in refs) if refs else None,
+            "influence": influence, "client_voice": brand_voice.for_people(voice), "synthetic": any(r["synthetic"] for r in refs) if refs else None,
             "rationale_method": "deterministic summary of recorded references (no model)", "label": LABEL}
 
 

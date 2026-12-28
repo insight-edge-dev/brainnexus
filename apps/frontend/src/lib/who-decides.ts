@@ -17,3 +17,12 @@ export function whoCan(d: Deciding, team: string): string {
   if (d.people === 0) return `${base} Nobody in ${team} has it yet; an administrator of the client gives it under People & Access.`;
   return `${base} ${d.people === 1 ? "One person" : `${d.people} people`} in ${team} ${d.people === 1 ? "has" : "have"} it.`;
 }
+
+/** Why the server would refuse this person to decide; it says so with the answer and checks it again when they decide. */
+export const WHY_NOT_DECIDE: Record<string, string> = {
+  ROLE: "Your account cannot decide about this",
+  OWN_WORK: "You made this or asked for it: another approver decides about it",
+  TAKEN_OVER: "A person has taken over this piece; it is decided after it was handed back",
+  SIGNED: "You have signed this version; another person is still needed",
+  NO_ACCOUNT: "Approving this for publication needs a person signed in with an account of their own",
+};

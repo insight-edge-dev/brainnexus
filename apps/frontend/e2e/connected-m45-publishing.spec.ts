@@ -150,7 +150,8 @@ const UPLOADED = job(ID, "PUBLISHED", {
 });
 const publicEntry = (author_id: string, status: string, over: Record<string, unknown> = {}) => ({
   entry_id: REL, registry: "made_public", subject_key: ID, action: "RECORD", value: { url: "https://www.youtube.com/watch?v=fxvideo0001", public_at: T }, note: null, author_id, author_role: "publisher", synthetic: false,
-  entry_sha256: "a".repeat(64), created_at: T, review: null, current: true, status, published: false, ...over,
+  entry_sha256: "a".repeat(64), created_at: T, review: null, current: true, status, published: false,
+  may_decide: status === "PENDING_REVIEW" && author_id !== "fx-editor", why_not: status !== "PENDING_REVIEW" ? "NOT_OPEN" : author_id === "fx-editor" ? "OWN_WORK" : null, ...over,
 });
 const uploadGets = (items: unknown[]) => ({ [`youtube/jobs/${ID}/package`]: YT_PACK, [`youtube/jobs/${ID}/release`]: STATUS, "registries/made_public/entries": { items, next_cursor: null } });
 

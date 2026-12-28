@@ -179,7 +179,7 @@ def test_an_approved_guide_reaches_every_brand_of_the_area_and_a_new_version_wai
 
 def test_the_rules_of_a_fed_document_become_a_guide_after_two_people(c, area, db, settings, work):
     editor, lib = W.h(f"{ONE}:editor"), f"{C}/{A}/library"
-    e = _ok(c.post(lib, headers=editor, json={
+    e = _ok(c.post(lib, headers=editor, json={"ai_use": "allowed",
         "title": "House rules", "brand_id": ONE, "node_id": area,
         "text": "Our content is educational and in Hindi.\nWe never claim that ROGGENSTERN loaves always rise.\nPictures show daylight only.\nFounded in 2019."}), 202)["entry"]["entry_id"]
     at = f"{lib}/{e}/guide-proposal"
@@ -213,7 +213,7 @@ def test_the_rules_of_a_fed_document_become_a_guide_after_two_people(c, area, db
 
 
 def test_knowledge_older_than_the_area_allows_is_held_back(c, area, db, settings, work):
-    e = _ok(c.post(f"{C}/{B}/library", headers=W.h(f"{B}:admin1"), json={"text": "The rye SILBERDISTEL flour costs four.", "title": "Flour", "brand_id": OTHER,
+    e = _ok(c.post(f"{C}/{B}/library", headers=W.h(f"{B}:admin1"), json={"ai_use": "allowed", "text": "The rye SILBERDISTEL flour costs four.", "title": "Flour", "brand_id": OTHER,
                                                                       "node_id": area}), 202)["entry"]["entry_id"]
     g = _ok(c.post(f"{C}/{B}/library/guides", headers=W.h(f"{B}:admin1"), json={"node_id": area, "brand_id": OTHER, "fresh_days": 30}), 202)["entry"]["entry_id"]
     work()
@@ -228,7 +228,7 @@ def test_knowledge_older_than_the_area_allows_is_held_back(c, area, db, settings
 
 
 def test_what_competitors_of_a_subject_do_is_approved_background_for_every_brand_of_it(c, area, db, settings, work):
-    said = {"text": "Bakers called HAGEBUTTE post one short film a day about rye.", "title": f"Others {TAG}", "node_id": area, "purpose": "competitors", "permission_basis": "own_property"}
+    said = {"text": "Bakers called HAGEBUTTE post one short film a day about rye.", "title": f"Others {TAG}", "node_id": area, "purpose": "competitors", "permission_basis": "own_property", "ai_use": "allowed"}
     e = _ok(c.post(P, headers=W.h("padmin1"), json=said), 202)["entry"]["entry_id"]
     work()
     hit = lambda b=ONE, t=A: [i for i in _find(db, settings, "HAGEBUTTE short film rye", b, t)["items"] if i["entry_id"] == e]  # noqa: E731
@@ -310,7 +310,7 @@ def test_competitors_are_the_brands_own_and_a_note_is_never_changed(c, area, db)
 
 def test_a_source_is_set_by_its_owner_and_its_trust_reaches_what_it_brought(c, area, db):
     base, admin = f"{C}/{A}/knowledge-sources", W.h(f"{A}:admin1")
-    s = _ok(c.post(base, headers=admin, json={"node_id": area, "name": "Own notes", "collector": "manual", "permission_basis": "client_supplied"}), 201)
+    s = _ok(c.post(base, headers=admin, json={"ai_use": "allowed", "node_id": area, "name": "Own notes", "collector": "manual", "permission_basis": "client_supplied"}), 201)
     assert s["trust"] == "normal" and s["next_collection_at"] is None
     _ok(c.post(f"{base}/{s['source_id']}/collect", headers=admin, json={"entries": [{"title": "Rye", "content": "Rye flour takes more water."}]}))
     url = f"{base}/{s['source_id']}"

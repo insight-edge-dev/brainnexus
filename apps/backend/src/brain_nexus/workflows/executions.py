@@ -19,7 +19,7 @@ from sqlalchemy import Connection, text
 
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.content_items import run_root
-from brain_nexus.core.clients import ClientError, ClientStore, is_platform_admin, target_tenant
+from brain_nexus.core.clients import ClientError, ClientStore, is_platform_admin, sees_supplier_costs, target_tenant
 from brain_nexus.agents.central_brain import run_recovery
 from brain_nexus.media import media_status, provider_hold
 from brain_nexus.workflows import execution_graph as eg
@@ -77,7 +77,7 @@ MONEY = ("cost_microcredits", "reserved_microcredits", "actual_microcredits", "e
 
 def _sees_costs(p: Principal) -> bool:
     """The same people who see the supplier costs of a content item."""
-    return is_platform_admin(p) or (bool(p.roles & ClientStore.INTERNAL_COST_ROLES) and not is_client(p))
+    return sees_supplier_costs(p)
 
 
 def _without_money(v: Any) -> Any:
