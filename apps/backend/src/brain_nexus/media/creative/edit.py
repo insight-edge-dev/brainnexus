@@ -769,7 +769,7 @@ def _progress(t: Take, fps: int, svg: str) -> list[float]:
         return [round(k / (CHART_FRAMES - 1), 4) for k in range(CHART_FRAMES)]
     a, b = t.shot.part
     n = max(2, round(t.frames / fps * DIAGRAM_FPS))
-    out = DG.paced(svg, a, b, t.frames / fps, n)
+    out = DG.paced(svg, a, b, t.frames / fps, n, of=(min(a, D.STARTS_AT), 1.0))
     return out[:next((k + 1 for k, p in enumerate(out) if p >= 1.0), n)]  # complete: the last picture stays
 
 

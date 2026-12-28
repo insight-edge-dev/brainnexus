@@ -166,8 +166,12 @@ _FILLER = frozenset("about after basics before beginners beginner between does e
 
 
 def _covers(topic: str, pts: list[str]) -> bool:
-    """Do the points speak about the topic? At least half of its own words (by stem) occur in them."""
-    want = {w[:5] for w in _norm(topic).split() if len(w) > 3 and w not in _FILLER}
+    """Do the points speak about the topic? At least half of its own words (by stem) occur in them. Words that only say how it
+    is told ("explained simply") count when it has no others."""
+    from brain_nexus.agents.central_brain.topic_choice import subject_words
+
+    own = [w for w in _norm(topic).split() if len(w) > 3 and w not in _FILLER]
+    want = {w[:5] for w in subject_words(own)}
     have = {w[:5] for p in pts for w in _norm(p).split()}
     return not want or len(want & have) * 2 >= len(want)
 

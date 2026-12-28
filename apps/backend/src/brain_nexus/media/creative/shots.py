@@ -696,8 +696,9 @@ def note(s: PageSpec, a: Area, sh: Shot) -> str:
     rows = min(2, set_rows(s, sh.label, size * u, (tw - d - gap) / SLACK, 720))
     top = max(d, rows * size * u * _lead(s, 1.12) + 8 * u)
     y = a.y + 24 * u
+    # the number is no wider than its figures: a wider box reaches past the disc, and its contrast is then measured on the page behind
     badge = (f'<div data-layer="surface" data-el="badge" style="{_box(a.x, y + (top - d) / 2, d, d)}position:absolute;border-radius:50%;background:var(--accent)"></div>'
-             + _col(a.x, y + (top - d) / 2, d, d, f'<div data-layer="typography" data-el="pnum_{sh.n}" data-text="1" style="width:100%;text-align:center;font-size:{_px(64 * u)};'
+             + _col(a.x, y + (top - d) / 2, d, d, f'<div data-layer="typography" data-el="pnum_{sh.n}" data-text="1" style="align-self:center;font-size:{_px(64 * u)};'
                     f'line-height:1;font-weight:820;color:var(--on-accent)">{sh.n}</div>', just="center", gap=0, el="number"))
     name = _col(a.x + d + gap, y, tw - d - gap, top, _small(s, "note_name", sh.label, size, lines=2, weight=720), just="center", gap=0, el="name")
     rule = f'<div data-layer="surface" data-el="rule" style="{_box(a.x, y + top + 34 * u, tw, 4 * u)}position:absolute;background:{_rgb(ink, 0.24)}"></div>'
