@@ -159,6 +159,77 @@ def test_settings_of_a_brand_and_a_property(c, admin_engine):
     assert "Only here." in a["body"]["text"] and a["settings_from"] == "property:v1" and "All of us." in b["body"]["text"] and b["settings_from"] == "brand:v1"
 
 
+def test_a_version_whose_approval_names_no_property_belongs_to_the_property_of_its_piece(c, admin_engine):
+    """Mission 46: the approval of a version takes over that of the piece. When that one names no property, the version says it, or its run."""
+    versions = {}
+    for k, prop in (("mine", S.PROP), ("mine by run", S.PROP), ("other", S.PROP2), ("other by run", S.PROP2), ("whole brand", None)):
+        p = S.finished(admin_engine, k.title(), prop=prop)
+        with admin_engine.begin() as x:
+            x.execute(text("SET LOCAL session_replication_role = replica"))
+            x.execute(text("UPDATE approvals SET property_id = NULL WHERE approval_id::text = :a"), {"a": p["approval"]})
+        n = native(c, p, body={"platform": "whatsapp", "format": "text"})["versions"][0]
+        a = native(c, p, path=f"/{n['native_id']}/ask", body={"revision": 1})["versions"][0]["approval"]
+        with admin_engine.begin() as x:
+            x.execute(text("SET LOCAL session_replication_role = replica"))
+            if "run" in k:
+                x.execute(text("UPDATE native_versions SET property_id = NULL WHERE native_id::text = :n"), {"n": n["native_id"].removeprefix("nv-")})
+            row = x.execute(text("SELECT a.property_id, n.property_id FROM approvals a JOIN native_versions n ON a.subject_ref = 'native:' || n.native_id || ':1'"
+                                 " WHERE a.approval_id::text = :a"), {"a": a["approval_id"]}).one()
+        assert tuple(row) == (None, None if "run" in k else prop), k
+        versions[k] = (p, a)
+    listed = {x["approval_id"]: x["why_not"] for x in S.call(c, "checker", "approvals", limit=100, order="newest")["items"]}
+    for k, (p, a) in versions.items():
+        why = None if k.startswith("mine") else "OTHER_PROPERTY"
+        assert listed[a["approval_id"]] == why, k
+        if not k.startswith("other"):  # a piece of another property is not shown to them at all
+            assert native(c, p, who="checker")["versions"][0]["approval"]["why_not"] == why, k
+        assert native(c, p, who="approver")["versions"][0]["approval"]["why_not"] is None
+        card = {o["key"]: o for o in S.call(c, "checker", f"work/decisions/{a['approval_id']}")["options"]}
+        assert card["reject"]["allowed"] is (why is None), k
+        say = lambda who, what, **kw: S.call(c, who, f"approvals/{a['approval_id']}/decision", {"decision": what, "asset_hash": a["asset_hash"]}, **kw)  # noqa: E731, B023
+        if why:
+            assert "whole brand decides" in card["reject"]["reason"]
+            for what in ("approve", "reject"):
+                say("checker", what, code=403, error="SCOPE_DENIED")
+            assert native(c, p)["versions"][0]["approval"]["decision"] == "PENDING"
+        assert say("approver" if why else "checker", "reject")["decision"] == "REJECTED", k
+
+
+def test_only_people_who_may_decide_an_open_approval_are_counted(c, admin_engine):
+    """Mission 46: somebody limited to another property is not one of those who can decide."""
+    def told():
+        page, home = S.call(c, "approver", "approvals", limit=100)["deciding"], S.call(c, "maker", "command-overview", days=7)["deciding"]
+        assert page["people"] == home["people"] and page["may_decide"] and not home["may_decide"]  # also for somebody who decides nothing
+        return page["people"]
+
+    who = {"m45q-whole": None, "m45q-one": S.PROP, "m45q-two": S.PROP2}
+    first = S.finished(admin_engine, "Set the limit first")
+    before = told()
+    with admin_engine.begin() as x:
+        for a, prop in who.items():
+            x.execute(text("WITH u AS (INSERT INTO users (issuer, subject) VALUES ('https://m45q.example', :a) RETURNING user_id) INSERT INTO tenant_memberships"
+                           " (user_id, tenant_id, brand_id, property_id, actor_id, roles, kind, human, created_by) SELECT user_id, :t, :b, :p, :a,"
+                           " ARRAY['sandbox_approver'], 'internal', true, 'm45q' FROM u"), {"a": a, "t": T1, "b": S.A, "p": prop})
+    try:
+        offered = lambda p: {y["actor_id"] for y in S.call(c, "approver", f"work/decisions/{p['approval']}")["owner"]["people"]} & set(who)  # noqa: E731
+        assert told() == before + 2 and offered(first) == {"m45q-whole", "m45q-one"}
+        second = S.finished(admin_engine, "Another page", prop=S.PROP2)
+        with admin_engine.begin() as x:
+            x.execute(text("SET LOCAL session_replication_role = replica"))
+            x.execute(text("UPDATE approvals SET property_id = NULL WHERE approval_id::text = :a"), {"a": second["approval"]})  # its run says it
+        assert told() == before + 3 and offered(second) == {"m45q-whole", "m45q-two"}
+        S.approve(c, "approver", first)
+        assert told() == before + 2
+        S.approve(c, "approver", second)
+        third = S.finished(admin_engine, "All of us", prop=None)
+        assert told() == before + 1 and offered(third) == {"m45q-whole"}
+    finally:
+        with admin_engine.begin() as x:
+            x.execute(text("SET LOCAL session_replication_role = replica"))
+            x.execute(text("DELETE FROM tenant_memberships WHERE created_by = 'm45q'"))
+            x.execute(text("DELETE FROM users WHERE issuer = 'https://m45q.example'"))
+
+
 def test_a_job_takes_exactly_the_approved_words_of_the_version(c, db, admin_engine):
     """COV-02, first part of the chain: wrong order, words, file and version are refused by the check every plan and release asks."""
     from brain_nexus.publishing.whatsapp import from_approved as FA

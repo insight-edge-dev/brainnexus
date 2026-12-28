@@ -4230,6 +4230,7 @@
               {
                 "enum": [
                   "ROLE",
+                  "OTHER_PROPERTY",
                   "OWN_WORK",
                   "TAKEN_OVER",
                   "SIGNED",
@@ -4249,6 +4250,7 @@
               {
                 "enum": [
                   "ROLE",
+                  "OTHER_PROPERTY",
                   "OWN_WORK",
                   "TAKEN_OVER",
                   "SIGNED",
@@ -21989,6 +21991,7 @@
               {
                 "enum": [
                   "ROLE",
+                  "OTHER_PROPERTY",
                   "OWN_WORK",
                   "TAKEN_OVER",
                   "SIGNED",
@@ -69851,6 +69854,7 @@
               {
                 "enum": [
                   "ROLE",
+                  "OTHER_PROPERTY",
                   "OWN_WORK",
                   "TAKEN_OVER",
                   "SIGNED",
@@ -69870,6 +69874,7 @@
               {
                 "enum": [
                   "ROLE",
+                  "OTHER_PROPERTY",
                   "OWN_WORK",
                   "TAKEN_OVER",
                   "SIGNED",
@@ -117311,6 +117316,18 @@
             "title": "History",
             "type": "array"
           },
+          "not_yours": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why somebody limited to one property may not change it; empty: it is theirs, or they are not limited",
+            "title": "Not Yours"
+          },
           "publish_authorization": {
             "$ref": "#/components/schemas/PublishAuthorizationView"
           },
@@ -117331,6 +117348,7 @@
           "requirement",
           "history",
           "publish_authorization",
+          "not_yours",
           "synthetic"
         ],
         "title": "SignoffsOut",

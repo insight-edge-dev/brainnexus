@@ -20,12 +20,15 @@ from brain_nexus.media.creative import edit as ED
 from brain_nexus.media.creative import html as H
 from brain_nexus.media.creative import produce as P
 from brain_nexus.media.creative import render as R
+from brain_nexus.media.creative import provider_media as PM
 from brain_nexus.media.creative import qc_media as QM
 from brain_nexus.media.creative import shots as SH
 from brain_nexus.media.creative.palette import derive_palette
 from brain_nexus.media.rights import Provenance
 from brain_nexus.media.store import LocalAssetStore
 from brain_nexus.tests.test_cb_video_skills import _rt, _script
+from brain_nexus.tests.test_m44_category_look import brief
+from brain_nexus.tests.test_m44_diagrams import SIDES, _own
 from brain_nexus.tests.test_m44_media_quality import _brief
 
 LEVERAGE = "Leverage increases both potential gains and potential losses in forex trading."
@@ -78,6 +81,41 @@ def test_the_number_of_a_point_stands_wholly_on_its_disc_and_is_measured_there(t
 
 # ---- a picture that is explained keeps moving -------------------------------------------------------------------------
 BRAND = {"primary": "#17385B", "secondary": "#3E7CB1", "accent": "#D09A3A", "background": "#FFFFFF", "text": "#1F2933"}
+
+
+MEASURED = SIDES
+
+
+@pytest.mark.skipif(not R.available(), reason="Node.js with Playwright/Chromium is needed")
+@pytest.mark.parametrize("kind", MEASURED)
+def test_a_drawn_picture_keeps_moving_in_every_shot_of_its_scene(tmp_path, kind):
+    """The real pages of a Short: one scene of 14 s in three shots, measured as the finished film is measured."""
+    b, fps, frames = brief(fmt="faceless_short", units=5), 30, 141
+    key, own = _own(kind)
+    how = SimpleNamespace(category_key="forex", of=lambda _u: SimpleNamespace(diagram=key, params=own))
+    fr, takes, specs = P.frame_for(b, "9:16"), [], []
+    for j in range(3):
+        part = tuple(round(D.STARTS_AT + (1 - D.STARTS_AT) * x / 3, 4) for x in (j, j + 1))
+        shot = D.Shot("abc"[j], "diagram", 0.0, 4.7, head=b.units[1].headline if j == 0 else "", graphic=True, look=j, part=part)
+        takes.append(ED.Take(b.units[1], shot, j * frames, (j + 1) * frames, 0.0, ()))
+        specs.append(ED.spec_of(b, takes[-1], "9:16", fr, media=PM.ProviderMedia(), overrides={}, counter="", wide_clip=False,
+                                last=False, direction=how, mood="dark")[0])
+    pages, used, stands = [], [], []
+    for j, (t, s) in enumerate(zip(takes, specs, strict=True)):
+        s.area = ED.area_for(b, specs, fr, s.safe, None)
+        steps = ED._progress(t, fps, s.chart_svg)
+        n = len(steps)
+        used.append([*range(0, n - 1, ED.STANDS_STEP), n - 1])  # the pictures that the measurement compares
+        pages.append(R.Page(f"s{j}", H.page_html(s), *fr, [R.Shot(f"c_{k:03d}", layers=["chart"], transparent=True, progress=steps[k])
+                                                           for k in used[-1]]))
+    res = R.render_pages(pages, tmp_path / "w")
+    for j, t in enumerate(takes):
+        folder = tmp_path / f"s{j}"
+        folder.mkdir()
+        for k in used[j]:
+            (folder / f"c_{k:03d}.png").write_bytes(res[f"s{j}"].png(f"c_{k:03d}"))
+        stands.append(round(1000 * ED._stands(folder, t, fps, [], built=used[j][-1] + 1)))
+    assert max(stands) <= QM.STANDS_MS, stands
 
 
 @pytest.mark.skipif(not R.available(), reason="Node.js with Playwright/Chromium is needed")

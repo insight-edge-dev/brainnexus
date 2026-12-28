@@ -26,6 +26,7 @@ import { PhoneFold } from "../m45/PhoneFold";
 import { PlanningEntries } from "../m45/PlanningEntries";
 import { MediaBadge } from "../m44/MediaBadge";
 import { addDays, monthDays, monthName, monthStart } from "../../lib/calendar-days";
+import { ACTIVE } from "../../lib/calendar-week";
 import { NO_FILTER, STANDS, VIEWS, ZONES, clockIn, matches, myZone, shownAt, writeAddress, type EntryFilter, type View, type Zone } from "../../lib/calendar-view";
 import { ROLE_REQUIREMENTS, roleBlock } from "../../lib/roles";
 import { FilterRow, FilterSelect } from "../ui/kit";
@@ -62,7 +63,6 @@ export const ENTRY_STATUS_LABEL: Record<string, string> = {
   CANCELLED: "Cancelled",
   DISCARDED: "Discarded",
 };
-const ACTIVE = new Set(["PROPOSED", "PLANNED", "DRAFTING", "AWAITING_APPROVAL", "APPROVED", "REJECTED", "SCHEDULE_PREPARED"]);
 
 function newKey(): string {
   return typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `k-${Date.now()}-${Math.random().toString(36).slice(2)}`;
