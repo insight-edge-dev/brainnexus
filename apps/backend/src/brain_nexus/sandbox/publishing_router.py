@@ -1015,8 +1015,7 @@ def build_publishing_routers(svc: SandboxService) -> list[APIRouter]:
     def refresh(account_id: str, request: Request, authorization: str | None = Header(default=None)):
         p = svc.principal(authorization)
         s = S(request)
-        h = call(s.youtube.health, p, account_id)
-        call(s.youtube._manager, p, h["brand_id"])
+        call(s.youtube.managed, p, account_id)
         try:
             s.youtube.access_token(p.scope.tenant_id, account_id, force_refresh=True)  # token discarded here
         except YouTubeError as e:

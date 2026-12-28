@@ -24,7 +24,7 @@ const STEP: Record<LookBackItem["step"], { text: string; tone: string }> = {
   not_counted: { text: "Not counted", tone: "badge" },
 };
 
-/** Only the team writes and reads it; a client account does not ask for it. */
+/** The people who work on the brand read it, and a Super Admin who reads a client; an account that only reads does not ask for it. */
 export function LookBacks({ brandId }: { brandId: string }) {
   const roles = useActorRoles("connected-sandbox");
   return !roles || roles.some((r) => r.startsWith("client_")) ? null : <Team brandId={brandId} />;

@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import json
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -28,10 +28,10 @@ from sqlalchemy import text
 from sqlalchemy.engine import Connection
 
 from brain_nexus.config.settings import Settings
-from brain_nexus.core import audit
+from brain_nexus.core import ai_use, audit
 from brain_nexus.core.authz import AuthError, Principal, authorize_brand, require_role
 from brain_nexus.core.contracts import ErrorCode, EventStatus, format_utc
-from brain_nexus.core.separation import is_same_person
+from brain_nexus.core.separation import is_same_person, own_accounts, verdict
 from brain_nexus.infra.db import Database
 from brain_nexus.memory.embeddings import (
     Embedder,
@@ -61,7 +61,8 @@ _LIVE = ("c.brand_id = :b AND c.trust = 'trusted'"
          " AND NOT EXISTS (SELECT 1 FROM memory_revocations v WHERE v.chunk_id = c.chunk_id)"
          " AND " + revocation.chunk_not_tombstoned("c") +  # M38 lane I: restored / re-ingested copies stay revoked
          " AND (c.expires_at IS NULL OR c.expires_at > :now)"
-         " AND (c.property_id IS NULL OR c.property_id = :prop)")
+         " AND (c.property_id IS NULL OR c.property_id = :prop)"
+         f" AND {ai_use.PROMOTED}")
 
 
 @dataclass
@@ -209,6 +210,21 @@ class MemoryIntelligence:
                 " WHERE brand_id=:b ORDER BY created_at, job_id"), {"b": brand_id}).mappings()]
 
     # ---- review / revocation ------------------------------------------------------------------------------------
+    @staticmethod
+    def _why_not(p: Principal, author: str, own: Collection[str], *, waits: bool = True) -> str | None:
+        """Why this person may not check a piece of this author, or nothing: asked by the check and by the list."""
+        if not p.human or EDITOR_ROLE not in p.roles:
+            return "ROLE"
+        return "OWN_WORK" if author in own else None if waits else "NOT_OPEN"
+
+    @classmethod
+    def say(cls, conn: Connection, p: Principal, chunks: list[dict[str, Any]]) -> None:
+        """Adds to each shown piece whether this person may check it (``may_decide``, ``why_not``)."""
+        waits = {id(c): c["approval_state"] == "PENDING" and c["review_decision"] is None for c in chunks}
+        own = own_accounts(conn, p.scope.tenant_id, p, {c["actor_id"] for c in chunks if cls._why_not(p, c["actor_id"], (), waits=waits[id(c)]) is None})
+        for c in chunks:
+            c.update(verdict(cls._why_not(p, c["actor_id"], own, waits=waits[id(c)])))
+
     def review(self, p: Principal, brand_id: str, chunk_id: uuid.UUID, decision: str, note: str = "") -> uuid.UUID:
         """Independent human approval/rejection (append-only). Self-approval and non-human reviewers refused."""
         with self.db.scoped(p.scope.tenant_id, brand_id) as conn:
@@ -227,7 +243,7 @@ class MemoryIntelligence:
                            {"c": chunk_id, "b": brand_id}).first()
         if row is None:
             raise AuthError(ErrorCode.NOT_FOUND, "memory chunk not found in this brand")
-        if is_same_person(conn, p.scope.tenant_id, p, row[0]):
+        if self._why_not(p, row[0], (row[0],) if is_same_person(conn, p.scope.tenant_id, p, row[0]) else ()) == "OWN_WORK":
             raise AuthError(ErrorCode.FORBIDDEN, "SELF_APPROVAL: the author cannot review their own memory")
         conn.execute(text(
             "INSERT INTO memory_chunk_reviews (review_id, tenant_id, brand_id, chunk_id, decision, reviewer_id,"

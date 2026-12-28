@@ -19,6 +19,7 @@ from brain_nexus.core.clients import operator_tenant
 from brain_nexus.core.contracts import utc_now_ms
 from brain_nexus.infra import bootstrap
 from brain_nexus.tests import m41ld_support as S
+from brain_nexus.tests.m44_support import drop_m44_rows
 from brain_nexus.tests.test_m40r_migration_0040 import _alembic
 from brain_nexus.tests.test_m45_logo import picture
 
@@ -276,6 +277,7 @@ def test_the_database_itself_shows_a_client_only_its_own_reseller_and_lets_nobod
 
 
 def test_the_way_back_is_refused_while_a_reseller_is_recorded(env, settings, admin_engine):
+    drop_m44_rows(admin_engine)
     reseller(env)
     with pytest.raises(DBAPIError, match="RESELLERS_PRESENT"):
         _alembic("downgrade", "0111_resellers-1")

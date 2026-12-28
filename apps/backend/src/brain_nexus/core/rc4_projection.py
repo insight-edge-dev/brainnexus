@@ -639,16 +639,16 @@ def _k11(q: Ask) -> Iterator[Record]:
 
 def _k15(q: Ask) -> Iterator[Record]:
     rows = _all(q.c, "SELECT source_id, name, source_type, collector, permission_basis, status, backfill_days, retention_days,"
-                     " fetch_interval_minutes, synthetic, level FROM knowledge_sources WHERE tenant_id = :t ORDER BY created_at DESC"
+                     " fetch_interval_minutes, synthetic, level, ai_use FROM knowledge_sources WHERE tenant_id = :t ORDER BY created_at DESC"
                      " LIMIT :n", t=q.tenant, n=q.limit)
     rows += _all(q.c, "SELECT source_id, name, source_type, collector, permission_basis, status, backfill_days, retention_days,"
-                      f" fetch_interval_minutes, false AS synthetic, 'brand' AS level FROM research_sources WHERE {IN_BRAND}"
+                      f" fetch_interval_minutes, false AS synthetic, 'brand' AS level, ai_use FROM research_sources WHERE {IN_BRAND}"
                       " ORDER BY created_at DESC LIMIT :n", **q.p)
     for s in rows[:q.limit]:
         manual = s["collector"].startswith("manual") or s["fetch_interval_minutes"] is None
         r = Record("K15", f"source:{s['source_id']}", {
             "connector_id": s["collector"], "provider_category": s["source_type"], "kind": "manual" if manual else "collected",
-            "entitlement": s["permission_basis"], "paid": None, "admitted_now": s["status"].lower() == "active"}, s["synthetic"])
+            "entitlement": s["permission_basis"], "paid": None, "ai_use": s["ai_use"], "admitted_now": s["status"].lower() == "active"}, s["synthetic"])
         r.put("history", {"days_back": s["backfill_days"], "kept_days": s["retention_days"]})
         r.put("cadence", {"minutes": s["fetch_interval_minutes"]} if s["fetch_interval_minutes"] else None,
               "a person adds the data by hand")

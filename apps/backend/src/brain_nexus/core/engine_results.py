@@ -18,7 +18,7 @@ ENOUGH = 10  # reviewed pieces per engine below which two engines cannot be comp
 
 # a production run hands its tag, the first eight characters of its id, to every order it causes
 LINES = text(
-    "WITH runs AS (SELECT left(e.execution_id::text, 8) AS tag, e.execution_id, a.decision,"
+    "WITH runs AS (SELECT left(e.execution_id::text, 8) AS tag, e.execution_id, CASE WHEN a.approver_human THEN a.decision END AS decision,"
     "   EXISTS (SELECT 1 FROM content_revisions v WHERE v.tenant_id = e.tenant_id AND v.brand_id = e.brand_id AND v.source_run_id = e.execution_id"
     "   AND v.kind = 'revision_requested') AS sent_back FROM brain_executions e LEFT JOIN approvals a ON a.tenant_id = e.tenant_id AND a.brand_id = e.brand_id"
     "   AND a.approval_id::text = e.result -> 'state' ->> 'approval_id' WHERE e.tenant_id = :t AND e.brand_id = :b AND e.objective ->> 'kind' = 'production_run_b9c'),"

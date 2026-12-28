@@ -27,6 +27,7 @@ import { Reconnecting } from "../m44/Reconnecting";
 import { StepIO } from "../m44/StepIO";
 import { UnfinishedRun } from "../m44/UnfinishedRun";
 import { ProviderHold } from "../m45/ProviderHold";
+import { RepairRun } from "../m45/RepairRun";
 import { ConnectedOnly, ScopeOnNotFound, useWorkspaceScope } from "../m37/common";
 import { automationHref } from "../../lib/multiclient-client";
 import { useTrail } from "../shell/Trail";
@@ -164,8 +165,11 @@ function Body({ mode, tenant, brand, desk, g, view, onView, live, lost, onReconn
         title={g.title}
         subtitle={
           <>
-            <StateChip state={g.state} /> {g.media_status ? <MediaBadge of={g} long /> : null} {g.test_run ? <span className="badge badge-info">Test of a draft</span> : null} · started {formatUtc(g.created_at)} · {brand}
-            {g.started_by ? ` · by ${g.started_by}` : ""}
+            <StateChip state={g.state} /> {g.media_status ? <MediaBadge of={g} long /> : null} {g.test_run ? <span className="badge badge-info">Test of a draft</span> : null}
+            <span style={{ display: "block" }} data-testid="execution-when">
+              started {formatUtc(g.created_at)} · {brand}
+              {g.started_by ? ` · by ${g.started_by}` : ""}
+            </span>
           </>
         }
         actions={
@@ -180,11 +184,6 @@ function Body({ mode, tenant, brand, desk, g, view, onView, live, lost, onReconn
                 Open the content
               </Link>
             ) : null}
-            {!tenant && !g.client_view && productionRun(g) && (g.state === "failed" || g.state === "held") ? (
-              <Link className="btn" href={`/recovery?execution=${encodeURIComponent(productionRun(g)!)}&brand=${encodeURIComponent(g.brand_id)}`} data-testid="ex-repair">
-                Repair this run
-              </Link>
-            ) : null}
             <Link className="btn" href="/executions">
               All executions
             </Link>
@@ -193,6 +192,7 @@ function Body({ mode, tenant, brand, desk, g, view, onView, live, lost, onReconn
       />
       <UnfinishedRun g={g} tenant={tenant} onDone={onChanged} />
       <ProviderHold g={g} tenant={tenant} author={desk.author} onDone={onChanged} />
+      <RepairRun mode={mode} g={g} tenant={tenant} desk={desk} />
       {g.stalled && !g.unfinished ? (
         <Notice tone="warn" icon="clock">
           Nothing has been stored for this run for more than 15 minutes although it is not finished. A worker may be stopped.
