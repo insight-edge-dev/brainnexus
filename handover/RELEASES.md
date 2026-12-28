@@ -35,6 +35,8 @@ sudo python3 infra/deploy/host/release_updater.example.py enable --form /root/br
 It answers `switched on. Everything else is on the page "Releases"`. The form stays where it is: the program writes the digests of a new release into it. Do not change files in the
 release folder by hand; it then refuses.
 
+**Before the switch from staging to production rules:** `sudo brain-nexus-release disable`. After the switch, the same `enable` command again, with the form of production.
+
 ## 3. Super Admin: install a release
 
 1. Open **Releases**. The newest release says **What it changes** and **What is still open**.
