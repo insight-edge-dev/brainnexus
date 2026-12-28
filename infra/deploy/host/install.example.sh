@@ -2,7 +2,7 @@
 # BRAIN NEXUS first installation on one Ubuntu 24.04 server, in the only order that works. TEMPLATE: run as root on the server
 # after host/bootstrap.example.sh, from the release folder. Every step can be repeated; it stops at the first problem.
 # Production HOLD: this installs the application. It switches no paid provider and no publishing on by itself: the four switches are in the form,
-# and behind each of them the program still asks for what people signed or approved (DEPLOYMENT_HANDOVER.md, section 11).
+# and behind each of them the program still asks for what people approved (DEPLOYMENT_HANDOVER.md, section 11).
 #   install.sh keys FORM ENV   optional: copies only the keys of outside services from an existing .env into the form. Nothing uses them yet
 #   install.sh files FORM  FORM = your filled copy of infra/deploy/server.env.example. Makes the missing internal secrets once, puts all
 #                          settings into /etc/brain-nexus, makes the internal certificates, installs the backup job and the command bn
@@ -14,8 +14,8 @@
 #   install.sh migrate     tables of the application
 #   install.sh start       sign-in provider, then everything
 #   install.sh health      what a person would look at; ends with an error if anything is not right
-#   install.sh read-accounts   only with BN_REAL_CONTENT_ENABLED=1, by a person at a terminal, every 7 days: plan, voices, presenters and balance
-#                          of the provider accounts. Free reads, orders nothing. A reading older than 7 days stops real voices and presenters
+#   install.sh read-accounts   only by hand, a person at a terminal: plan, voices, presenters and balance of the provider accounts. Free reads.
+#                          Normally not needed: the worker for real content does it by itself once a day while real content is open
 # Afterwards `bn` is the command for everything else: bn ps, bn logs --tail 100 backend, bn stop proxy. Never: bn down -v
 set -euo pipefail
 E=/etc/brain-nexus
@@ -40,7 +40,7 @@ if [ "$step" = files ]; then
   install -m 0640 "$SRC/deploy.env" "$SRC/backend.config.env" "$SRC/backup.env" "$SRC/backup-recipients.txt" "$E/"
   install -m 0644 "$SRC/proxy/Caddyfile" "$SRC/proxy/auth.caddy" "$E/proxy/"
   install -m 0600 "$SRC"/secrets/* "$E/secrets/"
-  # what people signed or confirmed for this release (no secret). What was read of the accounts stays
+  # what people confirmed (no secret). What was read of the accounts stays
   install -d -m 0755 "$E/generation"; install -d -o 10001 -g 10001 -m 0700 "$E/generation/accounts"; find "$E/generation" -maxdepth 1 -type f -delete
   for x in "$SRC"/generation/*; do [ ! -f "$x" ] || install -m 0644 "$x" "$E/generation/"; done
   install -d -o 10002 -g 10002 -m 0700 /var/lib/brain-nexus/caddy/data /var/lib/brain-nexus/caddy/config /var/log/brain-nexus/caddy
@@ -91,8 +91,8 @@ case "$step" in
     for r in core media; do bn run --rm --no-deps -T "worker-$r" python -m brain_nexus.workflows.worker_main check --role "$r" >/dev/null || die "worker $r refuses these settings"; done
     say "API and both workers accept the settings"
     if real; then bn run --rm --no-deps -T worker-generation python -m brain_nexus.workflows.worker_main check --role generation >/tmp/bn-gen.json 2>&1 \
-        || { grep -oE 'GATE_[A-Z_]+(: [A-Za-z0-9_]+)?' /tmp/bn-gen.json | sort -u >&2 || true; tail -c 600 /tmp/bn-gen.json >&2; die "real content stays closed. Set BN_REAL_CONTENT_ENABLED=0 and repeat files, or bring a complete record"; }
-      say "the signed record opens real content for this release"; fi ;;
+        || { tail -c 600 /tmp/bn-gen.json >&2; die "the worker for real content refuses these settings"; }
+      say "the worker for real content accepts the settings; it orders nothing until two people open it on the page Spending approvals"; fi ;;
   database)
     bn up -d --wait postgres
     bn run --rm --no-deps -T migrate python scripts/deploy_db.py provision
@@ -133,7 +133,7 @@ case "$step" in
     py backend http://127.0.0.1:8000/readyz | grep -q '"ready"' && say "ok    API ready" || { say "NOT   API"; bad=1; }
     for r in core media; do py "worker-$r" http://127.0.0.1:8091/status | grep -q polling && say "ok    worker $r takes work" || { say "NOT   worker $r"; bad=1; }; done
     if real; then py worker-generation http://127.0.0.1:8091/status | grep -q polling && say "ok    worker generation takes work" || { say "NOT   worker generation"; bad=1; }
-      [ -n "$(find "$E/generation/accounts" -name provider_accounts.json -mtime -7 2>/dev/null)" ] || say "LOOK  provider accounts not read in the last 7 days: install.sh read-accounts"
+      [ -n "$(find "$E/generation/accounts" -name provider_accounts.json -mtime -7 2>/dev/null)" ] || say "LOOK  provider accounts not read in the last 7 days. Right while nobody opened real content; otherwise: bn logs worker-generation"
     else say "off   real AI content"; fi
     n="$(bn ps -a --format '{{.Service}} {{.Status}}' | grep -vE 'healthy\)' || true)"; [ -z "$n" ] && say "ok    every service healthy" || { say "NOT   healthy: $n"; bad=1; }
     p="$(docker ps --format '{{.Ports}}' | grep -oE '(0\.0\.0\.0|\[::\]):[0-9]+->' | sort -u | tr '\n' ' ')"; say "open to the outside: $p"
@@ -143,6 +143,6 @@ case "$step" in
     # the program itself refuses to do this for anybody but a person at a terminal
     bn run --rm --no-deps -v "$E/generation/accounts:$new" -e BN_PROVIDER_ACCOUNTS=$new/provider_accounts.json -e BN_HEYGEN_CATALOG=$new/heygen_catalog.json \
       worker-generation python scripts/activate_benchmark.py --read-accounts ;;
-  *) sed -n '6,21p' "$0" >&2; exit 2 ;;
+  *) sed -n '6,19p' "$0" >&2; exit 2 ;;
 esac
 say "$step done"

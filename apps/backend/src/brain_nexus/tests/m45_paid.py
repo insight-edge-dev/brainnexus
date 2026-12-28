@@ -76,4 +76,48 @@ def paid_client(client: Any, monkeypatch: Any, db: Any, settings: Any, tag: str)
     return x
 
 
-__all__ = ["NAMES", "URL", "paid_client"]
+PAGE = "/sandbox/v1/generation-activation"
+PEOPLE = {"owner": ("platform_admin", "Olga Owner"), "reviewer": ("financial_reviewer", "Rita Reviewer"), "admin": ("platform_admin", "Adam Admin"),
+          "checker": ("release_reviewer", "Chris Checker"), "robot": ("financial_reviewer", "Robo Robot")}
+
+
+def server_people(monkeypatch: Any, db: Any, settings: Any) -> Any:
+    """The page of the two people (``core.generation_activation``) with invented people of the platform. ``open(...)`` does both halves."""
+    from types import SimpleNamespace
+
+    from brain_nexus.core.clients import operator_tenant
+    from brain_nexus.core.generation_activation import CHECKS
+
+    for k in AGENT_MARKERS:
+        monkeypatch.delenv(k, raising=False)
+    tok = {k: secrets.token_urlsafe(32) for k in PEOPLE}
+    http = inprocess.build_client(settings, db, {tok[k]: {
+        "actor_id": f"{k}@bn.test", "roles": [role], "tenant_id": operator_tenant(), "brand_id": None, "property_id": None, "human": k != "robot"}
+        for k, (role, _n) in PEOPLE.items()})
+
+    def call(k: str, method: str, path: str = "", body: dict[str, Any] | None = None, status: int = 200) -> Any:
+        r = http.request(method, PAGE + path, headers={"Authorization": f"Bearer {tok[k]}"}, **({"json": body} if body is not None else {}))
+        assert r.status_code == status, (r.status_code, r.text[:1500])
+        return r.json()
+
+    def approve(k: str = "owner", status: int = 201, *, openai: int = 30_000_000, elevenlabs: int = 20_000_000, heygen: int = 25_000_000,
+                total: int = 60_000_000, **kw: Any) -> Any:
+        return call(k, "POST", "/approve", {
+            "openai_microcredits": openai, "elevenlabs_microcredits": elevenlabs, "heygen_microcredits": heygen, "total_microcredits": total,
+            "days": 30, "config_sha256": call("owner", "GET")["config_sha256"], "full_name": PEOPLE[k][1], "accept": True, **kw}, status)
+
+    def confirm(k: str = "reviewer", status: int = 201, **kw: Any) -> Any:
+        waiting = call("owner", "GET")["waiting"] or {"seq": 1}
+        return call(k, "POST", "/confirm", {"approval_seq": waiting["seq"], "checks": [i for i, _t in CHECKS], "full_name": PEOPLE[k][1],
+                                            "accept": True, **kw}, status)
+
+    def both(**kw: Any) -> Any:
+        approve(**kw)
+        return confirm()
+
+    return SimpleNamespace(call=call, approve=approve, confirm=confirm, open=both, http=http, head=lambda k: {"Authorization": f"Bearer {tok[k]}"},
+                           end=lambda k="owner", reason="the test is over", status=201: call(k, "POST", "/end", {"reason": reason}, status),
+                           see=lambda k="owner": call(k, "GET"), missing=lambda: {m["code"] for m in call("owner", "GET")["missing"]})
+
+
+__all__ = ["NAMES", "PAGE", "PEOPLE", "URL", "paid_client", "server_people"]

@@ -65,12 +65,13 @@ KEYS = ("OPENAI_API_KEY", "ELEVENLABS_API_KEY", "HEYGEN_API_KEY", "HEYGEN_WEBHOO
 
 
 SWITCHES = ("BN_REAL_CONTENT_ENABLED", "BN_CLIENT_SPENDING_ENABLED", "BN_MANUAL_RELEASE_ENABLED", "BN_YOUTUBE_CONNECT_ENABLED")
-# For real AI content, none of them secret: signed by people, or confirmed by the owner on the pages of the providers
-ACTIVATION = ("release-manifest.json", "gate.json", "providers.json", "provider_gateway.json")
+# For real AI content, neither of them secret: the price list that people compare with the pages of the providers, and which providers are used
+ACTIVATION = ("providers.json", "provider_gateway.json")
+MANIFEST = ("release-manifest.json", "release-manifest.json.sig")   # for publishing and for the checks of a release on production
 
 
-def activation(form, out, env, real):
-    """Takes the files of <folder of the form>/activation. A record or manifest of another release is never installed."""
+def activation(form, out, real):
+    """Takes the files of <folder of the form>/activation. The two files stay for every update; a manifest of another release is not installed."""
     src, commit = form.parent / "activation", subprocess.run(["git", "-C", str(REPO), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
 
     def load(name):
@@ -80,23 +81,18 @@ def activation(form, out, env, real):
             return None
         except ValueError:
             raise SystemExit(f"activation/{name} is not readable")
-    m, gate = load("release-manifest.json"), load("gate.json")
+    m = load("release-manifest.json")
     fits = bool(m) and (m.get("source") or {}).get("commit") == commit
-    if m and not fits and not real:
+    if m and not fits:
         print("activation/release-manifest.json is of another release: not used")
     if real:
         if gone := [n for n in ACTIVATION if load(n) is None]:
             raise SystemExit("BN_REAL_CONTENT_ENABLED=1 needs in " + str(src) + ": " + ", ".join(gone))
-        if not fits or gate.get("release_commit") != commit:
-            raise SystemExit(f"activation/: manifest and gate record must be of the release that is installed here ({commit[:12]}). "
-                             "Each release needs its own signed record; until then BN_REAL_CONTENT_ENABLED=0")
-        if gate.get("environment") != env:
-            raise SystemExit(f"activation/gate.json is for {gate.get('environment')}, this server is {env}")
     to = out / "generation"
     shutil.rmtree(to, ignore_errors=True)
     to.mkdir()
-    for n in (*ACTIVATION, "release-manifest.json.sig") if real else ("release-manifest.json", "release-manifest.json.sig"):
-        if fits and (src / n).is_file():
+    for n in (*(ACTIVATION if real else ()), *(MANIFEST if fits else ())):
+        if (src / n).is_file():
             shutil.copyfile(src / n, to / n)
     return fits, fits and (src / "release-manifest.json.sig").is_file()
 
@@ -152,7 +148,7 @@ def main(form):
     (out / "secrets").mkdir(parents=True, exist_ok=True)
     (out / "proxy").mkdir(exist_ok=True)
 
-    manifest, signature = activation(ov, out, env, on["BN_REAL_CONTENT_ENABLED"] == "1")
+    manifest, signature = activation(ov, out, on["BN_REAL_CONTENT_ENABLED"] == "1")
 
     # ---- internal secrets: once
     f = root / "internal-secrets.env"

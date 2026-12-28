@@ -42,7 +42,7 @@ from brain_nexus.config.settings import Settings
 from brain_nexus.core import access_grants
 from brain_nexus.core.access_scope import Asked, Reading
 from brain_nexus.core.authz import Principal
-from brain_nexus.core.clients import ClientError, ClientStore, is_platform_admin, require_client_admin, row, target_tenant
+from brain_nexus.core.clients import ClientError, ClientStore, is_platform_admin, operator_tenant, require_client_admin, row, target_tenant
 from brain_nexus.core.contracts import Scope
 from brain_nexus.core.platform_admins import not_in_a_team_list
 from brain_nexus.core.separation import is_same_person
@@ -145,7 +145,8 @@ def narrowed(db: Database, p: Principal, asked: Asked | None = None) -> tuple[Pr
         mine = frozenset(r["account_ids"])
         accounts = mine if accounts is None else accounts & mine
     p = replace(p, roles=roles, scope=scope, accounts=accounts)
-    if r["access_mode"] != "selected" and r["access_expires_at"] is None:
+    # chosen brands are for a client's team; the operator's own organization has no brands (as in ``access_grants.without_entry``)
+    if r["access_expires_at"] is None and (r["access_mode"] != "selected" or p.scope.tenant_id == operator_tenant()):
         return p, None
     with db.scoped(p.scope.tenant_id) as conn:
         return access_grants.resolve(conn, p, r, asked)

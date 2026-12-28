@@ -1,24 +1,36 @@
-"""Opening real AI content on a server (PROPOSED ADR-0076): the tool that people sign with, and the form of the installer. Throwaway keys of
-invented people; nothing here opens an installation."""
+"""A server and real AI content (PROPOSED ADR-0076, ADR-0078), without a database: which program may hold the switch and the keys, the form of
+the installer, and the rules about money that two people have to look at again when they change. Throwaway values; nothing here opens anything."""
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import re
-import shutil
 from pathlib import Path
 
 import pytest
 import yaml
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat, PublicFormat
 
-from brain_nexus.config import generation_gate as G
+from brain_nexus.config import generation_worker as W
+from brain_nexus.config import hardening
+from brain_nexus.config.settings import FORBIDDEN_WHEN_DEPLOYED, SettingsError, load_settings
+from brain_nexus.core import generation_activation as GA
 from brain_nexus.core import release_manifest as RM
+from brain_nexus.workflows import worker_main
 
 REPO = Path(__file__).resolve().parents[5]
 SECRET = "throwaway-value-that-must-not-be-printed"
+# The digest of the files that decide about money, for this number. Change both together, or neither: with a new number every server stops
+# making real content until the Super Admin and the reviewer have looked again. A comment or a wording may keep the number.
+SAFEGUARDS, DIGEST = 1, "0f0f6ed7485d2ef97edf12c90747e24ca88a9da9705df2f4164feba49cd7dca5"
+
+
+def test_nobody_changes_the_rules_about_money_without_deciding_whether_people_look_again():
+    h = hashlib.sha256()
+    for name in GA.SAFEGUARD_FILES:
+        h.update(name.encode() + b"\0" + (REPO / "apps/backend" / name).read_bytes().replace(b"\r\n", b"\n") + b"\0")
+    assert (GA.SAFEGUARDS, h.hexdigest()) == (SAFEGUARDS, DIGEST), "a file of SAFEGUARD_FILES changed: raise SAFEGUARDS or say why not, then pin again"
 
 
 def _load(name: str, path: str):
@@ -28,61 +40,72 @@ def _load(name: str, path: str):
     return m
 
 
+def _server(name, **more):
+    return {"BN_ENV": name, "BN_GENERATION_WORKER_ENABLED": "1", "BN_PROVIDER_REAL_ENABLED": "1", "OPENAI_API_KEY": "x" * 20,
+            "BN_TEMPORAL_TARGET": "temporal:7233", "BN_TEMPORAL_NAMESPACE": "bn",
+            **{k: "/run/x" for k in worker_main.TLS_FILES}, **more}
+
+
+@pytest.mark.parametrize("name", ["staging", "production"])
+def test_only_the_generation_worker_holds_the_switch_and_the_keys(name):
+    """It may run before anybody opened the server: each order asks the database (``test_m45_generation_activation_db``)."""
+    assert worker_main.guard("generation", _server(name)) == []
+    assert worker_main.guard("generation", _server(name, BN_GENERATION_WORKER_ENABLED="0"))
+    assert worker_main.guard("generation", _server(name, BN_PROVIDER_REAL_ENABLED="0"))
+    assert worker_main.guard("generation", _server(name, OPENAI_API_KEY=""))
+    assert worker_main.guard("generation", _server("test"))
+    for role in ("core", "media", "publisher"):
+        out = " ".join(worker_main.guard(role, _server(name)))
+        assert "BN_PROVIDER_REAL_ENABLED must be 0" in out and "OPENAI_API_KEY" in out
+
+
+def test_production_settings_refuse_the_real_switch_outside_that_worker(monkeypatch):
+    env = _server("production")
+    hold = "production is on HOLD: BN_PROVIDER_REAL_ENABLED must be 0"
+    assert hold in hardening.check(env)["refusals"]  # the API, or any program that is not the generation worker
+    monkeypatch.setattr(W, "_worker", True)
+    assert hold not in hardening.check(env)["refusals"]
+    assert hold in hardening.check({**env, "BN_GENERATION_WORKER_ENABLED": "0"})["refusals"]
+
+
+def test_load_settings_keeps_the_hold(monkeypatch):
+    for k in FORBIDDEN_WHEN_DEPLOYED:  # the test machine's own settings would be refused first
+        monkeypatch.delenv(k, raising=False)
+    for k, v in {**_server("production"), "BN_PG_HOST": "db.internal", "BN_PG_PORT": "5432", "BN_DB_NAME": "bn", "BN_DB_OWNER_ROLE": "o", "BN_DB_APP_ROLE": "a",
+                 "BN_PROTO_APP_PASSWORD": "p" * 40, "BN_PROTO_AUDIT_HMAC_KEY": "h" * 64, "BN_PROTO_AUDIT_KEY_ID": "k1",
+                 "BN_OBJECTSTORE_ENDPOINT": "http://objects.internal:3900", "BN_WATCHDOG_URL": "http://watchdog:8090/"}.items():
+        monkeypatch.setenv(k, v)
+    with pytest.raises(SettingsError, match="HOLD"):
+        load_settings()
+
+
+def test_the_template_is_off_and_only_its_worker_holds_the_keys():
+    spec = importlib.util.spec_from_file_location("bn_topology_m45", REPO / "tools" / "ci" / "topology_check.py")
+    tc = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tc)
+    f = yaml.safe_load((tc.TOPO / "compose.generation.yml").read_text(encoding="utf-8"))
+    gen = f["services"]["worker-generation"]
+    assert gen["profiles"] == ["generation"] and set(f["services"]) == {"backend", "worker-core", "worker-generation"}
+    off = {k: re.search(r":-0\}$", str(gen["environment"][k])) for k in (
+        "BN_GENERATION_WORKER_ENABLED", "BN_PROVIDER_REAL_ENABLED", "BN_CLIENT_SPENDING_ENABLED")}
+    assert all(off.values()), off
+    others = [p for p in (*tc.TOPO.glob("compose*.yml"), tc.DEPLOY / "compose.yml") if p.name != "compose.generation.yml"]
+    assert not [p.name for p in others if "BN_GENERATION" in p.read_text(encoding="utf-8")]
+    assert "BN_GENERATION_SECRETS_FILE" not in str({k: v for k, v in f["services"].items() if k != "worker-generation"})
+    # the rule itself: a second service on the way out, a switch in the template, a missing profile
+    env = {**{k: "0" for k in gen["environment"]}, "BN_CLIENT_SPENDING_ENABLED": "0"}
+    svc = {**gen, "environment": env, "networks": {n: None for n in gen["networks"]}}
+    cfg = {"services": {"worker-generation": svc}, "networks": {"db": {"internal": True}, "temporal-rpc": {"internal": True},
+                                                                 "generation-egress": {}}}
+    p16 = lambda: [x for x in tc.check_project(cfg, kind="app") if x.startswith("P16")]  # noqa: E731
+    assert p16() == []
+    cfg["services"]["backend"] = {"networks": {"generation-egress": None}, "environment": {"BN_CLIENT_SPENDING_ENABLED": "1"}}
+    svc["environment"]["BN_GENERATION_WORKER_ENABLED"], svc["profiles"] = "1", []
+    assert len(p16()) == 5, p16()
+
+
 @pytest.fixture
-def desk(tmp_path, monkeypatch):
-    tool = _load("bn_gate_tool", "tools/release/generation_gate.py")
-    who = {"account_owner": "P1", "independent_reviewer": "P2", "release_human": "P3"}
-    signers = []
-    for role, person in who.items():
-        k = Ed25519PrivateKey.generate()
-        (tmp_path / f"{role}.pem").write_bytes(k.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption()))
-        signers.append({"key_id": f"k-{role}", "role": role, "person_ref": person, "public_key_pem":
-                        k.public_key().public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo).decode()})
-    (tmp_path / "signers.json").write_text(json.dumps({"signers": signers}), encoding="utf-8")
-    monkeypatch.setattr(G, "SIGNERS", tmp_path / "signers.json")
-    m, _ = RM.build(REPO)
-    body = {**{k: v for k, v in m.items() if k != "manifest_sha256"}, "source": {**m["source"], "uncommitted_files": 0}}
-    (tmp_path / "release-manifest.json").write_text(json.dumps({**body, "manifest_sha256": RM._sha(RM.canonical(body))}), encoding="utf-8")
-    tool.at = tmp_path
-    tool.sign = lambda role, f="gate.json": tool.main(["sign", str(tmp_path / f), "--key", str(tmp_path / f"{role}.pem"), "--key-id", f"k-{role}",
-                                                       "--role", role])
-    tool.base = ["--manifest", str(tmp_path / "release-manifest.json")]
-    return tool
-
-
-def test_the_repository_itself_opens_nothing(desk):
-    # both change only by a reviewed change that people make: then this test is changed with it
-    assert not desk.decision_accepted()
-    assert desk.main(["new", "--environment", "staging", *desk.base, "--out", str(desk.at / "gate.json")]) == 2
-    assert not (desk.at / "gate.json").exists()
-
-
-def test_two_people_open_staging_and_three_with_evidence_production(desk, monkeypatch, capsys):
-    monkeypatch.setattr(desk, "decision_accepted", lambda: True)
-    gate = str(desk.at / "gate.json")
-    assert desk.main(["new", "--environment", "staging", *desk.base, "--out", gate, "--days", "93"]) == 2
-    assert desk.main(["new", "--environment", "staging", *desk.base, "--out", gate]) == 0
-    verify = ["verify", gate, "--environment", "staging", *desk.base]
-    assert desk.sign("account_owner") == 0 and desk.main(verify) == 1
-    assert "GATE_SIGNATURE_MISSING: independent_reviewer" in capsys.readouterr().out
-    assert desk.sign("release_human") == 2  # this role has no part in a staging record
-    assert desk.sign("independent_reviewer") == 0 and desk.main(verify) == 0
-    assert desk.main([*verify[:3], "production", *desk.base]) == 1  # never for the other environment
-    changed = json.loads(Path(gate).read_text(encoding="utf-8"))
-    changed["valid_until"] = changed["valid_until"].replace("202", "203", 1)
-    Path(gate).write_text(json.dumps(changed), encoding="utf-8")
-    assert desk.main(verify) == 1
-    new = ["new", "--environment", "production", *desk.base, "--out", str(desk.at / "p.json")]
-    assert desk.main(new) == 2 and "T19, T47, T50" in capsys.readouterr().out
-    (desk.at / "report.txt").write_text("evidence", encoding="utf-8")
-    assert desk.main([*new, "--evidence", *(f"{g}={desk.at / 'report.txt'}" for g in ("T19", "T47", "T50"))]) == 0
-    for role in ("account_owner", "independent_reviewer", "release_human"):
-        assert desk.sign(role, "p.json") == 0
-    assert desk.main(["verify", str(desk.at / "p.json"), "--environment", "production", *desk.base]) == 0
-
-
-@pytest.fixture
-def form(tmp_path, desk, monkeypatch, capsys):
+def form(tmp_path, capsys):
     """The installer's form in a folder of its own: ``form(NAME=value, …)`` -> (exit code or refusal, written files, output)."""
     make = _load("bn_make_server_files", "infra/deploy/host/make_server_files.example.py")
     setup = tmp_path / "setup"
@@ -119,34 +142,40 @@ def test_the_form_opens_nothing_by_itself_and_keeps_the_three_controls_apart(for
     assert rc == 0 and (env["BN_CLIENT_SPENDING_ENABLED"], env["BN_GENERATION_REAL_ENABLED"]) == ("1", "0")
     assert form(BN_REAL_CONTENT_ENABLED="yes")[0] == "must be 0 or 1: BN_REAL_CONTENT_ENABLED"
     assert "GOOGLE_CLIENT_ID" in form(BN_YOUTUBE_CONNECT_ENABLED="1")[0]
-    assert "gate.json, providers.json" in form(BN_REAL_CONTENT_ENABLED="1")[0]
+    assert "providers.json, provider_gateway.json" in form(BN_REAL_CONTENT_ENABLED="1")[0]
 
 
-def test_real_content_needs_the_files_of_exactly_this_release_and_server(form, desk, monkeypatch):
-    monkeypatch.setattr(desk, "decision_accepted", lambda: True)
+def _manifest(to: Path, commit: str | None = None) -> None:
+    m, _ = RM.build(REPO)
+    body = {**{k: v for k, v in m.items() if k != "manifest_sha256"}, "source": {**m["source"], "uncommitted_files": 0}}
+    if commit:
+        body["source"]["commit"] = commit
+    to.write_text(json.dumps({**body, "manifest_sha256": RM._sha(RM.canonical(body))}), encoding="utf-8")
+
+
+def test_real_content_needs_two_files_once_and_no_file_of_the_release(form):
     a = form.dir / "activation"
     a.mkdir()
     for n in ("providers.json", "provider_gateway.json"):
         (a / n).write_text("{}", encoding="utf-8")
-    shutil.copyfile(desk.at / "release-manifest.json", a / "release-manifest.json")
-    desk.main(["new", "--environment", "staging", *desk.base, "--out", str(a / "gate.json")])
     rc, env, out = form(BN_REAL_CONTENT_ENABLED="1", BN_CLIENT_SPENDING_ENABLED="1")
     assert rc == 0 and "switched on: BN_REAL_CONTENT_ENABLED, BN_CLIENT_SPENDING_ENABLED" in out
     assert env["BN_GENERATION_WORKER_ENABLED"] == env["BN_GENERATION_REAL_ENABLED"] == env["BN_CLIENT_SPENDING_ENABLED"] == "1"
-    assert env["BN_RELEASE_MANIFEST"] and env["BN_YOUTUBE_CONNECT_ENABLED"] == "0"
+    assert "BN_RELEASE_MANIFEST" not in env and env["BN_YOUTUBE_CONNECT_ENABLED"] == "0"
     assert "BN_MANUAL_RELEASE_ENABLED=0" in (form.root / "backend.config.env").read_text(encoding="utf-8")  # publishing stays shut
-    assert {p.name for p in (form.root / "generation").iterdir()} == {"release-manifest.json", "gate.json", "providers.json", "provider_gateway.json"}
-    good = json.loads((a / "gate.json").read_text(encoding="utf-8"))
-    (a / "gate.json").write_text(json.dumps({**good, "environment": "production"}), encoding="utf-8")
-    assert "this server is staging" in form(BN_REAL_CONTENT_ENABLED="1")[0]
-    (a / "gate.json").write_text(json.dumps({**good, "release_commit": "a" * 40}), encoding="utf-8")
-    assert "needs its own signed record" in form(BN_REAL_CONTENT_ENABLED="1")[0]
+    names = lambda: {p.name for p in (form.root / "generation").iterdir()}  # noqa: E731
+    assert names() == {"providers.json", "provider_gateway.json"}
+    _manifest(a / "release-manifest.json")  # a manifest of this release comes along, for publishing and the checks of a release
+    assert form(BN_REAL_CONTENT_ENABLED="1")[1]["BN_RELEASE_MANIFEST"] and "release-manifest.json" in names()
+    _manifest(a / "release-manifest.json", commit="a" * 40)  # the one of another release does not, and closes nothing
+    rc, env, out = form(BN_REAL_CONTENT_ENABLED="1")
+    assert rc == 0 and "is of another release: not used" in out and names() == {"providers.json", "provider_gateway.json"}
     rc, env, _ = form()  # switched off again: nothing of it stays
-    assert rc == 0 and env["BN_GENERATION_REAL_ENABLED"] == "0" and not (form.root / "generation/gate.json").exists()
+    assert rc == 0 and env["BN_GENERATION_REAL_ENABLED"] == "0" and names() == set()
 
 
 def test_every_file_the_paid_path_reads_reaches_the_programs_that_ask_for_it():
-    """What was missing until 28 December 2026: without the release manifest every record was refused, without the gateway file every order."""
+    """And only the worker that reads the accounts may write the account reading."""
     d = REPO / "infra/deploy"
     gen = yaml.safe_load((d / "topology/compose.generation.yml").read_text(encoding="utf-8"))["services"]
     app = yaml.safe_load((d / "compose.yml").read_text(encoding="utf-8"))["services"]
@@ -155,6 +184,8 @@ def test_every_file_the_paid_path_reads_reaches_the_programs_that_ask_for_it():
                         "worker-generation": (gen["worker-generation"],)}.items():
         env = {k: v for p in parts for k, v in p["environment"].items()}
         mounted = [str(v).split(":")[-2] if str(v).endswith(":ro") else str(v).split(":")[-1] for p in parts for v in p["volumes"]]
-        for k in ("BN_GENERATION_GATE_FILE", "BN_PROVIDER_CONFIG", "BN_PROVIDER_GATEWAY_CONFIG", "BN_PROVIDER_ACCOUNTS", "BN_HEYGEN_CATALOG"):
+        for k in ("BN_PROVIDER_CONFIG", "BN_PROVIDER_GATEWAY_CONFIG", "BN_PROVIDER_ACCOUNTS", "BN_HEYGEN_CATALOG"):
             assert any(env[k] == m or env[k].startswith(m + "/") for m in mounted), (name, k)
         assert "/run/brain-nexus/release-manifest.json" in mounted and "BN_RELEASE_MANIFEST" in env, name
+        writable = [v for p in parts for v in p["volumes"] if str(v).endswith(":/run/brain-nexus/accounts")]
+        assert bool(writable) == (name == "worker-generation"), name

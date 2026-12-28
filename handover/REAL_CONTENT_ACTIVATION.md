@@ -1,175 +1,110 @@
-# Real AI content on the staging server: guided activation
+# Real AI content on the server
 
-For three people: the **owner**, the **independent reviewer** and the **operator** (who runs the server). Written on 28 December 2026.
+For three people: the **Super Admin** (the owner), a **reviewer** and the **operator** (who runs the server). Written on 28 December 2026.
 
-At the end a person makes real pieces with OpenAI, ElevenLabs and HeyGen from the dashboard, and chosen automations do it on schedule, both within budgets
-that a person approved. **Publishing stays off.** The server is not installed again: this is an update and two switches.
+At the end a person makes real pieces with OpenAI, ElevenLabs and HeyGen from the dashboard, and chosen automations do it on schedule, within amounts that people approved.
+**Publishing stays off.** No key ceremony, no signing of files, and nothing to repeat after a normal update.
 
-**T19, T47 and T50 are not needed for this.** They belong to production rules. A staging server needs the signatures of two people.
-
-## The three controls
-
-| Control | Opened by | Alone it does |
+| Who | Does what | How often |
 |---|---|---|
-| 1. Making real content: `BN_REAL_CONTENT_ENABLED` | the signed record of steps 1 to 6 | nothing is ordered: no money is approved |
-| 2. Spending: `BN_CLIENT_SPENDING_ENABLED` and an approved budget | the Super Admin, for each client and provider (step 9) | nothing is ordered while control 1 is closed |
-| 3. Publishing: `BN_MANUAL_RELEASE_ENABLED`, `BN_YOUTUBE_CONNECT_ENABLED` | not part of this guide. Leave both at `0` | |
+| Operator | two files and two switches on the server, one sign-in account for the reviewer | once |
+| Super Admin | approves the most that may be spent on this server, on the page **Spending Approvals** | at most every 92 days |
+| Reviewer | compares the prices and confirms, on the same page | after each approval |
+| Super Admin | gives each client its own budget | when a client starts, or its budget ends |
 
-## Who does what
+The reviewer is a real second person: not the Super Admin, not whoever wrote this program or its price list, not an AI. The program checks that account and name differ. The rest is
+for the owner to answer for.
 
-| Person | Signs or approves | Must not be |
-|---|---|---|
-| **Owner** | accepts ADR-0076; signs the record as `account_owner`; approves budgets as Super Admin | the person who starts a paid piece |
-| **Independent reviewer**: a named person who can judge the security of a server and has not built this one | the security review of ADR-0076; signs the record as `independent_reviewer` | the owner, or the developer. An AI review does not count |
-| **Operator** | nothing. Installs, copies four files, sets two switches | |
-| **Editor** of a client: a second account, role `brand_editor` or `publisher` | confirms the highest cost of each piece | the person who approved the money |
+## 1. Operator: switch the worker on
 
-The program checks each of these separations except one: that the reviewer is really independent. The owner answers for that. If the operator
-is the reviewer, the same person runs the server and judges it; choose somebody else if you can.
+The server runs as in [DEPLOYMENT_HANDOVER.md](../DEPLOYMENT_HANDOVER.md) and the existing provider keys are in the form (`install.sh keys`). For English and Hindi speech
+the form also needs `ELEVENLABS_VOICE_ID_EN` and `ELEVENLABS_VOICE_ID_HI`. **Choose lasting voices:** ElevenLabs ends its default voices on 31 December 2026.
 
-## Before the start (owner, once)
-
-- The server runs with `BN_DEPLOY_ENV=staging` ([DEPLOYMENT_HANDOVER.md](../DEPLOYMENT_HANDOVER.md), sections 3 to 7). The existing provider keys are in the form (`install.sh keys`).
-- **Choose a lasting English voice.** ElevenLabs ends its default voices on 31 December 2026. After that day the program refuses the voice Bella.
-- HeyGen takes API orders from the prepaid API balance, not from a subscription. Check that there is one.
-
-## Step 1. The review (reviewer)
-
-Read ADR-0076 in [DECISIONS.md](../DECISIONS.md) and these files:
-
-| File | Question |
-|---|---|
-| `infra/deploy/topology/compose.generation.yml` | Does only the worker `worker-generation` hold the provider keys and the way out? |
-| `apps/backend/src/brain_nexus/config/generation_gate.py` | Can a server open without two valid signatures? |
-| `apps/backend/src/brain_nexus/connectors/client_spend.py`, migration `0062_client_spending` | Can anything be ordered without an approved budget, or above it? |
-| `infra/deploy/host/install.example.sh`, `tools/ci/install_walk.sh` (part `live`) | Is it switched off by default, and does off really mean off? |
-
-Decide in writing, at least about these points:
-
-1. **The way out.** Docker cannot limit the worker to the addresses of the three providers, and these addresses change. Is the server's own protection enough for staging, or
-   must a filtering proxy be built first? (That would be development.)
-2. The owner's ceilings (step 9) and that the server starts counting from zero.
-3. A dishonest administrator of the sign-in service could make two accounts for one person.
-
-Result: a short signed note, or a review on the pull request of step 3. "No" or "only if" is a valid result; then the server stays closed.
-
-## Step 2. Two keys (owner and reviewer, each on their own computer)
-
-Git Bash, macOS or Linux. Choose a passphrase and keep it. The file `gate-key.pem` never leaves this computer.
+The owner sends two files from the project folder on their computer: `.local/providers.json` (models and prices) and `.local/provider_gateway.json` (which providers are used). They
+hold no key. They are not for the public repository.
 
 ```bash
-mkdir -p ~/brain-nexus-key && cd ~/brain-nexus-key
-openssl genpkey -algorithm ed25519 -aes256 -out gate-key.pem
-openssl pkey -in gate-key.pem -pubout                        # send only these three lines
-```
-
-## Step 3. One reviewed change (owner and reviewer)
-
-A pull request with exactly three things:
-
-- `apps/backend/src/brain_nexus/config/generation_gate_signers.json` gets both public keys: `key_id`, `role`, `person_ref` (a code such as `P1`, never a name), `public_key_pem`;
-- ADR-0076 in `DECISIONS.md` changes from `PROPOSED` to `ACCEPTED`, with the date and the place of the review;
-- the two tests that demand an empty list today (`test_m45_generation_gate.py`, `test_m45_generation_activation.py`) name the new state.
-
-The developer or an AI may prepare it. The **reviewer approves it on GitHub, the owner merges it** when all checks are green. Note the new commit of `main`: it is the *release* below.
-
-## Step 4. Update the server to this release (operator)
-
-[DEPLOYMENT_HANDOVER.md](../DEPLOYMENT_HANDOVER.md), section 10, "Update". The switches are still `0`. Data and accounts stay. A server that is not installed yet starts with this release at once.
-
-## Step 5. The record (owner, then reviewer)
-
-Each in a fresh clone at the release, with [uv](https://docs.astral.sh/uv/) installed:
-
-```bash
-git clone https://github.com/insight-edge-dev/brainnexus.git bn-release && cd bn-release && git checkout <release>
-py() { uv run --no-project --python 3.12 --with pydantic --with cryptography python "$@"; }
-```
-
-**Owner:**
-
-```bash
-mkdir -p ../activation
-py tools/release/manifest.py build --out ../activation
-py tools/release/generation_gate.py new --environment staging --days 90 --manifest ../activation/release-manifest.json --out ../activation/gate.json
-py tools/release/generation_gate.py sign ../activation/gate.json --key ~/brain-nexus-key/gate-key.pem --key-id <your key_id> --role account_owner
-```
-
-Send `gate.json` and `release-manifest.json` to the reviewer. **Reviewer:** read what the command shows (server, release, dates) before you type the passphrase.
-
-```bash
-py tools/release/generation_gate.py sign gate.json --key ~/brain-nexus-key/gate-key.pem --key-id <your key_id> --role independent_reviewer
-py tools/release/generation_gate.py verify gate.json --environment staging --manifest release-manifest.json      # "OPEN: …"
-```
-
-`verify` names everything that is missing. Send `gate.json` back.
-
-## Step 6. Four files for the operator (owner)
-
-Copy into the same folder, from the project on the owner's computer: `.local/providers.json` (models and prices the owner confirmed) and `.local/provider_gateway.json`
-(which providers are approved). The folder `activation` now holds `release-manifest.json`, `gate.json`, `providers.json`, `provider_gateway.json`. They hold no key. They are not for the public
-repository.
-
-## Step 7. Switch it on (operator)
-
-```bash
-sudo install -d -m 0700 /root/brain-nexus-setup/activation       # copy the four files into it
+sudo install -d -m 0700 /root/brain-nexus-setup/activation       # copy the two files into it. They stay there for every later update
 sudo nano /root/brain-nexus-setup/server.env                     # BN_REAL_CONTENT_ENABLED=1 and BN_CLIENT_SPENDING_ENABLED=1. The two publishing switches stay 0
 cd /srv/brain-nexus/release; I="sudo bash infra/deploy/host/install.example.sh"
 $I files /root/brain-nexus-setup/server.env && $I check && $I start && $I health
+sudo -E idp_admin.sh add REVIEWER@EXAMPLE.COM bn-financial-reviewers      # first: export BN_DEPLOY_ENV=staging. Without an e-mail service add --address-checked
 ```
 
-`check` refuses an incomplete record and names what is missing (`GATE_…`). `health` ends with `ok    worker generation takes work`. Nothing has been ordered.
+`health` ends with `ok    worker generation takes work`. Nothing can be ordered yet.
 
-## Step 8. Read the provider accounts (a person at the server's terminal)
+## 2. Super Admin: invite the reviewer (once)
 
-```bash
-sudo bash infra/deploy/host/install.example.sh read-accounts
-```
+**Spending Approvals** (`https://<host>/spending`) → section **Real AI content on this server** → **Invite the reviewer**: first and last name, the same e-mail address → **Make the invitation**.
+The link is shown once. Send it only to that person. The reviewer sets a password and an authenticator, then opens the link. Later sign-in: button **Platform administration** on the sign-in page.
 
-Free; it orders nothing. It reads plan, voices, presenters and balance, and puts presenters and voices into the Avatar & Voice Studio. **Repeat it every 7 days**, also after choosing another
-voice: with an older reading real voices and presenters are refused. A program or an AI session is refused.
+## 3. Super Admin: approve
 
-## Step 9. Rights and money (Super Admin, in the dashboard)
+1. Same section → **Approve real AI content**.
+2. The most in US dollars for OpenAI, ElevenLabs, HeyGen and for all together; the end (at most 92 days).
+3. First and last name, tick the sentence, **Approve in my name**.
 
-1. **Avatar & Voice Studio:** "Collections" → **New collection** with the presenter and the voice, open to the client. Then "Own avatars and rights" → **Record a right** for each: brands, languages, uses, end date, and where the
-   permission is written down. A Super Admin approves it. The likeness or voice of a real person needs that person's signed consent and a second person's approval.
-2. **Spending Approvals** → choose the client → **Allow a budget**, once for each of OpenAI, ElevenLabs and HeyGen: amount for each day, week or month, the most for one piece, an end date.
+The section now says **Waiting for the reviewer**. Everything is still closed.
+
+The amounts are for **the whole server, all clients together, counted from its first order on**. A new approval does not start the count again; to spend more, approve a higher amount. The program
+allows at most USD 500 for one provider and USD 1,500 together. The development computer keeps its own limits (USD 10 and USD 40). Used there until 28 December 2026: OpenAI USD 1.47,
+ElevenLabs USD 0.05, HeyGen USD 2.90. The server does not know about that.
+
+## 4. Reviewer: check and confirm
+
+1. Sign in, open `https://<host>/spending`. Only this section is there; no client is visible.
+2. Open the price list. Each provider name opens its official price page. Compare every price, also with what the owner's account pays.
+3. Tick the four points only if they are true: prices, amounts, budgets of the clients, how to stop.
+4. First and last name, tick the sentence, **Confirm in my name**.
+
+The section says **Open**. If a point is not true, confirm nothing and tell the Super Admin; the server stays closed.
+
+## 5. By itself: the server reads the provider accounts
+
+At its start and once a day the worker reads plan, credits, voices, presenters and balance. These requests are free and order nothing. The presenters and voices then stand in the
+Avatar & Voice Studio. The first reading comes within five minutes and can take some more; the section shows when it was. While no reading is younger than 7 days, real voices and presenters are held.
+By hand, a person at the server's terminal: `$I read-accounts`.
+
+## 6. Super Admin: rights and money for each client
+
+1. **Avatar & Voice Studio:** "Collections" → **New collection** with the presenter and the voice, open to the client. Then "Own avatars and rights" → **Record a right** for each: brands, languages,
+   uses, end date, and where the permission is written down. The likeness or voice of a real person needs that person's signed consent and a second person's approval.
+2. **Spending Approvals** → choose the client → **Allow a budget** for each provider: amount for each day, week or month, the most for one piece, an end date.
 3. Only for automations: **Allow an automation to spend**: one automation, one total, an end date.
 
-The owner's ceilings are fixed in the program: **USD 10 for each provider and USD 40 together, for the whole installation and for ever.** The new server counts from zero and does not know what was spent
-before. Already used until 28 December 2026: OpenAI USD 1.47, ElevenLabs USD 0.05, HeyGen USD 2.90. To keep the owner's limit as a whole, allow at most **OpenAI 8.52, ElevenLabs 9.95, HeyGen 7.10** in all.
+HeyGen takes API orders from the prepaid API balance, not from a subscription.
 
-## Step 10. The first real piece (the editor, not the person who allowed the money)
+## 7. The first real piece
 
-**Client Workspace** → choose the brand → "Create content": topic and what is made → **Continue** → "Make it for real" → **What does the real piece cost?** The page shows the highest
-price, or everything that is missing. Then **Make the real piece** and confirm. Begin in
-English with one picture post, then a narrated piece, then one with a presenter. The finished piece waits for approval; it is not published.
+**Client Workspace** → choose the brand → "Create content": topic and what is made → **Continue** → "Make it for real" → **What does the real piece cost?** The page shows the highest price, or
+everything that is missing and who can give it. Then **Make the real piece** and confirm exactly that amount. This needs an account of the client with the role editor or publisher; that person may be the
+one who allowed the budget. Begin in English with one picture post, then a narrated piece, then one with a presenter. The finished piece waits for approval. It is not published.
 
 **Scheduled:** the automation makes its next *scheduled* piece for real once it has its standing approval. A run that somebody starts by hand on the automation page is always a simulation.
 
-## Keeping it open, and closing it
+## What ends it
 
-| What | Ends | Renew with |
-|---|---|---|
-| Reading of the accounts | after 7 days | step 8 |
-| Signed record | on its date (at most 92 days) **and with every new release** | step 5, then `$I files … && $I check && $I start` |
-| Budgets and standing approvals | on their date (at most 92 days), when used up, or when prices change | step 9 |
+| What | Then |
+|---|---|
+| **End real AI content now** (Super Admin or reviewer) | nothing more is ordered, also for pieces being made. Both decide again to open it |
+| The end date | both decide again |
+| The price list changes (`providers.json`) | both decide again, and budgets are allowed again |
+| A release that changes the rules about money | the page says so; both decide again. **Any other update changes nothing** |
 
-If an update is urgent and the record is not signed yet: both switches to `0`, update, sign, switch on again. Until then pieces are simulated and say so.
+**Stop on the server:** `sudo bn stop worker-generation`. **Switch off:** both switches to `0`, then `$I files …`, `$I start`. Paid files stay. One client only: end its budget.
 
-**Stop at once:** `sudo bn stop worker-generation`. **Switch off:** both switches to `0`, `$I files …`, `$I start`. Paid files stay. A single client: end the budget on "Spending Approvals".
+**On `production`** one more thing is needed: a release that passed both checks of the page Releases (T19 test server, T47 independent check) on this installation, once.
 
 ## What this does not do yet
 
 | Missing | Kind |
 |---|---|
 | Finished media at Cloudinary together with real content: the worker keeps files on the server's disk, in the nightly backup | development and a review |
-| Hindi pieces about money: the Hindi wording of the financial notice is a draft for tests. A server refuses such a piece before anything is ordered | the decision of a named financial reviewer, then a small reviewed change (`wording.json`) |
-| Ceilings above USD 10 / USD 40 | the owner's decision, then a reviewed change of code and database |
-| A filter that lets the worker reach only the three providers | the reviewer's decision (step 1), then development if wanted |
+| Hindi pieces about money: the Hindi wording of the financial notice is a draft for tests. Such a piece is refused before anything is ordered | the decision of a named financial reviewer, then a small reviewed change (`wording.json`) |
+| A filter that lets the worker reach only the three providers. Docker cannot do it | the owner's decision, then development |
 | A second provider when one fails | the HeyGen voice exists, but its price is not confirmed |
 | Role `billing_approver` at sign-in | development. Until then the Super Admin approves budgets |
 | Publishing | see [PUBLISHING_ACTIVATION_GUIDE.md](PUBLISHING_ACTIVATION_GUIDE.md) |
 
-Tried on a fresh machine with invented people and throwaway keys: steps 4 to 7, both refusals and switching off. The orders themselves ran against stand-ins under server rules. **No real order has been made from a server yet.**
+Tried on a fresh machine with invented people and throwaway keys, with the way to the providers blocked: sections 1, 3 and 4, the refusals, an update that keeps it open, ending it and switching off. The orders
+themselves ran against stand-ins. **No real order has been made from a server yet.**

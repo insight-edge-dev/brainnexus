@@ -9,8 +9,8 @@ repository. Read [CLAUDE.md](CLAUDE.md), [AGENTS.md](AGENTS.md) and this file be
 **Three facts first**
 
 1. **Nothing has run on a server yet.** Everything here ran on one Windows development computer. Production is on HOLD.
-2. **On a server the app can be used for sign-in, clients, dashboards, planning and simulated runs.** Real AI generation and
-   publishing do not work there. A setting cannot change that: signed gates **and** missing engineering are both needed.
+2. **On a server the app can be used for sign-in, clients, dashboards, planning and simulated runs.** Real AI content stays closed until two
+   people open it in the application ([handover/REAL_CONTENT_ACTIVATION.md](handover/REAL_CONTENT_ACTIVATION.md)). Publishing does not work there: signed gates **and** missing engineering are both needed.
 3. **An AI signs no gate.** T19, T47, T50, T51 and decision D-9 belong to named people.
 
 Marks: **TRIED LOCALLY** = ran on the development computer with containers and throwaway secrets. **VERIFY ON SERVER** = never ran as
@@ -403,8 +403,8 @@ review. A database change is a new migration after the head (`0123_media_made_la
 8. **Fix documented defects** from `handover/KNOWN_ISSUES_AND_REMAINING_WORK.md` in that order, each as a reviewed change with a test. Never by editing files on the server.
 9. **Missing engineering for real functions**, only when your user orders it, in this order: generation → Cloudinary → YouTube → WhatsApp, as in the provider and publishing
    guides. The code changes the safety boundary, so a named person reviews it before it runs anywhere.
-10. **Activation only when authorized.** Prepare the evidence for T19; people sign. Production is installed after that, with the same digests. Real generation, publishing and a
-   real channel stay off until the signed gates **and** the missing code exist.
+10. **Activation only when authorized.** Prepare the evidence for T19; people sign. Production is installed after that, with the same digests. Real generation stays closed until two
+   people open it in the application; you are neither of them. Publishing and a real channel stay off until the signed gates **and** the missing code exist.
 11. **Report** plainly: commit and digests, each step with its result, what was not tried, what waits for whom. "Installed" is not "live"; "simulated" is not "real".
 
 **Keep every gate.** Do not change a check, a test, a compose rule or a database constraint to get past a refusal. Do not make up an approval, a name, a time or a
