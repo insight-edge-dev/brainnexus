@@ -13,7 +13,7 @@ import { invitationLink } from "../../lib/sign-in-link";
 import type { BrandOut, InvitationIn } from "../../contracts/generated";
 import type { ApiMode } from "../../lib/mode";
 import { EMAIL, INVITATION_STATUSES, INVITE_ROLES, MEMBER_TRANSITIONS, TTL_MAX_H, TTL_MIN_H, invitationsApi, memberLifecycleApi, type InvitationCreated, type InvitationOut } from "../../lib/onboarding-client";
-import { mayGive, type TeamMember } from "../../lib/multiclient-client";
+import { mayGive, moneyRoleError, type TeamMember } from "../../lib/multiclient-client";
 import { formatUtc, humanize } from "../../lib/format";
 import { NOT_REPORTED, reported } from "../../lib/reported";
 import { roleBlock, ROLE_REQUIREMENTS } from "../../lib/roles";
@@ -54,6 +54,8 @@ export function invitationErrors(v: { actor: string; name: string; roles: string
   if (!v.name.trim()) e.push("Name: write how the person is called");
   if (v.roles.length === 0) e.push("Roles: choose at least one");
   if (v.roles.includes("tenant_admin") && v.brand) e.push("An administrator is there for the whole client: choose All brands");
+  const money = moneyRoleError(v.roles, v.brand);
+  if (money) e.push(money);
   if (v.email.trim() && !EMAIL.test(v.email.trim())) e.push("Email: this is not an email address");
   if (!v.email.trim() && !v.subject.trim()) e.push("Identity: write the email address the person signs in with");
   if (v.ttl.trim()) {

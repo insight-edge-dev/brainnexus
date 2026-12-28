@@ -20,6 +20,7 @@ import { INLINE_AUDIO_TYPES, INLINE_IMAGE_TYPES, INLINE_VIDEO_TYPES, assetPrevie
 import {
   TEAM_ROLES,
   mayGive,
+  moneyRoleError,
   clientsApi,
   monthValid,
   type AnalyticsCounts,
@@ -281,6 +282,7 @@ function MemberForm({
     !editing && !name.trim() ? "Name: write how the person is called" : null,
     roles.length === 0 ? "Roles: choose at least one" : null,
     roles.includes("tenant_admin") && brand ? "An administrator is there for the whole client: choose All brands" : null,
+    moneyRoleError(roles, brand),
     acc.error,
   ].filter((x): x is string => !!x);
   const extra = (member?.roles ?? []).filter((r) => !(TEAM_ROLES as readonly string[]).includes(r));

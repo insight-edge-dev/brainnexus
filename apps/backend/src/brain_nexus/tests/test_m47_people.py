@@ -167,7 +167,7 @@ def test_the_reviewer_of_the_platform_is_invited_the_same_way(world):
 
 @pytest.mark.parametrize("roles,code", [(["platform_admin"], "ROLE_NOT_ALLOWED"), (["agent"], "ROLE_NOT_ALLOWED"), (["viewer"], "ROLE_WITHOUT_SIGN_IN"),
                                         (["tenant_admin", "sandbox_approver"], "ADMIN_APPROVER_SEPARATION"), (["client_viewer", "publisher"], "VALIDATION_FAILED"),
-                                        (["tenant_admin", "billing_approver"], "ADMIN_APPROVER_SEPARATION")])
+                                        (["tenant_admin", "billing_approver"], "ADMIN_APPROVER_SEPARATION"), (["publisher", "billing_approver"], "ROLE_ALONE")])
 def test_roles_that_are_never_given_make_nothing(world, roles, code):
     w = world()
     n = len(w.kc.users)
@@ -416,6 +416,7 @@ def test_a_billing_approver_is_made_by_the_super_admin_alone_and_reaches_the_unc
     # somebody who is Super Admin is not the other person who looks at the bill
     for org in (w.a, operator_tenant()):
         assert w.invite(w.owner, org, "second", "billing_approver", status=409, email=w.mail("owner"))["error_code"] == "ADDRESS_NOT_POSSIBLE"
+    assert w.invite(w.owner, w.a, "cleo", "billing_approver", status=422, brand_id=f"{w.a}-brand")["error_code"] == "ROLE_ALONE"
     assert len(w.kc.users) == n
     cleo = w.joined(w.owner, w.a, "cleo", "billing_approver")
     u = w.kc.by(w.mail("cleo"))
@@ -431,6 +432,13 @@ def test_a_billing_approver_is_made_by_the_super_admin_alone_and_reaches_the_unc
     assert w.roles(w.boss_a, w.a, cleo, "publisher")["roles"] == ["publisher"] and w.groups("cleo") == {"bn-client-publishers"}
     assert w.roles(w.boss_a, w.a, cleo, "publisher", "billing_approver", status=403)["error_code"] == "ROLE_BY_PLATFORM"
     assert w.groups("cleo") == {"bn-client-publishers"}
+    assert w.session(cleo, "publisher", w.a).get(orders).status_code == 403
+    # the same way back, given by the Super Admin; the limits of a single brand are gone with it, and nobody narrows it by brand
+    assert w.roles(w.owner, w.a, cleo, "billing_approver")["roles"] == ["billing_approver"] and w.groups("cleo") == {"bn-billing-approvers"}
+    s = w.session(cleo, "billing_approver", w.a)
+    assert s.get(orders).status_code == 200 and (settle(w.a), settle(w.b)) == (404, 403)
+    r = w.boss_a.put(f"/sandbox/v1/clients/{w.a}/team/{cleo}/access", json={"expected_version": w.version(w.a, cleo), "grants": [], "include_new_brands": False, "reason": "a test"})
+    assert (r.status_code, r.json()["error_code"]) == (409, "ADMIN_SEES_EVERYTHING"), r.text
     own = w.joined(w.owner, operator_tenant(), "olaf", "billing_approver")
     assert w.groups("olaf") == {"bn-billing-approvers"} and w.session(own, "billing_approver", operator_tenant()).get(orders).status_code == 200
 

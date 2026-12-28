@@ -216,7 +216,7 @@ e-mail; without an e-mail service the page shows a password that works once, to 
 reviewer of the platform is invited on **People & Access** itself.
 
 **Billing approver.** Without one, an order at a provider whose cost is unclear stays reserved for good: a Super Admin cannot settle it, another person looks at the bill. Orders belong
-to one organization, so the Super Admin invites this person on the team page of **each client** with real orders, and on **People & Access** for the platform's own. The
+to one organization, so the Super Admin invites this person on the team page of **each client** with real orders, and on **People & Access** for the platform's own. It is given alone, without another role and for all brands. The
 person signs in for that client (`/sign-in?client=…`) and settles under **Spending Approvals**.
 
 | Role in the invitation | Group the application gives in Keycloak | May | Authenticator |

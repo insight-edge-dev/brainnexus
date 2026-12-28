@@ -64,8 +64,8 @@ export function MemberAccessPanel({ mode, tid, actor, self, onClose, onChanged }
                 This account itself is limited to {pageOf(data.l, m.only_property.property_id)}. Whatever is given here counts only there, also when it is given for a whole brand.
               </p>
             ) : null}
-            {m.roles.includes("tenant_admin") ? (
-              <p className="small muted" data-testid="access-admin" style={{ margin: 0 }}>An administrator works for the whole client. To limit this person, change the team role first.</p>
+            {m.roles.includes("tenant_admin") || (m.roles.length === 1 && m.roles[0] === "billing_approver") ? (
+              <p className="small muted" data-testid="access-admin" style={{ margin: 0 }}>{m.roles.includes("tenant_admin") ? "An administrator" : "A billing approver"} works for the whole client. To limit this person, change the team role first.</p>
             ) : self ? (
               <p className="small muted" data-testid="access-self" style={{ margin: 0 }}>Nobody changes their own access. Another administrator does it.</p>
             ) : m.status === "removed" ? null : (
