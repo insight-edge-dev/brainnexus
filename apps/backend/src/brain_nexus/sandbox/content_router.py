@@ -489,6 +489,8 @@ class ContentScheduleAction(ContentActionState):
 
 class ContentActions(_Out):
     approve: ContentActionState
+    why_not_publish: Literal["ROLE", "OWN_WORK", "TAKEN_OVER", "SIGNED", "CLOSED", "NO_ACCOUNT"] | None = Field(
+        description="why the person who asks cannot approve for a publication; a rehearsal and a refusal can still be possible")
     reject: ContentActionState
     request_revision: ContentActionState
     regenerate: ContentActionState
@@ -497,6 +499,8 @@ class ContentActions(_Out):
     archive: ContentActionState | None = None
     restore: ContentActionState | None = None
     cancel_schedule: ContentScheduleAction | None = None
+    # Mission 45 (T015): the piece waits because nearly the same subject is planned: a new version needs its own purpose
+    needs_purpose: bool = False
     asset_hash: str | None
     content_version: int | None
     expected_version: int
@@ -872,6 +876,8 @@ class ContentPaidOfferIn(_In):
 class ContentRegenerateIn(_In):
     expected_version: int = Field(ge=1)
     feedback: str | None = Field(default=None, min_length=3, max_length=2000)
+    # Mission 45 (T015): what this piece is for although one about nearly the same subject is planned
+    other_purpose: str | None = Field(default=None, min_length=3, max_length=300)
     # Mission 45: a new version costs nothing unless a person confirms exactly the highest cost that was shown
     paid: ContentPaidVersion | None = None
 
@@ -1351,7 +1357,7 @@ def build_content_router(svc: Any) -> APIRouter:
         lines = dict.fromkeys(line.strip() for text_ in asked for line in (text_ or "").splitlines() if line.strip())
         return "\n".join(lines)[:2000].strip() or None
 
-    def _next_version(d: Any, src: dict[str, Any], *, real: bool, said: str | None = None):
+    def _next_version(d: Any, src: dict[str, Any], *, real: bool, said: str | None = None, purpose: str | None = None):
         """The same piece again, with everything a person chose for it. Real providers are never asked because the version
         before asked them: only ``real`` decides that, and it needs a confirmed amount."""
         from brain_nexus.agents.central_brain.production_b9c import ProductionRunCreate
@@ -1362,8 +1368,10 @@ def build_content_router(svc: Any) -> APIRouter:
             with svc.db.scoped(tenant, src["brand_id"]) as conn:
                 o |= provider_hold.other_choices(conn, row)  # T23: the people of voices that are paid for, and the other engine a person chose while a provider was away
         o["wishes"] = _asked_for(d, src, said)
+        if purpose or not o.get("other_purpose") and ((src["state"] or {}).get("entry") or {}).get("entry_id"):
+            o["other_purpose"] = purpose or "A new version of a piece that was already planned."  # asked, or the first, back then
         topic = (src["state"] or {}).get("selected_topic") or o.get("topic")
-        keep = ("automation_id", "language", "narration_language", "narration_voice_id", "studio", "design", "wishes", "text_only", "from_signal")
+        keep = ("automation_id", "language", "narration_language", "narration_voice_id", "studio", "design", "wishes", "text_only", "from_signal", "other_purpose")
         if o.get("from_signal"):  # the news of an update ran out: refused before anything changes
             from brain_nexus.agents.central_brain import signal_piece
 
@@ -1397,7 +1405,7 @@ def build_content_router(svc: Any) -> APIRouter:
         def run() -> dict[str, Any]:
             d, versions = _may_regenerate(p, content_id, tenant_id, body.expected_version)
             src = versions[-1].prun
-            create = _next_version(d, src, real=body.paid is not None, said=body.feedback)
+            create = _next_version(d, src, real=body.paid is not None, said=body.feedback, purpose=body.other_purpose)
             key = f"content-regen:{content_id}:v{len(versions)}"
             # refuse before anything changes: the planned time of the version before stays when the new one cannot start
             paid_by = paid_call(money.check, p, create, key, **body.paid.model_dump()) if body.paid else None

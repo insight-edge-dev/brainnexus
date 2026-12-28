@@ -161,7 +161,13 @@ def _elevenlabs_voiceover(ctx: RenderContext, *, segments: list[subtitles.Script
                                                 tenant_id=ctx.tenant_id, db=ctx.db)
     said = direction or voice_direction.direction(ctx.db, ctx.tenant_id, ctx.brand_id, language, sel) if ctx.db is not None \
         else direction or voice_direction.Direction()
-    consents = voice_tasks.load_consents_safe()
+    db = ctx.db if ctx.db is not None else getattr(ctx.gateway, "db", None)
+    if db is None:  # nothing can be ordered without a gateway; the preview knows the registry only
+        consents = voice_tasks.load_consents_safe()
+    else:
+        from brain_nexus.media.studio_library import in_force
+
+        consents = in_force(db, ctx.tenant_id, ctx.brand_id)[1]
     as_of = _date.fromisoformat(ctx.as_of[:10]) if ctx.as_of else None
     # the run's stored choice (``speech_model``) or the settings; the limit per request belongs to that model
     model = voice_tasks.settled_model(speech_model or sel.speech_model, language=language, config=cfg,
