@@ -15,6 +15,7 @@ import { MediaBadge } from "../m44/MediaBadge";
 import { contentRequestsApi, REQUEST_STATE_LABEL, type ClientContentRequestList } from "../../lib/content-requests-client";
 import { STARTED } from "../../lib/executions-client";
 import { formatLocalTime, formatUtc, humanize, platformLabel, relativeTime } from "../../lib/format";
+import type { CalendarWeek } from "../../lib/calendar-week";
 import { automationsApi } from "../../lib/multiclient-client";
 import { useLive } from "../../lib/use-live";
 import { pollMs, usePoll } from "../../lib/use-poll";
@@ -88,7 +89,18 @@ function Planned({ it, readOnly }: { it: ContentItemSummary; readOnly: boolean }
 
 export type ActivityParts = Record<"review" | "runs" | "requests" | "scheduled" | "published", ReactNode>;
 
-export function ClientActivity({ readOnly, deciding, children }: { readOnly: boolean; deciding: Deciding | null; children: (parts: ActivityParts) => ReactNode }) {
+/** Nothing is set for publishing: what the calendar holds is said beside it, because it can be full all the same. */
+function NothingTimed({ week }: { week: CalendarWeek | null }) {
+  if (!week) return <Nothing>No piece is planned for publishing yet.</Nothing>;
+  if (!week.entries) return <Nothing>No piece is planned for publishing yet, and the <Link href="/calendar">calendar</Link> is empty for the next 7 days.</Nothing>;
+  return (
+    <Nothing>
+      <span data-testid="calendar-week"><Link href="/calendar">{week.entries} in the calendar</Link> for the next 7 days, {week.timed ? `${week.timed} with a publishing time` : week.entries === 1 ? "without a publishing time yet" : "none has a publishing time yet"}.</span>
+    </Nothing>
+  );
+}
+
+export function ClientActivity({ readOnly, week, deciding, children }: { readOnly: boolean; week: CalendarWeek | null; deciding: Deciding | null; children: (parts: ActivityParts) => ReactNode }) {
   const review = useItems("awaiting_approval", 6);
   const scheduled = useItems("scheduled", 5);
   const runs = useSandbox(LIVE, loadRuns);
@@ -173,7 +185,7 @@ export function ClientActivity({ readOnly, deciding, children }: { readOnly: boo
                 ))}
               </ul>
             ) : (
-              <Nothing>Nothing is scheduled.</Nothing>
+              <NothingTimed week={week} />
             )
           }
         </SectionGate>
