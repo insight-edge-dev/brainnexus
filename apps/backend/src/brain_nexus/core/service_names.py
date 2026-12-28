@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 import re
 from collections.abc import Iterable
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import PlainSerializer
 
@@ -73,14 +73,26 @@ def told_all(x: Any) -> Any:
     return told(x) if isinstance(x, str) else x
 
 
+def stored_by(who: Any) -> Any:
+    """Who stored a file. The step that fetches a file from a service writes the service and its model behind its own name."""
+    return who.split(":")[0] if isinstance(who, str) and who.startswith("provider_ingest:") else who
+
+
+def stored_label(label: str) -> str:
+    """The label the server gave a generated file, without the service, its model and the number of the order. A label of a person stays."""
+    m = re.match(r"(PROVIDER-GENERATED \w+) (\([^()]*\))", label)
+    return m[1] + label[m.end():] if m and NAMES.search(m[2]) else label
+
+
 def origin(x: Any) -> Any:
-    """A record of where something came from: only the id of the service in it is replaced, never what people wrote."""
+    """A record of where something came from: only the service in it (its id, and the step that stored its file) is replaced, never what
+    people wrote."""
     if not _outside():
         return x
 
     def of(v: Any) -> Any:
         if isinstance(v, dict):
-            return {k: plain(y) if k == "provider_id" and isinstance(y, str) else of(y) for k, y in v.items()}
+            return {k: plain(y) if k == "provider_id" and isinstance(y, str) else stored_by(y) if k == "recorded_by" else of(y) for k, y in v.items()}
         return [of(y) for y in v] if isinstance(v, list) else v
 
     return of(x)
@@ -96,10 +108,25 @@ def engine_of(given: str | None, known: Iterable[str]) -> str | None:
     return next((k for k in known if given == f"engine_{hashlib.sha256(k.encode()).hexdigest()[:12]}"), given)
 
 
+def store_kind(kind: str) -> str:
+    """Where a file is kept. This computer or a storage service: which service that is, is for the platform."""
+    return "managed" if kind != "local" and _outside() else kind
+
+
+def store_code(code: str) -> str:
+    """The code of a refusal of the storage that a page shows next to its state."""
+    return re.sub(r"^CLOUDINARY_", "MEDIA_STORAGE_", code) if _outside() else code
+
+
 # For the answer models: the same field, worded for the person who asks when the answer is written.
 Told = Annotated[str, PlainSerializer(told, return_type=str)]
 ServiceId = Told
 EngineRef = Annotated[str, PlainSerializer(engine_ref, return_type=str)]
+StoredLabel = Annotated[str, PlainSerializer(lambda said: stored_label(said) if _outside() else said, return_type=str)]
+StoreKind = Annotated[Literal["local", "s3", "cloudinary"], PlainSerializer(store_kind, return_type=Literal["local", "s3", "cloudinary", "managed"])]
+StoreSetting = Annotated[str, PlainSerializer(store_kind, return_type=str)]  # as configured, which may be a word nobody knows
+StoreCode = Annotated[str, PlainSerializer(store_code, return_type=str)]
 OriginRecord = Annotated[dict[str, Any], PlainSerializer(origin, return_type=dict[str, Any])]
 
-__all__ = ["NAMES", "EngineRef", "OriginRecord", "ServiceId", "Told", "engine_of", "engine_ref", "origin", "plain", "refusal", "told", "told_all"]
+__all__ = ["NAMES", "EngineRef", "OriginRecord", "ServiceId", "StoreCode", "StoreKind", "StoreSetting", "StoredLabel", "Told", "engine_of", "engine_ref", "origin", "plain", "refusal", "store_code",
+           "store_kind", "stored_by", "stored_label", "told", "told_all"]

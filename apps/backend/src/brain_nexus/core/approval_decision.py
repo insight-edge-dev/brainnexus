@@ -472,6 +472,26 @@ def _only_theirs(conn: Connection, p: Principal, row: dict[str, Any]) -> None:
         raise DecisionRefused(*OTHER_PROPERTY)
 
 
+def taken_over(conn: Connection, tenant: str) -> set[str]:
+    """The approvals of pieces that a person has taken over: nobody decides about them until they are handed back."""
+    return {a for a in conn.execute(text(
+        "SELECT coalesce(e.result->'state'->>'approval_id', '') FROM piece_takeovers p JOIN brain_executions e ON"
+        " e.execution_id = p.production_run_id WHERE p.tenant_id=:t AND p.active UNION SELECT approval_id::text FROM"
+        " piece_takeovers WHERE tenant_id=:t AND active AND approval_id IS NOT NULL"), {"t": tenant}).scalars()}
+
+
+def open_approvals(conn: Connection, p: Principal, tenant: str, brand: str | None) -> list[str]:
+    """Mission 46: every approval of the client (or brand) that waits for a decision and can get one, whatever a page shows of them. Not
+    in it: an expired one, a trading signal and a piece somebody has taken over. A request of a piece whose work stopped is in it: it can
+    still be decided. Somebody limited to one property counts what their list shows."""
+    held = taken_over(conn, tenant)
+    return [a for a in conn.execute(text(
+        "SELECT approval_id::text FROM approvals WHERE tenant_id=:t AND decision='PENDING' AND (expires_at IS NULL OR expires_at > :n)"
+        " AND coalesce(subject_ref, '') NOT ILIKE '%signal%' AND (CAST(:b AS text) IS NULL OR brand_id=:b)"
+        " AND (CAST(:p AS text) IS NULL OR property_id IS NULL OR property_id=:p)"),
+        {"t": tenant, "n": _now(), "b": brand, "p": p.scope.property_id}).scalars() if a not in held]
+
+
 def why_not_all(conn: Connection, p: Principal, tenant: str, rows: list[dict[str, Any]],
                 runs: list[uuid.UUID] | None = None) -> dict[str, str | None]:
     """Why this account cannot decide about each of these open approvals, or None: the checks of ``decide`` about the
@@ -483,10 +503,7 @@ def why_not_all(conn: Connection, p: Principal, tenant: str, rows: list[dict[str
         return {str(r["approval_id"]): "ROLE" for r in rows}
     if not rows:
         return {}
-    held = {a for a in conn.execute(text(
-        "SELECT coalesce(e.result->'state'->>'approval_id', '') FROM piece_takeovers p JOIN brain_executions e ON"
-        " e.execution_id = p.production_run_id WHERE p.tenant_id=:t AND p.active UNION SELECT approval_id::text FROM"
-        " piece_takeovers WHERE tenant_id=:t AND active AND approval_id IS NOT NULL"), {"t": tenant}).scalars()}
+    held = taken_over(conn, tenant)
     users = {p.actor_id: ""}
     banned = _forbidden_all(conn, tenant, rows, runs, users)
     mine = getattr(p, "user_id", None) or users[p.actor_id]

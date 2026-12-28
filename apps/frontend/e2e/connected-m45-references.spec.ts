@@ -167,3 +167,13 @@ test("the page keeps to the width of a phone", async ({ page }) => {
   }
   await usable(page, "references");
 });
+
+test("somebody of one property adds a reference; what all pages follow is decided for the whole brand", async ({ page }) => {
+  await installM37(page, { ...m37Gets({ ...CTX_EDITOR, limited_to_property: "fx-prop-a" }), [PATH]: library([reference()], { may_decide: false }) });
+  await page.goto("/creative/references");
+  await expect(page.getByTestId("references-limit")).toContainText("This belongs to the whole brand.");
+  await expect(page.getByTestId("brand-logo")).toContainText("This belongs to the whole brand.");
+  await expect(page.getByTestId("reference-add")).toBeVisible();
+  for (const name of ["Approve", "Archive", "Save the description"]) await expect(page.getByTestId("reference").getByRole("button", { name }), name).toHaveCount(0);
+  await usable(page, "references-of-one-property");
+});

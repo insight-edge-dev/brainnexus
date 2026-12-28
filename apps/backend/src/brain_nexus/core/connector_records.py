@@ -54,6 +54,7 @@ CONNECTORS: dict[str, Connector] = {
     "google_pagespeed": Connector("Google PageSpeed", ("read",), "Speed and quality of the own pages of a client."),
     "google_keyword_figures": Connector("Google Ads keyword figures", ("read",), "How often keywords are searched in a month."),
     "knowledge_rss": Connector("Feeds of news and articles", ("read",), _PAGES),
+    "research_feed": Connector("Feeds of current news and dates", ("read",), "Public feeds that a client's team chose for its research, each address approved by a second person."),
     "knowledge_website_fetch": Connector("Pages of websites", ("read",), _PAGES),
     "knowledge_public_api": Connector("Public interfaces", ("read",), _PAGES),
     "knowledge_youtube_channel": Connector("Feeds of YouTube channels", ("read",), _PAGES),

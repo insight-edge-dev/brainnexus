@@ -35,6 +35,7 @@ REFERENCE_LIMIT = 40  # C010 accepts up to 40 run topics; the sample is bounded 
 SOURCE = "db:research_items+research_sources"
 
 _LIVE = ("i.tenant_id=:t AND i.brand_id=:b AND i.revoked_at IS NULL "
+         "AND (i.expires_at IS NULL OR i.expires_at > now()) "
          "AND i.processing_status NOT IN ('quarantined', 'archived') "
          f"AND (s.status IS NULL OR s.status <> 'revoked') AND {ai_use.RESEARCH}")
 _JOIN = ("FROM research_items i LEFT JOIN research_sources s ON s.source_id = i.source_id "
