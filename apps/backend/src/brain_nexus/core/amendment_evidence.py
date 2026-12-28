@@ -66,7 +66,7 @@ EVIDENCE: dict[int, dict[str, Piece]] = {
 
 
 # Pieces whose tests do not exist in this program yet: a passed "all tests" would prove nothing about them. A test compares this list with the tests.
-NOT_BUILT = frozenset({"EXACT_LIMIT", "PRICE_CEILING_HOLDS_ONE", "HOLD_STOP_CORRECT", "CLIENTS_APART", "UNAUTHORIZED_OR_OLD_HOLDS"})
+NOT_BUILT = frozenset({"EXACT_LIMIT", "PRICE_CEILING_HOLDS_ONE", "HOLD_STOP_CORRECT", "CLIENTS_APART"})
 
 
 def digest(v: Any) -> str:

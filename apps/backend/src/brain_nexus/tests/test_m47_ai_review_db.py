@@ -15,6 +15,11 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 from brain_nexus.core import ai_governance as AG
+from brain_nexus.core import compliance_notices as CN
+from brain_nexus.core.authz import Principal
+from brain_nexus.core.clients import operator_tenant
+from brain_nexus.core.contracts import Scope
+from brain_nexus.media.creative import language as lang
 from brain_nexus.scenarios import inprocess
 from brain_nexus.tests import m41ld_support as S
 from brain_nexus.tests import m43_automation_support as M
@@ -89,7 +94,16 @@ def test_two_brands_of_two_clients_go_from_research_to_the_prepared_time(c, stor
                              {"t": [BK, BT]}).scalars()) == {"PENDING"}
 
 
+def notice_approved(svc) -> None:
+    """In this throwaway database only: a made-up person approved the English sentence for financial content."""
+    text_ = lang.built_in()["financial"]
+    boss = Principal(actor_id="m47-notice-person", scope=Scope(tenant_id=operator_tenant(), brand_id=None, property_id=None), roles=frozenset({"platform_admin"}), human=True)
+    CN.decide(svc.db, svc.settings, boss, tenant=None, brand=None, notice_sha256=lang.notice_sha256("financial", "en", text_), decision="approved", person_name="Example Reviewer",
+              qualification="an example of a qualification", reason="read in full", days=30, after=None)
+
+
 def test_a_regulated_piece_waits_for_the_qualified_person_even_when_everything_else_passed(c, store):
+    notice_approved(c.app.state.sandbox)  # without approved words the sentence itself would hold the piece as well
     G.switch(c, W, FX, "ROUTINE")
     run = RUNS[FX] = G.scheduled(c, W, store, FX, "Placing a stop-loss", "Routine regulated")
     p = G.piece(c, W, FX, run)

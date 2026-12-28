@@ -76,14 +76,37 @@ def _other_lane(name: str) -> Any:
 # ---- the kind of a financial text: a seam -----------------------------------------------------------------------------------------
 ROUTINE_KINDS = frozenset({"education", "market_news"})
 
+# What a text has to name before the kinds of financial content mean anything in a piece about another subject (PROPOSED list). Everyday words are left out:
+# "share this", "in stock", "farmers market", "free returns", a gold ring, a price in rupees. In a financial piece everything is judged, without this list.
+_JEWEL = r"(?:jewel|ring|chain|coin|ornament|bangle|necklace|earring|bracelet|plated|medal|colou?r)"
+_TRADED = re.compile(
+    r"\b(?:(?:eur|usd|gbp|jpy|chf|aud|nzd|cad|inr|xau|xag|btc|eth)[ /-]?(?:eur|usdt?|gbp|jpy|chf|aud|nzd|cad|inr)|xau|xag|btc|eth|bitcoins?|ethereum|crypto\w*|(?:bank ?)?nifty|sensex|"
+    r"nasdaq|dow jones|crude(?: oil)?|brent|natural gas|forex|cfds?|futures|equit(?:y|ies)|securities|mutual funds?|etfs?|ipos?|demat|intraday|trad(?:ing|ers?)|brokers?|brokerage|binary options?|"
+    r"(?:call|put|stock|index) options?|stocks|shares|(?:this|that) (?:stock|share|coin|fund)|(?:stock|share) (?:markets?|prices?|exchanges?|tips?|calls?|picks?)|bonds|dividends?|stop[- ]?loss(?:es)?|"
+    rf"take[- ]?profit|leverage|invest(?:ing|ments?|ors?)|savings|(?:gold|silver)(?! (?:(?:and|or|&) (?:gold|silver) )?{_JEWEL}))\b", re.IGNORECASE)
+_TRADED_HI = re.compile(r"निफ्टी|सेंसेक्स|चांदी(?! के गहन)|निवेश|शेयर|स्टॉक|म्यूचुअल फंड|एसआईपी|ट्रेडिंग|ट्रेडर|फॉरेक्स|विदेशी मुद्रा|क्रिप्टो|बिटकॉइन|पोर्टफोलियो|डिविडेंड|बॉन्ड|डॉलर|डीमैट|इंट्राडे|स्टॉप लॉस|"
+                        r"सोन[ाे][^।.!?\n]{0,40}(?:खरीद|बेच|भाव|दाम|कीमत|पैस|चांदी)|(?:खरीद|बेच|भाव|दाम|कीमत|पैस|चांदी)[^।.!?\n]{0,40}सोन[ाे]")
+_ORDER = re.compile(r"\b(?:buy|sell|long|short|kharid\w*|bech\w*)\b|खरीद|बेच", re.IGNORECASE)
+_LEVEL = re.compile(r"(?:\b(?:entry|targets?|tgt|sl|tp ?\d?|cmp)\b|लक्ष्य|टारगेट|टार्गेट|एंट्री)\s*(?:is|at|@|:|=|-|–)?\s*[₹$€£]?\s*\d", re.IGNORECASE)
+
+
+def names_something_traded(words_: str) -> bool:
+    """Does a text about another subject speak of something people trade or invest in, or of an order with its price?"""
+    from brain_nexus.agents.central_brain.financial_classes import plain as letters
+
+    t = letters(words_)
+    return bool(_TRADED.search(t) or _TRADED_HI.search(t) or _ORDER.search(t) and _LEVEL.search(t))
+
 
 def kind_of_text(words_: str, *, language: str, financial: bool, notices: tuple[str, ...] = ()) -> tuple[bool, list[dict[str, Any]]]:
     """(may go on without the qualified person, what was seen). ``financial_classes`` (PROPOSED ADR-0081) names the kind. Only general education and market
-    news go on; every other kind, a doubt and an unknown language wait. Without that module the kind of a financial text is unknown, so it waits."""
+    news go on; every other kind, a doubt and an unknown language wait. A piece about another subject is judged only when it names something traded. Without that module the kind of a financial text is unknown, so it waits."""
     own = _other_lane("brain_nexus.agents.central_brain.financial_classes")
     if own is None:
         return not financial, []
     c = own.classify(words_, language=language, financial=financial, notices=notices)
+    if not financial and c.readable and not names_something_traded(words_):
+        return True, []  # an ordinary text: "buy two loaves" and "12,000 rupees" are no financial content
     if c.readable and not c.doubtful and not c.regulated and c.found <= ROUTINE_KINDS:
         return True, []
     return False, [{"excerpt": said[:240], "rule": own.GROUPS[kind], "what": why, "action": "PERSON"} for kind, why, said in c.why if kind not in ROUTINE_KINDS or c.doubtful][:10]
@@ -303,4 +326,4 @@ class CompliancePolicies:
         return self.view(p)
 
 
-__all__ = ["BUILT_IN", "CompliancePolicies", "FINANCIAL", "GENERAL", "against", "built_in", "covers", "in_force", "kind_of_text", "lines", "plain", "regulated_claims", "required_notice"]
+__all__ = ["BUILT_IN", "CompliancePolicies", "FINANCIAL", "GENERAL", "against", "built_in", "covers", "in_force", "kind_of_text", "lines", "names_something_traded", "plain", "regulated_claims", "required_notice"]

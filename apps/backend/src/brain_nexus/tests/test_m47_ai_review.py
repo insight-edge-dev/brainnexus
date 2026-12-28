@@ -191,15 +191,37 @@ def test_only_education_and_market_news_go_on_without_the_qualified_person(monke
             return types.SimpleNamespace(found=frozenset(found), why=tuple((k, "why", words) for k in found), doubtful=doubtful, readable=readable, regulated="recommendation" in found)
         return types.SimpleNamespace(classify=classify, GROUPS={"education": "General education", "commentary": "Commentary", "recommendation": "Recommendation"})
 
-    def ask(module, financial=True):
+    def ask(module, financial=True, said="words"):
         monkeypatch.setattr(CP, "_other_lane", lambda name: module)
-        return CP.kind_of_text("words", language="hi", financial=financial, notices=("a notice",))
+        return CP.kind_of_text(said, language="hi", financial=financial, notices=("a notice",))
     assert ask(None) == (False, []) and ask(None, financial=False) == (True, [])  # the kind is unknown: a financial text waits
     assert ask(lane(["education"]))[0] and seen == {"language": "hi", "financial": True, "notices": ("a notice",)}
     assert not ask(lane(["education"], doubtful=True))[0] and not ask(lane(["education"], readable=False))[0]
     ok, found = ask(lane(["commentary", "education"]))
     assert not ok and [f["rule"] for f in found] == ["Commentary"]
-    assert not ask(lane(["recommendation"]), financial=False)[0]  # a trade call in a piece about bread
+    assert not ask(lane(["recommendation"]), financial=False, said="Good bread. Buy bitcoin now.")[0]  # a trade call in a piece about bread
+    assert not ask(lane(["recommendation"], readable=False), financial=False)[0]  # a language without rules
+
+
+ORDINARY = {"en": ("Share this with a friend who loves bread.", "Our bread is back in stock.", "The farmers market opens at 8 on Saturday.", "Weight loss takes time. Join our class on Monday.",
+                   "Free returns within 30 days. Order today.", "Learn to code in ten weeks. The course costs 12,000 rupees.", "Gold and silver jewellery: how to clean it at home.",
+                   "This gold ring costs 45,000 rupees.", "Leave a margin of 2 cm around the dough.", "Buy two loaves and get the third one free on Saturday.", "Set a target of 10 pages a day."),
+            "hi": ("शनिवार को दो ब्रेड खरीदें और तीसरी मुफ्त पाएं।", "रात को जल्दी सोना सेहत के लिए अच्छा है।", "यह केक 500 रुपये का है, आज ही खरीदें।", "सोने के गहने घर पर कैसे साफ़ करें।",
+                   "हमारे चैनल से जुड़ें और नई रेसिपी सीखें।")}
+TRADED = {"en": ("Buy EURUSD at 1.0850, stop 1.0800, target 1.0950.", "BUY\nGOLD\n2400\nTGT 2450", "B U Y  G O L D @ 2400", "Smart people are buying silver today.", "Long XAUUSD here, risk 10 pips",
+                 "Bread is good. Bitcoin is a strong buy.", "Nifty 24500 CE buy above 120", "Gold will rise next month.", "Open a demat account with our link.", "Our traders made 40% last month.",
+                 "Join our trading channel for free signals.", "Buy ABCD now, target 260, SL 230"),
+          "hi": ("अभी निफ्टी खरीदें, लक्ष्य 25000।", "सोने में पैसा लगाओ", "आपको सोना खरीदना चाहिए।", "अभी शेयर खरीदने का सही समय है।", "अपनी बचत शेयरों में लगाएं।", "अभी खरीदें, लक्ष्य 500, स्टॉप 450")}
+
+
+def test_the_rules_for_money_do_not_hold_an_ordinary_piece_and_still_find_a_trade_in_one():
+    from brain_nexus.core import compliance_policies as CP
+
+    def go(language, said, financial=False):
+        return CP.kind_of_text(said, language=language, financial=financial)[0]
+    assert [t for k, v in ORDINARY.items() for t in v if not go(k, t)] == []
+    assert [t for k, v in TRADED.items() for t in v if go(k, t)] == []
+    assert [t for k, v in TRADED.items() for t in v if go(k, t, financial=True)] == []
 
 
 def test_the_twelve_responsibilities_belong_to_registered_agents_with_their_own_limits():
