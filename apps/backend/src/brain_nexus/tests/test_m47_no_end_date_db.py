@@ -19,6 +19,7 @@ from brain_nexus.tests.test_m44_real_benchmark_db import owner  # noqa: F401 - f
 from brain_nexus.tests.test_m45_automation_spending_db import robot  # noqa: F401 - fixture
 from brain_nexus.tests.test_m45_client_spending_db import change, paid  # noqa: F401 - fixture
 from brain_nexus.tests.test_m45_generation_activation_db import page  # noqa: F401 - fixture
+from brain_nexus.tests.test_m47_migration_0128 import PARENT
 
 
 def test_a_budget_without_an_end_counts_until_somebody_ends_it(paid, admin_engine, db):  # noqa: F811
@@ -69,7 +70,7 @@ def test_an_approval_without_the_old_end_stops_the_way_down(settings, admin_engi
                        " 'Test Person', 'billing_approver', true, 'SIGNED_IN', 'test')"), {"c": "a" * 64})
     try:
         with pytest.raises(Exception, match="APPROVALS_WITHOUT_END_PRESENT"):
-            _alembic("downgrade", "0125_generation_activation")
+            _alembic("downgrade", PARENT)
     finally:
         drop_m44_rows(admin_engine)
         with admin_engine.begin() as c:

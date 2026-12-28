@@ -3,6 +3,9 @@ rules of before hold without a budget, and nothing recorded is deleted on the wa
 
 from __future__ import annotations
 
+import re
+from pathlib import Path
+
 import pytest
 from sqlalchemy import text
 
@@ -12,7 +15,9 @@ from brain_nexus.tests.m44_support import drop_m44_rows
 from brain_nexus.tests.test_m40r_migration_0040 import _alembic
 from brain_nexus.tests.test_m45_migration_0125 import _walls
 
-REV, PARENT = "0128_spending_budgets", "0125_generation_activation"
+REV = "0128_spending_budgets"
+FILE = Path(__file__).resolve().parents[3] / "migrations" / "versions" / f"{REV}.py"
+PARENT = re.findall(r'^down_revision = "(\w+)"', FILE.read_text(encoding="utf-8"), re.M)[0]  # whatever it follows when all migrations are joined
 OURS = "SELECT proname FROM pg_proc WHERE proname LIKE 'spending_%'"
 TABLES = ("spending_budgets", "spending_budget_notices", "spending_budget_waits", "spending_stops", "provider_price_lists", "provider_price_ceilings")
 
