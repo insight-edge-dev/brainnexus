@@ -332,7 +332,7 @@ class Updater:
             self.watch()
         except Failed as e:
             return self.go_back(str(e))
-        self.note("finished", f"{self.st['trial_minutes']} minutes without a problem.")
+        self.note("finished", f"{self.trial()[1]} without a problem.")
         if "release_controls" in self.st["kinds"]:   # a person ordered these new rules; from now on they are the ones of this server
             put_program(self.repo, self.conf["trust"])
 
@@ -344,9 +344,14 @@ class Updater:
                 time.sleep(20)
         raise Failed("the health checks did not pass")
 
+    def trial(self) -> tuple[int, str]:
+        """A rehearsal is shorter than its authorization says; the record then says how long it really was."""
+        short = self.conf.get("trial_seconds")
+        return (short, f"{short} seconds") if short else (60 * self.st["trial_minutes"], f"{self.st['trial_minutes']} minutes")
+
     def watch(self) -> None:
-        seconds = self.conf.get("trial_seconds") or 60 * self.st["trial_minutes"]
-        self.note("trial", f"{seconds // 60} minutes.")
+        seconds, words = self.trial()
+        self.note("trial", f"{words}.")
         end = time.monotonic() + seconds
         while (left := end - time.monotonic()) > 0:
             time.sleep(min(60, left))

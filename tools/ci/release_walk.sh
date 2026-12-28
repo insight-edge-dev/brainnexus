@@ -4,6 +4,7 @@
 # "acceptance" and the "opinions of the agents" are rows that only this machine's database has. Everything says REHEARSAL.
 R="$ROOT/tools/ci/release_rehearsal"; REG=localhost:5000; UP=/usr/local/sbin/brain-nexus-release; ST=/var/lib/brain-nexus/release
 g() { git -C "$ROOT" -c user.name="$1" -c user.email="$1@bn.test" "${@:2}"; }
+has() { grep "$@" >/dev/null; }   # reads to the end: with pipefail "grep -q" fails the command before it by leaving early
 py3() { "$ROOT/apps/backend/.venv/bin/python" "$@"; }
 
 release_before() { # before the first installation: the code of this machine is a commit of its own
@@ -46,7 +47,7 @@ state() { ask "SELECT string_agg(e.event, ' ' ORDER BY e.number) FROM release_ru
 agents() { sql "DELETE FROM rehearsal_reviews; INSERT INTO rehearsal_reviews SELECT '$1', r, CASE WHEN r = 'security' THEN '$2' ELSE 'pass' END FROM unnest(ARRAY['reviewer', 'verifier', 'security']) r"; }
 back_ok() { # commit, what: the release before runs with its data
   [ "$(runs)" = "$A" ] && i health || fail "$2: the release before does not run"; [ "$(row)" = "$3" ] || fail "$2: the data is not the same: $(row)"
-  bn ps --format '{{.Image}}' | grep -q "^$REG/brain-nexus-backend@\|brain-nexus-backend:${A:0:12}" || fail "$2: other programs"
+  bn ps --format '{{.Image}}' | has "^$REG/brain-nexus-backend@\|brain-nexus-backend:${A:0:12}" || fail "$2: other programs"
   as 'assert view["stopped"]["by"] == "The server itself" and view["may_reopen"], view["stopped"]; page.reopen(owner, reason="looked at it")'; }
 
 BREAK="sed -i 's/respond 404/respond 200/' '$ROOT/infra/deploy/proxy/auth.caddy.example'"   # the administration of the sign-in answers from outside
@@ -72,7 +73,7 @@ python3 - <<'P'
 import json, pathlib
 f = pathlib.Path("/etc/brain-nexus/release/config.json"); d = json.loads(f.read_text()); d["trial_seconds"] = 40; f.write_text(json.dumps(d))
 P
-lsattr $ST/journal.jsonl | cut -d' ' -f1 | grep -q a && say "the record of the server only grows"
+lsattr $ST/journal.jsonl | cut -d' ' -f1 | has a && say "the record of the server only grows"
 tick; as '
 from brain_nexus.core.release_evidence import release_evidence
 with page.db.scoped(operator_tenant()) as c: found = release_evidence(c, "'"$A"'")
@@ -103,7 +104,7 @@ routine good-too; B="$NEXT"; agents "$B" pass; systemctl start brain-nexus-relea
 for n in $(seq 90); do [ "$(runs)" = "$B" ] && idle && break; sleep 10; done
 systemctl stop brain-nexus-release.timer; journalctl -u brain-nexus-release.service -n 30 --no-pager -o cat
 [ "$(state "$B")" = "images backup switching installed healthy trial finished" ] || fail "the good release: $(state "$B")"; i health
-for n in backend frontend media; do docker ps --format '{{.Image}}' | grep -q "^$REG/brain-nexus-$n@sha256:" || fail "$n does not run by its digest"; done
+for n in backend frontend media; do docker ps --format '{{.Image}}' | has "^$REG/brain-nexus-$n@sha256:" || fail "$n does not run by its digest"; done
 as 'r = view["runs"][0]; assert r["state"] == "installed" and not r["ordered"] and not r["real"] and "REHEARSAL" in r["trust"], r'
 [ "$(row)" = first ] || fail "data"; say "installed by itself, by digest, recorded as a rehearsal"; A="$B"
 

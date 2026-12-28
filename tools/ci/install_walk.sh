@@ -12,7 +12,7 @@ PART="${1:?operate, recover, live or release}"
 [ "${GITHUB_ACTIONS:-}" = true ] && [ ! -e /etc/brain-nexus/deploy.env ] || { echo "only on a throwaway machine" >&2; exit 2; }
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"; H="$ROOT/infra/deploy/host"
 say() { echo "walk: $*"; }; fail() { echo "walk: FAILED: $*" >&2; exit 1; }
-trap 'rc=$?; [ $rc = 0 ] || { bn ps -a || true; bn logs --tail 25 2>&1 | tail -120 || true; }' EXIT
+trap 'rc=$?; [ $rc = 0 ] || { bn ps -a || true; ss -Htlnp || true; bn logs --tail 25 2>&1 | tail -120 || true; }' EXIT
 apt-get -qq update >/dev/null; apt-get -qq install -y age rclone >/dev/null
 echo "127.0.0.1 console.bn.test auth.bn.test" >>/etc/hosts
 w=/root/setup; install -d -m 0700 $w; age-keygen -o $w/key.txt 2>/dev/null; F=$w/server.env
