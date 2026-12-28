@@ -6755,6 +6755,17 @@ export interface FamilyMember {
   "workflow_id": string | null;
 }
 
+export interface FeedApproval {
+  "url": string;
+}
+
+export interface FeedState {
+  "approved_at"?: UtcTimestamp | null;
+  "may_approve": boolean;
+  "sentence": string;
+  "state": "ready" | "waiting" | "off" | "no_record" | "host_not_listed" | "no_address";
+}
+
 export interface FeedbackAverage {
   /** false: too few people to conclude anything */
   "enough": boolean;
@@ -9774,7 +9785,7 @@ export interface LifecycleList {
 export interface LifecycleListResponse {
   "items": MediaAssetRecord[];
   "storage_usage"?: MediaStorageUsage | null;
-  "store_backend": "local" | "s3" | "cloudinary";
+  "store_backend": "local" | "s3" | "cloudinary" | "managed";
   "synthetic"?: true;
 }
 
@@ -10351,7 +10362,7 @@ export interface MeasuredReviewIn {
 export interface MediaAssetRecord {
   "asset_id": string;
   "asset_role"?: string | null;
-  "backend": "local" | "s3" | "cloudinary";
+  "backend": "local" | "s3" | "cloudinary" | "managed";
   "brand_id": string;
   "byte_size": number;
   "created_at"?: string | null;
@@ -10523,7 +10534,7 @@ export interface MediaStorageObject {
   "delivery_type": "authenticated" | "private";
   "etag"?: string | null;
   "format"?: string | null;
-  "provider": "cloudinary";
+  "provider": string;
   "public_id": string;
   "resource_type": "image" | "video" | "raw";
   "synthetic": boolean;
@@ -10537,7 +10548,7 @@ export interface MediaStorageUsage {
   "deliveries": number;
   "derived_operations"?: number | null;
   "price": "PENDING_OWNER";
-  "provider": "cloudinary";
+  "provider": string;
   "purges": number;
   "stored_bytes"?: number | null;
   "stored_objects": number;
@@ -10983,8 +10994,11 @@ export interface MyData {
 export interface MyPlan {
   "credit_price": CreditPrice | null;
   "credits": WalletOut;
+  "exception": WorkException | null;
   "history": SubscriptionEvent[];
   "limits": LimitUse[];
+  /** new paid work may start: a running subscription, or a recorded exception */
+  "may_work": boolean;
   "monthly_credit_limit_microcredits": number | null;
   "own_brands_only": boolean;
   "payments_on": boolean;
@@ -18827,6 +18841,7 @@ export interface SourceOut {
   "config"?: Record<string, unknown> | null;
   "created_at": UtcTimestamp;
   "error_count"?: number | null;
+  "feed"?: FeedState | null;
   "fetch_interval_minutes"?: number | null;
   "freshness": string;
   "last_collected_at"?: UtcTimestamp | null;
@@ -20398,7 +20413,10 @@ export interface SubscriptionStart {
 }
 
 export interface SubscriptionView {
+  "exception": WorkException | null;
   "history": SubscriptionEvent[];
+  /** new paid work may start: a running subscription, or a recorded exception */
+  "may_work": boolean;
   "subscription": SubscriptionOut | null;
 }
 
@@ -22231,6 +22249,26 @@ export interface WorkEvent {
   "severity": "info" | "warning" | "critical";
   "tenant_id": string;
   "title": string;
+}
+
+export interface WorkException {
+  /** for the platform only */
+  "actor_id": string | null;
+  "origin": "person" | "system";
+  /** for the platform only */
+  "reason": string | null;
+  "recorded_at": string;
+  "state": "in_force" | "over" | "withdrawn" | "replaced";
+  "valid_until": string | null;
+}
+
+export interface WorkExceptionEnd {
+  "reason": string;
+}
+
+export interface WorkExceptionIn {
+  "reason": string;
+  "valid_until": UtcTimestamp;
 }
 
 export interface WorkFlow {

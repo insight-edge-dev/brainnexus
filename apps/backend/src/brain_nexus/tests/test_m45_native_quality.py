@@ -201,11 +201,25 @@ def test_only_people_who_may_decide_an_open_approval_are_counted(c, admin_engine
         with admin_engine.begin() as x:  # the pieces were written past the triggers: name them to the list of pieces
             x.execute(text("INSERT INTO content_index_dirty (tenant_id, kind, ref) SELECT tenant_id, 'run', execution_id::text FROM brain_executions"
                            " WHERE tenant_id = :t AND idempotency_key LIKE 'm45c-%'"), {"t": T1})
-        page, home = S.call(c, "approver", "approvals", limit=100)["deciding"], S.call(c, "maker", "command-overview", days=7)["deciding"]
-        assert page["people"] == home["people"] and page["may_decide"] and not home["may_decide"]  # also for somebody who decides nothing
-        return page["people"]
+        home = S.call(c, "maker", "command-overview", days=7)["deciding"]
+        # the first page, a page with one line, the last one and another tab: the number is about all open ones, not about what is shown
+        small = S.call(c, "approver", "approvals", limit=1)
+        pages = [S.call(c, "approver", "approvals", limit=100), small, S.call(c, "approver", "approvals", limit=1, order="newest"),
+                 S.call(c, "approver", "approvals", limit=100, decision="REJECTED")]
+        if small["next_cursor"]:
+            pages.append(S.call(c, "approver", "approvals", limit=1, cursor=small["next_cursor"]))
+        assert {x["deciding"]["people"] for x in pages} == {home["people"]}
+        assert all(x["deciding"]["may_decide"] for x in pages) and not home["may_decide"]  # also for somebody who decides nothing
+        return home["people"]
+
+    def ends(when: str, *only: str) -> None:
+        with admin_engine.begin() as x:
+            x.execute(text("SET LOCAL session_replication_role = replica"))
+            x.execute(text(f"UPDATE approvals SET expires_at = {when} WHERE brand_id = :b AND decision = 'PENDING' AND (:all OR approval_id::text = ANY(:a))"),
+                      {"b": S.A, "all": not only, "a": list(only)})
 
     who = {"m45q-whole": None, "m45q-one": S.PROP, "m45q-two": S.PROP2}
+    ends("now() - interval '1 hour'")  # what other tests left behind waits for nobody: an expired request cannot be decided
     first = S.finished(admin_engine, "Set the limit first")
     before = told()
     with admin_engine.begin() as x:
@@ -221,6 +235,24 @@ def test_only_people_who_may_decide_an_open_approval_are_counted(c, admin_engine
             x.execute(text("SET LOCAL session_replication_role = replica"))
             x.execute(text("UPDATE approvals SET property_id = NULL WHERE approval_id::text = :a"), {"a": second["approval"]})  # its run says it
         assert told() == before + 3 and offered(second) == {"m45q-whole", "m45q-two"}
+        ends("now() - interval '1 minute'", second["approval"])
+        assert told() == before + 2  # expired: the person of the other property has nothing to decide
+        ends("NULL", second["approval"])
+        with admin_engine.begin() as x:  # its work stopped: it can still be decided, and both pages count it
+            x.execute(text("SET LOCAL session_replication_role = replica"))
+            x.execute(text("UPDATE brain_executions SET status = 'HELD' WHERE execution_id = :e"), {"e": second["run"]})
+        assert told() == before + 3
+        with admin_engine.begin() as x:
+            x.execute(text("SET LOCAL session_replication_role = replica"))
+            x.execute(text("UPDATE brain_executions SET status = 'RUNNING' WHERE execution_id = :e"), {"e": second["run"]})
+            x.execute(text("INSERT INTO piece_takeovers (tenant_id, brand_id, content_id, fence, active, holder, taken_by, reason, taken_at, production_run_id,"
+                           " approval_id) VALUES (:t, :b, :c, 1, true, 'm45c-maker', 'm45c-maker', 'read again', now(), :e, CAST(:a AS uuid))"),
+                      {"t": T1, "b": S.A, "c": second["id"], "e": second["run"], "a": second["approval"]})
+        assert told() == before + 2  # taken over: nobody decides until it is handed back
+        with admin_engine.begin() as x:
+            x.execute(text("SET LOCAL session_replication_role = replica"))
+            x.execute(text("DELETE FROM piece_takeovers WHERE content_id = :c"), {"c": second["id"]})
+        assert told() == before + 3
         S.approve(c, "approver", first)
         assert told() == before + 2
         S.approve(c, "approver", second)

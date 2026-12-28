@@ -40,6 +40,7 @@ from sqlalchemy import text
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.client_read import client_scope
 from brain_nexus.core.clients import ClientError, is_client_person, is_platform_admin, operator_tenant, sees_supplier_costs
+from brain_nexus.core import client_words
 from brain_nexus.core.commercial import work_credits as wc
 from brain_nexus.core.contracts import format_utc, utc_now_ms
 from brain_nexus.core.supplier_costs import without_amounts
@@ -50,7 +51,7 @@ from brain_nexus.media import api_models as M  # Batch 7 lane C: typed responses
 from brain_nexus.media.render import engine as render_engine  # Batch 7 lane C
 from brain_nexus.media.render import image as render_image  # Batch 7 lane C
 from brain_nexus.media.render import pipelines as render  # Batch 7 lane C
-from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
+from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService, whole_brand
 from brain_nexus.media import asset_roles, asset_scope  # Mission 43, 45
 from brain_nexus.media.voice_direction import Direction
 from brain_nexus.media import lifecycle as media_lifecycle  # Batch 8 lane C
@@ -419,6 +420,11 @@ def build_media_router(svc: SandboxService) -> APIRouter:
                     "max_output_units": req.max_output_units, "untrusted_input": True},
                 "synthetic": True}
 
+    def _told(p: Principal, rec: StoredAsset) -> dict[str, Any]:
+        """A stored file as this person may read it: which service made it is for the platform."""
+        out = rec.model_dump(mode="json")
+        return client_words.asset(out) if is_client_person(p) else out
+
     @r.post("/assets", status_code=201, response_model=M.UploadedAssetResponse)
     async def upload(request: Request, brand_id: str | None = Query(default=None), label: str = Query(default=""),
                      property_id: str | None = Query(default=None, max_length=128, description="the page or channel this file is for"),
@@ -447,14 +453,14 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         # A workload never registers a non-synthetic asset (media_asset_events_guard). Its upload stays on local storage,
         # and the library's record comparison lists it until a person registers it.
         now = format_utc(utc_now_ms())
-        return {**rec.model_dump(mode="json"), "made_for": made_for,
+        return {**_told(p, rec), "made_for": made_for,
                 "rights": rights_decision(rec.sha256, rec.provenance, use="any", as_of=now).model_dump()}
 
     @r.get("/assets", response_model=M.AssetListResponse)
     def list_assets(brand_id: str | None = Query(default=None),
                     authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p, b = scope(authorization, brand_id)
-        return {"items": [a.model_dump(mode="json") for a in store().list(p.scope.tenant_id, b)], "synthetic": True}
+        return {"items": [_told(p, a) for a in store().list(p.scope.tenant_id, b)], "synthetic": True}
 
     def _head(p: Principal, b: str, sha: str):
         try:
@@ -466,7 +472,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
     def asset(sha: str, brand_id: str | None = Query(default=None),
               authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p, b = scope(authorization, brand_id)
-        return _head(p, b, sha).model_dump(mode="json")
+        return _told(p, _head(p, b, sha))
 
     @r.get("/assets/{sha}/validate", response_model=M.AssetValidateResponse)
     def validate_asset(sha: str, format: Literal["short_video", "long_video"] = Query(),
@@ -1052,6 +1058,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
     @r.post("/lifecycle/expire", response_model=M.LifecycleExpireResponse)
     def lifecycle_expire(body: _Body, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p, b = scope(authorization, body.brand_id, write=True)
+        whole_brand(p)
         return {"expired": registry().expire_due(p.scope.tenant_id, b), "synthetic": True}
 
     # ---- Batch 9 lane 4: FFmpeg capabilities, brand templates, thumbnail composition, retention ----------------
@@ -1086,6 +1093,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
     @r.post("/lifecycle/sweep", response_model=M.RetentionSweepResponse)
     def lifecycle_sweep(body: _Body, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p, b = scope(authorization, body.brand_id, write=True)
+        whole_brand(p)
         return media_retention.sweep(registry(), p.scope.tenant_id, b)
 
     # ---- Final mission fm-4-media: media capabilities on stored assets (Central Brain step engine) ----------
