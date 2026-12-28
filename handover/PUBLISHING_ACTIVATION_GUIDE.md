@@ -167,8 +167,9 @@ or an unclear risk always need a GO of their own.
 
 1. **Rules for what pieces say.** A Super Admin writes them for each subject and language, for everybody, one client or one brand; for financial rules another person approves. Until
    a rule is approved, every piece the agents check waits for a person.
-2. **Changes of the specification.** Each of the three named people signs in with an own account and records an own answer about the same file: the founder decides each part, L00 and
-   L06 record their reviews. Then one person confirms the evidence of a part once. AI sessions are refused. "Withdraw" counts at once.
+2. **Changes of the specification.** Each person signs in with an own account and records an own answer about the same file: the founder decides each part; L00 (who may be the
+   founder) and L06 (always another person, who built nothing of this software) record their reviews. Then one person confirms the evidence of a part once. AI sessions are refused.
+   "Withdraw" counts at once.
 3. **Money for these looks.** Three agents also read each new version of the software. They ask a model only after a Super Admin allowed an amount; without it people check alone.
 4. **People with a duty.** Who builds, checks and lets go of a release until somebody ends it. It counts only while part 5 of the amendment is in force.
 
