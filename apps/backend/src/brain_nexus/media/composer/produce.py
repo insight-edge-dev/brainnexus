@@ -80,6 +80,15 @@ class _Out:
         self.parents = parents  # sha256 of the provider media every output is made from (creative productions)
         self.assets: list[dict[str, Any]] = []
         self.inputs: list[dict[str, Any]] = []
+        self.used_as: dict[str, Provenance] = {}  # sha256 of an output: what it is in this piece
+
+    def origin(self, rec: Any, prov: Provenance) -> Provenance:
+        """What a file is in this piece. The store keeps one record for the same bytes, the first one. A practice piece that
+        draws again what a real piece once drew has still made practice: its own origin counts, and the record stays as it is.
+        Only our own drawings are meant. What a provider, a client or a licence gave keeps its origin in every piece, and
+        bytes first stored as practice never become real."""
+        stored: Provenance = rec.provenance
+        return prov if prov.synthetic and not stored.synthetic and stored.source == "sandbox_rendered" else stored
 
     def put(self, role: str, data: bytes, *, label: str, derived: tuple[str, ...] = (), kind: str | None = None,
             extra: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -90,11 +99,12 @@ class _Out:
                           license_status="SYNTHETIC" if self.synthetic else "UNKNOWN", synthetic=self.synthetic,
                           derived_from=derived_all, recorded_by=str(self.ctx.recorded_by)[:120])
         rec = self.ctx.store.put(self.ctx.tenant_id, self.ctx.brand_id, data, prov, label=label[:200])
+        here = self.used_as[rec.sha256] = self.origin(rec, prov)
         a = {"role": role, "asset_sha256": rec.sha256, "mime_type": _MIME.get(kind or "", rec.info.mime_type
                                                                                or "application/octet-stream"),
              "bytes": rec.byte_size, "width": rec.info.width, "height": rec.info.height,
              "duration_ms": rec.info.duration_ms, "video_codec": rec.info.video_codec,
-             "audio_codec": rec.info.audio_codec, "label": rec.label, "synthetic": rec.provenance.synthetic,
+             "audio_codec": rec.info.audio_codec, "label": rec.label, "synthetic": here.synthetic,
              "publish_status": "BLOCKED", **(extra or {})}
         self.assets.append(a)
         return a
@@ -119,7 +129,7 @@ def rights_manifest(out: _Out, *, as_of: str, use: str, inherited: bool = False)
                      "derived_from": list(p.derived_from)[:40], "decision": d.model_dump(mode="json")})
     for a in out.assets:
         rec = out.ctx.store.head(out.ctx.tenant_id, out.ctx.brand_id, a["asset_sha256"])
-        p = rec.provenance
+        p = out.used_as.get(a["asset_sha256"], rec.provenance)
         d = rights_decision(a["asset_sha256"], p, use=use, as_of=as_of)
         if inherited and not p.synthetic and p.source == "sandbox_rendered":
             d = d.model_copy(update={"publishable": True, "status": "CLEARED", "reasons": ()})
@@ -129,6 +139,8 @@ def rights_manifest(out: _Out, *, as_of: str, use: str, inherited: bool = False)
                      "consent": {"status": "INHERITED_FROM_INPUTS"},
                      "derived_from": [x for x in p.derived_from if not x.startswith("ref:")][:40],
                      "source_refs": [x[4:] for x in p.derived_from if x.startswith("ref:")][:40],
+                     # the same bytes were first stored by another piece, as something else: said, never hidden
+                     "first_stored_as": None if p.synthetic == rec.provenance.synthetic else rec.provenance.source,
                      "decision": d.model_dump(mode="json")})
     return {"schema": "bn.rights_manifest.v1", "use": use, "as_of": as_of, "records": recs,
             "publishable": all(r["decision"]["publishable"] for r in recs) and bool(recs),
