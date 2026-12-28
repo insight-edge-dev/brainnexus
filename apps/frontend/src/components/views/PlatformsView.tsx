@@ -13,6 +13,7 @@ import { platformLabel } from "../../lib/format";
 import { Icon } from "../ui/Icon";
 import { EmptyState, LoadingState, PageHeader } from "../ui/primitives";
 import { platformCounts } from "../dashboard/sections";
+import { WebsiteContract } from "../m45/WebsiteContract";
 import { PlatformsOps } from "./PlatformsOps";
 
 const STATE_TEXT: Record<PlatformState, string> = {
@@ -279,6 +280,7 @@ function ConnectedPlatforms({ after }: { after: ReactNode }) {
           <div className="mt-2">
             <ChannelTable rows={rows} caption="All channels" />
           </div>
+          {rows.some((r) => r.platform === "website") ? <div className="mt-2"><WebsiteContract /></div> : null}
         </>
       )}
       {after}

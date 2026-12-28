@@ -29,9 +29,10 @@ import {
   toggleFormErrors,
 } from "../../lib/owner-toggles";
 import { flagText } from "../../lib/reported";
+import { roleBlock, ROLE_REQUIREMENTS } from "../../lib/roles";
 import { useSandbox } from "../../lib/use-sandbox";
-import { FormErrors } from "../forms/shared";
-import { useAction } from "../m37/common";
+import { FormErrors, useActorRoles } from "../forms/shared";
+import { RoleNote, useAction } from "../m37/common";
 import { LdStatus, ToneBadge } from "../m41ld/common";
 import { Notice } from "../ui/primitives";
 
@@ -129,6 +130,7 @@ function ToggleForm({ rows, tenantId, onDone }: { rows: ToggleScopeState[]; tena
   const [scope, setScope] = useState<string>("");
   const [reason, setReason] = useState("");
   const a = useAction();
+  const block = roleBlock(useActorRoles("connected-sandbox"), ROLE_REQUIREMENTS.ownerToggle);
   const row = rows.find((r) => scopeValue(r.scope) === scope) ?? null;
   const errors = toggleFormErrors(reason, row ? scope : null);
   const send = (requested: "ON" | "OFF") =>
@@ -167,12 +169,13 @@ function ToggleForm({ rows, tenantId, onDone }: { rows: ToggleScopeState[]; tena
       <FormErrors errors={scope || reason ? errors : []} testId="owner-toggles-errors" />
       <LdStatus a={a} testId="owner-toggles" />
       <div className="btn-row">
-        <button type="button" className="btn btn-sm btn-danger" disabled={a.busy || errors.length > 0} onClick={() => send("OFF")} data-testid="owner-toggles-off">
+        <button type="button" className="btn btn-sm btn-danger" disabled={!!block || a.busy || errors.length > 0} onClick={() => send("OFF")} data-testid="owner-toggles-off">
           Turn OFF
         </button>
-        <button type="button" className="btn btn-sm" disabled={a.busy || errors.length > 0} onClick={() => send("ON")} data-testid="owner-toggles-on">
+        <button type="button" className="btn btn-sm" disabled={!!block || a.busy || errors.length > 0} onClick={() => send("ON")} data-testid="owner-toggles-on">
           Record ON request
         </button>
+        <RoleNote reason={block} testId="owner-toggles-role" />
       </div>
       <p className="small muted" style={{ margin: 0 }}>
         OFF cancels queued runs, pauses schedules, cancels unstarted publication jobs and releases unused spend reservations of the scope; work already in flight is refused at its next gate. History is never deleted. Only a human client administrator may record a toggle.

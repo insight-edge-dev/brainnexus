@@ -14,7 +14,7 @@ from brain_nexus.publishing import destinations as D
 from brain_nexus.publishing import measured_link as ML
 from brain_nexus.publishing.registries.growth import discovery_subject
 from brain_nexus.tests.conftest import T1
-from brain_nexus.tests.test_m45_conversions import B, B2, PAGE, H, entry, event, http, journey, piece, send  # noqa: F401 (fixture http)
+from brain_nexus.tests.test_m45_conversions import B, B2, PAGE, H, entry, event, http, journey, piece, send, waits_for_another  # noqa: F401 (fixture http)
 
 OTHER, RULED = "https://shop.example/new-course", "https://shop.example/broker"
 
@@ -96,6 +96,8 @@ def test_one_person_alone_changes_nothing_and_the_page_is_asked_again(http, worl
     entry(http, "destination", page, {"regulated": False})
     e = entry(http, "next_step", p, said(destination=page), approve=False)
     assert of(http, p)["entry"]["status"] == "PENDING_REVIEW" and all(g["purpose"] != "comparison" for g in steps(http)["groups"])
+    waits_for_another(http, "next-steps", e["entry_id"])
+    waits_for_another(http, "registries/next_step/entries", e["entry_id"])
     url = f"/sandbox/v1/registries/next_step/entries/{e['entry_id']}/review"
     assert http.post(url, headers=H("ed"), json={"decision": "approve"}).status_code == 403
     entry(http, "destination", page, action="REVOKE")

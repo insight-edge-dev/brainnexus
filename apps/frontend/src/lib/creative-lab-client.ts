@@ -687,6 +687,8 @@ export function dnaStatusView(status: string | null | undefined): { tone: Tone; 
       return { tone: "ok", label: "Active", detail: "Eligible: its source and reference are still permitted, so it may inform a brief." };
     case "SOURCE_REVOKED":
       return { tone: "bad", label: "Source revoked", detail: "Its source was revoked: it no longer informs any brief." };
+    case "AI_USE_NOT_ALLOWED":
+      return { tone: "warn", label: "AI may not read it", detail: "Nobody recorded that AI may read its source, or somebody refused it: it informs no brief. An administrator answers this under Knowledge Sources." };
     case "REFERENCE_REVOKED":
       return { tone: "bad", label: "Reference revoked", detail: "The reference was revoked, quarantined or archived: it no longer informs any brief." };
     case "REFERENCE_UNAVAILABLE":

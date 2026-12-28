@@ -27,8 +27,8 @@ from brain_nexus.agents.central_brain import prompt_specialists, supporting_requ
 from brain_nexus.agents.central_brain.role_context import sha
 from brain_nexus.core import role_evaluations
 from brain_nexus.core.authz import AuthError, Principal, is_client
-from brain_nexus.core.client_read import client_scope, for_client
-from brain_nexus.core.clients import ClientError, is_platform_admin
+from brain_nexus.core.client_read import client_scope, for_client, is_reader
+from brain_nexus.core.clients import PLATFORM_ADMIN_ROLE, ClientError, is_platform_admin
 from brain_nexus.sandbox.category_router import STANDARD_ERRORS, LearningProposalOut
 from brain_nexus.sandbox.prompt_router import WRITE_ROLES
 from brain_nexus.sandbox.service import SandboxError
@@ -149,6 +149,7 @@ class ContextPassport(BaseModel):
     own: list[PassportOwn]
     missing: list[str]
     market: list[PassportSignal]
+    market_waiting: int = Field(default=0, description="sources of market research left out because nobody has said whether AI may read them")
     voice_version: str | None = None
     language_guide: PassportGuide | None = Field(default=None, description="the guide for the language and region that this step read")
     rules_version: int | None = None
@@ -278,6 +279,7 @@ class PromptTest(BaseModel):
     added: list[str]
     knowledge: list[PromptTestEntry]
     missing: list[str]
+    market_waiting: int = Field(default=0, description="sources of market research left out because nobody has said whether AI may read them")
     checks: list[PromptCheck]
     passed: bool
     changes_something: bool
@@ -561,9 +563,13 @@ def build_intelligence_use_router(svc: Any) -> APIRouter:
         p = of_brand(authorization, body.brand_id, write=True, tenant_id=body.tenant_id)
         return call(studio.set_aside, p, p.scope.tenant_id, body.brand_id, draft_id, body.reason)
 
+    def platform_admin(p: Principal) -> bool:
+        """Also when ``for_client`` has put them into the scope of one brand: the role exists in the platform's own organization only."""
+        return p.human and PLATFORM_ADMIN_ROLE in p.roles
+
     def specialists_of(p: Principal, brand_id: str) -> dict[str, Any]:
         return {"brand_id": brand_id, **prompt_specialists.view(svc.brain, p.scope.tenant_id, brand_id),
-                "can_ask": supporting_requests.available() and bool(p.human and p.roles & AUTHOR_ROLES)}
+                "can_ask": supporting_requests.available() and bool(p.human and (p.roles & AUTHOR_ROLES or is_reader(p) or platform_admin(p)))}
 
     @r.get("/prompts/specialists", response_model=PromptSpecialists, dependencies=reads)
     def specialists(brand_id: str, authorization: str | None = Header(default=None)) -> dict[str, Any]:
@@ -575,7 +581,8 @@ def build_intelligence_use_router(svc: Any) -> APIRouter:
     def specialist(execution_id: str, body: PromptBrandIn, response: Response, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         """Ask about one version. Who answers is chosen by its agent and by how much each specialist was asked; the answer is advice only."""
         p = of_brand(authorization, body.brand_id, write=True, tenant_id=body.tenant_id)
-        _, created = call(prompt_specialists.ask, svc.brain, p, body.brand_id, execution_id, f"specialist:{execution_id}")
+        _, created = call(prompt_specialists.ask, svc.brain, p, body.brand_id, execution_id, f"specialist:{execution_id}",
+                          platform=is_platform_admin(svc.principal(authorization)))
         if not created:
             response.status_code = 200
         return specialists_of(p, body.brand_id)

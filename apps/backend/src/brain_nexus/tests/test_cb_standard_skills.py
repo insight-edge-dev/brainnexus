@@ -163,6 +163,13 @@ def _wp(**kw):
     return work_plan(_rt("A03", "O03"), WorkPlanInput(**base))
 
 
+def test_a_plan_without_knowledge_names_the_notes_that_wait_for_the_answer_about_ai():
+    bare = dict(knowledge_ids=(), missing_context=("topic_knowledge",))
+    said, = _wp(**bare, notes_waiting=2).output.problems
+    assert "there is no approved knowledge about this subject yet" in said and "2 approved notes are held back" in said and "Knowledge Sources" in said
+    assert "held back" not in _wp(**bare).output.problems[0] and _wp(notes_waiting=2).output.problems == ()
+
+
 def test_work_plan_ready_with_approved_opportunity():
     r = _wp()
     assert r.status is ResultStatus.COMPLETED and r.output.decision == "READY" and all(r.output.checks.values())

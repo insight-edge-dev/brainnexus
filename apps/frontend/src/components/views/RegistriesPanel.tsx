@@ -16,11 +16,12 @@ import { useSandbox } from "../../lib/use-sandbox";
 import { formatUtc, humanize, shortId } from "../../lib/format";
 import { OwnRecordsOnly, useClientRead } from "../ClientReadGate";
 import { ConnectionError } from "../ConnectionError";
+import { RoleNote } from "../m37/common";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { EmptyState, LoadingState, Notice, StatusBadge } from "../ui/primitives";
 import { YT_METRIC_LABEL } from "../../lib/publishing-client";
 import { MeasuringFields } from "../m44/MeasuringFields";
-import { FormErrors, errText, newKey, useActor, useActorRoles } from "../forms/shared";
+import { FormErrors, errText, newKey, useActorRoles, usePropertyLimit, WHOLE_BRAND, YOUR_PROPERTY } from "../forms/shared";
 
 const EMPTY: RegistryEntryList = { items: [], next_cursor: null };
 
@@ -43,10 +44,10 @@ function usedText(u: NonNullable<RegistryEntryView["used_by"]>): string {
   return parts.length ? `Used by: ${parts.map(([n, w]) => `${n} ${w}`).join(", ")}` : "Not used yet";
 }
 
-function EntryRow({ e, actorId, reviewerBlock, onDone }: { e: RegistryEntryView; actorId: string | null; reviewerBlock: string | null; onDone: () => void }) {
+function EntryRow({ e, reviewerBlock, onDone }: { e: RegistryEntryView; reviewerBlock: string | null; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const block = reviewBlock(e, actorId) ?? reviewerBlock;
+  const block = reviewBlock(e, reviewerBlock);
   async function decide(decision: "approve" | "reject") {
     setBusy(true);
     setError(null);
@@ -64,25 +65,31 @@ function EntryRow({ e, actorId, reviewerBlock, onDone }: { e: RegistryEntryView;
       <th scope="row">
         <code title={e.subject_key}>{e.subject_key.length > 48 ? `${e.subject_key.slice(0, 48)}…` : e.subject_key}</code>
       </th>
-      <td>
-        {e.action} · {valueText(e)} {e.synthetic && <SyntheticLabel />}
-        {e.used_by ? (
-          <div className="muted small" data-testid="registry-used-by">
-            {usedText(e.used_by)}
-          </div>
-        ) : null}
-      </td>
-      <td>
-        <StatusBadge value={e.status} />
-        <div className="muted small">{REGISTRY_STATUS_TEXT[e.status]}</div>
-      </td>
-      <td className="small">
-        {e.author_id} ({e.author_role})
-        <div className="muted">
-          <time dateTime={e.created_at}>{formatUtc(e.created_at)}</time> · <code title={e.entry_sha256}>{shortId(e.entry_sha256)}</code>
+      <td data-label="Entry">
+        <div style={{ overflowWrap: "anywhere" }}>
+          {e.action} · {valueText(e)} {e.synthetic && <SyntheticLabel />}
+          {e.used_by ? (
+            <div className="muted small" data-testid="registry-used-by">
+              {usedText(e.used_by)}
+            </div>
+          ) : null}
         </div>
       </td>
-      <td>
+      <td data-label="Status">
+        <div>
+          <StatusBadge value={e.status} />
+          <div className="muted small">{REGISTRY_STATUS_TEXT[e.status]}</div>
+        </div>
+      </td>
+      <td className="small" data-label="Author">
+        <div style={{ overflowWrap: "anywhere" }}>
+          {e.author_id} ({e.author_role})
+          <div className="muted">
+            <time dateTime={e.created_at}>{formatUtc(e.created_at)}</time> · <code title={e.entry_sha256}>{shortId(e.entry_sha256)}</code>
+          </div>
+        </div>
+      </td>
+      <td data-label="Review">
         {e.status === "PENDING_REVIEW" ? (
           <div className="stack">
             <div className="btn-row">
@@ -255,7 +262,7 @@ function EntryForm({ registry, brandId, offline, authorBlock, onDone }: { regist
   );
 }
 
-function ConnectedEntries({ registry, brandId, actorId, reviewerBlock }: { registry: RegistryName; brandId: string; actorId: string | null; reviewerBlock: string | null }) {
+function ConnectedEntries({ registry, brandId, reviewerBlock }: { registry: RegistryName; brandId: string; reviewerBlock: string | null }) {
   const tenant = useClientRead()?.tenant_id ?? null;
   const load = useCallback(() => (brandId ? registriesApi.entries(registry, brandId, tenant) : Promise.resolve(EMPTY)), [registry, brandId, tenant]);
   const s = useSandbox<RegistryEntryList>("connected-sandbox", load);
@@ -269,7 +276,7 @@ function ConnectedEntries({ registry, brandId, actorId, reviewerBlock }: { regis
     );
   return (
     <div className="table-wrap">
-      <table className="table" data-testid="registry-entries">
+      <table className="data-table" data-testid="registry-entries">
         <thead>
           <tr>
             <th scope="col">Subject</th>
@@ -281,7 +288,7 @@ function ConnectedEntries({ registry, brandId, actorId, reviewerBlock }: { regis
         </thead>
         <tbody>
           {s.state.data.items.map((e) => (
-            <EntryRow key={e.entry_id} e={e} actorId={actorId} reviewerBlock={reviewerBlock} onDone={s.refresh} />
+            <EntryRow key={e.entry_id} e={e} reviewerBlock={reviewerBlock} onDone={s.refresh} />
           ))}
         </tbody>
       </table>
@@ -294,8 +301,9 @@ export function RegistriesPanel({ mode, brandId }: { mode: ApiMode; brandId: str
   const [registry, setRegistry] = useState<RegistryName>("consent");
   const [nonce, setNonce] = useState(0);
   const roles = useActorRoles(mode);
-  const actorId = useActor(mode);
-  const authorBlock = roleBlock(roles, ROLE_REQUIREMENTS.registryAuthor);
+  const limited = usePropertyLimit(mode, WHOLE_BRAND);
+  const ofProperty = registry === "journey"; // a journey belongs to the property of its publication
+  const authorBlock = roleBlock(roles, ROLE_REQUIREMENTS.registryAuthor) ?? (ofProperty ? null : limited);
   const reading = useClientRead();
   const reviewerBlock = reading ? "Only the client's own team decides here." : roleBlock(roles, ROLE_REQUIREMENTS.registryReviewer);
   return (
@@ -317,9 +325,10 @@ export function RegistriesPanel({ mode, brandId }: { mode: ApiMode; brandId: str
         {offline ? (
           <Notice tone="warn">The offline demonstration has no entries.</Notice>
         ) : (
-          <ConnectedEntries key={`${registry}-${brandId}-${nonce}`} registry={registry} brandId={brandId} actorId={actorId} reviewerBlock={reviewerBlock} />
+          <ConnectedEntries key={`${registry}-${brandId}-${nonce}`} registry={registry} brandId={brandId} reviewerBlock={reviewerBlock} />
         )}
         <OwnRecordsOnly>
+          <RoleNote reason={ofProperty && limited ? YOUR_PROPERTY : null} testId="registry-property" />
           <EntryForm key={`${registry}-${brandId}`} registry={registry} brandId={brandId} offline={offline} authorBlock={authorBlock} onDone={() => setNonce((n) => n + 1)} />
         </OwnRecordsOnly>
       </div>

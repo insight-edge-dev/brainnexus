@@ -57,7 +57,7 @@ def test_the_list_is_complete_and_nothing_is_decided_in_advance(env):
     d = listing(c, w)
     assert d["decided"] == 0 and d["effect"] == "NONE" and all(i["decision"] is None and not i["earlier"] for i in d["items"])
     assert {i["group"] for i in d["items"]} == {g["key"] for g in d["groups"]}
-    assert len({i["item_id"] for i in d["items"]}) == len(d["items"]) == d["open"] + 1  # the terminal decision is not ours
+    assert len({i["item_id"] for i in d["items"]}) == len(d["items"]) == d["open"]  # the one for the terminal is open too
     assert [i["item_id"] for i in d["items"] if not i["recordable"]] == ["M44-DEV-TEST"]
     assert all(i[k].strip() for i in d["items"] for k in ("title", "question", "recommendation", "effect", "where"))
 

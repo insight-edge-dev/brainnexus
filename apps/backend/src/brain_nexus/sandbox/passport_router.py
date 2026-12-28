@@ -278,6 +278,10 @@ class NativeApproval(_Out):
     asset_hash: str
     content_version: int
     requested_by: str
+    why_not: Literal["ROLE", "OWN_WORK", "TAKEN_OVER", "SIGNED", "CLOSED"] | None = Field(
+        description="why the person who asks cannot decide, by the rules of the decision itself; empty: they may")
+    why_not_publish: Literal["ROLE", "OWN_WORK", "TAKEN_OVER", "SIGNED", "CLOSED", "NO_ACCOUNT"] | None = Field(
+        description="the same for an approval for publication, which also needs a person signed in with an account of their own")
 
 
 class NativeVersion(_Out):
@@ -417,6 +421,7 @@ class OwnPost(NativeVersion):
     purpose: str | None = Field(description="what the team wants to learn; never published")
     poll_multiple: bool
     poll_ends_on: str | None
+    not_yours: str | None = Field(default=None, description="why somebody limited to a property may not change it")
 
 
 class PublicPiece(_Out):
@@ -458,6 +463,7 @@ class OwnPostsView(_Out):
     poll_places: list[PollPlace]
     can_change: bool
     why_not: str | None
+    brand_only: str | None = Field(default=None, description="why somebody limited to a property makes no question and no news of a day")
 
 
 class OverviewPick(_In):

@@ -148,6 +148,14 @@ class OptimizationCandidate(_Row):
     proposed_by: S
 
 
+class EngineComparison(_Row):
+    """Mission 45 (T46): one engine beside the one in use, from stored orders and the decisions of people."""
+    comparison_id: S
+    state: Literal["ready", "not_open", "fewer_approved", "not_cheaper", "not_measured", "not_enough_runs", "nothing_to_compare",
+                   "tried_and_worse", "worse_since_the_change"]
+    text: Annotated[str, Field(min_length=1, max_length=600)]
+
+
 class InheritedDecision(_Row):
     decision_id: S
     mapped_to: tuple[S, ...]
@@ -440,6 +448,7 @@ class W33Input(_Row):
     records: _many(OpsRecord, 200) = ()  # type: ignore[valid-type]
     decision_actions: _many(S, 50) = ()  # type: ignore[valid-type]
     candidates: _many(OptimizationCandidate, 50) = ()  # type: ignore[valid-type]
+    compared: _many(EngineComparison, 50) = ()  # type: ignore[valid-type]
 
 
 class W34Input(_Row):

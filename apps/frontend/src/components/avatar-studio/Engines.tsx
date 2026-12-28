@@ -5,11 +5,11 @@ import Link from "next/link";
 import { useCallback, useState } from "react";
 import type { TestModeOut } from "../../contracts/generated";
 import { formatUtc } from "../../lib/format";
-import { useClientAudience } from "../../lib/use-audience";
 import { languageText, priceText, providerName, studioApi, usdText } from "../../lib/studio-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ActionStatus, ReasonDialog, useAction } from "../m37/common";
 import { Kv, SectionGate } from "../m41/common";
+import { useConsole } from "./desk";
 import { Reasons, type Desk } from "./parts";
 
 function Budget({ desk }: { desk: Desk }) {
@@ -70,15 +70,23 @@ const PART: Record<string, string> = { script: "Script", narration: "Speech", pr
 const ACCOUNT: Record<string, string> = { LISTED: "in the account", NOT_LISTED: "not in the account", NEEDS_ACCESS: "the account needs access", NOT_READ: "account not read" };
 
 export function EnginesSection({ desk }: { desk: Desk }) {
-  const client = useClientAudience();
+  const ours = useConsole();
+  return (
+    <div className="stack">
+      {!desk.viewer && (desk.at.tenant || !desk.admin) ? <Budget desk={desk} /> : null}
+      {ours ? <EngineLists desk={desk} /> : null}
+    </div>
+  );
+}
+
+/** What the platform can use and what it costs: only the platform's own people are answered. */
+function EngineLists({ desk }: { desk: Desk }) {
   const le = useCallback(() => studioApi.engines(), []);
   const engines = useSandbox(desk.mode, le);
   const lm = useCallback(() => studioApi.speechModels(), []);
   const models = useSandbox(desk.mode, lm);
   return (
-    <div className="stack">
-      {!desk.viewer && (desk.at.tenant || !desk.admin) ? <Budget desk={desk} /> : null}
-      {client ? null : <>
+    <>
       <section className="card" aria-label="Speech models">
         <div className="card-head"><h2>Speech models</h2></div>
         <div className="card-body stack">
@@ -120,7 +128,6 @@ export function EnginesSection({ desk }: { desk: Desk }) {
           </SectionGate>
         </div>
       </section>
-      </>}
-    </div>
+    </>
   );
 }

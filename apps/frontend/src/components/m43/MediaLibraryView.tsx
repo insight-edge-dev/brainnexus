@@ -59,6 +59,8 @@ const TABS: [Tab, string][] = [
   ["uploads", "Uploads and checks"],
 ];
 const STATE_LABEL: Record<LibraryAsset["state"], string> = { ACTIVE: "Active", SOFT_DELETED: "Deleted (can be restored)", EXPIRED: "Expired", PURGE_PENDING: "Waiting for purge", PURGED: "Purged" };
+/** Purged is what the record says; a file that is still stored is not called removed. */
+const stateText = (a: LibraryAsset): string => (a.state !== "PURGED" || a.file_left === false || a.file_left === undefined ? STATE_LABEL[a.state] : a.file_left ? "Removal not finished: the file is still stored" : "Purged; the storage could not be asked");
 const UPLOAD_LABEL: Record<string, string> = { QUEUED: "Queued", STORED: "Stored", FAILED: "Failed", UNCERTAIN: "Outcome not known" };
 const UPLOAD_BADGE: Record<string, string> = { QUEUED: "badge-warn", STORED: "badge-ok", FAILED: "badge-bad", UNCERTAIN: "badge-hold" };
 
@@ -286,7 +288,7 @@ function Files({ mode, at, rights }: { mode: ApiMode; at: LibraryScope; rights: 
                           {fileName(a)}
                         </button>
                         <span className="muted">
-                          {humanize(a.kind)} · {bytesText(a.byte_size)} · {STATE_LABEL[a.state]} · {placeText(a.made_for)}
+                          {humanize(a.kind)} · {bytesText(a.byte_size)} · {stateText(a)} · {placeText(a.made_for)}
                         </span>
                         <span>
                           <MediaBadge of={a} />
@@ -334,7 +336,7 @@ function Files({ mode, at, rights }: { mode: ApiMode; at: LibraryScope; rights: 
                         </td>
                         <td data-label="State">
                           <div>
-                            {STATE_LABEL[a.state]}
+                            {stateText(a)}
                             {a.in_use ? <div className="cell-sub">In use: {a.in_use_reason ?? "current content"}</div> : null}
                             {a.expired_by_date && a.state === "ACTIVE" ? <div className="cell-sub">Retention time is over</div> : null}
                           </div>
@@ -411,7 +413,7 @@ function Detail({ mode, at, sha, rights, onBack, onOpen }: { mode: ApiMode; at: 
     });
     setAsk(null);
     setConfirm("");
-    if (ok) one.refresh();
+    if (ok || ask === "purge") one.refresh(); // a removal that failed has changed the record
   };
   const lifecycle = (action: "soft_delete" | "restore" | "request_purge", reason: string | null) => creativeApi.lifecycleChange(sha, { action, brand_id: brand, reason }, intentKey("media-lifecycle"));
   return (
@@ -455,9 +457,9 @@ function Detail({ mode, at, sha, rights, onBack, onOpen }: { mode: ApiMode; at: 
                 Ask for permanent removal
               </button>
             ) : null,
-            rights.purge && d.state === "PURGE_PENDING" && d.tier === "WORKING" && !d.on_hold ? (
+            rights.purge && (d.state === "PURGE_PENDING" || (d.state === "PURGED" && d.file_left)) && d.tier === "WORKING" && !d.on_hold ? (
               <button key="purge" type="button" className="btn btn-sm btn-danger" disabled={a.busy} onClick={() => setAsk("purge")} data-testid="library-purge">
-                Remove permanently
+                {d.state === "PURGED" ? "Remove the file again" : "Remove permanently"}
               </button>
             ) : null,
           ].filter(Boolean);
@@ -468,7 +470,7 @@ function Detail({ mode, at, sha, rights, onBack, onOpen }: { mode: ApiMode; at: 
                   <h2 id={`${confirmId}-h`}>{fileName(d)}</h2>
                 </div>
                 <div className="card-body stack">
-                  {active ? <Preview d={d} at={at} /> : <p className="muted">The file cannot be opened: {STATE_LABEL[d.state].toLowerCase()}.</p>}
+                  {active ? <Preview d={d} at={at} /> : <p className="muted">The file cannot be opened: {stateText(d).toLowerCase()}.</p>}
                   <dl className="kv">
                     <Kv
                       label="Made for"
@@ -487,7 +489,8 @@ function Detail({ mode, at, sha, rights, onBack, onOpen }: { mode: ApiMode; at: 
                     <Kv label="Source" value={`${d.source === "sandbox_rendered" ? "Made on this server" : humanize(d.source)}${d.synthetic ? " (synthetic)" : ""}`} />
                     <Kv label="Rights" value={`${humanize(d.rights.status)}${d.rights.reasons.length ? `: ${d.rights.reasons.join("; ")}` : ""}`} testId="library-detail-rights" />
                     <Kv label="Allowed uses" value={d.rights.uses.join(", ")} />
-                    <Kv label="State" value={STATE_LABEL[d.state]} testId="library-detail-state-label" />
+                    <Kv label="State" value={stateText(d)} testId="library-detail-state-label" />
+                    {d.state === "PURGED" ? <Kv label="File removed" value={d.removed_at ? formatUtc(d.removed_at) : d.file_left ? "Not yet" : "The time is not recorded"} testId="library-detail-removed" /> : null}
                     <Kv label="Retention" value={`${formatInt(d.retention_days)} days${d.expires_at ? `, until ${d.expires_at.slice(0, 10)}` : ""}${d.expired_by_date ? " (over)" : ""}`} testId="library-detail-retention" />
                     <Kv label="Legal hold" value={d.on_hold ? "Yes: the file cannot be deleted, expired or purged" : "No"} testId="library-detail-hold" />
                     <Kv label="In use" value={d.used_by.length ? d.used_by.map((u) => u.reason).join("; ") : "No current content uses it"} testId="library-detail-use" />
@@ -521,9 +524,14 @@ function Detail({ mode, at, sha, rights, onBack, onOpen }: { mode: ApiMode; at: 
                         {formatUtc(x.created_at)}: legal hold {x.action === "PLACE" ? "placed" : "released"} by {x.actor_id}: {x.reason}
                       </li>
                     ))}
+                    {(d.removals ?? []).map((x, i) => (
+                      <li key={`r${i}`} data-testid="library-removal">
+                        {formatUtc(x.created_at)}: {x.removed ? `the file was removed by ${x.actor_id}` : `${x.actor_id} tried to remove the file, and it stayed: ${x.why ?? "no reason recorded"}`}
+                      </li>
+                    ))}
                     {d.history.map((x) => (
                       <li key={x.event_id}>
-                        {formatUtc(x.created_at)}: {humanize(x.event)} by {x.actor_id}
+                        {formatUtc(x.created_at)}: {x.event === "PURGED" ? "Permanent removal recorded" : humanize(x.event)} by {x.actor_id}
                         {x.reason ? `: ${x.reason}` : ""}
                       </li>
                     ))}
