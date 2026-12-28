@@ -26,7 +26,7 @@ from brain_nexus.tests.test_m47_release_rules import review
 
 PAGE = "/sandbox/v1/release-center"
 APP = "apps/backend/src/brain_nexus/"
-ROUTINE, SENSITIVE, HELD = [["M", APP + "core/clients.py"]], [["M", APP + "connectors/heygen.py"]], [["M", APP + "core/release_gate.py"]]
+ROUTINE, SENSITIVE, HELD = [["M", APP + "core/priorities.py"]], [["M", APP + "connectors/heygen.py"]], [["M", APP + "core/release_gate.py"]]
 PEOPLE = {"owner": "platform_admin", "second": "platform_admin", "robot": "platform_admin", "reviewer": "financial_reviewer"}
 GRANT = {"kinds": ["routine"], "first_production": False, "timezone": "Asia/Kolkata", "weekdays": [1, 2, 3, 4, 5, 6, 7], "from_minute": 0, "to_minute": 0,
          "per_week": 5, "trial_minutes": 30, "accept": True}

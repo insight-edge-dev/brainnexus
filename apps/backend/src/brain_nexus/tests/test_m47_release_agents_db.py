@@ -15,7 +15,7 @@ from brain_nexus.core.clients import operator_tenant
 from brain_nexus.tests.m47_release import BASE, package, proof
 from brain_nexus.tests.test_m47_release_center_db import APP, ROUTINE, s  # noqa: F401 - fixture
 
-FILES = [{"path": APP + "core/clients.py", "status": "M", "patch": "@@ -1 +1 @@\n-WORDS = 'ten'\n+WORDS = 'twenty'\n"}]
+FILES = [{"path": APP + "core/priorities.py", "status": "M", "patch": "@@ -1 +1 @@\n-WORDS = 'ten'\n+WORDS = 'twenty'\n"}]
 REVIEWS = [f"review_{k}" for k in RV.ROLES]
 
 
