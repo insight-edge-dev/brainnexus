@@ -157,9 +157,10 @@ def _development(ai: "StageAI", model_ids: list[Any]) -> tuple[int, list[dict[st
     if getattr(gw, "paid_run", None) is not None:  # the amount of each order is checked when it is placed
         with gw.db.scoped(t, ai.scope.brand_id) as conn:
             no = [{"code": c.split(":")[0], "detail": cs.details([c])} for c in cs.order_problems(conn, gw, ai.principal, "openai", 0)]
+            most = int(cs.limit_of(conn, gw, "openai")["max_microcredits"])
         if not gw.real_execution_enabled():
             no = [{"code": "REAL_EXECUTION_DISABLED", "detail": "BN_PROVIDER_REAL_ENABLED is not 1"}, *no]
-        return int(cs.limit_of("openai")["max_microcredits"]), no
+        return most, no
     with gw.db.scoped(t) as conn:
         a = gw.development(conn, t, "openai")
         if a is None:

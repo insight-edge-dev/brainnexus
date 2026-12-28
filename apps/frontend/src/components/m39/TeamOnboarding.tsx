@@ -190,7 +190,7 @@ export function InvitationsPanel({ mode, scope }: { mode: ApiMode; scope: Worksp
   );
 }
 
-function TokenOnce({ client, inv, onDismiss }: { client: string; inv: InvitationCreated; onDismiss: () => void }) {
+export function TokenOnce({ client, inv, onDismiss }: { client: string; inv: InvitationCreated; onDismiss: () => void }) {
   const [copied, setCopied] = useState<"no" | "yes" | "link" | "failed">("no");
   const token = inv.token;
   if (token == null) {

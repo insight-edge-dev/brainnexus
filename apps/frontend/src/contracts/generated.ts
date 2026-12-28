@@ -167,11 +167,80 @@ export interface ActionTest {
   "text": string;
 }
 
+export interface ActivationAmounts {
+  "elevenlabs_microcredits": number;
+  "heygen_microcredits": number;
+  "openai_microcredits": number;
+  "total_microcredits": number;
+}
+
+export interface ActivationApprove {
+  "accept": boolean;
+  /** the price list that was shown */
+  "config_sha256": string;
+  "days": number;
+  "elevenlabs_microcredits": number;
+  "full_name": string;
+  "heygen_microcredits": number;
+  "openai_microcredits": number;
+  "total_microcredits": number;
+}
+
+export interface ActivationCheck {
+  "id": string;
+  "text": string;
+}
+
+export interface ActivationConfirm {
+  "accept": boolean;
+  "approval_seq": number;
+  "checks": string[];
+  "full_name": string;
+}
+
+export interface ActivationEnd {
+  "reason": string;
+}
+
+export interface ActivationEnded {
+  "at": UtcTimestamp;
+  "by": string;
+  "reason": string;
+}
+
+export interface ActivationMost {
+  "days": number;
+  "provider_microcredits": number;
+  "total_microcredits": number;
+}
+
 export interface ActivationPhaseIn {
   "experimental"?: boolean;
   "feature": string;
   "owner"?: string | null;
   "phase": "P0" | "P1" | "P2" | "P3";
+}
+
+export interface ActivationPrice {
+  "model": string;
+  "page": string;
+  "provider_id": string;
+  "unit": string;
+  "usd_in": string | null;
+  "usd_out": string | null;
+}
+
+export interface ActivationRecord {
+  "approved_at": UtcTimestamp;
+  "approved_by": string;
+  "confirmed_at": UtcTimestamp | null;
+  "confirmed_by": string | null;
+  "elevenlabs_microcredits": number;
+  "expires_at": UtcTimestamp;
+  "heygen_microcredits": number;
+  "openai_microcredits": number;
+  "seq": number;
+  "total_microcredits": number;
 }
 
 export interface ActiveTime {
@@ -7165,6 +7234,35 @@ export interface GateItemOut {
   "detail": string;
 }
 
+export interface GenerationActivationOut {
+  "accounts_fresh": boolean;
+  "accounts_read_at": UtcTimestamp | null;
+  "checks": ActivationCheck[];
+  "config_sha256": string | null;
+  "ended": ActivationEnded | null;
+  "environment": string | null;
+  "in_force": ActivationRecord | null;
+  "may_approve": boolean;
+  "may_confirm": boolean;
+  "may_end": boolean;
+  "missing": SpendingMissing[];
+  "most": ActivationMost;
+  "open": boolean;
+  /** the platform's own organization, into which the reviewer is invited */
+  "organization": string;
+  "owner_statement": string;
+  "prices": ActivationPrice[];
+  "review_statement": string;
+  /** false on a development computer: there is nothing to open */
+  "server": boolean;
+  /** what this installation ever ordered; the limits count from there */
+  "used": ActivationAmounts;
+  /** approved, the reviewer has not confirmed it yet */
+  "waiting": ActivationRecord | null;
+  "why_not": string | null;
+  "you": "owner" | "reviewer";
+}
+
 export interface GenerationBody {
   "automation_id"?: string | null;
   "avatar_id"?: string | null;
@@ -11978,8 +12076,9 @@ export interface OwnerDecisionRecord {
 }
 
 export interface OwnerLimits {
+  /** microcredits */
+  "by_provider": Record<string, number>;
   "note": string;
-  "provider_microcredits": number;
   "total_microcredits": number;
 }
 

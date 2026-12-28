@@ -145,7 +145,7 @@ class ClientPaidRun(BaseModel):
 
 
 class OwnerLimits(BaseModel):
-    provider_microcredits: int
+    by_provider: dict[Provider, int] = Field(description="microcredits")
     total_microcredits: int
     note: str
 

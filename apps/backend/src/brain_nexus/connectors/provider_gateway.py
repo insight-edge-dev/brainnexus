@@ -508,7 +508,7 @@ class ProviderGateway:
             from brain_nexus.connectors import development_mode as dev
 
             if self.paid_run is not None:  # Mission 45: a client's own content; the database holds what is left
-                return cs.limit_of(provider_id)
+                return cs.limit_of(conn, self, provider_id)
             if (lim := act.billing_limit(conn, tenant_id, provider_id)) is not None:
                 return lim
             a = self.development(conn, tenant_id, provider_id)
@@ -919,6 +919,9 @@ class ProviderGateway:
                     # the account row outlives an authorization: it gets the fixed cap of the mode, the authorized
                     # amount is checked (and booked) by the development ledger
                     cap = dev.PROVIDER_CAP if test is not None else int(limit["max_microcredits"])
+                    if client:  # a server whose two people approved more: the account follows them, never down (the smaller one counts anyway)
+                        conn.execute(text("UPDATE spend_accounts SET cap_microcredits=:c WHERE tenant_id=:t AND provider_id=:p AND NOT synthetic"
+                                          " AND cap_microcredits < :c"), {"c": cap, "t": scope.tenant_id, "p": request.provider_id})
                     limits = gp.StagedLimits(int(limit["per_request_max_microcredits"]),
                                              int(limit["per_run_max_microcredits"]),
                                              int(limit["daily_max_microcredits"]))

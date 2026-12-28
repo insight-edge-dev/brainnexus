@@ -349,10 +349,14 @@ class Reader:
     # -- the lists a person already read --
     def import_files(self, p: Principal) -> dict[str, Any]:
         """No request: the avatar list and account reading of ``activate-benchmark --read-accounts``, which calls this too."""
+        require_platform_admin(p)
+        return self.take_in(p.actor_id)
+
+    def take_in(self, actor_id: str) -> dict[str, Any]:
+        """The two files into the library. On a server the generation worker calls it after its own reading."""
         from brain_nexus.media import presenter_catalog as pc
         from brain_nexus.media import provider_accounts as pa
 
-        require_platform_admin(p)
         try:
             cache = pc.load_cache(pc.catalog_path(self._env())) or {}
         except pc.CatalogError as e:
@@ -401,8 +405,8 @@ class Reader:
                     " updated, gone, complete, started_by, started_at, finished_at) VALUES (CAST(:i AS uuid), :t, :p, :k, 'file',"
                     " 'DONE', :n, :a, :u, :g, :c, :w, :at, clock_timestamp())"),
                     {"i": str(uuid.uuid4()), "t": operator_tenant(), "p": prov, "k": kind, "n": n, "a": added, "u": updated,
-                     "g": gone, "c": complete, "w": p.actor_id, "at": at})
-            audit_event(conn, self.settings, tenant=operator_tenant(), actor=p.actor_id, ref="provider-catalogue",
+                     "g": gone, "c": complete, "w": actor_id, "at": at})
+            audit_event(conn, self.settings, tenant=operator_tenant(), actor=actor_id, ref="provider-catalogue",
                         event_type="studio.lists_imported", detail={f"{x[0]}_{x[1]}": x[2] for x in out})
         return self.status()
 

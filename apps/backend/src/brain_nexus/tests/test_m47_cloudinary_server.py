@@ -27,12 +27,13 @@ from brain_nexus.media import store_activation as sa
 from brain_nexus.media.rights import Provenance
 from brain_nexus.media.store import LocalAssetStore
 from brain_nexus.tests.cloudinary_fake import CLOUD, ENV, KEY, SECRET, FakeCloudinary
+from brain_nexus.tests.m45_paid import server_people
 from brain_nexus.tests.test_m41_le_benchmark_live_db import (  # noqa: F401 - fixtures
     _no_network, calls, fakes, live_gw, people, rows, scope)
 from brain_nexus.tests.test_m44_activate_benchmark import desk  # noqa: F401 - fixture
 from brain_nexus.tests.test_m44_generation_worker_db import client, needs_renderer, real_media  # noqa: F401 - fixture
 from brain_nexus.tests.test_m44_real_benchmark_db import owner  # noqa: F401 - fixture
-from brain_nexus.tests.test_m45_client_spending_db import paid  # noqa: F401 - fixture
+from brain_nexus.tests.test_m45_client_spending_db import as_server, paid  # noqa: F401 - fixture
 from brain_nexus.tests.test_m46_deletion_leftovers import ONE, refused, two_clients  # noqa: F401 - fixture
 
 ON = {"BN_CLOUDINARY_ENABLED": "1", "BN_MEDIA_STORE_BACKEND": "cloudinary", "BN_MEDIA_ARTIFACT_STORE_SCOPE": "media-artifacts"}
@@ -264,17 +265,11 @@ def test_one_file_is_removed_from_both_places_or_can_be_removed_again(server, db
 
 @needs_renderer
 def test_every_finished_real_piece_goes_there_by_itself_before_anybody_decides(paid, server, db, settings, admin_engine, monkeypatch):  # noqa: F811
-    from brain_nexus.config import generation_gate
-    from brain_nexus.config import settings as cfg
-    from brain_nexus.workflows import worker
-
     x = paid("cls")
-    here, workers = cfg.load_runtime_config(), cfg.load_worker_config()
-    for m in (cfg, worker):
-        monkeypatch.setattr(m, "load_runtime_config", lambda sources=None: here)
-    monkeypatch.setattr(cfg, "load_worker_config", lambda *a, **k: workers)
-    monkeypatch.setattr(generation_gate, "problems", lambda env=None: [])
+    page = server_people(monkeypatch, db, settings)
+    as_server(monkeypatch)
     cloud = server()
+    page.open()
     x.allow(code=None)
     v = x.pay(code=None)
     x.work(v["run_id"])
@@ -413,18 +408,12 @@ def test_a_deletion_does_not_wait_for_a_store_that_was_never_used(two_clients, s
 @needs_renderer
 def test_a_real_piece_of_a_staging_server_goes_to_both_places_after_its_approval(paid, server, db, settings, admin_engine, monkeypatch):  # noqa: F811
     """The rules of a server with every switch on: the worker for real content works with the same store, the approval sends the finished file."""
-    from brain_nexus.config import generation_gate
-    from brain_nexus.config import settings as cfg
-    from brain_nexus.workflows import worker
-
     x = paid("cld")
-    here, workers = cfg.load_runtime_config(), cfg.load_worker_config()
-    for m in (cfg, worker):
-        monkeypatch.setattr(m, "load_runtime_config", lambda sources=None: here)
-    monkeypatch.setattr(cfg, "load_worker_config", lambda *a, **k: workers)
-    monkeypatch.setattr(generation_gate, "problems", lambda env=None: [])
+    page = server_people(monkeypatch, db, settings)
+    as_server(monkeypatch)
     cloud = server()
     opened(db, settings)
+    page.open()
     x.allow(code=None)
     v = x.pay(code=None)
     x.work(v["run_id"])

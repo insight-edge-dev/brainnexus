@@ -13,7 +13,7 @@ row of another client (owner-only policy, switched on inside the function; the p
 Both tables belong to the platform (``privacy_rules``: KEEP). Downgrade: refused while a decision exists.
 
 Revision ID: 0126_store_and_wording
-Revises: 0124_work_exceptions
+Revises: 0125_generation_activation
 """
 
 from alembic import op
@@ -21,7 +21,7 @@ from alembic import op
 from brain_nexus.config.settings import load_settings
 
 revision = "0126_store_and_wording"
-down_revision = "0124_work_exceptions"
+down_revision = "0125_generation_activation"
 branch_labels = None
 depends_on = None
 

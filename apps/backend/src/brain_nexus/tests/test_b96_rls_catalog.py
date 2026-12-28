@@ -101,6 +101,11 @@ POLICY_EXCEPTIONS = {
     # caller's client), refusal codes, or whether a record number exists; never rows. The functions that return rows are not granted.
     **{(t, f"{t}_installation"): ("SELECT", "{" + OWNER_ROLE + "}", "app.development_total")
        for t in ("client_spend_approvals", "client_paid_runs", "client_paid_run_ends", "client_spend_ledger", "studio_records")},
+    # Mission 45 (0125; PROPOSED ADR-0078): whether two people opened real content on this server concerns every order of every client.
+    # Owner-role only SELECTs of the platform's own records, used solely inside SECURITY DEFINER functions: they return refusal codes, the
+    # number and the ceilings of the approval in force, or sums; never a row, a name or a client. The one that reads both tables is not granted.
+    **{(t, f"{t}_installation"): ("SELECT", "{" + OWNER_ROLE + "}", "app.development_total")
+       for t in ("generation_activations", "release_decisions")},
     # Mission 47 (0126): one Cloudinary account and one record of its limits serve the installation. Owner-role only SELECTs, switched on
     # solely inside the SECURITY DEFINER functions media_store_used and media_store_problems: two sums or refusal codes, never rows.
     **{(t, "media_store_total"): ("SELECT", "{" + OWNER_ROLE + "}", "app.media_store_total") for t in ("media_store_activations", "staging_usage_records")},

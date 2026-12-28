@@ -877,7 +877,7 @@ class ProductionCoordinator:
             raise ProductionError(403, "PAID_START_NOT_ALLOWED", client_spend.details(["PAID_START_NOT_ALLOWED"]))
         with self.svc.db.scoped(t, b) as conn:
             no = [] if client_spend.paid_run(conn, eid) else client_spend.open_run(
-                conn, eid, actor_id=p.actor_id, attestation=paid.attestation, planned=paid.planned,
+                conn, self.svc.settings, eid, actor_id=p.actor_id, attestation=paid.attestation, planned=paid.planned,
                 config_sha256=paid.config_sha256, automation_id=paid.automation_id)
         base = {"kind": KIND, "version": VERSION, "waiting_for": None, "ai": {}, "synthetic": False}
         if no:

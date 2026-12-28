@@ -7,9 +7,9 @@ developer's computer and no earlier conversation. Written on 28 December 2026.
 outside services. Read sections 2 to 7 in this order. Section 8 is not needed.
 
 **What you get:** the complete application behind https on one Linux server, with sign-in, roles, database, workflow server, two workers, nightly encrypted
-backups and a watchdog. **What stays closed at first:** real AI content and publishing. Content runs end as marked test pieces until the two signatures of
-[handover/REAL_CONTENT_ACTIVATION.md](handover/REAL_CONTENT_ACTIVATION.md) exist. Then an update and two switches in the same form open real content on this
-server, without a new installation. Publishing is a separate matter (section 11).
+backups and a watchdog. **What stays closed at first:** real AI content and publishing. Content runs end as marked test pieces until
+two people open real content in the application: two files, two switches in the same form and two confirmations, without a new installation
+([handover/REAL_CONTENT_ACTIVATION.md](handover/REAL_CONTENT_ACTIVATION.md)). Publishing is a separate matter (section 11).
 
 | | |
 |---|---|
@@ -371,8 +371,8 @@ $I files /root/brain-nexus-setup/server.env && $I build && $I check
 $I backup && $I migrate && $I start && $I health                # with production: new digests in the form instead of `build`
 ```
 
-**With real AI content switched on,** the signed record belongs to one release only. Put the record of the new release into `activation/` before `files`; without it,
-`files` refuses. If it is not signed yet, set `BN_REAL_CONTENT_ENABLED` and `BN_CLIENT_SPENDING_ENABLED` to `0` for the time being.
+**With real AI content open,** it stays open. Leave the two files in `activation/` where they are. Only a release that changes the rules about money closes it; the page
+**Spending Approvals** then says so, and the Super Admin and the reviewer confirm again.
 
 Each release has its own images, named after its commit; the earlier ones stay on the server for the way back.
 
@@ -401,8 +401,8 @@ $I files /root/brain-nexus-setup/server.env && sudo bn up -d --force-recreate --
 | Closed | Why | Opened by |
 |---|---|---|
 | `BN_DEPLOY_ENV=production` | the release gates are not signed. The program starts, but nobody has allowed it | **T19** staging test signed by an independent tester → **T47** independent review → **T50** GO of a named person, in this order |
-| Real AI content (OpenAI, ElevenLabs, HeyGen) | the switches are `0`, and a server refuses `1` without a signed record. Content runs end as marked test pieces | **On `staging`: an independent review and two signatures. Not T19, T47 or T50.** Step by step: [handover/REAL_CONTENT_ACTIVATION.md](handover/REAL_CONTENT_ACTIVATION.md). On `production` also a third signature and the evidence of T19, T47 and T50 |
-| Spending | no client has a budget | the Super Admin, for each client and provider, in the dashboard (same guide, step 9) |
+| Real AI content (OpenAI, ElevenLabs, HeyGen) | the switches are `0`, and with `1` nothing is ordered until two people opened it. Content runs end as marked test pieces | the Super Admin and a second person, the reviewer, on the page **Spending Approvals**. Not T19, T47 or T50 on `staging`; on `production` one release with T19 and T47 passed. Step by step: [handover/REAL_CONTENT_ACTIVATION.md](handover/REAL_CONTENT_ACTIVATION.md) |
+| Spending | no client has a budget | the Super Admin, for each client and provider, in the dashboard (same guide, section 6) |
 | Publishing | `BN_LIVE_PUBLISHING` is refused everywhere; no live upload to YouTube exists | the gates above, then **T51** one single post. [Publishing guide](handover/PUBLISHING_ACTIVATION_GUIDE.md) |
 | Connecting YouTube channels | built, switched off | a security review, then `BN_YOUTUBE_CONNECT_ENABLED=1` in the form |
 | Cloudinary | the server keeps media on its own disk | the three keys and `BN_CLOUDINARY_ENABLED=1` in the form, `install.sh files`, `check`, `start`, then once the Super Admin connects it on the page "Media Storage" (or one person at the terminal: `install.sh cloudinary`). Works with and without real AI content: [Cloudinary](handover/PROVIDER_CONFIGURATION_GUIDE.md#cloudinary-private-media-storage) |
@@ -436,8 +436,8 @@ First `sudo bn ps`, then `sudo bn logs --tail 100 <service>`. Messages name the 
 | `build` is killed | not enough memory | 16 GB, or add swap for the build; `sudo bn stop` during an update |
 | `the application refuses these settings` | the names are printed above it | correct the form, `files`, `check` |
 | `no backup` | rclone remote, bucket or key | `sudo rclone lsd offsite: --config /etc/brain-nexus/rclone.conf` |
-| `GATE_…` at `check` or `files` | the signed record does not fit this server or release, or a signature is missing | [guide](handover/REAL_CONTENT_ACTIVATION.md), step 5 |
-| A real presenter or voice is refused although it worked last week | the reading of the provider accounts is older than 7 days | `read-accounts` (guide, step 8) |
+| Pieces stay simulated although both switches are `1` | the page **Spending Approvals** names what is missing and who can give it | [guide](handover/REAL_CONTENT_ACTIVATION.md) |
+| A real presenter or voice is refused although it worked last week | the worker could not read the provider accounts for 7 days | `sudo bn logs --tail 100 worker-generation`; by hand `read-accounts` (guide, section 5) |
 | `BACKUP_REQUIRED` or "refusing to migrate" | no checked backup younger than 180 minutes | `backup`, then `migrate` |
 | No certificate | DNS, port 80, or a `CAA` record | section 5, SSL |
 | Keycloak not healthy at the first start | it needs 2 to 4 minutes and about 1 GB | wait, repeat `start`; `sudo bn logs idp` |
