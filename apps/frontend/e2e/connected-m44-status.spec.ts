@@ -86,11 +86,27 @@ test("a real piece: the person chooses what the approval means and the choice is
   await expect.poll(() => log.calls.find((c) => c.method === "POST")?.body).toMatchObject({ for_publication: true, passport_sha256: "b".repeat(64), confirmed_checks: ["rights"] });
 });
 
+test("without an account of their own a person approves a real piece in the rehearsal only, and reads why before the click", async ({ page }) => {
+  const d = detail({ media_status: REAL });
+  const real = { ...d, actions: { ...(d.actions as object), why_not_publish: "NO_ACCOUNT" } };
+  const log = await installM37(page, m41Gets("approver", { [`content/items/${CID}`]: real }), (c) =>
+    c.path === `content/items/${CID}/approve` ? { body: { content_id: CID, action: "approve", outcome: "GO", approval_decision: "GO", new_version: null, production_run_id: null, item: real } } : undefined,
+  );
+  await serveMedia(page);
+  await page.goto(`/content/${CID}`);
+  await expect(page.getByTestId("content-action-reject-button")).toBeEnabled();
+  await page.getByTestId("content-action-approve-button").click();
+  await expect(page.getByTestId("content-approve-publication")).toBeDisabled();
+  await expect(page.getByTestId("content-approve-publication-why")).toHaveText("Approving this for publication needs a person signed in with an account of their own.");
+  await page.getByRole("dialog").getByRole("button", { name: /^approve/i }).click();
+  await expect.poll(() => log.calls.find((c) => c.method === "POST")?.body).toMatchObject({ for_publication: false });
+});
+
 test("approvals and the published list: a rehearsal is named so and never reads as cleared", async ({ page }) => {
   const base = baseFixtures().approvals as { items: Record<string, unknown>[] };
   const about = (media_status: unknown) => ({ content_id: CID, execution: null, format_label: "Carousel", media_status, status_label: null, thumbnail_sha256: SLIDE1, words: null, workflow: null });
   const items = [
-    { ...base.items[0], group: "content", about: about(REAL) },
+    { ...base.items[0], brand_id: "fx-brand-a", brand_name: "Corner Bakery", property_id: "fx-prop-a", property_name: "Main street shop", group: "content", about: about(REAL) },
     { ...base.items[1], group: "content", about: about(mediaStatus({ rehearsed: true })) },
     { ...base.items[1], approval_id: "fx-approval-0003", approver_kind: "HUMAN_PUBLICATION", group: "content", about: about(CLEARED) },
   ];
@@ -107,6 +123,8 @@ test("approvals and the published list: a rehearsal is named so and never reads 
   await page.getByTestId("approvals-tab-all").click();
   const rows = page.getByTestId("approval-row");
   await expect(rows).toHaveCount(3);
+  await expect(rows.nth(0)).toContainText("Corner Bakery"); // the name of the brand, not its id
+  await expect(rows.nth(0)).not.toContainText("fx-brand-a");
   await says(badge(rows.nth(0)), "REAL_AI_GENERATED");
   await says(badge(rows.nth(1)), "TEST_FIXTURE");
   await expect(rows.nth(1)).toContainText("Approved in the rehearsal");

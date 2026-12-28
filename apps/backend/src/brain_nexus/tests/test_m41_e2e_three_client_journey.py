@@ -400,25 +400,25 @@ def test_04_competitors_and_sources_are_registered_with_a_permission_basis(c, wo
         comp = _ok(c.post(f"{IH}/competitors", headers=ed, params={"brand_id": b}, json={
             "name": co.competitor, "description": f"Synthetic {co.label.lower()} competitor (Mission 41 LF)",
             "category": co.key, "tags": list(co.research_topics)}), 201)
-        src = _ok(c.post(f"{IH}/sources", headers=ed, params={"brand_id": b}, json={
+        src = _ok(c.post(f"{IH}/sources", headers=ed, params={"brand_id": b}, json={"ai_use": "allowed",
             "source_type": "manual_entry", "name": f"{co.competitor} posts (client supplied)",
             "competitor_ids": [comp["competitor_id"]], "permission_basis": "client_supplied",
             "backfill_days": 14}), 201)
         assert src["permission_basis"] == "client_supplied"
         # a client viewer cannot register sources
-        assert c.post(f"{IH}/sources", headers=h(f"{co.brand}:viewer"), params={"brand_id": b}, json={
+        assert c.post(f"{IH}/sources", headers=h(f"{co.brand}:viewer"), params={"brand_id": b}, json={"ai_use": "allowed",
             "source_type": "manual_entry", "name": "viewer source", "permission_basis": "client_supplied"}
         ).status_code == 403
         # the taxonomy-aware knowledge source of the client (fixture collector; real collectors ship disabled),
         # synced to its own Temporal Schedule (sandbox cadence 30 s)
-        ks = _ok(c.post(f"{CL}/{co.cid}/knowledge-sources", headers=h(f"{co.cid}:admin1"), json={
+        ks = _ok(c.post(f"{CL}/{co.cid}/knowledge-sources", headers=h(f"{co.cid}:admin1"), json={"ai_use": "allowed",
             "node_id": nodes[co.niche]["node_id"], "name": f"{co.label} audience questions archive (client supplied)",
             "permission_basis": "client_supplied", "backfill_days": 3}), 201)
         assert (ks["level"], ks["collector"], ks["permission_basis"]) == ("client", "fixture", "client_supplied"), ks
         J["temporal_schedule_ids"].append(KS.temporal_schedule_id(co.cid, ks["source_id"]))
         # a knowledge source needs a permission basis
         r = c.post(f"{CL}/{co.cid}/knowledge-sources", headers=h(f"{co.cid}:admin1"),
-                   json={"node_id": nodes[co.niche]["node_id"], "name": "no basis"})
+                   json={"ai_use": "allowed", "node_id": nodes[co.niche]["node_id"], "name": "no basis"})
         assert r.status_code == 422, r.text
         J["research"][co.cid] = {"competitor": comp, "source": src}
         J["ksrc"][co.cid] = ks
@@ -474,7 +474,7 @@ def test_06_knowledge_is_processed_and_stored_at_the_right_level(c, workers):
                 _ok(c.post(f"/sandbox/v1/knowledge/chunks/{chunk}/review", headers=h(f"{b}:reviewer"),
                            json={"brand_id": b, "decision": "APPROVED", "note": "independent synthetic review"}))
         # shared approved knowledge (platform level): one platform admin adds it, another approves it
-        src = _ok(c.post(f"{P}/knowledge/sources", headers=h("padmin1"), json={
+        src = _ok(c.post(f"{P}/knowledge/sources", headers=h("padmin1"), json={"ai_use": "allowed",
             "node_id": nodes[co.niche]["node_id"], "name": f"{co.label} curated guide (licensed, synthetic)",
             "collector": "manual", "permission_basis": "licensed", "compliance_notes": "synthetic licence"}), 201)
         sh = _ok(c.post(f"{P}/knowledge/shared", headers=h("padmin1"), json={
@@ -522,7 +522,7 @@ def test_07_scheduled_research_collection_runs_on_its_own(c, workers):
     need("ksrc", "knowledge")
     J["ksched"] = {}
     for co in COMPANIES:
-        ks = _ok(c.post(f"{CL}/{co.cid}/knowledge-sources", headers=h(f"{co.cid}:admin1"), json={
+        ks = _ok(c.post(f"{CL}/{co.cid}/knowledge-sources", headers=h(f"{co.cid}:admin1"), json={"ai_use": "allowed",
             "node_id": J["nodes"][co.niche]["node_id"], "name": f"{co.label} audience questions feed (client supplied)",
             "permission_basis": "client_supplied", "backfill_days": 2, "sandbox_interval_seconds": 30}), 201)
         assert ks["schedule_state"] == "synced", ks
