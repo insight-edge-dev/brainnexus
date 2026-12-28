@@ -852,7 +852,7 @@ function Runs({ scope, a, runs, runsError, onChanged }: { scope: WorkspaceScope;
                             Cancel
                           </button>
                         ) : null}
-                        {r.status === "failed" || r.status === "held" ? (
+                        {r.status === "failed" || (r.status === "held" && r.error_code !== "PIECE_EDITED") ? (
                           <button
                             type="button"
                             className="btn btn-sm"
