@@ -4230,6 +4230,7 @@
               {
                 "enum": [
                   "ROLE",
+                  "OTHER_PROPERTY",
                   "OWN_WORK",
                   "TAKEN_OVER",
                   "SIGNED",
@@ -4249,6 +4250,7 @@
               {
                 "enum": [
                   "ROLE",
+                  "OTHER_PROPERTY",
                   "OWN_WORK",
                   "TAKEN_OVER",
                   "SIGNED",
@@ -21989,6 +21991,7 @@
               {
                 "enum": [
                   "ROLE",
+                  "OTHER_PROPERTY",
                   "OWN_WORK",
                   "TAKEN_OVER",
                   "SIGNED",
@@ -69851,6 +69854,7 @@
               {
                 "enum": [
                   "ROLE",
+                  "OTHER_PROPERTY",
                   "OWN_WORK",
                   "TAKEN_OVER",
                   "SIGNED",
@@ -69870,6 +69874,7 @@
               {
                 "enum": [
                   "ROLE",
+                  "OTHER_PROPERTY",
                   "OWN_WORK",
                   "TAKEN_OVER",
                   "SIGNED",
@@ -212831,7 +212836,7 @@
     },
     "/sandbox/v1/media/generations/test-mode/stop": {
       "post": {
-        "description": "Any signed-in member of the client's team may stop. Starting again is the owner's typed decision.",
+        "description": "Any signed-in member of the client's team may stop, except somebody limited to one property. Starting again is the owner's typed decision.",
         "operationId": "stop_test_sandbox_v1_media_generations_test_mode_stop_post",
         "parameters": [
           {
