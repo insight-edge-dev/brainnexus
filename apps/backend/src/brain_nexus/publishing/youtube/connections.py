@@ -36,7 +36,7 @@ from sqlalchemy.exc import IntegrityError
 from brain_nexus.config.environment import PRODUCTION, canonical_env
 from brain_nexus.config.settings import Settings
 from brain_nexus.core import audit
-from brain_nexus.core.authz import Principal, account_in_scope, is_client
+from brain_nexus.core.authz import NOT_YOUR_PROPERTY, Principal, account_in_scope, is_client, property_in_scope
 from brain_nexus.core.contracts import EventStatus, format_utc
 from brain_nexus.infra.db import Database
 from brain_nexus.publishing.platforms import oauth as prepared
@@ -111,13 +111,22 @@ class YouTubeConnectionStore:
         audit.append(conn, self.settings.audit_hmac_key, self.settings.audit_key_id, env, detail)
 
     @staticmethod
-    def _manager(p: Principal, brand: str) -> None:
+    def _manager(p: Principal, acct: dict[str, Any]) -> None:
         if is_client(p) or not p.human:
             raise YouTubeError(403, "HUMAN_REQUIRED", "only a human internal administrator connects channels")
-        if p.scope.brand_id not in (None, brand):
+        if p.scope.brand_id not in (None, acct["brand_id"]):
             raise YouTubeError(403, "SCOPE_DENIED", "brand is outside the authenticated scope")
         if not p.roles & MANAGE_ROLES:
             raise YouTubeError(403, "FORBIDDEN", f"one of the roles {sorted(MANAGE_ROLES)} is required")
+        if not property_in_scope(p, acct["property_id"]):
+            raise YouTubeError(403, "SCOPE_DENIED", NOT_YOUR_PROPERTY)
+
+    def managed(self, p: Principal, account_id: str) -> dict[str, Any]:
+        """The account, if this person may change its connection."""
+        with self.db.scoped(p.scope.tenant_id) as conn:
+            acct = self._account(conn, p.scope.tenant_id, account_id, p)
+        self._manager(p, acct)
+        return acct
 
     def _account(self, conn: Connection, tenant: str, account_id: str, p: Principal | None = None) -> dict[str, Any]:
         r = conn.execute(text("SELECT account_id, brand_id, platform, handle, status, property_id, approval_required"
@@ -162,7 +171,7 @@ class YouTubeConnectionStore:
         with self.db.scoped(tenant) as conn:
             acct = self._account(conn, tenant, account_id, p)
             now = self._live_conn(conn, tenant, account_id)
-        self._manager(p, acct["brand_id"])
+        self._manager(p, acct)
         if self.transport.synthetic:
             self._own_kind(now)  # the stand-in never replaces a real connection
         if acct["status"] in ("disabled", "archived", "suspended"):
@@ -239,6 +248,9 @@ class YouTubeConnectionStore:
                 raise YouTubeError(400, "OAUTH_STATE_INVALID", "unknown OAuth state")
             if row["consumed_at"] is not None:
                 raise YouTubeError(409, "OAUTH_STATE_REPLAYED", "OAuth state already used (single use)")
+            if not property_in_scope(p, conn.execute(text("SELECT property_id FROM social_accounts WHERE tenant_id=:t AND account_id=:a"),
+                                                     {"t": tenant, "a": row["account_id"]}).scalar()):  # it may have moved since the start
+                raise YouTubeError(403, "SCOPE_DENIED", NOT_YOUR_PROPERTY)
             if row["created_by"] != p.actor_id:
                 outcome = "ACTOR_MISMATCH"
             elif row["expires_at"] <= self.clock():
@@ -526,9 +538,7 @@ class YouTubeConnectionStore:
 
     def revoke(self, p: Principal, account_id: str, reason: str) -> dict[str, Any]:
         tenant = p.scope.tenant_id
-        with self.db.scoped(tenant) as conn:
-            acct = self._account(conn, tenant, account_id, p)
-        self._manager(p, acct["brand_id"])
+        acct = self.managed(p, account_id)
         vault = self.vault()
         with self.db.scoped(tenant, acct["brand_id"]) as conn:
             c = self._live_conn(conn, tenant, account_id)

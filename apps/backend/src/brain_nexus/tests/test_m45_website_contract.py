@@ -127,6 +127,12 @@ def site(c, account, tenant, brand, prop, origin, *, required=True):
               {"a": account, "t": tenant, "b": brand, "p": prop, "h": origin, "r": required})
 
 
+def on_the_list(c, tenant, brand, prop, url):
+    """A second person approved this very page."""
+    c.execute(text("INSERT INTO property_destinations (tenant_id, brand_id, property_id, url, label, purpose, state, proposed_by, decided_by, decided_at)"
+                   " VALUES (:t, :b, :p, :u, 'A page', 'website', 'approved', 'one', 'two', now()) ON CONFLICT DO NOTHING"), {"t": tenant, "b": brand, "p": prop, "u": url})
+
+
 @pytest.fixture(scope="module")
 def web(db, settings, admin_engine):
     on = json.dumps({f: True for f in FUNCTIONS})
@@ -136,8 +142,8 @@ def web(db, settings, admin_engine):
             c.execute(text("INSERT INTO properties (property_id, tenant_id, brand_id, slug, risk_class, status, switches, carried_over) VALUES (:p, :t, :b, :p, 'STANDARD',"
                            " 'active', CAST(:s AS jsonb), false) ON CONFLICT DO NOTHING"), {"p": p, "t": t, "b": b, "s": on})
             site(c, a, t, b, p, o)
-            c.execute(text("INSERT INTO property_destinations (tenant_id, brand_id, property_id, url, label, purpose, state, proposed_by, decided_by, decided_at)"
-                           " VALUES (:t, :b, :p, :u, 'Our pages', 'website', 'approved', 'one', 'two', now()) ON CONFLICT DO NOTHING"), {"t": t, "b": b, "p": p, "u": o})
+            on_the_list(c, t, b, p, o)
+            on_the_list(c, t, b, p, f"{o}/course")
             c.execute(text("INSERT INTO property_routes (tenant_id, brand_id, property_id, platform, account_id, format, action, mode, evidence_state, evidence_ref,"
                            " evidence_by, evidence_at, created_by, updated_by) VALUES (:t, :b, :p, 'website', :a, :f, 'publish', 'manual', 'verified', 'made up', 'two',"
                            " now(), 'one', 'one') ON CONFLICT DO NOTHING"), {"t": t, "b": b, "p": p, "a": a, "f": C.FORMAT})
@@ -171,6 +177,9 @@ def approval(admin_engine, digest, *, kind="SANDBOX_SYNTHETIC", decision="GO", t
 
 
 def submit(engine, p, digest, aid, *, account=SITE, by=None):
+    t, b, prop, origin = (T1, B, PROP, ORIGIN) if account == SITE else (T2, "brand-m45web-2", "prop-m45web-2", T2_ORIGIN)
+    with engine.db.scoped(t, b) as c:  # each page is approved by its own address
+        on_the_list(c, t, b, prop, origin + p["path"])
     return engine.submit(by or who(), idempotency_key=f"k-{uuid.uuid4()}", account_id=account, asset_sha256=digest, fmt=C.FORMAT, content=p, approval_id=aid)[1]["job_id"]
 
 
@@ -241,8 +250,8 @@ def test_the_page_and_the_site_are_places_the_client_approved(web, admin_engine)
             with admin_engine.begin() as c:
                 c.execute(text(undo), kw)
 
-    held("PAGE_NOT_APPROVED", "UPDATE property_destinations SET url='https://pages.example/news' WHERE property_id=:p", "UPDATE property_destinations SET url='https://pages.example'"
-         " WHERE property_id=:p", p=PROP)
+    # the start page of the site stays approved, and a page of the same place with a question: neither is this page
+    held("PAGE_NOT_APPROVED", "UPDATE property_destinations SET url=url || '?v=1' WHERE url=:u", "UPDATE property_destinations SET url=:u WHERE url=:u || '?v=1'", u=ORIGIN + p["path"])
     held("SITE_ADDRESS_MISSING", "UPDATE social_accounts SET handle='our pages' WHERE account_id=:a", "UPDATE social_accounts SET handle='https://pages.example' WHERE account_id=:a", a=SITE)
     held("PROPERTY_SWITCH_OFF", "UPDATE properties SET switches = switches || '{\"website\": false}' WHERE property_id=:p",
          "UPDATE properties SET switches = switches || '{\"website\": true}' WHERE property_id=:p", p=PROP)
@@ -256,13 +265,13 @@ def test_a_site_that_moved_is_another_site(web, admin_engine):
     with admin_engine.begin() as c:
         c.execute(text("UPDATE social_accounts SET handle=:h WHERE account_id=:a"), {"h": moved, "a": SITE})
         c.execute(text("INSERT INTO property_destinations (tenant_id, brand_id, property_id, url, label, purpose, state, proposed_by, decided_by, decided_at)"
-                       " VALUES (:t, :b, :p, :u, 'Moved', 'website', 'approved', 'one', 'two', now())"), {"t": T1, "b": B, "p": PROP, "u": moved})
+                       " VALUES (:t, :b, :p, :u, 'Moved', 'website', 'approved', 'one', 'two', now())"), {"t": T1, "b": B, "p": PROP, "u": moved + p["path"]})
     try:
         assert engine.execute(who(), j)["last_code"] == "DESTINATION_CHANGED"
     finally:
         with admin_engine.begin() as c:
             c.execute(text("UPDATE social_accounts SET handle=:h WHERE account_id=:a"), {"h": ORIGIN, "a": SITE})
-            c.execute(text("DELETE FROM property_destinations WHERE url=:u"), {"u": moved})
+            c.execute(text("DELETE FROM property_destinations WHERE url=:u"), {"u": moved + p["path"]})
 
 
 def test_the_same_approvals_and_holds_as_every_other_place(web, admin_engine, kill_switch):
@@ -465,3 +474,25 @@ def test_two_clients_never_meet(web, admin_engine):
     k = submit(engine, r, sha(r), mine, account=T2_SITE, by=other)
     out = engine.execute(other, k)
     assert out["state"] != "PUBLISHED" and "NOT_FOUND" in out["last_code"], out
+
+
+def test_an_account_given_to_another_property_between_the_checks_and_the_job_stops_the_submission(web, admin_engine, monkeypatch):
+    """Mission 46: a job never stands under a property the account no longer has."""
+    engine, p = web[0], page()
+    ready = engine.prepare
+
+    def moved(*a, **kw):
+        out = ready(*a, **kw)
+        with admin_engine.begin() as c:
+            c.execute(text("UPDATE social_accounts SET property_id=NULL WHERE account_id=:a"), {"a": SITE})
+        return out
+
+    aid = approval(admin_engine, sha(p))
+    monkeypatch.setattr(engine, "prepare", moved)
+    try:
+        refused("ACCOUNT_MOVED", submit, engine, p, sha(p), aid)
+    finally:
+        monkeypatch.undo()
+        with admin_engine.begin() as c:
+            c.execute(text("UPDATE social_accounts SET property_id=:p WHERE account_id=:a"), {"p": PROP, "a": SITE})
+    assert engine.get(who(), submit(engine, p, sha(p), aid))["state"] == "PENDING"

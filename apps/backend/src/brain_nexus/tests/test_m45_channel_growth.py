@@ -24,7 +24,7 @@ from brain_nexus.tests.test_analytics_api import obs
 from brain_nexus.tests.test_m44_manual_release import clean, who  # noqa: F401 (fixtures)
 from brain_nexus.tests.test_m44_manual_release import env as release_env  # noqa: F401 (fixture)
 from brain_nexus.tests.test_m44_youtube_from_approved import env, quick  # noqa: F401 (fixtures)
-from brain_nexus.tests.test_m45_conversions import B, B2, H, entry, http, piece  # noqa: F401 (fixture http)
+from brain_nexus.tests.test_m45_conversions import B, B2, H, entry, http, piece, waits_for_another  # noqa: F401 (fixture http)
 from brain_nexus.tests.test_m45_next_steps import made, said, wrong
 
 WA_PAGE = "https://whatsapp.com/channel/0029FixtureChannel"
@@ -162,7 +162,8 @@ def test_every_refusal_of_a_look_at_the_audience(http, admin_engine):  # noqa: F
     def mine():
         return next(x for x in growth(http)["accounts"] if x["account_id"] == acc)
 
-    entry(http, "audience", acc, look(), approve=False)
+    asked = entry(http, "audience", acc, look(), approve=False)
+    waits_for_another(http, "channel-growth", asked["entry_id"])
     assert mine()["last_day"] is None and mine()["audience"]["status"] == "PENDING_REVIEW"  # one person alone is not enough
     entry(http, "audience", acc, look())
     assert mine()["last_day"] == look()["until"]

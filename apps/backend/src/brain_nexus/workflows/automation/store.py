@@ -26,7 +26,7 @@ import asyncio
 import hashlib
 import re
 import uuid
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -41,11 +41,12 @@ from brain_nexus.core import access_grants, audit, limit_refusals, property_gate
 from brain_nexus.core import owner_toggles as OT  # Mission 41 lane H (QA501-Q03-03)
 from brain_nexus.core import piece_control  # Mission 45
 from brain_nexus.core import takeover as TK
-from brain_nexus.core.authz import Principal, is_client
+from brain_nexus.core.authz import WHOLE_BRAND, Principal, is_client, property_in_scope
 from brain_nexus.core.clients import ClientError, ClientStore, _json, is_platform_admin, row, target_tenant
 from brain_nexus.core.commercial import brand_limits, subscriptions, wallet
 from brain_nexus.core.contracts import EventStatus, format_utc
 from brain_nexus.core.guardian.inventory import blocked as ran_out
+from brain_nexus.core.separation import own_accounts, verdict
 from brain_nexus.core.work_control import PAUSED, STOP_STAGES, TAKEN_OVER
 from brain_nexus.infra.db import Database
 from brain_nexus.publishing.accounts import INELIGIBLE_STATUSES  # Mission 38 lane E: suspended accounts too
@@ -110,6 +111,10 @@ EXPLAIN = {
     "TAKEOVER_FENCED": "a manual takeover happened after this run was queued; its result and approval request are void",
     "TOPIC_ALREADY_PLANNED": "this topic is already in the brand's calendar, so nothing was made twice. Give the automation "
                              "several topics, or let it choose from the brand's approved knowledge",
+    "TOPIC_NEARLY_PLANNED": "nearly the same subject is already planned on this channel; a person opens the piece and says what this "
+                            "one is for, or leaves it",
+    "NO_KNOWLEDGE_TOPIC": "no subject could be chosen from the client's approved notes, so nothing was made",
+    "NO_APPROVED_FACTS": "nothing approved that AI may read says anything about this subject, so nothing was written",
     "CANCELLED_BY_USER": "cancelled by a user", "RETRY_EXHAUSTED": "all attempts are used; a human must decide",
     "ESCALATED_CONSECUTIVE_FAILURES": "the schedule was paused after repeated consecutive failures",
     # Mission 40 PB: brand budget and scheduler fairness (one running fire per client)
@@ -275,6 +280,26 @@ class AutomationStore:
                 out |= set(((n.get("config") or {}).get("account_ids")) or [])
         return {x for x in out if isinstance(x, str)}
 
+    @staticmethod
+    def _own_property(conn: Connection, p: Principal, tid: str, accounts: Collection[Any]) -> None:
+        """Mission 46: somebody limited to one property changes only what works through accounts of that property alone. What names no
+        account belongs to the whole brand."""
+        named = {x for x in accounts if x}
+        if property_in_scope(p, None):
+            return
+        if not named:
+            raise ClientError(403, "SCOPE_DENIED", WHOLE_BRAND)
+        of = {a: prop for a, prop in conn.execute(text("SELECT account_id, property_id FROM social_accounts WHERE tenant_id=:t AND account_id = ANY(:a)"),
+                                                  {"t": tid, "a": sorted(named)}).all()}
+        if not all(property_in_scope(p, of.get(x)) for x in named):
+            raise ClientError(403, "SCOPE_DENIED", "this works through an account that does not belong to your property: somebody who works for"
+                                                   " the whole brand looks after it")
+
+    def _named(self, conn: Connection, a: dict[str, Any]) -> set[str]:
+        """The accounts named by the version that runs and by the latest one."""
+        return {x for v in {a["latest_version"], a["approved_version"]} - {None}
+                for x in self._defn_accounts(self._version(conn, a["automation_id"], v)["definition"])}
+
     def _automation(self, conn: Connection, tenant: str, aid: str, *, lock: bool = False) -> dict[str, Any]:
         try:
             uid = uuid.UUID(aid)
@@ -433,6 +458,7 @@ class AutomationStore:
             defn = body["definition"]
         self._account_scope(p, self._defn_accounts(defn))  # Mission 39 lane H
         with limit_refusals.noted(self.db, self.settings, tid, brand, p.actor_id, "max_automations"), self.db.scoped(tid, brand) as conn:
+            self._own_property(conn, p, tid, self._defn_accounts(defn))
             st = conn.execute(text("SELECT status FROM tenants WHERE tenant_id=:t"), {"t": tid}).scalar()
             if st in ("suspended", "archived"):
                 raise ClientError(403, f"CLIENT_{st.upper()}", f"client is {st}")
@@ -474,13 +500,29 @@ class AutomationStore:
                 "SELECT version, state, definition_sha256, validation, estimated_cost_microcredits, created_by,"
                 " created_at, approved_by, approved_at FROM automation_versions WHERE automation_id=:a"
                 " ORDER BY version DESC"), {"a": uuid.UUID(aid)}).mappings()]
+            mine = own_accounts(conn, tid, p, [v["created_by"] for v in a["versions"] if self._why_not(p, tid, a, v, ()) is None])
+            for v in a["versions"]:
+                v.update(verdict(self._why_not(p, tid, a, v, mine)))
             a["latest_definition"] = self._version(conn, aid, a["latest_version"])["definition"]
             a["schedules"] = [self._shown_schedule(conn, tid, s, a["status"]) for s in conn.execute(text(
                 "SELECT * FROM automation_schedules WHERE tenant_id=:t AND automation_id=:a ORDER BY created_at"),
                 {"t": tid, "a": uuid.UUID(aid)}).mappings().all()]
             a["mandatory_controls"] = D.mandatory_controls()
             a["approval_policy"] = self._approval_policy(conn, tid, a["brand_id"])
-            return a
+            used = self._version(conn, aid, a["approved_version"])["definition"] if a["approved_version"] else a["latest_definition"]
+        a["subjects"] = None if is_client(p) else self._subjects(tid, a["brand_id"], used)
+        return a
+
+    def _subjects(self, tid: str, brand: str, defn: dict[str, Any]) -> dict[str, Any] | None:
+        """Mission 45: how many subjects the automation can still make, said before it stops for want of one (``None``: it has its
+        subject from the person or the event that starts it)."""
+        from brain_nexus.agents.central_brain import topic_choice
+
+        s = defn.get("settings") or {}
+        listed, pipeline = [str(x) for x in s.get("topic_rotation") or []], D.FORMAT_PIPELINE.get(str(s.get("content_format")))
+        if pipeline is None or not (listed or s.get("topic_source") == "knowledge"):
+            return None
+        return topic_choice.subjects_left(self.db, tid, brand, pipeline, listed, s.get("language"))
 
     # ---- Mission 40 PB: the publication approval policy this automation's runs will meet -----------------------
     @staticmethod
@@ -522,6 +564,8 @@ class AutomationStore:
         with self.db.scoped(tid) as conn:
             a = self._automation(conn, tid, aid, lock=True)
             self._author(p, tid, a["brand_id"])
+            self._own_property(conn, p, tid, self._named(conn, a))
+            self._own_property(conn, p, tid, self._defn_accounts(body["definition"]))
             if a["status"] == "archived":
                 raise ClientError(409, "AUTOMATION_ARCHIVED", "an archived automation cannot change")
             if a["latest_version"] != body["expected_latest_version"]:
@@ -581,6 +625,7 @@ class AutomationStore:
         with self.db.scoped(tid) as conn:
             a = self._automation(conn, tid, aid)
             self._author(p, tid, a["brand_id"])
+            self._own_property(conn, p, tid, self._named(conn, a))
             executor, worker = self._who_executes(p, tid, a["brand_id"], executor)
             state = self._version(conn, aid, version)["state"]
         if state == "DRAFT":
@@ -604,6 +649,7 @@ class AutomationStore:
         with self.db.scoped(tid) as conn:
             a = self._automation(conn, tid, aid)
             self._author(p, tid, a["brand_id"])
+            self._own_property(conn, p, tid, self._named(conn, a))
             v = self._version(conn, aid, version)
             res = self._validate(conn, tid, a["brand_id"], v["definition"], a["automation_id"])
             if v["state"] in ("DRAFT", "VALIDATED"):
@@ -616,6 +662,21 @@ class AutomationStore:
                         {"version": version, "valid": res["valid"], "issues": [i["code"] for i in res["issues"]]})
             return {**res, "version": version, "state": "VALIDATED" if res["valid"] else v["state"]}
 
+    @staticmethod
+    def _why_not(p: Principal, tid: str, a: Any, v: Any, mine: Collection[str]) -> str | None:
+        """Why this person may not approve the version (None: may): the page and the decision ask the same."""
+        from brain_nexus.core import approval_decision as AD
+
+        if v["state"] != "VALIDATED":
+            return "NOT_OPEN"
+        if p.scope.tenant_id != tid or p.scope.brand_id not in (None, a["brand_id"]):
+            return "ROLE"
+        try:  # never a workload identity
+            AD.check_signer(p, human_required=True, roles=APPROVER_ROLES)
+        except AD.DecisionRefused:
+            return "ROLE"
+        return "OWN_WORK" if v["created_by"] in mine else None
+
     def approve_version(self, p: Principal, tenant_id: str | None, aid: str, version: int, note: str
                         ) -> dict[str, Any]:
         tid = target_tenant(p, tenant_id)
@@ -625,11 +686,10 @@ class AutomationStore:
             a = self._automation(conn, tid, aid, lock=True)
             if p.scope.tenant_id != tid or p.scope.brand_id not in (None, a["brand_id"]):
                 raise ClientError(403, "SCOPE_DENIED", "approval across client or brand boundaries is refused")
+            self._own_property(conn, p, tid, self._named(conn, a))
             v = self._version(conn, aid, version)
             if v["state"] != "VALIDATED":
                 raise ClientError(409, "NOT_VALIDATED", "only a validated version can be approved")
-            if v["created_by"] == p.actor_id:
-                raise ClientError(403, "SELF_APPROVAL", "the author of a version cannot approve it")
             # Mission 39 lane H: the shared signer rule (core.approval_decision): never a workload identity, and one
             # IdP user is one human across actor ids (the version author's other actor id cannot approve either).
             from brain_nexus.core import approval_decision as AD
@@ -638,7 +698,7 @@ class AutomationStore:
                 AD.check_signer(p, human_required=True, roles=APPROVER_ROLES)
             except AD.DecisionRefused as e:
                 raise ClientError(e.status, e.code, e.message) from None
-            if AD.human_key(conn, tid, v["created_by"]) == AD.human_key(conn, tid, p.actor_id, p.user_id):
+            if self._why_not(p, tid, a, v, own_accounts(conn, tid, p, [v["created_by"]])):
                 raise ClientError(403, "SELF_APPROVAL", "the author of a version cannot approve it")
             res = self._validate(conn, tid, a["brand_id"], v["definition"], a["automation_id"])  # re-validate at approval time
             if not res["valid"]:
@@ -664,6 +724,7 @@ class AutomationStore:
         with self.db.scoped(tid) as conn:
             a = self._automation(conn, tid, aid, lock=True)
             self._author(p, tid, a["brand_id"])
+            self._own_property(conn, p, tid, self._named(conn, a))
             if a["version"] != expected_version:
                 raise ClientError(409, "VERSION_CONFLICT", "automation changed since it was read",
                                   {"version": a["version"]})
@@ -704,6 +765,7 @@ class AutomationStore:
         with self.db.scoped(tid) as conn:
             a = self._automation(conn, tid, aid)
             self._author(p, tid, a["brand_id"])
+            self._own_property(conn, p, tid, {*self._named(conn, a), body.get("account_id")})
             if not body.get("timezone"):  # Mission 45: the local time of the account, else of the brand
                 body = {**body, "timezone": SP.local_timezone(conn, tid, a["brand_id"], body.get("account_id"))[0]}
             spec = self._check_spec(body["kind"], body["spec"], body["timezone"])
@@ -893,6 +955,9 @@ class AutomationStore:
         with self.db.scoped(tid) as conn:
             s = self._lock_schedule(conn, tid, sid)
             self._author(p, tid, s["brand_id"])
+            named = self._named(conn, self._automation(conn, tid, str(s["automation_id"])))
+            for acc in (s["account_id"], changes.get("account_id", s["account_id"])):  # what it was and what it becomes
+                self._own_property(conn, p, tid, {*named, acc})
             if s["version"] != body["expected_version"]:
                 raise ClientError(409, "VERSION_CONFLICT", "schedule changed since it was read",
                                   {"version": s["version"]})
@@ -987,6 +1052,7 @@ class AutomationStore:
             if s is None:
                 raise ClientError(404, "NOT_FOUND", "schedule not found")
             self._author(p, tid, s["brand_id"])
+            self._own_property(conn, p, tid, {*self._named(conn, self._automation(conn, tid, str(s["automation_id"]))), s["account_id"]})
             if s["version"] != expected_version:
                 raise ClientError(409, "VERSION_CONFLICT", "schedule changed since it was read",
                                   {"version": s["version"]})
@@ -1038,6 +1104,11 @@ class AutomationStore:
             items = [row(r) for r in conn.execute(text(
                 f"SELECT * FROM automation_runs WHERE {w} ORDER BY created_at DESC LIMIT :lim OFFSET :off"),
                 args).mappings()]
+            held = {} if is_client(p) else held_why(conn, tid, [it["run_id"] for it in items if it["status"] == "held" and not it["error_code"]])
+        for it in items:
+            if it["run_id"] in held:  # the list says the same reason as the run's own page
+                it["error_code"], why = held[it["run_id"]]
+                it["detail"] = {**(it.get("detail") or {}), "error": why}
         for it in items:  # Mission 40 PB: start delay vs the nominal slot and run duration (None = not reported)
             it["timing"] = run_timing(it)
         return {"items": items, "total": total, "limit": args["lim"], "offset": args["off"]}
@@ -1244,10 +1315,13 @@ class AutomationStore:
             nar = plan["narration"]
             if nar.get("voice_id") and nar["requested_provider"] == "elevenlabs":
                 from brain_nexus.media import voice_tasks
+                from brain_nexus.media.studio_library import in_force_in
 
                 why = voice_tasks.consent_problem(nar["voice_id"], brand_id=a["brand_id"], language=nar["language"],
-                                                  use="narration", consents=voice_tasks.load_consents_safe())
+                                                  use="narration", consents=in_force_in(conn, tid, a["brand_id"])[1])
                 nar["consent"] = "IN_FORCE" if why is None else why.split(":", 1)[0]
+                if why is not None:
+                    nar["consent_note"] = why.split(":", 1)[1].strip()
         n = conn.execute(text("SELECT count(*) FROM automation_runs WHERE tenant_id=:t AND automation_id=:a"
                               " AND trigger <> 'test'"), {"t": tid, "a": uuid.UUID(a["automation_id"])}).scalar_one()
         requested_format = (event or {}).get("content_format")
@@ -1263,11 +1337,16 @@ class AutomationStore:
         if topic is not None:
             plan["topic_hint"] = plan["pipeline_inputs"]["topic"] = topic
             plan.pop("topic_selection", None)
-        elif plan.get("topic_rotation"):  # deterministic: the n-th non-test run of this automation takes topic n
-            rot = plan["topic_rotation"]
-            plan["topic_hint"] = rot[int(n) % len(rot)]
-            plan["pipeline_inputs"]["topic"] = plan["topic_hint"]
-            plan["topic_rotation_index"] = int(n) % len(rot)
+        elif plan.get("topic_rotation"):  # the n-th non-test run takes topic n, or the next one that is not nearly planned already
+            from brain_nexus.agents.central_brain import topic_choice
+
+            made = ((plan.get("routing") or {}).get("then") or {}).get("content_format")
+            busy = [] if test else topic_choice.planned_on(conn, tid, a["brand_id"], D.FORMAT_PIPELINE.get(made or "", plan["pipeline"]))
+            at, passed = topic_choice.next_open(plan["topic_rotation"], int(n), busy)
+            plan["topic_hint"] = plan["pipeline_inputs"]["topic"] = plan["topic_rotation"][at]
+            plan["topic_rotation_index"] = at
+            if passed:
+                plan["topics_passed_over"] = passed
         if not test:  # Mission 45: the client's credits for this piece are held in the same transaction
             platform = self._accounts(conn, tid, a["brand_id"])[account_id]["platform"] if account_id is not None else None
             routed = ((plan.get("routing") or {}).get("then") or {}).get("content_format")
@@ -1325,6 +1404,7 @@ class AutomationStore:
         with self.db.scoped(tid) as conn:
             a = self._automation(conn, tid, aid)
             self._author(p, tid, a["brand_id"])
+            self._own_property(conn, p, tid, {*self._named(conn, a), body.get("account_id")})
             executor, worker = self._who_executes(p, tid, a["brand_id"], executor)
             run, created = self._guard_and_queue(conn, p, tid, a, trigger=trigger, idem=f"api:{idem}",
                                                  account_id=body.get("account_id"), schedule_id=schedule_id)
@@ -1614,6 +1694,7 @@ class AutomationStore:
             if r is None:
                 raise ClientError(404, "NOT_FOUND", "run not found")
             self._author(p, tid, r["brand_id"])
+            self._own_property(conn, p, tid, {*self._named(conn, self._automation(conn, tid, str(r["automation_id"]))), r["account_id"]})
             if r["status"] in TERMINAL:
                 raise ClientError(409, "RUN_FINISHED", f"run is {r['status']}")
             conn.execute(text("UPDATE automation_runs SET status='cancelled', error_code='CANCELLED_BY_USER',"
@@ -1636,6 +1717,7 @@ class AutomationStore:
             if r is None:
                 raise ClientError(404, "NOT_FOUND", "run not found")
             self._author(p, tid, r["brand_id"])
+            self._own_property(conn, p, tid, {*self._named(conn, self._automation(conn, tid, str(r["automation_id"]))), r["account_id"]})
             self._require_brand_principal(p, executor)
             if r["status"] not in ("failed", "held"):
                 raise ClientError(409, "NOT_RETRYABLE", "only failed or held runs can be retried")
@@ -1986,8 +2068,7 @@ class AutomationStore:
         code = run.get("error_code")
         held = next((st for st in progress["stages"] if st["status"] == "held" and st.get("reason")), None)
         if code is None and run["status"] == "held" and held:  # a held run says why at the top, not only in its stages
-            code, _, why = str(held["reason"]).partition(": ")
-            code, why = (code, why) if _CODE.fullmatch(code) and why else ("STAGE_HELD", str(held["reason"]))
+            code, why = _why_held(str(held["reason"]))
             result = {**result, "error": why}
         failure = None if not code else {"error_code": code, "explanation": EXPLAIN.get(code, "see the stage"
                                                                                        " detail of the production run"),
@@ -2024,6 +2105,23 @@ class AutomationStore:
         return {k: v[k] for k in ("automation_id", "version", "state", "definition", "definition_sha256", "validation",
                                   "estimated_cost_microcredits", "created_by", "created_at", "approved_by",
                                   "approved_at") if k in v}
+
+
+def _why_held(reason: str) -> tuple[str, str]:
+    code, _, why = reason.partition(": ")
+    return (code, why) if _CODE.fullmatch(code) and why else ("STAGE_HELD", reason)
+
+
+def held_why(conn: Connection, tid: str, run_ids: Sequence[str]) -> dict[str, tuple[str, str]]:
+    """The reason of runs that were held without an error of their own: what their first held step says (code, words)."""
+    if not run_ids:
+        return {}
+    return {str(r[0]): _why_held(str(r[1])) for r in conn.execute(text(
+        "SELECT r.run_id, (SELECT x.s->>'reason' FROM jsonb_array_elements(CASE WHEN jsonb_typeof(e.result->'stages') = 'array' THEN e.result->'stages'"
+        " ELSE '[]' END) WITH ORDINALITY x(s, n) WHERE x.s->>'status' IN ('HELD', 'BLOCKED') AND coalesce(x.s->>'reason', '') <> '' ORDER BY x.n LIMIT 1)"
+        " FROM automation_runs r JOIN brain_executions e ON e.tenant_id = r.tenant_id AND e.brand_id = r.brand_id AND e.execution_id::text ="
+        " r.detail->'result'->>'run_id' WHERE r.tenant_id = :t AND r.status = 'held' AND r.error_code IS NULL AND r.run_id::text = ANY(:r)"),
+        {"t": tid, "r": [str(x) for x in run_ids]}) if r[1]}
 
 
 def _fire_outcome(status: str | None) -> str:

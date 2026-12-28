@@ -48,6 +48,7 @@ const YT_MANAGE = { anyOf: PUBLISH_ROLES.ytManage, what: "Connecting, refreshing
 export function ConnectionsTab({ mode, scope, brandId }: { mode: ApiMode; scope: WorkspaceScope; brandId: string }) {
   const foreign = !!scope.tenantParam;
   const own = useShellStatus().portal.data?.portal === "client";
+  const under = own ? "Accounts for publishing" : "Connected accounts"; // the name of that tab for this person
   const reader = !!scope.roles?.length && scope.roles.every((r) => r.startsWith("client_"));
   const technical = (
     <>
@@ -65,9 +66,9 @@ export function ConnectionsTab({ mode, scope, brandId }: { mode: ApiMode; scope:
           </Notice>
         </div>
       ) : (
-        <YouTubeConnections mode={mode} scope={scope} brandId={brandId} />
+        <YouTubeConnections mode={mode} scope={scope} brandId={brandId} under={under} />
       )}
-      {foreign || scope.roles?.some((r) => r.startsWith("client_")) ? null : <ChannelProfiles mode={mode} brandId={brandId} />}
+      {foreign || scope.roles?.some((r) => r.startsWith("client_")) ? null : <ChannelProfiles mode={mode} brandId={brandId} under={under} />}
       {foreign || reader ? null : own ? (
         <details className="card fold" data-testid="ws-connections-more">
           <summary>What each platform can do, and WhatsApp test accounts</summary>
@@ -78,7 +79,7 @@ export function ConnectionsTab({ mode, scope, brandId }: { mode: ApiMode; scope:
   );
 }
 
-function YouTubeConnections({ mode, scope, brandId }: { mode: ApiMode; scope: WorkspaceScope; brandId: string }) {
+function YouTubeConnections({ mode, scope, brandId, under }: { mode: ApiMode; scope: WorkspaceScope; brandId: string; under: string }) {
   const loadAccounts = useCallback(() => avail(accountsApi.list(null, { brand_id: brandId, platform: "youtube", limit: 100 })), [brandId]);
   const accounts = useSandbox(mode, loadAccounts);
   const loadConns = useCallback(() => avail(youtubeApi.connections(brandId)), [brandId]);
@@ -102,7 +103,7 @@ function YouTubeConnections({ mode, scope, brandId }: { mode: ApiMode; scope: Wo
                 if (yt.length === 0)
                   return (
                     <EmptyState title="No YouTube account for this brand" testId="yt-empty">
-                      Add a YouTube account in the Connected accounts tab first; then connect its channel here.
+                      Add a YouTube account under {under} first; then connect its channel here.
                     </EmptyState>
                   );
                 return (
