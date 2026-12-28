@@ -145,6 +145,7 @@ def remind(conn: Connection, tenant: str, now: datetime | None = None) -> int:
             " c.subject_type = 'guardian_alert' AND c.subject_id = a.alert_id::text AND c.read_at IS NOT NULL AND"
             " c.dedup_key = 'guardian:' || a.alert_id || ':' || a.notify_count) AS reader FROM guardian_alerts a"
             " WHERE a.tenant_id=:t AND a.state='open' AND a.seen_at IS NULL AND a.severity <> 'info'"
+            " AND a.source <> 'budget'"  # Mission 47: a budget says each thing once; the page and the open alert keep saying it
             " ORDER BY a.first_seen_at LIMIT 500 FOR UPDATE OF a"), {"t": tenant}).mappings().all():
         if a["reader"]:
             seen(conn, tenant, str(a["alert_id"]), a["reader"])

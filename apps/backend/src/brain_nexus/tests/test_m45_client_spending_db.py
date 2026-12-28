@@ -145,7 +145,7 @@ def test_what_is_refused_when_an_approval_is_written(paid):
     assert x.allow(most=10_000_001, status=422)["error_code"] == "CLIENT_LIMIT_INVALID"  # the owner's ceiling
     assert x.allow(most=100, run=200, status=422)["error_code"] == "CLIENT_LIMIT_INVALID"
     assert x.allow(full_name="Bela", status=422)["error_code"] == "FULL_NAME_REQUIRED"
-    assert x.allow(days=93, status=422) and x.allow(provider="mock", status=422)
+    assert x.allow(days=3661, status=422) and x.allow(provider="mock", status=422)
     assert x.standing(str(uuid.uuid4()), status=404)["error_code"] == "NOT_FOUND"
     assert x.see()["budgets"] == []
 

@@ -284,6 +284,9 @@ class ProviderGateway:
 
             if (prior := same_key()) is not None:
                 return prior
+            if not mock and (no := self._over_budget(conn, provider_id, max_units * spec.rate_microcredits_per_unit)):
+                self._audit(conn, p, "provider.denied", idempotency_key, EventStatus.rejected, {**detail, "reason": no[0]})
+                return GatewayOutcome(Decision.DENY, no[0])
             conn.execute(
                 text(
                     "INSERT INTO spend_accounts (tenant_id, provider_id, synthetic, cap_microcredits)"
@@ -542,6 +545,16 @@ class ProviderGateway:
             else ErrorKind.NOT_AUTHORIZED
         return self._refuse(p, request, codes[0], kind, "; ".join(details), conn, mode=dev.MODE, codes=codes,
                             estimate_microcredits=estimate)
+
+    def _over_budget(self, conn: Connection, provider_id: str, amount: int) -> tuple[str, str] | None:
+        """Mission 47: the budgets of the Super Admin count for tests and evaluation as well. Asked before the account row is locked; the
+        database refuses the reservation in any case (0128)."""
+        from brain_nexus.connectors import client_spend as cs
+        from brain_nexus.core.spending_budgets import order_problems
+
+        cs.asks(conn, self)
+        no = order_problems(conn, provider_id, amount)
+        return (no[0], cs.details(no)) if no else None
 
     def _refuse_client(self, conn: Connection, p: Principal, request: ProviderRequest, codes: list[str], estimate: int
                        ) -> GatewayOutcome:
@@ -921,6 +934,8 @@ class ProviderGateway:
                                 actor_id=p.actor_id)) is not None:
                             return self._refuse(p, request, why, ErrorKind.NOT_AUTHORIZED,
                                                 "named-human activation record missing", conn)
+                    if not client and handle is None and (no := self._over_budget(conn, request.provider_id, estimate)):
+                        return self._refuse(p, request, no[0], ErrorKind.BUDGET_EXCEEDED, no[1], conn, estimate_microcredits=estimate)
                     # the account row outlives an authorization: it gets the fixed cap of the mode, the authorized
                     # amount is checked (and booked) by the development ledger
                     cap = dev.PROVIDER_CAP if test is not None else int(limit["max_microcredits"])
@@ -1219,7 +1234,7 @@ class ProviderGateway:
             return cs.ended(conn, self, provider_id)
         from brain_nexus.connectors import development_mode as dev
 
-        return dev.ended(conn, rid)
+        return dev.ended(conn, rid) or next(iter(self._over_budget(conn, provider_id, 0) or ()), None)
 
     def _failed_in_development(self, conn: Connection, p: Principal, scope: Scope, request: ProviderRequest,
                                rid: uuid.UUID) -> None:

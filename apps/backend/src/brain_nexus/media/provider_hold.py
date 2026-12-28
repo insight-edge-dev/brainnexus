@@ -43,7 +43,7 @@ CHECKS = {"engine": "the Super Admin has opened this engine for the client", "ri
 OWN_CHECKS = {"engine": CHECKS["engine"], "words": "whole approved sentences of the brand fill this format",
               "price": "it costs nothing and uses no provider's account"}
 ACCOUNT = re.compile(r"^(ACCOUNT_|PLAN_|PAID_PLAN_|WALLET_|BALANCE_)")
-MONEY = re.compile(r"^(CLIENT_|OWNER_)")
+MONEY = re.compile(r"^(CLIENT_|OWNER_|LIMIT_)")
 
 
 def _stage(row: Mapping[str, Any], n: int) -> dict[str, Any]:

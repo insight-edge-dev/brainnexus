@@ -118,6 +118,9 @@ def test_a_withdrawn_key_closes_the_provider_until_a_person_decides(page):
     page.put(one)
     page.ring.look()
     s = next(i for i in page.do("revoke")["items"] if i["provider_id"] == "openai")
+    r = page.http.get("/sandbox/v1/spending-budgets/providers", headers=page.people.head("owner"))  # the page Budgets says it too
+    said = {i["provider_id"]: i["why_not"] for i in r.json()["providers"]}
+    assert KR.SAYS in said["openai"] and KR.SAYS not in said["heygen"]
     assert (s["source"], s["state"], s["may_revoke"], s["may_check"]) == ("closed", "closed", False, False)
     page.ring.refresh()
     assert "OPENAI_API_KEY" not in page.env and page.ring.closed("openai") and not page.ring.closed("heygen")
@@ -286,9 +289,11 @@ def test_an_order_uses_the_key_that_counts_and_a_withdrawn_one_stops_it_at_once(
     page.ring.look()
     assert order().status == "COMPLETED" and gw.real_adapter_constructions == 2 and fake.calls == 2  # made again with the other key
     page.do("revoke")
+    held = lambda: page.sql("SELECT count(*) FROM spend_reservations WHERE state = 'RESERVED' AND tenant_id = :t", t=T1)[0][0]  # noqa: E731
+    before = held()  # other files leave rows of this client behind
     refused = order()  # nobody looked in between
     assert fake.calls == 2 and KR.CLOSED in refused.items[0].gateway_reasons, refused.items[0]
-    assert page.sql("SELECT count(*) FROM spend_reservations WHERE state = 'RESERVED' AND tenant_id = :t", t=T1)[0][0] == 0
+    assert held() == before  # the refused order keeps no money
 
 
 # ---- who, and what comes out ---------------------------------------------------------------------------------------------------
