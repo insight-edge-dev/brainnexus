@@ -39,7 +39,7 @@ export function EngineResults({ mode, brand, tenant, platform, roles }: { mode: 
             none={<EmptyState icon="cpu" title="No engine has worked for this brand yet." testId="engine-none" />}
             testId="engine"
             columns={[
-              { id: "n", head: "Engine", cell: (x) => <>{providerName(x.provider_id)}<div className="cell-sub">{x.model_id ? optionText(x.model_id) : "no model named"}</div></> },
+              { id: "n", head: "Engine", cell: (x) => <>{providerName(x.provider_id)}<div className="cell-sub">{x.provider_id === "mock" ? "no real service" : x.model_id ? optionText(x.model_id) : "no model named"}</div></> },
               { id: "w", head: "Work", cell: (x) => <>{WORK_OF_ENGINE[x.operation] ?? "Other work"} {x.practice ? <ToneBadge tone="idle">Practice</ToneBadge> : null}</> },
               { id: "o", head: "Delivered", cell: (x) => <>{x.delivered} of {x.orders}{x.unclear ? <div className="cell-sub">{x.unclear} with an unclear end</div> : null}</> },
               { id: "t", head: "Usual time", cell: (x) => (x.usual_ms == null ? "not known" : durationText(x.usual_ms)) },

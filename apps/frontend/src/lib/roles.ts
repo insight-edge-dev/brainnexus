@@ -11,6 +11,8 @@ import { roleText, rolesText } from "./role-names";
 export const ROLE_REQUIREMENTS = {
   /** sandbox/usage_router.py WRITE_ROLES: rate cards, FX records, invoice entries, usage lines. */
   usageEvidence: { anyOf: ["publisher", "brand_editor"], what: "Recording usage, rate-card, FX or invoice evidence" },
+  /** sandbox/media_router.py WRITE_ROLES. */
+  presenterClip: { anyOf: ["publisher", "brand_editor"], what: "Giving up a presenter clip" },
   /** publishing/registries/store.py AUTHOR_ROLES. */
   registryAuthor: { anyOf: ["brand_editor", "publisher"], what: "Recording or revoking a registry entry" },
   /** publishing/registries/store.py REVIEWER_ROLE (human, never the author). */

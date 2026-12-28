@@ -11,6 +11,8 @@ import { dayFromNow } from "../../lib/calendar-days";
 import { useRetryAll, useSandbox } from "../../lib/use-sandbox";
 import { pickBrand, useConsoleResource } from "../../lib/use-workflow";
 import { humanize, platformLabel, shortId } from "../../lib/format";
+import { practiceText } from "../../lib/plain-text";
+import { roleText } from "../../lib/role-names";
 import { OwnRecordsOnly } from "../ClientReadGate";
 import { ConnectionError } from "../ConnectionError";
 import { SyntheticLabel } from "../SyntheticLabel";
@@ -18,6 +20,8 @@ import { Icon } from "../ui/Icon";
 import { EmptyState, LoadingState, Notice, PageHeader } from "../ui/primitives";
 import { ItemList, OfflineSampleNotice, RunCard, type StepRow } from "../ui/workflow";
 import { BrandSelect, FormErrors, SubmissionOutcome, errText, newKey, useActor } from "../forms/shared";
+
+const LEVEL: Record<string, string> = { sandbox_review: "An independent person", L4_qualified_human: "A qualified person" };
 
 function Header({ onRefresh }: { onRefresh?: () => void }) {
   return (
@@ -109,7 +113,7 @@ function RunDetail({ r, brandId, offline, onDone }: { r: PipelineRunOut; brandId
           {r.excluded_item_ids.length ? ` · excluded ${r.excluded_item_ids.join(", ")}` : ""}
         </dd>
         <dt>Approval needed</dt>
-        <dd>{r.approval_level ? `${r.approval_level} (${r.approver_role ?? "approver"})` : "—"}</dd>
+        <dd>{r.approval_level ? `${LEVEL[r.approval_level] ?? practiceText(humanize(r.approval_level))} (${r.approver_role ? roleText(r.approver_role) : "Approver"})` : "—"}</dd>
         <dt>Performance record</dt>
         <dd>not produced (needs a real publication; never estimated)</dd>
       </dl>
@@ -134,7 +138,7 @@ function RunDetail({ r, brandId, offline, onDone }: { r: PipelineRunOut; brandId
         <ItemList
           testId="w06-gates"
           none="No steps planned."
-          items={r.steps.map((s) => `Step ${s.index}, ${humanize(s.status)}: ${s.gate}${s.note ? ` — ${s.note}` : ""}`)}
+          items={r.steps.map((s) => `Step ${s.index}, ${humanize(s.status)}: ${practiceText(s.gate)}${s.note ? ` — ${practiceText(s.note)}` : ""}`)}
         />
       </div>
       <SchedulePrepare brandId={brandId} run={r} offline={offline} onDone={onDone} />

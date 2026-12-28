@@ -1730,8 +1730,8 @@ class ContentCenter:
                     media_status.of(conn, v["tenant_id"], v["brand_id"], [v["asset_sha256"]])[v["asset_sha256"]]
         return {"items": page, "total": len(verified), "limit": lim, "offset": off,
                 "not_publications": counts, "live_publishing": "OFF", "explanation": LIVE_OFF,
-                "rule": "listed only with a non-synthetic publication job in state PUBLISHED that carries a platform "
-                        "reference and a receipt; scheduled, prepared, private or synthetic deliveries are never listed"}
+                "rule": "only a real post is listed, with the number the platform gave it and a receipt; what is planned, prepared, "
+                        "private or practice is never listed"}
 
     # ---- overview ------------------------------------------------------------------------------------------------
     def overview(self, p: Principal, *, tenant_id: str | None = None) -> dict[str, Any]:

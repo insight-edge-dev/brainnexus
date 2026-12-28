@@ -5,6 +5,7 @@ limit, no worker, no incident."""
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -132,6 +133,39 @@ def test_a_client_never_reads_which_service_makes_the_presenter(env, monkeypatch
         assert r.json()["synthetic"] is False and r.json()["per_video_microcredits"] is None  # really asked for the service, not the mock
     r = c.get(f"{base}/jobs", headers=w.h(f"{a}:admin1"), params=one)
     assert r.status_code == 200 and "heygen" not in r.text.lower()
+
+
+def test_what_a_presenter_clip_may_cost_is_told_to_the_platform_only(env, monkeypatch, tmp_path):
+    """Mission 46: the clips stand on a page of the client; the most the service may charge does not."""
+    c, w = env
+    a = w.clients[0]
+    one, base = {"brand_id": f"{a}-one"}, f"{V}/creative/video/presenter"
+    monkeypatch.setenv("BN_MEDIA_STORE_DIR", str(tmp_path))
+    r = c.post(base, headers={**w.h(f"{a}-one:editor"), "Idempotency-Key": f"clip-{a}"}, json={**one, "submit": True, "workflow_id": "W08", "video": {
+        "task_id": "m46-clip", "script": f"Bread is baked in the morning, says {a}.", "avatar_id": "mock-avatar", "voice_id": "mock-voice",
+        "aspect_ratio": "16:9", "use": "long_form_intro"}})
+    assert r.status_code == 200, r.text
+    job = r.json()["job"]["job_id"]
+
+    def cost(h, **q) -> list:
+        whole, own = c.get(f"{base}/jobs", headers=h, params={**one, **q}), c.get(f"{base}/jobs/{job}", headers=h, params={**one, **q})
+        assert (whole.status_code, own.status_code) == (200, 200), (whole.text, own.text)
+        return [next(x for x in whole.json()["items"] if x["job_id"] == job)["cost_bound_microcredits"], own.json()["job"]["cost_bound_microcredits"]]
+
+    authn = c.app.state.sandbox.authn
+    known = authn.authenticate
+
+    def signed_in(header: str | None):
+        p = known(header)  # a person of a client has a browser session; a development token of an administrator is not a person
+        return p if p.scope.tenant_id == "platform-operator" else replace(p, session_id="m46")
+
+    monkeypatch.setattr(authn, "authenticate", signed_in)
+    for who in (f"{a}:admin1", f"{a}:approver", f"{a}-one:editor"):
+        assert cost(w.h(who)) == [None, None], who
+    told = cost(w.h("padmin1"), tenant_id=a)
+    assert told[0] == told[1] and told[0] > 0
+    other = w.clients[1]
+    assert c.get(f"{base}/jobs/{job}", headers=w.h(f"{other}:admin1"), params=one).status_code in (403, 404)
 
 
 def test_the_words_for_a_client_change_no_other_text_and_nothing_for_the_platform():
