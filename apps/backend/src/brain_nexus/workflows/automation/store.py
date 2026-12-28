@@ -1764,10 +1764,16 @@ class AutomationStore:
             if r["attempt"] >= MAX_ATTEMPTS:
                 raise ClientError(409, "RETRY_EXHAUSTED", f"at most {MAX_ATTEMPTS} attempts; escalate to a human")
             a = self._automation(conn, tid, str(r["automation_id"]))
+            # Mission 46: what was asked for is asked for again: the request with its subject, or the subject of a list that failed.
+            # A run that was held takes the next subject of the list; an automation changed since then follows its new version.
+            plan = (r["detail"] or {}).get("plan") or {}
+            event = plan.get("event_context")
+            same = event or plan.get("topic_rotation") and r["status"] == "failed" and r["automation_version"] == a["approved_version"]
             run, created = self._guard_and_queue(conn, p, tid, a, trigger=r["trigger"] if r["trigger"] != "schedule"
                                            else "manual", idem=f"{r['idempotency_key']}:retry:{r['attempt'] + 1}",
                                            account_id=r["account_id"], schedule_id=r["schedule_id"],
-                                           scheduled_for=r["scheduled_for"], attempt=r["attempt"] + 1)
+                                           scheduled_for=r["scheduled_for"], attempt=r["attempt"] + 1, priority=int(r["priority"]),
+                                           event=event, topic=plan.get("topic_hint") if same and not plan.get("topic_selection") else None)
         if executor is not None and run["status"] == "queued":
             run = self.execute(p, tid, run["run_id"], executor)
         elif created and worker:
