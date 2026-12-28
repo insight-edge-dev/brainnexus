@@ -17,6 +17,7 @@ from sqlalchemy import text
 
 from brain_nexus.agents.central_brain import topic_choice as TC
 from brain_nexus.agents.central_brain.production_b9c import ProductionRunCreate
+from brain_nexus.memory.brand_memory import BrandMemory
 from brain_nexus.memory.intelligence import MemoryIntelligence
 from brain_nexus.scenarios import inprocess
 from brain_nexus.tests import m41ld_support as S
@@ -64,8 +65,8 @@ def c(db, settings, admin_engine, tmp_path_factory):
     mp.undo()
 
 
-def note(c, title: str, content: str, *, approve: bool = True) -> str:
-    iid = _ok(c.post(f"{C}/{A}/client-intelligence", headers=W.h(f"{A}:admin1"), json={
+def note(c, title: str, content: str, *, approve: bool = True, ai: str | None = "allowed") -> str:
+    iid = _ok(c.post(f"{C}/{A}/client-intelligence", headers=W.h(f"{A}:admin1"), json={"ai_use": ai,
         "title": title, "content": content, "node_id": c.node, "source_label": "bakery notes (synthetic)",
         "synthetic": True}), 201)["item_id"]
     if approve:
@@ -202,3 +203,58 @@ def test_only_an_active_human_approved_strategy_steers_the_choice(c, db, setting
     _ok(c.post(f"/sandbox/v1/learning/proposals/{pid}/rollback", headers=W.h(f"{A}:approver"),
                json={**scope, "reason": "M43 test: back"}))
     assert pick()["selected"]["topic"] == winner
+
+
+def test_notes_nobody_answered_for_are_named_and_the_name_of_a_page_is_no_subject(c, db, settings):
+    p = principal(actor="m43tc-reader", roles=("brand_editor",), tenant=A, brand=BR, prop=None, human=True)
+    pick = lambda: TC.choose(db, settings, p, A, BR, "croissant lamination", "shorts")  # noqa: E731
+    left = lambda: TC.subjects_left(db, A, BR, "shorts", [])  # noqa: E731
+    note(c, "croissant-sheet: Page 1", "Croissant lamination keeps the butter cold between the folds of the dough.")
+    before = left()
+    waits = note(c, "Croissant lamination", "Croissant lamination folds cold butter into the dough in three turns.", ai=None)
+    got = pick()
+    assert got["selected"] is None and got["reason"].startswith("1 approved note is held back because nobody has said whether AI may read it"), got["reason"]
+    assert [x["excluded"] for x in got["candidates"] if x["topic"] == "croissant-sheet"] == [TC.FILE_NAME]
+    assert left() == {**before, "held_back": 1} and before["source"] == "notes"
+    assert TC.also_waiting(db, A, BR).startswith("; 1 approved note is held back")  # a run without any fact says it too
+    _ok(c.post(f"{C}/{A}/library/ai-use", headers=W.h(f"{A}:admin1"), json={
+        "items": [{"kind": "note", "id": waits.rsplit(":", 1)[-1], "brand_id": None}], "answer": "allowed", "note": "the bakery wrote it"}))
+    assert pick()["selected"]["topic"] == "Croissant lamination"
+    assert left() == {**before, "left": before["left"] + 1} and TC.also_waiting(db, A, BR) == ""
+    BrandMemory(db).add_knowledge(p, BR, kind="knowledge", title="Brioche proofing", content="Brioche proofs slowly because its dough is rich in butter.",
+                                  source_ref="test:m45-own-note")
+    assert left()["left"] == before["left"] + 2  # what the brand itself knows gives subjects too
+    assert TC.subjects_left(db, A, BR, "shorts", ["Croissant lamination", STARTER[0]])["left"] == 1  # the second one was made already
+
+
+def test_the_list_and_the_message_of_a_held_run_say_its_reason(c, db, settings, admin_engine):
+    from brain_nexus.core.client_insights import ClientInsights
+    from brain_nexus.workflows.automation.store import AutomationStore
+
+    made, held, own = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    stages = [{"key": "research", "status": "PASS", "reason": "done"}, {"key": "topic_selection", "status": "HELD", "reason": "NO_KNOWLEDGE_TOPIC: no new subject is left; nothing was planned"},
+              {"key": "agent_delegation", "status": "HELD", "reason": "a later one"}]
+    with admin_engine.begin() as x:
+        x.execute(text("SET LOCAL session_replication_role = replica"))
+        x.execute(text("INSERT INTO brain_executions (execution_id, tenant_id, brand_id, actor_id, correlation_id, idempotency_key, request_sha256, temporal_workflow_id,"
+                       " spec_workflow_id, status, objective, result) VALUES (:e, :t, :b, 'agent:run', 'c', :k, :h, :k, 'W12', 'HELD', '{}', CAST(:r AS jsonb))"),
+                  {"e": made, "t": A, "b": BR, "k": f"m43tc-{made}", "h": "0" * 64, "r": json.dumps({"stages": stages})})
+        for rid, code in ((held, None), (own, "SCHEDULING_HELD")):
+            x.execute(text("INSERT INTO automation_runs (run_id, tenant_id, brand_id, automation_id, automation_version, trigger, idempotency_key, status, error_code, detail,"
+                           " created_by) VALUES (:i, :t, :b, :a, 1, 'schedule', :k, 'held', :c, CAST(:d AS jsonb), 'm43tc')"),
+                      {"i": rid, "t": A, "b": BR, "a": uuid.uuid4(), "k": f"m43tc-{rid}", "c": code, "d": json.dumps({"result": {"run_id": str(made)}})})
+            x.execute(text("INSERT INTO client_notifications (notification_id, tenant_id, brand_id, kind, severity, title, detail, subject_type, subject_id, dedup_key) VALUES"
+                           " (:n, :t, :b, 'automation.run_held', 'warning', 'Automation run held for review', 'attempt 1', 'automation_run', :i, :k)"),
+                      {"n": uuid.uuid4(), "t": A, "b": BR, "i": str(rid), "k": f"m43tc:{rid}"})
+    try:
+        p = principal(actor="m43tc-reader", roles=("tenant_admin",), tenant=A, brand=None, prop=None, human=True)
+        rows = {r["run_id"]: r for r in AutomationStore(db, settings).runs(p, A)["items"]}
+        assert (rows[str(held)]["error_code"], rows[str(held)]["detail"]["error"]) == ("NO_KNOWLEDGE_TOPIC", "no new subject is left; nothing was planned")
+        assert rows[str(own)]["error_code"] == "SCHEDULING_HELD" and "error" not in rows[str(own)]["detail"]
+        said = {n["subject_id"]: n["detail"] for n in ClientInsights(db, settings).notifications(p, A)["items"]}
+        assert said[str(held)] == "No new subject is left; nothing was planned" and said[str(own)] == "attempt 1"
+    finally:
+        with admin_engine.begin() as x:
+            x.execute(text("SET LOCAL session_replication_role = replica"))
+            for t, k in (("client_notifications", "dedup_key"), ("automation_runs", "idempotency_key"), ("brain_executions", "idempotency_key")):
+                x.execute(text(f"DELETE FROM {t} WHERE tenant_id = :t AND {k} LIKE 'm43tc%'"), {"t": A})

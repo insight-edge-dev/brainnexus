@@ -99,6 +99,15 @@ class ClientInsights:
             items = [N.view(r) for r in conn.execute(text(
                 f"SELECT * FROM client_notifications WHERE {w} ORDER BY created_at DESC, notification_id"
                 f" LIMIT :lim OFFSET :off"), args).mappings()]
+            held = [] if is_client(p) else [x for x in items if x["kind"] == "automation.run_held" and x["subject_type"] == "automation_run"]
+            if held:  # Mission 45: the message says the same reason as the page of the run
+                from brain_nexus.workflows.automation.store import held_why
+
+                why = held_why(conn, tid, [x["subject_id"] for x in held])
+                for x in held:
+                    if x["subject_id"] in why:
+                        said = why[x["subject_id"]][1]
+                        x["detail"] = f"{said[:1].upper()}{said[1:]}"[:500]
         return {"items": items, "total": total}
 
     def mark_read(self, p: Principal, tenant_id: str, notification_id: str) -> dict[str, Any]:

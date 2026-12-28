@@ -11,7 +11,7 @@ from sqlalchemy import text
 
 from brain_nexus.publishing import playlists as P
 from brain_nexus.tests.conftest import T1
-from brain_nexus.tests.test_m45_conversions import B, B2, H, entry, http  # noqa: F401 (fixture)
+from brain_nexus.tests.test_m45_conversions import B, B2, H, entry, http, waits_for_another  # noqa: F401 (fixture)
 from brain_nexus.tests.test_m45_next_steps import wrong
 
 
@@ -81,6 +81,7 @@ def test_one_person_writes_it_another_one_approves_it(http, admin_engine):  # no
     asked = entry(http, "playlist", "lessons", said(acc, [b, a]), approve=False)
     got = one(http, "lessons")
     assert (got["status"], got["in_force"], [v["job_id"] for v in got["videos"]]) == ("PENDING_REVIEW", False, [b, a])  # the order of the person
+    waits_for_another(http, "playlists", asked["entry_id"])
     assert http.post(f"/sandbox/v1/registries/playlist/entries/{asked['entry_id']}/review", headers=H("ed"), json={"decision": "approve"}).status_code == 403
     r = http.post(f"/sandbox/v1/registries/playlist/entries/{asked['entry_id']}/review", headers=H("ap"), json={"decision": "approve"})
     assert r.status_code == 201, r.text

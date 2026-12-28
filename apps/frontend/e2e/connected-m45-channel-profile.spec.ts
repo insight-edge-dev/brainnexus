@@ -4,6 +4,7 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 import { findings } from "./fixtures/a11y";
+import { portalMe } from "./fixtures/m41-backend";
 import { CTX_EDITOR, CTX_VIEWER, installM37, posts, type Call } from "./fixtures/m37-backend";
 import { ACCOUNTS_M39, m39Gets } from "./fixtures/m39-backend";
 
@@ -115,4 +116,15 @@ test("somebody who only looks at a client does not see the people of its channel
   const log = await open(page, EMPTY, undefined, CTX_VIEWER);
   await expect(page.getByTestId("channel-profiles")).toHaveCount(0);
   expect(log.calls.filter((c) => c.path === PATH)).toEqual([]);
+});
+
+test("without an account both cards name the tab where one is added, as this person sees it", async ({ page }) => {
+  for (const [kind, tab] of [["editor", "Accounts for publishing"], ["admin", "Connected accounts"]] as const) {
+    await page.unrouteAll();
+    await installM37(page, { ...m39Gets(CTX_EDITOR), "portal/me": portalMe(kind), accounts: { ...ACCOUNTS_M39, items: [], total: 0 } });
+    await page.goto("/workspace?tab=connections");
+    await expect(page.getByTestId("yt-empty")).toContainText(`under ${tab} first`);
+    await expect(page.getByTestId("ch-profile-empty")).toContainText(`under ${tab} first`);
+    await expect(page.getByTestId("ws-tab-accounts")).toHaveText(tab); // the tab itself is there
+  }
 });

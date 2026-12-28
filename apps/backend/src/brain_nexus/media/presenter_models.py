@@ -169,7 +169,7 @@ class PresenterCatalog(_Out):
     avatars: list[CatalogAvatar]
     voices: list[CatalogVoice]
     wallet: CatalogWallet | None = None
-    fetched_at: dict[str, str | None] | None = None
+    fetched: dict[str, str | None] | None = None  # when each list was read; no name in "_at", for it is not one time
     note: str
     publish: Literal["BLOCKED"] = "BLOCKED"
 

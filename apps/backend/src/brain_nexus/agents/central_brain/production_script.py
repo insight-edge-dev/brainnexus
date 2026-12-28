@@ -149,6 +149,7 @@ def _writer(ctx: Any) -> str:
 
 def write(ctx: Any, rec: Any, *, format_key: str, platform: str, language: str) -> dict[str, Any]:
     """Ask for the script; ``rec`` is filled. Raises ``_Held``; the caller remembers why for the later stages."""
+    from brain_nexus.agents.central_brain import topic_choice
     from brain_nexus.agents.central_brain.compliance import FINANCE_DISCLAIMER
     from brain_nexus.agents.central_brain.intelligence import own_script
     from brain_nexus.agents.central_brain.intelligence.script_task import SHAPES
@@ -164,7 +165,7 @@ def write(ctx: Any, rec: Any, *, format_key: str, platform: str, language: str) 
         raise _Held(f"REAL_SCRIPT_MISSING: no script is written for the format {format_key}", {"asset": "script"})
     if not facts:
         raise _Held(f"NO_APPROVED_FACTS: nothing approved is known about '{str(ctx.req['topic'])[:80]}'; add and approve "
-                    "knowledge on it", {"asset": "script"})
+                    "knowledge on it" + topic_choice.also_waiting(ctx.co.svc.db, ctx.p.scope.tenant_id, ctx.runner.brand_id), {"asset": "script"})
     said = brand_voice.lines_for_model(brand_voice.of_execution(ctx.st["full"]))  # Mission 45: tone, audience, wishes
     if (old := unused(ctx, facts, format_key=format_key, language=language, said=said,
                       engine=own_script.ENGINE if own else "openai_text")) is not None:
