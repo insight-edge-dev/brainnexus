@@ -1,7 +1,7 @@
 /** Mission 45: what is measured, what ends soon, what waits and what warns (/sandbox/v1/guardian). No keys, no content of a client. */
 import type {
   BackupHealth, BalanceIn, BalanceStatement, BalanceStatementList, ConnectorRecordIn, ConnectorReviewIn, ConnectorState, ConnectorStateList, ConnectorStopIn, EndingList, EndItem, EndReportIn, EventKeepingIn, EventKeepingView, GuardianAlertDetail, GuardianAlertList, GuardianConnectionList, GuardianLink, GuardianLinkList, GuardianOverview, GuardianPass, OpenOrderList, SettledOrder, SettleIn,
-  LinkCheckIn, PriorityIn, PriorityOut, ProviderErrorList, ProviderHealth, ProviderPlan, ProviderPlanIn, ProviderPlanTestIn, QueueView, Receiver, ReceiverChangeIn, ReceiverDelivery, ReceiverIn, ReceiverList, RefusedRequestList, Renewal, RenewalChangeIn, RenewalDetail,
+  LinkCheckIn, PriorityIn, PriorityOut, ProviderErrorList, ProviderHealth, ProviderKeyList, ProviderPlan, ProviderPlanIn, ProviderPlanTestIn, QueueView, Receiver, ReceiverChangeIn, ReceiverDelivery, ReceiverIn, ReceiverList, RefusedRequestList, Renewal, RenewalChangeIn, RenewalDetail,
   RenewalIn, RenewalList, RenewalProofIn, RenewalRetireIn,
 } from "../contracts/generated";
 import { intentKey, qs, registerErrorText, seg } from "./multiclient-client";
@@ -25,6 +25,13 @@ registerErrorText({
   SECOND_PERSON_REQUIRED: "Another person has to confirm this, not the one who reported it.",
   PAGE_CHANGED: "The page was read again and is not the one you looked at. Look at it once more.",
   FORM_ON_PAGE: "The reading found a form on this page. Try it and say what happened.",
+  PROVIDER_KEY_FORM: "This is not complete. Copy it once more, without spaces or line ends.",
+  PROVIDER_KEY_OF_ANOTHER: "This looks like a key of another provider. Enter it there.",
+  PROVIDER_KEY_NOT_SUPPORTED: "A key of this provider cannot be managed here yet.",
+  PROVIDER_APP_REFUSED: "The platform does not know this pair of ID and secret. Nothing was stored, the one before stays in use.",
+  PROVIDER_CHECK_OFF: "This server cannot check it at the moment, because connecting accounts is switched off here.",
+  PROVIDER_KEY_CLOSED: "There is no key in use to check.",
+  KEYBOX_MISSING: "Keys cannot be entered on this installation yet.",
   DESTINATION_NOT_CHECKED: "A link in this post was not checked in the last 24 hours.",
 });
 
@@ -70,6 +77,14 @@ export const guardianApi = {
   addReceiver: (b: ReceiverIn) => send<Receiver>("receivers", b),
   changeReceiver: (id: string, b: ReceiverChangeIn) => send<Receiver>(`receivers/${seg(id)}`, b),
   testReceiver: (id: string) => send<ReceiverDelivery>(`receivers/${seg(id)}/test`, {}),
+};
+
+export const providerKeysApi = {
+  list: () => sandboxGet<ProviderKeyList>("provider-keys"),
+  set: (provider: string, values: Record<string, string>) => sandboxPost<ProviderKeyList>(`provider-keys/${seg(provider)}`, { values }, intentKey("provider-key")),
+  check: (provider: string) => sandboxPost<ProviderKeyList>(`provider-keys/${seg(provider)}/check`, {}, intentKey("provider-key")),
+  revoke: (provider: string, reason: string) => sandboxPost<ProviderKeyList>(`provider-keys/${seg(provider)}/revoke`, { reason }, intentKey("provider-key")),
+  useFile: (provider: string, reason: string) => sandboxPost<ProviderKeyList>(`provider-keys/${seg(provider)}/use-file`, { reason }, intentKey("provider-key")),
 };
 
 export type State = "ok" | "warning" | "critical" | "unknown";

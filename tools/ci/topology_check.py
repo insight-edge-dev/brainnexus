@@ -87,6 +87,8 @@ GUARDIAN_SWITCHES = ("BN_DESTINATION_CHECKS_ENABLED", "BN_ALERT_DELIVERY_ENABLED
 CONNECT_ONLY = ("BN_YOUTUBE_CONNECT_ENABLED", "BN_YOUTUBE_TOKEN_KEY")
 # the account with which the API manages people at the sign-in provider (compose.idp.yml)
 PEOPLE_ONLY, PEOPLE_PORT = ("BN_IDP_PEOPLE_URL", "BN_IDP_PEOPLE_SECRET"), "8443"
+# the halves that open what a Super Admin entered on the page Providers: each in one program (PROPOSED ADR-0085)
+KEYBOX_OWNER = {worker_main.KEYBOX: "worker-generation", worker_main.PUBLISHER_KEYBOX: "worker-publisher", worker_main.WEB_KEYBOX: "backend"}
 SECRET_NAME = re.compile(r"(PASSWORD|PASSWD|SECRET|TOKEN|PRIVATE_KEY|API_KEY|HMAC_KEY|_PWD)$")
 SECRET_NAME_OK = re.compile(r"(_FILE|_KEY_ID|_DIR|_REF)$")
 LOOPBACK = {"127.0.0.1", "::1", "localhost"}
@@ -314,6 +316,7 @@ def check_project(cfg: dict[str, Any], *, kind: str, mesh_addr: str | None = Non
         if name != "backend" and (
                 held := [k for k in CONNECT_ONLY if k in senv and (name, k) != ("worker-publisher", worker_main.VAULT_KEY)]):
             v.append(f"P16 {name} receives {held}, which only the API may hold")
+        v += [f"P16 {name} receives {k}, which only {own} may hold" for k, own in KEYBOX_OWNER.items() if k in senv and name != own]
     benv = (services.get("backend") or {}).get("environment") or {}
     if CONNECT_ONLY[0] in benv:
         if str(benv[CONNECT_ONLY[0]]) != ("1" if connect else "0"):
@@ -457,9 +460,12 @@ def generation_key_violations(files: list[Path], env_file: Path, profiles: list[
     accepts them. It orders nothing by that: the database asks for the approval of two people and for a budget."""
     text = (DEPLOY / "secrets" / "generation.env.example").read_text(encoding="utf-8")
     names = re.findall(r"^([A-Z][A-Z0-9_]+)=$", text, re.M)
-    v = [] if sorted(names) == sorted(worker_main.GENERATION_CREDENTIALS) else [f"P16 generation.env.example names {names}"]
+    v = [] if sorted(names) == sorted((*worker_main.GENERATION_CREDENTIALS, worker_main.KEYBOX)) else [f"P16 generation.env.example names {names}"]
     own, on = tmp / "BN_GENERATION_SECRETS_FILE.placeholder", tmp / "generation-on.env"
-    own.write_text("".join(f"{n}={'x' * 40}\n" for n in names), encoding="utf-8")
+    from brain_nexus.connectors import keybox
+
+    fake = {worker_main.KEYBOX: "11" * 32}
+    own.write_text("".join(f"{n}={fake.get(n, 'x' * 40)}\n" for n in names), encoding="utf-8")
     on.write_text(env_file.read_text(encoding="utf-8") + "BN_GENERATION_WORKER_ENABLED=1\nBN_GENERATION_REAL_ENABLED=1\n"
                   "BN_CLIENT_SPENDING_ENABLED=1\n", encoding="utf-8")
     try:
@@ -475,7 +481,7 @@ def generation_key_violations(files: list[Path], env_file: Path, profiles: list[
                 v.append(f"P16 {name} is switched to real calls together with the generation worker")
             continue
         v += [f"P16 {name} does not receive {n}" for n in names if n not in got]
-        refused = worker_main.guard("generation", env)
+        refused = worker_main.guard("generation", {**env, keybox.PUBLIC_ENV["generation"]: keybox.public_of(bytes.fromhex(fake[worker_main.KEYBOX])).hex()})
         if refused:
             v.append(f"P16 {name} refuses its own settings: {refused}")
     return v

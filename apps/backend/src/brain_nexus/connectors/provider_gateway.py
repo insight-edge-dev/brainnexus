@@ -50,6 +50,7 @@ from brain_nexus.infra.db import Database
 
 # Batch 5 lane A: hardened execute path (typed provider contract).
 from brain_nexus.connectors import gateway_policy as gp
+from brain_nexus.connectors import keyring
 from brain_nexus.connectors import lost_orders as lo
 from brain_nexus.connectors import speech_credits as sc
 from brain_nexus.connectors import staging_usage as su
@@ -176,6 +177,7 @@ class ProviderGateway:
     _factories: dict[str, Callable[[], ProviderAdapter]] = field(default_factory=dict, repr=False)
     _factory_ops: dict[str, frozenset[Operation]] = field(default_factory=dict, repr=False)
     _real_adapters: dict[str, ProviderAdapter] = field(default_factory=dict, repr=False)
+    _real_keys: dict[str, Any] = field(default_factory=dict, repr=False)  # which key each of them was made with, never the key
     _breakers: dict[str, CircuitBreaker] = field(default_factory=dict, repr=False)
     _limiters: dict[str, ConcurrencyLimiter] = field(default_factory=dict, repr=False)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
@@ -591,7 +593,8 @@ class ProviderGateway:
     def _real_adapter(self, provider_id: str) -> ProviderAdapter:
         with self._lock:
             a = self._real_adapters.get(provider_id)
-            if a is None:
+            if a is None or self._real_keys.get(provider_id) != keyring.mark(provider_id):  # another key counts since (PROPOSED ADR-0085)
+                self._real_keys[provider_id] = keyring.mark(provider_id)
                 self.real_adapter_constructions += 1
                 a = self._real_adapters[provider_id] = self._factories[provider_id]()
             return a
@@ -824,6 +827,8 @@ class ProviderGateway:
             if minors.among(self.db, (look,)):
                 return self._refuse(p, request, minors.CODE, ErrorKind.INVALID_REQUEST, minors.SAY)
 
+        if not mock and keyring.gone(request.provider_id):
+            return self._refuse(p, request, keyring.CLOSED, ErrorKind.PROVIDER_DISABLED, keyring.SAYS)
         limiter: ConcurrencyLimiter | None = None
         breaker: CircuitBreaker | None = None
         probe_taken = False
@@ -1066,6 +1071,9 @@ class ProviderGateway:
             stop: tuple[str, ErrorKind, str] | None = None
             if cancel.cancelled:
                 stop = ("CANCELLED", ErrorKind.CANCELLED, "request cancelled")
+                remaining = s.total_deadline_s - (self.clock() - started)
+            elif not adapter.synthetic and keyring.gone(request.provider_id):
+                stop = (keyring.CLOSED, ErrorKind.PROVIDER_DISABLED, keyring.SAYS)
                 remaining = s.total_deadline_s - (self.clock() - started)
             else:
                 # Mission 41 lane H: the gate checks and the SENT mark share one transaction under the shared owner
