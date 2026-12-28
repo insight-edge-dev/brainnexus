@@ -66,10 +66,11 @@ export function ProductionPipelinePanel({ run }: { run: ProductionRunOut }) {
           <>
             {cost.provider_requests} request(s) ({cost.mock_requests} simulated, {cost.real_requests} real) · upper bound{" "}
             {cost.estimated_upper_bound_units} unit(s) ·{" "}
+            {cost.real_spent_microcredits == null ? <span data-testid="production-cost-microcredits">amounts are kept by the platform team</span> : <>
             <span data-testid="production-cost-microcredits">
               {cost.estimated_upper_bound_microcredits == null ? `highest cost not known (${humanize(cost.real_rate_status)})` : `at most ${usdText(cost.estimated_upper_bound_microcredits)}`}
             </span>{" "}
-            · real spent {usdText(cost.real_spent_microcredits)}
+            · real spent {usdText(cost.real_spent_microcredits)}</>}
             {cost.synthetic ? " · test data" : ""}
           </>
         ) : (

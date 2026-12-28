@@ -12,7 +12,7 @@ import { contentHref } from "../../lib/content-client";
 import { formatUtc } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
 import { registerErrorText } from "../../lib/multiclient-client";
-import { microOf, PERIOD, SPENDING_ERROR_TEXT, spendingApi, STATE, usdOf, usedText } from "../../lib/spending-client";
+import { microOf, modeOf, PERIOD, SPENDING_ERROR_TEXT, spendingApi, STATE, usdOf, usedText } from "../../lib/spending-client";
 import { providerName } from "../../lib/studio-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ActionStatus, ConnectedOnly, ReasonDialog, RoleNote, ScopeBar, ScopeOnNotFound, useAction, useWorkspaceScope, type WorkspaceScope } from "../m37/common";
@@ -86,6 +86,16 @@ function Spending({ mode, scope }: { mode: ApiMode; scope: WorkspaceScope }) {
               </div>
             </div>
           )}
+          {d.in_force ? (
+            <section className="card" aria-label="Your credits">
+              <div className="card-body stack">
+                <p style={{ margin: 0 }} data-testid="spending-no-amounts">{modeOf(d).text}</p>
+                <RoleNote reason="The amounts are for the people of your organization who approve spending. What your work uses is under Plan and credits." testId="spending-role" />
+                <span className="btn-row"><Link className="btn" href="/plan">Plan and credits</Link></span>
+              </div>
+            </section>
+          ) : (
+          <>
           <ActionStatus a={a} testId="spending-end" />
           <section className="card" aria-label="Budgets">
             <div className="card-head"><div><h2>Budgets</h2><p>For pieces that a person starts and confirms one by one.</p></div></div>
@@ -126,9 +136,13 @@ function Spending({ mode, scope }: { mode: ApiMode; scope: WorkspaceScope }) {
               )}
             </div>
           </section>
-          <p className="small muted" data-testid="owner-limits">
-            Upper limits of the owner: {usdOf(d.owner_limits.provider_microcredits)} for each provider and {usdOf(d.owner_limits.total_microcredits)} for all together. {d.owner_limits.note}
-          </p>
+          {d.owner_limits ? (
+            <p className="small muted" data-testid="owner-limits">
+              Upper limits of the owner: {usdOf(d.owner_limits.provider_microcredits)} for each provider and {usdOf(d.owner_limits.total_microcredits)} for all together. {d.owner_limits.note}
+            </p>
+          ) : null}
+          </>
+          )}
           {ending ? (
             <ReasonDialog title="End this approval?" confirmLabel="End it now" tone="danger" busy={a.busy} onConfirm={(r) => void end(r)} onCancel={() => setEnding(null)} testId="end-approval">
               <p>Nothing more is ordered with it, also for pieces that are being made. What was already ordered is still billed.</p>
@@ -176,7 +190,7 @@ function AllowForm({ d, scope, kind, onDone }: { d: ClientSpendingOut; scope: Wo
   const set = (x: Partial<typeof f>) => setF((o) => ({ ...o, ...x }));
   const most = microOf(f.most);
   const piece = microOf(f.piece);
-  const cap = standing ? d.owner_limits.total_microcredits : d.owner_limits.provider_microcredits;
+  const cap = (standing ? d.owner_limits?.total_microcredits : d.owner_limits?.provider_microcredits) ?? 0;
   const days = /^\d{1,2}$/.test(f.days) ? Number(f.days) : 0;
   const wrong = most !== null && most > cap ? `At most ${usdOf(cap)}: the owner's limit.` : most !== null && piece !== null && piece > most ? "One piece cannot cost more than the whole amount." : null;
   const brand = standing ? f.brand || scope.brandId || "" : f.brand;

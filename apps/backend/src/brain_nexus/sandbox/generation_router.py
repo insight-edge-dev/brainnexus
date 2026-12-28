@@ -31,6 +31,7 @@ from brain_nexus.core.service_names import ServiceId
 from brain_nexus.media import generation as gen
 from brain_nexus.sandbox.provider_selection_router import TestModeOut, TestModeStop, test_mode_stop
 from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
+from brain_nexus.sandbox.studio_for_client import said
 
 WRITE_ROLES = frozenset({"publisher", "brand_editor"})
 BRIEF_ID = r"^bf-[0-9a-f]{16}$"
@@ -200,6 +201,28 @@ def without_costs(out: dict[str, Any]) -> dict[str, Any]:
     return {**out, "items": [{**x, "reserved_microcredits": None, "cost_microcredits": None} for x in out["items"]], "by_provider": [], "cost_microcredits": None}
 
 
+def own_limit(p: Principal, s: dict[str, Any]) -> dict[str, Any]:
+    """The state of the real tests as somebody signed in for a client reads it: the limit this client was given and what is left of it. The
+    parts of the suppliers and the money of the whole installation are the platform's."""
+    if not is_client_person(p):
+        return s
+    given = [x for x in s["providers"] if x["per_run_microcredits"] is not None]  # only what somebody allowed for this client
+    limit = min(sum(x["limit_microcredits"] for x in given), s["total_limit_microcredits"]) if given else None
+    left = min(sum(x["remaining_microcredits"] for x in given), s["total_remaining_microcredits"]) if given else None
+    stopped = s["stopped"] and {**s["stopped"], "provider_id": None}
+    return {**s, "providers": [], "total_limit_microcredits": limit, "total_remaining_microcredits": left, "total_spent_microcredits": None,
+            "total_reserved_microcredits": None, "stopped": stopped}
+
+
+def one_sum(p: Principal, out: dict[str, Any]) -> dict[str, Any]:
+    """A plan or an order for the person of the client who confirms it: the whole amount stays, the amount of each order goes."""
+    if not is_client_person(p):
+        return out
+    parts = {k: [{**x, "max_microcredits": None, "reason": said(x["reason"]), "route": said(x.get("route"))} for x in out[k]]
+             for k in ("requests", "dropped", "items") if k in out}
+    return {**out, **parts}
+
+
 def build_generation_router(svc: SandboxService, *, gateway: Callable[[str, str], Any] | None = None,
                             choices: Callable[[GenerationBody], gen.Choices] | None = None) -> APIRouter:
     """``gateway`` (tenant, brand) and ``choices``: injectable in tests; the default is the configured gateway."""
@@ -257,7 +280,7 @@ def build_generation_router(svc: SandboxService, *, gateway: Callable[[str, str]
         out = {"brief_id": body.brief_id, **pl.view(), "credits": paying(p, b, body).needed(pl)}
         if (why := (out["credits"] or {}).get("problem")) is not None:
             out |= {"ok": False, "problems": [*out["problems"], why]}
-        return out
+        return one_sum(p, out)
 
     @r.post("", response_model=GenerationOut)
     def order(body: GenerationBody, request: Request, authorization: str | None = Header(default=None)) -> dict[str, Any]:
@@ -265,8 +288,8 @@ def build_generation_router(svc: SandboxService, *, gateway: Callable[[str, str]
         svc.require_client_executable(p.scope.tenant_id)  # suspended clients start nothing
         op, ask = asked(body, p, b, getattr(request.state, "correlation_id", "missing-correlation-id"))
         try:
-            return gen.order(svc.db, svc.settings, op, confirm_spend=body.confirm_spend,
-                             execution_id=body.execution_id or "", credits=paying(p, b, body), **ask)
+            return one_sum(p, gen.order(svc.db, svc.settings, op, confirm_spend=body.confirm_spend,
+                                        execution_id=body.execution_id or "", credits=paying(p, b, body), **ask))
         except ClientError as e:
             raise SandboxError(e.status, e.code, e.message, details=e.details or None) from e
         except gen.GenerationRefused as e:
@@ -277,7 +300,8 @@ def build_generation_router(svc: SandboxService, *, gateway: Callable[[str, str]
         """Development testing of this client: mode, limits, spent, reserved, left, and why it stopped."""
         from brain_nexus.connectors import development_mode as dev
 
-        return dev.status(svc.db, svc.settings, svc.principal(authorization).scope.tenant_id)
+        p = svc.principal(authorization)
+        return own_limit(p, dev.status(svc.db, svc.settings, p.scope.tenant_id))
 
     @r.post("/test-mode/stop", response_model=TestModeOut)
     def stop_test(body: TestModeStop, authorization: str | None = Header(default=None)) -> dict[str, Any]:
@@ -286,7 +310,7 @@ def build_generation_router(svc: SandboxService, *, gateway: Callable[[str, str]
 
         p = svc.principal(authorization)
         test_mode_stop(svc, p, body.reason)
-        return dev.status(svc.db, svc.settings, p.scope.tenant_id)
+        return own_limit(p, dev.status(svc.db, svc.settings, p.scope.tenant_id))
 
     @r.get("/usage", response_model=GenerationUsageOut)
     def usage(brief_id: str | None = Query(default=None, pattern=BRIEF_ID),

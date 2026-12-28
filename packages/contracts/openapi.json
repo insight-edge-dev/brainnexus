@@ -17904,6 +17904,17 @@
             "description": "where the person gets the code",
             "title": "Command"
           },
+          "in_force": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpendingInForce"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "instead of every amount, for somebody who approves no spending"
+          },
           "may_approve": {
             "title": "May Approve",
             "type": "boolean"
@@ -17914,7 +17925,14 @@
             "type": "boolean"
           },
           "owner_limits": {
-            "$ref": "#/components/schemas/OwnerLimits"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OwnerLimits"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "runs": {
             "items": {
@@ -36086,6 +36104,29 @@
             "title": "Folders",
             "type": "integer"
           },
+          "loss_confirmed": {
+            "title": "Loss Confirmed",
+            "type": "boolean"
+          },
+          "loss_stated": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LossSaid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "one person said that these files are lost for good; a second one has to confirm it"
+          },
+          "missing": {
+            "description": "places that should hold files of the client and show none of them",
+            "items": {
+              "$ref": "#/components/schemas/MissingFiles"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
           "problems": {
             "items": {
               "$ref": "#/components/schemas/Problem"
@@ -36123,6 +36164,9 @@
           "undecided",
           "files_elsewhere",
           "folders",
+          "missing",
+          "loss_stated",
+          "loss_confirmed",
           "problems"
         ],
         "title": "DeletionPreview",
@@ -39223,12 +39267,27 @@
             "type": "integer"
           },
           "charged_after_microcredits": {
-            "title": "Charged After Microcredits",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Charged After Microcredits"
           },
           "charged_before_microcredits": {
-            "title": "Charged Before Microcredits",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null: what a supplier charges is not told to a client",
+            "title": "Charged Before Microcredits"
           },
           "from_value": {
             "title": "From Value",
@@ -43940,6 +43999,29 @@
           "confidence_text"
         ],
         "title": "FigureDifference",
+        "type": "object"
+      },
+      "FilesLost": {
+        "additionalProperties": false,
+        "properties": {
+          "person_name": {
+            "maxLength": 120,
+            "minLength": 3,
+            "title": "Person Name",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 5,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "person_name",
+          "reason"
+        ],
+        "title": "FilesLost",
         "type": "object"
       },
       "FinancialReviewIn": {
@@ -63652,6 +63734,34 @@
         "title": "LookBackView",
         "type": "object"
       },
+      "LossSaid": {
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "title": "By",
+            "type": "string"
+          },
+          "person_name": {
+            "title": "Person Name",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "by",
+          "person_name",
+          "reason",
+          "at"
+        ],
+        "title": "LossSaid",
+        "type": "object"
+      },
       "MadeFigure": {
         "additionalProperties": false,
         "properties": {
@@ -67920,6 +68030,36 @@
           "denominator"
         ],
         "title": "MetricDefinitionOut",
+        "type": "object"
+      },
+      "MissingFiles": {
+        "properties": {
+          "bytes_not_found": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bytes Not Found"
+          },
+          "place": {
+            "title": "Place",
+            "type": "string"
+          },
+          "records": {
+            "title": "Records",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "place",
+          "records",
+          "bytes_not_found"
+        ],
+        "title": "MissingFiles",
         "type": "object"
       },
       "ModalityEvalCreate": {
@@ -75316,6 +75456,7 @@
       "PaidOffer": {
         "properties": {
           "by_provider": {
+            "description": "empty for the people of a client",
             "items": {
               "$ref": "#/components/schemas/OfferProvider"
             },
@@ -75342,12 +75483,27 @@
             "type": "string"
           },
           "max_microcredits": {
-            "title": "Max Microcredits",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "empty for somebody of the client who may not start the piece",
+            "title": "Max Microcredits"
           },
           "max_usd": {
-            "title": "Max Usd",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Usd"
           },
           "missing": {
             "items": {
@@ -88768,8 +88924,15 @@
             "type": "boolean"
           },
           "real_spent_microcredits": {
-            "title": "Real Spent Microcredits",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Real Spent Microcredits"
           },
           "run_ceiling_microcredits": {
             "anyOf": [
@@ -89217,8 +89380,15 @@
             "type": "boolean"
           },
           "real_spent_microcredits": {
-            "title": "Real Spent Microcredits",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Real Spent Microcredits"
           },
           "reserved_units": {
             "title": "Reserved Units",
@@ -89429,8 +89599,15 @@
             "type": "integer"
           },
           "real_spent_microcredits": {
-            "title": "Real Spent Microcredits",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Real Spent Microcredits"
           },
           "reason": {
             "title": "Reason",
@@ -115073,8 +115250,16 @@
             "type": "string"
           },
           "spent_microcredits": {
-            "title": "Spent Microcredits",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null: what the supplier took is not told to a client",
+            "title": "Spent Microcredits"
           },
           "started_at": {
             "anyOf": [
@@ -119153,6 +119338,24 @@
           "name"
         ],
         "title": "SpendingAutomation",
+        "type": "object"
+      },
+      "SpendingInForce": {
+        "properties": {
+          "budget": {
+            "title": "Budget",
+            "type": "boolean"
+          },
+          "standing": {
+            "title": "Standing",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "budget",
+          "standing"
+        ],
+        "title": "SpendingInForce",
         "type": "object"
       },
       "SpendingMissing": {
@@ -131396,6 +131599,7 @@
             "type": "string"
           },
           "providers": {
+            "description": "empty for the people of a client",
             "items": {
               "$ref": "#/components/schemas/TestModeProvider"
             },
@@ -131427,20 +131631,49 @@
             ]
           },
           "total_limit_microcredits": {
-            "title": "Total Limit Microcredits",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "for the people of a client: what this client was given, not the installation",
+            "title": "Total Limit Microcredits"
           },
           "total_remaining_microcredits": {
-            "title": "Total Remaining Microcredits",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Remaining Microcredits"
           },
           "total_reserved_microcredits": {
-            "title": "Total Reserved Microcredits",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Reserved Microcredits"
           },
           "total_spent_microcredits": {
-            "title": "Total Spent Microcredits",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Spent Microcredits"
           }
         },
         "required": [
@@ -223252,6 +223485,154 @@
           }
         },
         "summary": "Carry Out Deletion",
+        "tags": [
+          "commercial"
+        ]
+      }
+    },
+    "/sandbox/v1/platform/commercial/clients/{tenant_id}/deletion/{request_id}/files-lost": {
+      "post": {
+        "description": "The first call says it, the call of a second person confirms it.",
+        "operationId": "say_files_are_lost_sandbox_v1_platform_commercial_clients__tenant_id__deletion__request_id__files_lost_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "title": "Request Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FilesLost"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientsData"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Say Files Are Lost",
         "tags": [
           "commercial"
         ]

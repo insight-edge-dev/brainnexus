@@ -2871,10 +2871,12 @@ export interface ClientSpendingOut {
   "code_needed": boolean;
   /** where the person gets the code */
   "command": string | null;
+  /** instead of every amount, for somebody who approves no spending */
+  "in_force"?: SpendingInForce | null;
   "may_approve": boolean;
   /** real content for clients is switched on here */
   "open": boolean;
-  "owner_limits": OwnerLimits;
+  "owner_limits": OwnerLimits | null;
   "runs": ClientPaidRun[];
   "standing": SpendingApproval[];
   "tenant_id": string;
@@ -5653,6 +5655,11 @@ export interface DeletionDecision {
 export interface DeletionPreview {
   "files_elsewhere": number;
   "folders": number;
+  "loss_confirmed": boolean;
+  /** one person said that these files are lost for good; a second one has to confirm it */
+  "loss_stated": LossSaid | null;
+  /** places that should hold files of the client and show none of them */
+  "missing": MissingFiles[];
   "problems": Problem[];
   "request_id": string;
   "rows": number;
@@ -6174,8 +6181,9 @@ export interface EngineLine {
 export interface EngineOption {
   "approved_after_pct": number;
   "approved_before_pct": number;
-  "charged_after_microcredits": number;
-  "charged_before_microcredits": number;
+  "charged_after_microcredits": number | null;
+  /** null: what a supplier charges is not told to a client */
+  "charged_before_microcredits": number | null;
   "from_value": string;
   "id": string;
   /** what the two charges below are for */
@@ -6926,6 +6934,11 @@ export interface FigureDifference {
   "question": string;
   "trait": "time" | "day" | "length" | "language";
   "trait_label": string;
+}
+
+export interface FilesLost {
+  "person_name": string;
+  "reason": string;
 }
 
 export interface FinancialReviewIn {
@@ -10042,6 +10055,13 @@ export interface LookBackView {
   "why_not": string | null;
 }
 
+export interface LossSaid {
+  "at": string;
+  "by": string;
+  "person_name": string;
+  "reason": string;
+}
+
 export interface MadeFigure {
   "before": number;
   "series": number[];
@@ -10699,6 +10719,12 @@ export interface MetricDefinitionOut {
   "label": string;
   "people": boolean;
   "unit": string;
+}
+
+export interface MissingFiles {
+  "bytes_not_found": number | null;
+  "place": string;
+  "records": number;
 }
 
 export interface ModalityEvalCreate {
@@ -11854,12 +11880,14 @@ export interface PageVisits {
 }
 
 export interface PaidOffer {
+  /** empty for the people of a client */
   "by_provider": OfferProvider[];
   "code_needed": boolean;
   "command": string | null;
   "format": string;
-  "max_microcredits": number;
-  "max_usd": string;
+  /** empty for somebody of the client who may not start the piece */
+  "max_microcredits": number | null;
+  "max_usd": string | null;
   "missing": SpendingMissing[];
   "possible": boolean;
 }
@@ -14056,7 +14084,7 @@ export interface ProductionActivityBudget {
   "provider_requests": number;
   "real_requests": number;
   "real_spend_authorized"?: boolean;
-  "real_spent_microcredits": number;
+  "real_spent_microcredits": number | null;
   "run_ceiling_microcredits": number | null;
 }
 
@@ -14125,7 +14153,7 @@ export interface ProductionCostEstimate {
   "real_rate_status": string;
   "real_requests": number;
   "real_spend_authorized"?: boolean;
-  "real_spent_microcredits": number;
+  "real_spent_microcredits": number | null;
   "reserved_units": number;
   "synthetic"?: boolean;
 }
@@ -14166,7 +14194,7 @@ export interface ProductionPipelineStage {
   "outputs": string[];
   "package_items": string[];
   "provider_requests": number;
-  "real_spent_microcredits": number;
+  "real_spent_microcredits": number | null;
   "reason": string;
   "source_stages": number[];
   "started_at": string | null;
@@ -18265,7 +18293,8 @@ export interface SemanticJobOut {
   "reason"?: string | null;
   "reused": number;
   "space_id": string;
-  "spent_microcredits": number;
+  /** null: what the supplier took is not told to a client */
+  "spent_microcredits": number | null;
   "started_at"?: string | null;
   "started_by": string;
   "status": string;
@@ -18905,6 +18934,11 @@ export interface SpendingApproval {
 export interface SpendingAutomation {
   "automation_id": string;
   "name": string;
+}
+
+export interface SpendingInForce {
+  "budget": boolean;
+  "standing": number;
 }
 
 export interface SpendingMissing {
@@ -20837,15 +20871,17 @@ export interface TestModeOut {
   "counts_as_gate_evidence"?: false;
   "label": string;
   "mode": "none" | "development" | "staging";
+  /** empty for the people of a client */
   "providers": TestModeProvider[];
   "rate_verification": string;
   "read_at": UtcTimestamp;
   "ready": boolean;
   "stopped"?: TestModeStopped | null;
-  "total_limit_microcredits": number;
-  "total_remaining_microcredits": number;
-  "total_reserved_microcredits": number;
-  "total_spent_microcredits": number;
+  /** for the people of a client: what this client was given, not the installation */
+  "total_limit_microcredits": number | null;
+  "total_remaining_microcredits": number | null;
+  "total_reserved_microcredits": number | null;
+  "total_spent_microcredits": number | null;
 }
 
 export interface TestModeProvider {
