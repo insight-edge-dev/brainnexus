@@ -73,6 +73,16 @@ def require_free(conn: Connection, tenant: str, *, approval_id: Any = None, auto
                           " is decided or started until it is handed back", {"holder": holder})
 
 
+def newer_version(db: Any, tenant: str, brand: str, automation_run_id: Any) -> bool:
+    """Did a person edit what this automation run made, or have a new version of it made? Then that version is the piece.
+    Asked in the scope of the brand: without it the database shows none of its pieces."""
+    with db.scoped(tenant, brand) as conn:
+        return bool(conn.execute(text(
+            "SELECT EXISTS (SELECT 1 FROM brain_executions e JOIN content_revisions v ON v.tenant_id=e.tenant_id AND"
+            " v.source_run_id=e.execution_id WHERE e.tenant_id=:t AND e.idempotency_key='production-b9c:automation:' ||"
+            " CAST(:r AS text) AND v.new_run_id IS NOT NULL)"), {"t": tenant, "r": str(automation_run_id)}).scalar())
+
+
 def unclear_orders(conn: Connection, tenant: str, brand: str, runs: list[str]) -> dict[str, Any] | None:
     """Orders of these runs that went out and whose outcome nobody knows. Until a person has settled such an order with the
     provider's bill, the same work could be ordered and paid a second time. The transaction carries the brand."""
