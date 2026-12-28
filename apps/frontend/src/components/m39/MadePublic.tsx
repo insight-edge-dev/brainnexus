@@ -10,7 +10,7 @@ import { formatUtc } from "../../lib/format";
 import { registriesApi, reviewBlock } from "../../lib/registries-client";
 import { ROLE_REQUIREMENTS, roleBlock } from "../../lib/roles";
 import { useSandbox } from "../../lib/use-sandbox";
-import { newKey, useActor } from "../forms/shared";
+import { newKey } from "../forms/shared";
 import { ActionError, ActionStatus, RoleNote, useAction } from "../m37/common";
 import { Notice } from "../ui/primitives";
 
@@ -21,7 +21,6 @@ const LINK = /^https:\/\/(?:(?:(?:www|m)\.)?youtube\.com\/(?:watch\?v=|shorts\/)
 export function MadePublic({ jobId, brandId, roles, onDone }: { jobId: string; brandId: string; roles: string[] | null; onDone: () => void }) {
   const load = useCallback(() => registriesApi.of(REGISTRY, brandId, jobId), [brandId, jobId]);
   const { state, refresh } = useSandbox<RegistryEntryList>("connected-sandbox", load);
-  const actor = useActor("connected-sandbox");
   const act = useAction();
   const [url, setUrl] = useState("");
   const [at, setAt] = useState("");
@@ -30,7 +29,7 @@ export function MadePublic({ jobId, brandId, roles, onDone }: { jobId: string; b
   const e: RegistryEntryView | undefined = state.data?.items.find((x) => x.current);
   const stands = e?.status === "ACTIVE";
   const waits = e?.status === "PENDING_REVIEW";
-  const block = e ? (reviewBlock(e, actor) ?? reviewer) : null;
+  const block = e ? reviewBlock(e, reviewer) : null;
   const run = (fn: () => Promise<unknown>, said: string) =>
     void act
       .run(async () => {

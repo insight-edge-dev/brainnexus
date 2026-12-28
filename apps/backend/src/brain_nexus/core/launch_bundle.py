@@ -223,17 +223,28 @@ def judged(view: dict[str, Any]) -> list[str]:
 
 
 # ---- open abilities -----------------------------------------------------------------------------------------------------
+WHY = {"DISABLED_BY_SCOPE": "the platform is not in use", "BLOCKED_BY_POLICY": "it comes with or after a publication, which is switched off",
+       "PROPOSED_ONLY": "it waits for a decision about its place and is switched off", "NO_PATH": "nothing in this workflow leads to it"}
+# The YouTube script of W06 brings its hook and its description with it, and the run stops before they are used
+NO_PROFILE, WAITS_FOR_PROFILE = "it waits for the owner's approved picture profile of YouTube", {("C020", "W06"), ("C026", "W06")}
+
+
 def open_abilities(registry: Any, listed: Path | None) -> tuple[dict[str, Any], list[str]]:
-    """Every ability of the pinned registry that a workflow needs and that cannot run, and every ability the list of open work
-    does not call finished."""
+    """Every ability of the pinned registry that a workflow needs and that nobody can use there, and every ability the list of
+    open work does not call finished. A program alone is not enough: a step, a format or an address has to lead to it
+    (``execution_audit``). ``built``: the program is there and tested for this workflow, only the way to it is switched off."""
+    from brain_nexus.agents.central_brain.execution_audit import triples
+    from brain_nexus.agents.central_brain.w06_youtube import APPROVED_YOUTUBE_CREATIVE_PROFILES
+
     gaps = []
-    for r, c, w in sorted(registry.mappings):
+    for (r, c, w), (group, detail) in triples(registry).items():
         impl = registry.implementation(r, c, w)
-        why = "no program for this workflow" if impl is None else "no test" if not impl.tests else None if registry.executable_pair(r, c) \
-            else "switched off"
-        if why:
-            gaps.append({"workflow": w, "role": r, "ability": c, "priority": registry.capabilities[c].priority, "why": why})
-    out: dict[str, Any] = {"workflows": len(registry.workflows), "needed": len(registry.mappings), "cannot_run": gaps, "not_finished": None}
+        ready = impl is not None and bool(impl.tests) and registry.executable_pair(r, c)
+        if group != "EXECUTABLE" or not ready:
+            why = NO_PROFILE if (c, w) in WAITS_FOR_PROFILE and not APPROVED_YOUTUBE_CREATIVE_PROFILES else WHY.get(group) or ("no program for this workflow" if impl is None else "no test" if not impl.tests else "switched off")
+            gaps.append({"workflow": w, "role": r, "ability": c, "priority": registry.capabilities[c].priority, "why": why, "detail": detail, "built": ready})
+    out: dict[str, Any] = {"workflows": len(registry.workflows), "needed": len(registry.mappings), "can_be_used": len(registry.mappings) - len(gaps),
+                           "cannot_run": gaps, "reasons": dict(Counter(g["why"] for g in gaps).most_common()), "not_finished": None}
     if listed is None:
         return out, ["the list of open work was not given: abilities without a proof are not named"]
     rows = [r for r in csv.DictReader(io.StringIO(listed.read_text(encoding="utf-8-sig"))) if r.get("type") == "registry.capability"]
@@ -313,6 +324,10 @@ def _checks(backups: Path, ident: str) -> list[dict[str, Any]]:
     return out
 
 
+def uses(o: dict[str, Any]) -> str:
+    return f"{o['can_be_used']} of {o['needed']} uses can be used; {len(o['cannot_run'])} cannot, {sum(g['built'] for g in o['cannot_run'])} of these are built and switched off"
+
+
 # ---- the bundle --------------------------------------------------------------------------------------------------------
 def summary(b: dict[str, Any]) -> str:
     t, o, w = b["tests"], b["open_abilities"], b["way_back"]
@@ -321,8 +336,8 @@ def summary(b: dict[str, Any]) -> str:
     lines = [f"Launch run on {b['state']['commit']}, {b['made_at']}", "",
              "This bundle prepares a decision. It is not a permission: no GO is recorded, nothing was published or put into operation.", "",
              f"Tests: {t['named']} by name, {', '.join(f'{n} {k}' for k, n in t['counts'].items())}", f"       {t['run']}",
-             f"Open abilities: {len(o['cannot_run'])} of {o['needed']} uses in {o['workflows']} workflows cannot run; "
-             + ("the list of open work was not given" if left is None else f"{len(left)} of {o['listed']} abilities are not finished"),
+             f"Abilities in {o['workflows']} workflows: {uses(o)}", *(f"       {n}: {why}" for why, n in o["reasons"].items()),
+             "       " + ("the list of open work was not given" if left is None else f"{len(left)} of {o['listed']} abilities are not finished"),
              f"Way back: to {str(w.get('before'))[:12]}, backup {w.get('backup')}, {len(w.get('migrations_to_undo') or [])} migration(s) to undo; "
              "never tried on a server", "", f"Launch run {b['launch_run'].get('execution_id')}: {b['launch_run'].get('status')}"]
     for s in steps:

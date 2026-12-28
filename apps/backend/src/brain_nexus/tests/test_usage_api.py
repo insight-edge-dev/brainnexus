@@ -211,7 +211,8 @@ def test_a_shared_cost_is_shared_by_what_each_brand_stores(client, db, admin_eng
     assert out["allocation_basis_from"] == "stored_size" and out["allocation_basis_measured_at"]
     share = {x["brand_id"]: Decimal(x["share_inr"]) for x in out["shares"]}
     assert sum(share.values()) == Decimal("100") and set(share) == {b for b, n in size.items() if n}  # nothing stored, nothing carried
-    assert abs(share[b2] / share[B] - Decimal(size[b2]) / Decimal(size[B])) < Decimal("0.0001")
+    whole = sum(size.values())  # every share is the exact part of the cost, to the last kept digit (six places of a rupee)
+    assert {b: abs(v - Decimal(100) * size[b] / whole) < Decimal("0.000001") for b, v in share.items()} == dict.fromkeys(share, True)
     # the same record, read by a person of one brand: the other brands' sizes and shares are not in it, wherever it is read
     mine = next(x for x in client.get(f"{U}/runs", headers=H).json()["items"] if x["execution_id"] == out["execution_id"])
     assert [x["brand_id"] for x in mine["shares"]] == [B] and mine["others_redacted"] is True

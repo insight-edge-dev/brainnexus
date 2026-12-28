@@ -364,6 +364,23 @@ test("applications and clients' data: a person confirms, and a hold is named", a
   await expect(page.getByTestId("hold")).toContainText("a dispute is open");
   await expect(page.getByTestId("deletion-decide")).toBeVisible();
   await sizes(page, "clients-data");
+  const open = { ...data.items[0].requests[0], state: "approved" as const, not_before: T, result: { finished: false, tries: 1, rows_erased: 1200, files_erased: 3, left: { memory_items: 2 }, kept: [{ what: "records about money", records: 7 }] } };
+  await page.unrouteAll();
+  await installM37(page, { ...m37Gets(CTX_ADMIN), [`${P}/client-data`]: { ...data, items: [{ ...data.items[0], requests: [open] }] }, [`${P}/messages`]: { on: false, items: [] } });
+  await page.reload();
+  await expect(page.getByTestId("deletion-not-finished")).toBeVisible(); // a deletion with something left is never called done
+  await expect(page.getByTestId("deletion-left")).toHaveText("Left: memory items (2)");
+  await page.getByTestId("deletion-kept").locator("summary").click();
+  await expect(page.getByTestId("deletion-kept")).toContainText("records about money (7)");
+  await expect(page.getByTestId("deletion-carry")).toBeVisible(); // and it can be carried out again
+  await sizes(page, "clients-data-not-finished");
+  const files = { ...open, result: { ...open.result, left: {}, files_left: 4 } }; // the records are gone, the files follow with the next try
+  await page.unrouteAll();
+  await installM37(page, { ...m37Gets(CTX_ADMIN), [`${P}/client-data`]: { ...data, items: [{ ...data.items[0], requests: [files] }] }, [`${P}/messages`]: { on: false, items: [] } });
+  await page.reload();
+  await expect(page.getByTestId("deletion-not-finished")).toBeVisible();
+  await expect(page.getByTestId("deletion-left")).toHaveText("Left: files (4)");
+  await expect(page.getByTestId("deletion-carry")).toBeVisible();
 });
 
 test("words of the brand: a word is added once, kept with the version of the brand, and a refusal loses nothing", async ({ page }) => {

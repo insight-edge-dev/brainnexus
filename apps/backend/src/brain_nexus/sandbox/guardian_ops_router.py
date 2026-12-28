@@ -22,8 +22,10 @@ from brain_nexus.core.guardian import backups, connections, destinations, unusua
 from brain_nexus.core.guardian import measure as ME
 from brain_nexus.core.guardian.checks import Checks, fresh_s
 from brain_nexus.core.guardian.incidents import Incidents
+from brain_nexus.publishing.registries.store import RegistryStore
 from brain_nexus.sandbox.category_router import STANDARD_ERRORS, UUID_RE
 from brain_nexus.sandbox.owner_decision_router import _call
+from brain_nexus.sandbox.second_person import SecondPerson
 from brain_nexus.sandbox.wire_times import WireDetail, WireTime
 from brain_nexus.workflows.automation.places import Queue
 
@@ -231,7 +233,7 @@ class LinkNotice(BaseModel):
     found: Literal["visible", "hidden", "missing", "unknown"] = Field(description="unknown: nobody looked for these words in the last 24 hours")
 
 
-class LinkLook(BaseModel):
+class LinkLook(SecondPerson):
     """What a person saw on a phone, and what became of it. Only ``in_order`` counts."""
 
     entry_id: str
@@ -800,8 +802,13 @@ class GuardianReads:
         out = []
         for t in self.tenants(p, tenant_id):
             for b in [p.scope.brand_id] if p.scope.brand_id else self.checks._brands(t):
-                out += [{**x, "tenant_id": t} for x in self.checks.links.list(t, b)]
+                out += self._links(p, t, b)
         return {"checks_enabled": destinations.enabled(), "items": out}
+
+    def _links(self, p: Principal, tenant: str, brand: str) -> list[dict[str, Any]]:
+        found = [{**x, "tenant_id": tenant} for x in self.checks.links.list(tenant, brand)]
+        RegistryStore(self.db).say(p, tenant, brand, (x["content"]["look"] for x in found))
+        return found
 
     def check_link(self, p: Principal, tenant: str, brand: str, url: str) -> dict[str, Any]:
         self.tenants(p, tenant)
@@ -816,7 +823,7 @@ class GuardianReads:
             raise ClientError(404, "NOT_FOUND", "this link is not approved for the brand")
         links.check_one(tenant, brand, url, p.actor_id)
         links.check_due(tenant, brand, limit=0)
-        return next({**x, "tenant_id": tenant} for x in links.list(tenant, brand) if x["url"] == url)
+        return next(x for x in self._links(p, tenant, brand) if x["url"] == url)
 
     def connections(self, p: Principal, tenant_id: str | None) -> dict[str, Any]:
         out = []
