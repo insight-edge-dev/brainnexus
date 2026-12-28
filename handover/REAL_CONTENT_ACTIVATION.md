@@ -109,5 +109,6 @@ one who allowed the budget. Begin in English with one picture post, then a narra
 | Role `billing_approver` at sign-in | development. Until then the Super Admin approves budgets |
 | Publishing | see [PUBLISHING_ACTIVATION_GUIDE.md](PUBLISHING_ACTIVATION_GUIDE.md) |
 
-Tried on a fresh machine with invented people and throwaway keys, with the way to the providers blocked: sections 1, 3 and 4, the refusals, an update that keeps it open, ending it and switching off. The orders
-themselves ran against stand-ins. **No real order has been made from a server yet.**
+Tried on a fresh machine with invented people and throwaway keys, with the way to the providers blocked: section 1 without the reviewer's account; the approval and the confirmation through the program's own code,
+not through the page; the refusals, an update that keeps it open, ending it and switching off. The page was tried with prepared answers. A reviewer's real invitation and sign-in, and real orders from a server, were not tried yet.
+**No real order has been made from a server yet.**
