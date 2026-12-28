@@ -73,7 +73,12 @@ def test_document_review_is_independent_and_brand_isolated(c):
     assert r.status_code == 201, r.text
     cid = r.json()["chunk_ids"][0]
     kb = c.get(f"/sandbox/v1/knowledge?brand_id={B}", headers=H("editor")).json()
-    assert kb["pending_review"] >= 1 and kb["chunks"][0]["approval_state"] == "PENDING"
+    assert kb["pending_review"] >= 1 and kb["chunks"][0]["approval_state"] == "PENDING" == r.json()["approval_state"]
+    # what an editor of the brand adds counts at once, and the answer says so (Mission 45)
+    own = c.post("/sandbox/v1/knowledge/documents", headers=H("editor"), json={**doc, "title": "Opening hours", "content": "The desk answers on weekdays."})
+    assert own.status_code == 201 and own.json()["approval_state"] == "APPROVED"
+    kb = c.get(f"/sandbox/v1/knowledge?brand_id={B}", headers=H("editor")).json()
+    assert {x["chunk_id"]: x["approval_state"] for x in kb["chunks"]}[own.json()["chunk_ids"][0]] == "APPROVED"
     assert c.post("/sandbox/v1/knowledge/documents", headers=H("other"), json=doc).status_code == 403
     assert c.get(f"/sandbox/v1/knowledge?brand_id={B}", headers=H("other")).status_code == 403
     assert c.get(f"/sandbox/v1/knowledge?brand_id={B}", headers=H("viewer")).status_code == 403

@@ -70,7 +70,7 @@ test("a person writes down what follows from the rules, starting with what our A
 });
 
 test("another person approves the look, and what is too old says so", async ({ page }) => {
-  const waiting = { ...RULES, items: [item("whatsapp", "WhatsApp Channels", "content", { record: record("PENDING_REVIEW") }), item("whatsapp", "WhatsApp Channels", "tools", { record: record("ACTIVE"), hold: "PLATFORM_RULES_TOO_OLD", why: "too old" })] };
+  const waiting = { ...RULES, items: [item("whatsapp", "WhatsApp Channels", "content", { record: record("PENDING_REVIEW", { may_decide: true, why_not: null }) }), item("whatsapp", "WhatsApp Channels", "tools", { record: record("ACTIVE"), hold: "PLATFORM_RULES_TOO_OLD", why: "too old" })] };
   const log = await installM37(page, gets(CTX_APPROVER, waiting), (c) => (c.method === "POST" && c.path.startsWith("registries/platform_rules/") ? { status: 201, body: {} } : undefined));
   await page.goto("/policy");
   await page.getByTestId("platform-rules").locator("> summary").click();
