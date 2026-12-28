@@ -25,8 +25,9 @@ SECRET = "throwaway-value-that-must-not-be-printed"
 # making real content until the Super Admin and the reviewer have looked again. A comment or a wording may keep the number.
 # Mission 47 keeps it: ``client_spending.py`` only asks another place before an order whether the wording of a notice may be used (the approved
 # notices, 0126), and refuses one case more (words only, about money). Prices, ceilings, budgets, reservations and the way to stop, which are what
-# the two people confirmed (``CHECKS``), are the same.
-SAFEGUARDS, DIGEST = 1, "f7a058b0055c3022089b55da93dfa246bcbc8087e751e15e6a4102e5123b0114"
+# the two people confirmed (``CHECKS``), are the same. The budgets of the Super Admin (0128, PROPOSED ADR-0079) are asked as well: they only
+# refuse more, never allow more than what the two people confirmed.
+SAFEGUARDS, DIGEST = 1, "eba0624f52076ed456fd6c1c2c2fc42b2a8426e101ba17ab572e3d56642ff31a"
 
 
 def test_nobody_changes_the_rules_about_money_without_deciding_whether_people_look_again():

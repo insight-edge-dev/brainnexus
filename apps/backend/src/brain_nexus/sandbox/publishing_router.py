@@ -18,9 +18,14 @@
 | POST | ``/youtube/jobs/from-approval`` (Idempotency-Key 8-200) | signed-in ``publisher``: job from an approved piece |
 | GET | ``/youtube/jobs/{job_id}/package`` · ``/package/download`` | internal: words, files, settings, instructions |
 | … | ``/youtube/jobs/{job_id}/release`` · ``/youtube/releases/{release_id}/…`` | release by hand (``release_routes``; closed by default) |
+| GET | ``/publishing/channels/{account_id}/uploads`` | internal: what is missing before the application publishes on this channel, and what was sent (Mission 47) |
+| POST | ``/publishing/channels/{account_id}/permissions`` · ``/publishing/permissions/{id}/end`` | signed-in ``release_human`` · every person with a release role |
+| GET · PUT | ``/publishing/policies`` · ``/publishing/policies/{account_id}`` | internal · signed-in ``release_human``: what may go out on a channel at all |
+| POST | ``/publishing/policies/{account_id}/stop`` | every signed-in person with a release role: the emergency stop of one channel |
+| GET · POST | ``/publishing/hand-overs`` | internal · signed-in ``publisher``: take a finished WhatsApp update over and post it |
 | GET | ``/youtube/readiness`` · ``/youtube/quota`` | platform administrator |
 | GET | ``/youtube/connections`` | internal |
-| POST | ``/youtube/accounts/{account_id}/oauth/start`` | human ``tenant_admin`` / ``publisher`` |
+| POST | ``/youtube/accounts/{account_id}/oauth/start`` | human ``tenant_admin`` / ``publisher``; a platform administrator with ``tenant_id`` (also the next four) |
 | POST | ``/youtube/oauth/callback`` | the same human that started the flow |
 | POST | ``/youtube/oauth/mock-consent`` | the starting human; mock transport only |
 | GET | ``/youtube/accounts/{account_id}/health`` | internal |
@@ -59,6 +64,7 @@ from brain_nexus.publishing.engine.service import EngineError
 from brain_nexus.publishing.format_settings import FormatSettings
 from brain_nexus.publishing.platforms.limits import quota_day
 from brain_nexus.publishing.website import adapter as website
+from brain_nexus.publishing.policy import Policies
 from brain_nexus.publishing.progress import JobProgress
 from brain_nexus.publishing.release_platforms import ReleaseError
 from brain_nexus.publishing.youtube import from_approved, quota
@@ -66,7 +72,7 @@ from brain_nexus.publishing.youtube import package as yt_package
 from brain_nexus.publishing.youtube.connections import YouTubeError
 from brain_nexus.publishing.youtube.performance import PiecePerformance
 from brain_nexus.publishing.youtube.viewing import Viewing
-from brain_nexus.sandbox.release_routes import release_routes, zipped
+from brain_nexus.sandbox.release_routes import ReleaseView, StillMissing, release_routes, zipped
 from brain_nexus.sandbox.service import SandboxError, SandboxService, platform_only
 
 
@@ -325,6 +331,7 @@ class YouTubeReadinessView(_M):
     redirect_uris: list[str]
     real_transport_flag: bool
     connect_enabled: bool = False  # Mission 45: real channels may be connected here; never publishing
+    publish_enabled: bool = False  # Mission 47: the switch for uploads by the application; what is missing: /accounts/{id}/uploads
     real_transport_usable: Literal[False]
     quota: YouTubeQuotaConfig
     chunk_bytes: int
@@ -406,7 +413,7 @@ class YouTubeHealthView(_M):
     account_status: str
     connection: YouTubeConnectionView | None
     healthy: bool
-    readiness: Literal["SANDBOX_PUBLISH_READY", "CONNECTED_PUBLISHING_OFF", "UNHEALTHY", "NOT_CONNECTED"]
+    readiness: Literal["SANDBOX_PUBLISH_READY", "CONNECTED_PUBLISHING_OFF", "CONNECTED_RELEASE_NEEDED", "UNHEALTHY", "NOT_CONNECTED"]
     live_enabled: Literal[False]
     blockers: list[YouTubeReason]
     config: Literal["READY_FOR_SANDBOX", "NOT_READY"]
@@ -727,6 +734,137 @@ class YouTubeObservationList(_M):
     items: list[dict[str, Any]]
 
 
+class UploadPermissionBody(_M):
+    """A standing authorization: exact and limited. It counts until it is ended or used up (Mission 47)."""
+
+    format: str = Field(pattern=r"^[a-z_]{3,40}$", description="one of the formats of the channel")
+    visibility: Literal["private", "unlisted", "public"]
+    per_day: int = Field(ge=1, le=20)
+    in_all: int | None = Field(default=None, ge=1, le=5000, description="none: no limit in all, only the one per day")
+    expires_at: datetime | None = Field(default=None, description="none: until a person ends it")
+    automation_id: str | None = Field(default=None, max_length=64, description="only what this automation makes; none: every ordinary piece of the channel and format")
+    reason: str = Field(min_length=3, max_length=500)
+    confirmed: bool = Field(description="the person read the sentence of the page (``statement``) and confirms it")
+
+
+class UploadPermissionView(_M):
+    authorization_id: str
+    account_id: str
+    format: str
+    automation_id: str | None
+    category: str | None = Field(description="the category of the brand it was given for")
+    visibility: str
+    per_day: int
+    in_all: int | None
+    used: int
+    state: Literal["active", "used_up", "over", "ended"]
+    given_by: str
+    reason: str
+    created_at: str
+    expires_at: str | None
+    ended_at: str | None
+    ended_by: str | None
+    end_reason: str | None
+
+
+class ApplicationUpload(_M):
+    job_id: str
+    basis: Literal["GO", "STANDING"]
+    canary: bool = Field(description="the single first upload of this place")
+    visibility: str
+    seen_visibility: str | None = Field(description="as YouTube answered; private although another one was asked: YouTube locked it")
+    state: Literal["SENDING", "PUBLISHED", "NOT_SENT"]
+    video_id: str | None
+    created_at: str
+    ended_at: str | None
+
+
+class UploadsView(_M):
+    account_id: str
+    platform: str
+    formats: list[str] = Field(description="what a standing permission can be given for on this channel")
+    visibilities: list[str]
+    statement: str = Field(description="what a person confirms who gives a standing permission for this channel")
+    policy_version: int = Field(description="0: this channel has no publishing policy yet")
+    without_a_person: bool = Field(description="part 4 of the amendment is in force: ordinary pieces need no approval each")
+    switched_on: bool
+    stage: Literal["closed", "trial", "open"]
+    category: str | None = Field(description="the main category of the brand now; a standing permission is given for it")
+    missing: list[StillMissing]
+    authorizations: list[UploadPermissionView]
+    uploads: list[ApplicationUpload]
+
+
+class PolicyRules(_M):
+    """What may go out on a channel. ``None`` or an empty limit means: not limited by this."""
+
+    languages: list[Literal["en", "hi"]] | None = None
+    categories: list[str] | None = Field(default=None, max_length=50)
+    days: list[int] | None = Field(default=None, max_length=7, description="1 is Monday, 7 is Sunday")
+    from_time: str | None = Field(default=None, pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$", description="on the clock of the channel")
+    to_time: str | None = Field(default=None, pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
+    min_score: int | None = Field(default=None, ge=0, le=100, description="the lowest score for publication of the quality check")
+    needs_logo: bool = Field(default=False, description="only while an approved logo of the brand may be used")
+    max_age_days: int | None = Field(default=None, ge=1, le=365, description="how long after its approval a piece may still go out")
+    max_attempts: int = Field(default=5, ge=1, le=10)
+
+
+class PolicyBody(PolicyRules):
+    expected_version: int = Field(ge=0)
+    reason: str = Field(min_length=3, max_length=500)
+
+
+class FormatLimit(_M):
+    format: str
+    per_day: int | None
+    weekly_target: int | None
+
+
+class ChannelPolicy(_M):
+    account_id: str
+    account_name: str
+    brand_id: str
+    platform: str
+    timezone: str
+    version: int
+    state: Literal["none", "active", "paused"]
+    rules: PolicyRules
+    category_names: dict[str, str]
+    brand_category: str | None
+    reason: str | None
+    set_by: str | None
+    set_at: str | None
+    limits: list[FormatLimit] = Field(description="how much may go out on one day, as set in the content calendar")
+    min_gap_minutes: int | None
+    quiet_from: str | None
+    quiet_to: str | None
+    open_corrections: int
+    publishes: bool = Field(description="a standing permission can be given on this platform")
+
+
+class ChannelPolicyList(_M):
+    items: list[ChannelPolicy]
+
+
+class HandOverPiece(_M):
+    approval_id: str
+    account_id: str
+    account_name: str
+    title: str
+    planned: str | None
+    ready: bool
+    why: str | None
+
+
+class HandOverList(_M):
+    items: list[HandOverPiece]
+
+
+class HandOverBody(_M):
+    approval_id: str = Field(max_length=64)
+    account_id: str = Field(max_length=200)
+
+
 class YouTubeQuotaView(_M):
     day: str
     project_usage: dict[str, int]
@@ -790,11 +928,13 @@ def build_publishing_routers(svc: SandboxService) -> list[APIRouter]:
     # ---- engine ----------------------------------------------------------------------------------------------
     @pub.get("/capabilities", response_model=PublishingCapabilityList)
     def capabilities(request: Request, authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        svc.principal(authorization)
-        from brain_nexus.publishing.platforms.descriptors import DESCRIPTORS
+        p = svc.principal(authorization)
+        from brain_nexus.publishing.platforms import switches
 
+        with svc.db.scoped(p.scope.tenant_id) as conn:
+            now = switches.states(conn, p.scope.tenant_id)
         return {"items": S(request).engine.capabilities(),
-                "disabled_platforms": sorted(p for p, d in DESCRIPTORS.items() if d.state != "ENABLED_PLANNING")}
+                "disabled_platforms": sorted(k for k, d in now.items() if d.state != "ENABLED_PLANNING")}
 
     @pub.get("/format-settings", response_model=FormatSettingsView, dependencies=[Depends(client_scope)])
     def format_settings(request: Request, start: date, end: date, brand_id: str | None = None,
@@ -961,6 +1101,44 @@ def build_publishing_routers(svc: SandboxService) -> list[APIRouter]:
 
     release_routes(yt, svc, S, call)
 
+    # ---- what goes out by itself: policy, permission, hand-over (Mission 47) -----------------------------------
+    @pub.get("/channels/{account_id}/uploads", response_model=UploadsView)
+    def uploads(account_id: str, request: Request, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        return call(S(request).live.overview, svc.principal(authorization), account_id)
+
+    @pub.post("/channels/{account_id}/permissions", status_code=201, response_model=UploadPermissionView)
+    def give_permission(account_id: str, body: UploadPermissionBody, request: Request,
+                        authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        b = body.model_dump()
+        return call(S(request).live.authorize, svc.principal(authorization), account_id, fmt=b.pop("format"), **b)
+
+    @pub.post("/permissions/{authorization_id}/end", response_model=UploadPermissionView)
+    def end_permission(authorization_id: str, body: PublicationReasonBody, request: Request,
+                       authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        return call(S(request).live.end, svc.principal(authorization), authorization_id, body.reason)
+
+    @pub.get("/policies", response_model=ChannelPolicyList)
+    def policies(request: Request, brand_id: str | None = None, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        return {"items": call(Policies(S(request).release).view, svc.principal(authorization), brand_id)}
+
+    @pub.put("/policies/{account_id}", response_model=ChannelPolicy)
+    def save_policy(account_id: str, body: PolicyBody, request: Request, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        b = body.model_dump()
+        return call(Policies(S(request).release).save, svc.principal(authorization), account_id, b, reason=b.pop("reason"),
+                    expected_version=b.pop("expected_version"))
+
+    @pub.post("/policies/{account_id}/stop", response_model=ChannelPolicy)
+    def stop_channel(account_id: str, body: PublicationReasonBody, request: Request, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        return call(Policies(S(request).release).pause, svc.principal(authorization), account_id, body.reason)
+
+    @pub.get("/hand-overs", response_model=HandOverList)
+    def hand_overs(request: Request, brand_id: str | None = None, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        return {"items": call(S(request).release.waiting, svc.principal(authorization), brand_id)}
+
+    @pub.post("/hand-overs", status_code=201, response_model=ReleaseView)
+    def hand_over(body: HandOverBody, request: Request, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        return call(S(request).release.hand_over, svc.principal(authorization), **body.model_dump())
+
     # ---- youtube ---------------------------------------------------------------------------------------------
     @yt.get("/readiness", response_model=YouTubeReadinessView)
     def readiness(request: Request, authorization: str | None = Header(default=None)) -> dict[str, Any]:
@@ -987,22 +1165,23 @@ def build_publishing_routers(svc: SandboxService) -> list[APIRouter]:
         return {"items": call(S(request).youtube.list, p, brand_ok(p, brand_id))}
 
     @yt.post("/accounts/{account_id}/oauth/start", status_code=201, response_model=YouTubeOAuthStartView)
-    def oauth_start(account_id: str, body: YouTubeOAuthStartBody, request: Request,
+    def oauth_start(account_id: str, body: YouTubeOAuthStartBody, request: Request, tenant_id: str | None = None,
                     authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        p = svc.principal(authorization)
+        # Mission 47: also a Super Admin starts it for a client; whoever then signs in at Google must be the owner or a manager of the channel
+        p = acting(svc.principal(authorization), tenant_id, "youtube.connect", account_id, role="tenant_admin")
         return call(S(request).youtube.start, p, account_id, redirect_uri=body.redirect_uri, scopes=body.scopes)
 
     @yt.post("/oauth/callback", response_model=YouTubeConnectionView)
-    def oauth_callback(body: YouTubeOAuthCallbackBody, request: Request,
+    def oauth_callback(body: YouTubeOAuthCallbackBody, request: Request, tenant_id: str | None = None,
                        authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        p = svc.principal(authorization)
+        p = acting(svc.principal(authorization), tenant_id, "youtube.connected", role="tenant_admin")
         return call(S(request).youtube.callback, p, state=body.state, code=body.code, error=body.error,
                     redirect_uri=body.redirect_uri)
 
     @yt.post("/oauth/mock-consent", response_model=YouTubeMockConsentView)
-    def mock_consent(body: YouTubeMockConsentBody, request: Request,
+    def mock_consent(body: YouTubeMockConsentBody, request: Request, tenant_id: str | None = None,
                      authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        p = svc.principal(authorization)
+        p = acting(svc.principal(authorization), tenant_id, "youtube.practice_consent", role="tenant_admin")
         return call(S(request).youtube.mock_consent, p, body.state)
 
     @yt.get("/accounts/{account_id}/health", response_model=YouTubeHealthView)
@@ -1012,8 +1191,8 @@ def build_publishing_routers(svc: SandboxService) -> list[APIRouter]:
         return call(S(request).youtube.health, p, account_id)
 
     @yt.post("/accounts/{account_id}/refresh", response_model=YouTubeHealthView)
-    def refresh(account_id: str, request: Request, authorization: str | None = Header(default=None)):
-        p = svc.principal(authorization)
+    def refresh(account_id: str, request: Request, tenant_id: str | None = None, authorization: str | None = Header(default=None)):
+        p = acting(svc.principal(authorization), tenant_id, "youtube.refresh", account_id, role="tenant_admin")
         s = S(request)
         call(s.youtube.managed, p, account_id)
         try:

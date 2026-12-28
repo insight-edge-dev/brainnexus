@@ -59,25 +59,32 @@ def launch_check(conn: Connection, tenant: str, brand: str) -> dict[str, Any] | 
             "failure": str((r["failure"] or {}).get("message") or "")[:400]}
 
 
+def clearances(conn: Connection, tenant: str, brand: str, prop: str | None, platform: str) -> list[dict[str, Any]]:
+    """The records that clear the installed build for exactly this place now, each with its decisions (``decisions``, newest first); the
+    newest first. Asked under the client's own claim; any doubt gives none."""
+    m = RM.status()
+    if m["state"] != "VALID":
+        return []
+    sha = m["manifest"]["manifest_sha256"]
+    if (found := launch_check(conn, tenant, brand)) and found["p0"]:
+        return []  # found after the trial began: shut at once, whatever was decided before
+    out = []
+    for r in conn.execute(text(
+            "SELECT * FROM release_records WHERE scope_tenant=:t AND scope_brand=:b AND scope_property=:p AND platform=:pl AND manifest_sha256=:m"
+            " AND state IN ('canary', 'passed') AND expires_at > clock_timestamp() ORDER BY started_at DESC"),
+            {"t": tenant, "b": brand, "p": prop, "pl": platform, "m": sha}).mappings().all():
+        d = _decisions(conn, r["tenant_id"], r["release_id"])
+        if _passed(d, "T19", sha) and _passed(d, "T47", sha):
+            out.append({**r, "decisions": d})
+    return out
+
+
 def live_refusal(conn: Connection, env: str, tenant: str, brand: str, prop: str | None, platform: str) -> str | None:
     """Asked before anything goes live on a server: is the installed build cleared for exactly this place? ``None`` = go on.
     Development and tests have no release. Asked under the client's own claim; any doubt is a refusal."""
     if env not in SERVERS:
         return None
-    m = RM.status()
-    if m["state"] != "VALID":
-        return NEEDED
-    sha = m["manifest"]["manifest_sha256"]
-    if (found := launch_check(conn, tenant, brand)) and found["p0"]:
-        return NEEDED  # found after the trial began: shut at once, whatever was decided before
-    for r in conn.execute(text(
-            "SELECT * FROM release_records WHERE scope_tenant=:t AND scope_brand=:b AND scope_property=:p AND platform=:pl AND manifest_sha256=:m"
-            " AND state IN ('canary', 'passed') AND expires_at > clock_timestamp()"),
-            {"t": tenant, "b": brand, "p": prop, "pl": platform, "m": sha}).mappings().all():
-        d = _decisions(conn, r["tenant_id"], r["release_id"])
-        if _passed(d, "T19", sha) and _passed(d, "T47", sha):
-            return None
-    return NEEDED
+    return None if clearances(conn, tenant, brand, prop, platform) else NEEDED
 
 
 class ReleaseRecords:
@@ -249,6 +256,13 @@ class ReleaseRecords:
             self._event(conn, r["release_id"], "observed", p.actor_id, what=what, evidence=evidence)
             return self._view(conn, r)
 
+    def _upload_is_known(self, r: dict[str, Any]) -> None:
+        """Mission 47: while the trial upload of the application has no receipt yet, nobody can say that the trial passed."""
+        with self.db.scoped(r["scope_tenant"], r["scope_brand"]) as conn:
+            if conn.execute(text("SELECT 1 FROM application_uploads WHERE tenant_id=:t AND record_id=:r AND canary AND state='SENDING'"),
+                            {"t": r["scope_tenant"], "r": r["release_id"]}).first() is not None:
+                raise ClientError(409, "UPLOAD_NOT_CONFIRMED", "the trial upload has no receipt from YouTube yet; wait for it, then look at the video")
+
     def finish(self, p: Principal, release_id: str, result: str, reason: str) -> dict[str, Any]:
         """passed: by the person of the first check, after something was observed. rolled_back, withdrawn: by every administrator."""
         require_platform_admin(p)
@@ -263,9 +277,10 @@ class ReleaseRecords:
                 if conn.execute(text("SELECT 1 FROM release_events WHERE tenant_id=:t AND release_id=:r AND event='observed'"),
                                 {"t": r["tenant_id"], "r": r["release_id"]}).first() is None:
                     raise ClientError(409, "NOTHING_OBSERVED", "record first what was seen on trial, and where")
+                self._upload_is_known(r)
             r = self._state(conn, r, result)
             self._event(conn, r["release_id"], "canary_passed" if result == "passed" else result, p.actor_id, reason=reason)
             return self._view(conn, r)
 
 
-__all__ = ["MISSING", "NEEDED", "ReleaseRecords", "launch_check", "live_refusal"]
+__all__ = ["MISSING", "NEEDED", "ReleaseRecords", "clearances", "launch_check", "live_refusal"]

@@ -40,7 +40,8 @@ from brain_nexus.core.authz import NOT_YOUR_PROPERTY, Principal, account_in_scop
 from brain_nexus.core.contracts import EventStatus, format_utc
 from brain_nexus.infra.db import Database
 from brain_nexus.publishing.platforms import oauth as prepared
-from brain_nexus.publishing.platforms.descriptors import PlatformDenied, require_enabled
+from brain_nexus.publishing.platforms import switches
+from brain_nexus.publishing.platforms.descriptors import CLOSED_CODE, PlatformDenied, require_enabled
 from brain_nexus.publishing.youtube.config import YouTubeConfig, YouTubeConfigError
 from brain_nexus.publishing.youtube.google_api import GoogleApi, GoogleApiError
 from brain_nexus.publishing.youtube.transport import GoogleTransport
@@ -171,7 +172,10 @@ class YouTubeConnectionStore:
         with self.db.scoped(tenant) as conn:
             acct = self._account(conn, tenant, account_id, p)
             now = self._live_conn(conn, tenant, account_id)
+            closed = switches.closed(conn, tenant, "youtube")
         self._manager(p, acct)
+        if closed:
+            raise YouTubeError(403, CLOSED_CODE, closed)
         if self.transport.synthetic:
             self._own_kind(now)  # the stand-in never replaces a real connection
         if acct["status"] in ("disabled", "archived", "suspended"):
@@ -299,6 +303,11 @@ class YouTubeConnectionStore:
         def fail(outcome: str, status: int, err: str, msg: str, details: dict | None = None):
             self._finish_session(tenant, brand, sid, outcome, p.actor_id, account_id, {"code": err})
             return YouTubeError(status, err, msg, details)
+
+        with self.db.scoped(tenant, brand) as conn:
+            closed = switches.closed(conn, tenant, "youtube")
+        if closed:  # it was closed while the person was at Google: the answer is not even exchanged for a key
+            raise fail("EXCHANGE_FAILED", 403, CLOSED_CODE, closed)
 
         vault = self.vault()
         api = self.api()
@@ -486,6 +495,7 @@ class YouTubeConnectionStore:
                 {"t": tenant, "b": acct["brand_id"]}).first()
             tk = conn.execute(text("SELECT active FROM brand_takeovers WHERE tenant_id=:t AND brand_id=:b"),
                               {"t": tenant, "b": acct["brand_id"]}).scalar()
+            closed = switches.closed(conn, tenant, "youtube")
         c = self.connection(tenant, account_id)
         blockers: list[dict[str, str]] = []
         if c is None:
@@ -498,19 +508,23 @@ class YouTubeConnectionStore:
             blockers.append({"code": "ANALYTICS_SCOPE_NOT_GRANTED", "detail": "analytics ingestion unavailable"})
         if acct["status"] in ("suspended", "disabled", "archived"):
             blockers.append({"code": f"ACCOUNT_{acct['status'].upper()}", "detail": "account is not eligible"})
+        if closed:
+            blockers.append({"code": CLOSED_CODE, "detail": closed})
         if killed:
             blockers.append({"code": "KILL_SWITCH", "detail": "a kill switch stops YouTube/tenant publishing"})
         if tk:
             blockers.append({"code": "TAKEOVER_ACTIVE", "detail": "a human manual takeover holds automation"})
         if acct["property_id"] is None:
             blockers.append({"code": "PROPERTY_REQUIRED", "detail": "bind the account to a property"})
-        blockers.append({"code": "LIVE_PUBLISHING_OFF", "detail": "T19 -> T47 -> T50 named human GO -> T51"})
+        uploads = self.transport.name == "publishing"  # Mission 47: what an upload still needs is told by ``publishing.live_upload``
+        blockers.append({"code": "RELEASE_NEEDED", "detail": "every upload needs a named GO or a standing permission"} if uploads else
+                        {"code": "LIVE_PUBLISHING_OFF", "detail": "T19 -> T47 -> T50 named human GO -> T51"})
         healthy = c is not None and c["status"] == "connected"
-        sandbox_ok = healthy and not any(b["code"] in ("KILL_SWITCH", "TAKEOVER_ACTIVE", "PROPERTY_REQUIRED") or
+        sandbox_ok = healthy and not any(b["code"] in ("KILL_SWITCH", CLOSED_CODE, "TAKEOVER_ACTIVE", "PROPERTY_REQUIRED") or
                                          b["code"].startswith("ACCOUNT_") for b in blockers)
         return {"account_id": account_id, "brand_id": acct["brand_id"], "account_status": acct["status"],
                 "connection": c, "healthy": healthy,
-                "readiness": "CONNECTED_PUBLISHING_OFF" if healthy and not c["synthetic"] else
+                "readiness": ("CONNECTED_RELEASE_NEEDED" if uploads else "CONNECTED_PUBLISHING_OFF") if healthy and not c["synthetic"] else
                 "SANDBOX_PUBLISH_READY" if sandbox_ok else ("UNHEALTHY" if c else "NOT_CONNECTED"),
                 "live_enabled": False, "blockers": blockers, "config": self.config.readiness()["status"],
                 "transport": self.transport.name}

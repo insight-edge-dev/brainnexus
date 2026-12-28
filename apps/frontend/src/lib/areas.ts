@@ -27,7 +27,7 @@ const INTERNAL: Rule[] = [
   { id: "overview", label: "Overview", icon: "overview", pages: ["/", "/universe", "/platform"] },
   { id: "brands", label: "Brands", icon: "brand", pages: ["/platform/clients", "/content", "/calendar", "/media", "/workspace", "/analytics", "/platforms", "/studio", "/avatar-studio", "/settings/content", "/creative", "/onboarding", "/production", "/quality", "/search-figures", "/client-studio", "/signals"] },
   { id: "live", label: "Live Ops", icon: "activity", pages: ["/operations", "/automations", "/executions", "/recovery", "/runs", "/handoffs", "/factory", "/pipeline", "/workspace/watch", "/demo"] },
-  { id: "decisions", label: "Decisions", icon: "approvals", pages: ["/approvals", "/platform/decisions", "/platform/finance", "/platform/notices", "/platform/media-store", "/cockpit", "/spending", "/think-tank", "/policy", "/evidence"] },
+  { id: "decisions", label: "Decisions", icon: "approvals", pages: ["/approvals", "/platform/decisions", "/platform/finance", "/platform/notices", "/platform/media-store", "/cockpit", "/platform/budgets", "/spending", "/think-tank", "/policy", "/evidence"] },
   { id: "activity", label: "Activity", icon: "clock", pages: ["/activity"] },
   { id: "incidents", label: "Incidents", icon: "alert", pages: ["/platform/guardian", "/health", "/continuity", "/lifecycle", "/security"] },
   { id: "intelligence", label: "Intelligence", icon: "cpu", pages: ["/platform/feed", "/platform/library", "/platform/sources", "/platform/guides", "/intelligence", "/learning", "/memory", "/research", "/articles", "/prompts", "/benchmark", "/platform/taxonomy", "/platform/knowledge", "/platform/strategies", "/workspace/niches", "/workspace/strategy"] },

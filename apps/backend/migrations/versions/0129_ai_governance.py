@@ -26,7 +26,7 @@ none can hold a decision of T19, T47 or T50.
 Downgrade: refused while a record exists (nothing is deleted).
 
 Revision ID: 0129_ai_governance
-Revises: 0132_provider_keys
+Revises: 0128_spending_budgets
 """
 
 from alembic import op
@@ -34,7 +34,7 @@ from alembic import op
 from brain_nexus.config.settings import load_settings
 
 revision = "0129_ai_governance"
-down_revision = "0132_provider_keys"
+down_revision = "0128_spending_budgets"
 branch_labels = None
 depends_on = None
 

@@ -32,13 +32,14 @@ from brain_nexus.core.guardian.provider_errors import ProviderErrors
 from brain_nexus.core.guardian.receivers import Receivers
 from brain_nexus.core.guardian.runway import Runway
 from brain_nexus.core.guardian.served_models import ServedModels
+from brain_nexus.core.spending_budgets import SpendingBudgets
 
 EVERY_ENV = "BN_GUARDIAN_CHECK_MINUTES"
 SOURCE = "check"
 LOG = logging.getLogger("brain_nexus.guardian")
 NAMES = {"ai_reviews": "AI reviews of finished pieces", "content_rules": "Rules for content and evidence of releases",
          "renewals": "Renewals", "links": "Links", "connections": "Connections", "access_keys": "Dates of access keys", "refused_requests": "Refused requests", "missed_runs": "Automations that did not run",
-         "waiting_runs": "Runs that wait too long", "knowledge_feed": "Imports of knowledge", "planted_orders": "Hidden orders in sources", "runway": "Balances of the providers", "provider_errors": "Errors of the providers", "open_orders": "Orders without a known outcome",
+         "waiting_runs": "Runs that wait too long", "budgets": "Budgets and what waits for them", "knowledge_feed": "Imports of knowledge", "planted_orders": "Hidden orders in sources", "runway": "Balances of the providers", "provider_errors": "Errors of the providers", "open_orders": "Orders without a known outcome",
          "served_models": "Models the providers used", "provider_plans": "Plans of the providers",
          "watchdog": "Watchdog", "unusual_figures": "Unusual figures of the day", "event_keeping": "Clearing of old events",
          "backups": "Backups", "capacity": "Server and workers", "orchestration": "Hand-overs and double posts", "reminders": "Reminders", "receivers": "Sending of alerts"}
@@ -62,7 +63,8 @@ def relaunch_waiting(db: Any, tenant: str, now: datetime, start: Callable[[str, 
 
     with db.scoped(tenant) as conn:
         ids = [str(r[0]) for r in conn.execute(text(
-            "SELECT run_id FROM automation_runs WHERE tenant_id=:t AND status='queued' AND created_at < :n ORDER BY priority,"
+            "SELECT run_id FROM automation_runs WHERE tenant_id=:t AND status='queued' AND created_at < :n AND"
+            " coalesce(error_code, '') <> 'BUDGET_WAIT' ORDER BY priority,"
             " created_at LIMIT 20"), {"t": tenant, "n": now - timedelta(minutes=20)})]
     return sum(1 for r in ids if (start or start_run_workflow)(tenant, r))
 
@@ -84,6 +86,7 @@ class Checks:
         self.plans = Plans(db, settings)
         self.keeping = EventKeeping(db, settings)
         self.start_run = parts.get("start_run")
+        self.budgets = SpendingBudgets(db, settings, self.start_run)
 
     def _one(self, name: str, tenant: str, fn: Callable[[], Any], failed: list[str]) -> Any:
         t0, error = time.monotonic(), None
@@ -130,6 +133,7 @@ class Checks:
             self._one("waiting_runs", t, lambda t=t: relaunch_waiting(self.db, t, at, self.start_run), failed)
             self._one("ai_reviews", t, lambda t=t: reviews.check(self.db, t, at), failed)
         self._one("content_rules", op, lambda: reviews.check_platform(self.db, self.settings, at), failed)
+        self._one("budgets", op, self.budgets.check, failed)
         self._one("runway", op, lambda: self.runway.check(at), failed)
         self._one("open_orders", op, self.orders.check, failed)  # first: what it gives up belongs to the errors as well
         self._one("provider_errors", op, lambda: self.errors.check(at), failed)

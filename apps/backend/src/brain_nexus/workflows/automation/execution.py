@@ -61,6 +61,7 @@ class RunBusy(Exception):
 
 def make_production_executor(svc: Any, app: Any, forward: dict[str, str], correlation_id: str | None = None):
     from brain_nexus.agents.central_brain.production_b9c import ProductionCoordinator, ProductionError
+    from brain_nexus.core.spending_budgets import WAIT, WAITING, SpendingBudgets, waits_for_money
     from brain_nexus.core.work_control import PAUSED
     from brain_nexus.media.client_spending import ClientSpending
 
@@ -81,7 +82,11 @@ def make_production_executor(svc: Any, app: Any, forward: dict[str, str], correl
         try:
             before = paid_before(svc, p, key)
             if before is None:
-                paid, simulated = ClientSpending(svc).for_automation(p, body, str(run_row.get("trigger") or ""))
+                paid, simulated, planned = ClientSpending(svc).automatic(p, body, str(run_row.get("trigger") or ""))
+                if paid is None and waits_for_money(x["code"] for x in simulated):  # Mission 47: a limit is reached, nothing else is missing
+                    SpendingBudgets(svc.db, svc.settings).wait(run_row, body.pipeline, planned, [
+                        x["code"] + (f":{x['provider_id']}" if x["provider_id"] else "") for x in simulated])
+                    return {"run_status": "RUNNING", "waiting_for": {"stage": "budget", "code": WAIT, "message": WAITING}}
                 if paid is not None:
                     most = sum(paid.planned.values())
                     body = body.model_copy(update={"ai_mode": "real", "ai_scope": "script", "max_microcredits": most})

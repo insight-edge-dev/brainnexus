@@ -398,9 +398,9 @@ def test_down_and_up_again_and_a_verdict_stops_the_way_down(settings, admin_engi
     try:
         conftest._GUARD_OF_0129["on"] = True
         with pytest.raises(Exception, match="AI_GOVERNANCE_PRESENT"):
-            _alembic("downgrade", "0132_provider_keys")
+            _alembic("downgrade", "0128_spending_budgets")
         conftest._GUARD_OF_0129["on"] = False
-        _alembic("downgrade", "0132_provider_keys")
+        _alembic("downgrade", "0128_spending_budgets")
         with admin_engine.connect() as x:
             assert x.execute(text("SELECT count(*) FROM pg_class WHERE relname LIKE 'ai\\_%' OR relname LIKE 'compliance\\_polic%'")).scalar_one() == 0
             assert x.execute(text("SELECT count(*) FROM pg_proc WHERE proname IN ('ai_routine_problems', 'ai_required_checks', 'release_people_guard', 'release_decider_guard')")).scalar_one() == 0
