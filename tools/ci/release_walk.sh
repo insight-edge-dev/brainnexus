@@ -25,7 +25,7 @@ publish() { # [how]: the newest commit as a release; the server stays where it i
 make() { # name, how; standard input changes the files. NEXT = the commit
   local at; at="$(g ci rev-parse HEAD)"; bash -s; g maker add -A apps infra; g maker commit -q -m "REHEARSAL: $1"; NEXT="$(g ci rev-parse HEAD)"
   g ci push -q --force origin HEAD:main; publish ${2:+"$2"}; g ci checkout -q --detach "$at"; }
-routine() { make "$1" "${2:-}" <<<"echo '# $1' >>'$ROOT/apps/backend/src/brain_nexus/core/clients.py'"; }
+routine() { make "$1" "${2:-}" <<<"echo '# $1' >>'$ROOT/apps/backend/src/brain_nexus/core/priorities.py'"; }
 as() { # Python as a signed-in person, on the page's own functions
   bn exec -T backend python -c '
 import sys
