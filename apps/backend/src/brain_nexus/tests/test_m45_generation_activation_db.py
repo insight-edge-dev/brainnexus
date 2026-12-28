@@ -73,7 +73,7 @@ def test_nothing_opens_without_both_and_every_wrong_half_is_refused(page):
     assert no(page.approve(status=422, openai=61_000_000), "ACTIVATION_LIMIT_INVALID")  # one provider above all together
     page.approve(status=422, openai=500_000_001, total=600_000_000)
     page.approve(status=422, total=1_500_000_001)
-    page.approve(status=422, days=93)
+    page.approve(status=422, days=3661)
     assert no(page.approve(status=409, config_sha256="a" * 64), "ACTIVATION_PRICES_CHANGED")
     assert page.missing() == {"ACTIVATION_MISSING"}
     v = page.approve()
@@ -240,7 +240,7 @@ def test_the_database_itself_refuses_a_wrong_or_changed_record(page, db, admin_e
             (ok, {"approval_seq": a["seq"] + 1000}, "ACTIVATION_NOT_OPEN|foreign key"), (ok, {"checks": "[]"}, "_checked"), (ok, {"human_role": "platform_admin"}, "_who"),
             (approve, {"human_role": "financial_reviewer"}, "_who"), (approve, {"openai_microcredits": 500_000_001, "total_microcredits": 600_000_000}, "_values"),
             (approve, {"total_microcredits": 1_500_000_001}, "_values"), (approve, {"total_microcredits": 1_000_000}, "_values"),
-            (approve, {"expires_at": datetime.now(timezone.utc) + timedelta(days=93)}, "_values"), (approve, {"config_sha256": None}, "_values")):
+            (approve, {"expires_at": datetime.now(timezone.utc) - timedelta(days=1)}, "_values"), (ok, {"expires_at": None}, "ACTIVATION_OTHER_VALUES"), (approve, {"config_sha256": None}, "_values")):
         r = {**row, **bad}
         with admin_engine.connect() as c, c.begin(), pytest.raises(Exception, match=why):
             c.execute(text("SELECT set_config('app.tenant_id', :t, true)"), {"t": operator_tenant()})

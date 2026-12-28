@@ -34,6 +34,7 @@ TEXT = {"CLIENT_LIMIT": "This client already runs as much as it may at the same 
         "KEPT_FOR_URGENT": "The free places are kept for urgent work.",
         "OTHER_CLIENT_FIRST": "Another client waits and has nothing running.",
         "MEMORY_FULL": "The memory of the server is almost full; work that can wait is held.",
+        "BUDGET_WAIT": "A spending limit is reached. It goes on by itself when a new period begins or somebody raises the limit.",
         "STARTING": "It can start now."}
 
 
@@ -72,7 +73,7 @@ def why_wait(conn: Connection, tenant: str, run: dict[str, Any], *, running: int
     ahead = conn.execute(text(
         "SELECT count(*) FROM (SELECT CASE WHEN created_at < now() - interval '2 hours' THEN least(priority, 1) ELSE priority END AS p"
         " FROM automation_runs WHERE tenant_id=:t AND status='queued' AND run_id <> :r AND created_at > now() - interval '6 hours'"
-        " AND coalesce(error_code, '') NOT IN ('WORK_PAUSED', 'PIECE_TAKEN_OVER')) q"  # these wait for a person, not for a place
+        " AND coalesce(error_code, '') NOT IN ('WORK_PAUSED', 'PIECE_TAKEN_OVER', 'BUDGET_WAIT')) q"  # these wait for something else than a place
         " WHERE q.p < (SELECT CASE WHEN created_at < now() - interval '2 hours' THEN least(priority, 1) ELSE priority END FROM"
         " automation_runs WHERE run_id=:r)"), {"t": tenant, "r": run["run_id"]}).scalar_one()
     if ahead >= client_limit - running:
@@ -106,7 +107,7 @@ class Queue:
             cap = conn.execute(text("SELECT max_concurrent_runs FROM client_entitlements WHERE tenant_id=:t"), {"t": tenant}).scalar()
             rows = [dict(r) for r in conn.execute(text(
                 "SELECT r.run_id, r.tenant_id, r.brand_id, r.automation_id, a.name, r.trigger, r.status, r.priority, r.created_at,"
-                " r.started_at, r.attempt FROM automation_runs r JOIN automations a ON a.automation_id = r.automation_id AND"
+                " r.started_at, r.attempt, r.error_code FROM automation_runs r JOIN automations a ON a.automation_id = r.automation_id AND"
                 " a.tenant_id = r.tenant_id WHERE r.tenant_id=:t AND r.status IN ('running', 'queued') ORDER BY r.status DESC,"
                 " r.priority, r.created_at LIMIT 200"), {"t": tenant}).mappings()]
             running = sum(1 for r in rows if r["status"] == "running")
@@ -114,7 +115,8 @@ class Queue:
             for r in rows:
                 if brand and r["brand_id"] != brand:
                     continue
-                why = None if r["status"] == "running" else why_wait(conn, tenant, r, running=running, client_limit=int(cap or 2)) or "STARTING"
+                stop = r.pop("error_code")
+                why = None if r["status"] == "running" else stop if stop == "BUDGET_WAIT" else why_wait(conn, tenant, r, running=running, client_limit=int(cap or 2)) or "STARTING"
                 out.append({**row(r), "priority_name": NAMES[int(r["priority"])], "why": why, "why_text": TEXT[why] if why else None})
         return out
 
