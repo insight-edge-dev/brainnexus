@@ -53,6 +53,7 @@ import { NativePanel } from "../m45/NativePanel";
 import { ApprovalChecks, PassportPanel } from "../m45/PassportPanel";
 import { RelatedPanel } from "../m45/RelatedPanel";
 import { openChecks, passportApi } from "../../lib/passport-client";
+import { withoutCodes } from "../../lib/plain-text";
 import { metricText } from "../m39/YouTubeAnalyticsPanel";
 import { PlanWhatsApp } from "../m44/PlanWhatsApp";
 import { YT_METRIC_LABEL, figureAge } from "../../lib/publishing-client";
@@ -590,11 +591,13 @@ function PhaseRow({ p }: { p: ContentPhase }) {
           <div key={`${e.stage_index}-${e.code}`} className="notice bad" data-testid="content-phase-error">
             <Icon name="alert" size={14} />
             <div className="small">
-              <strong>
-                [{e.stage_index}] {e.code}
-              </strong>{" "}
+              {e.code ? (
+                <strong>
+                  [{e.stage_index}] {e.code}{" "}
+                </strong>
+              ) : null}
               {e.message}
-              {e.recovery ? <div>Recovery: {e.recovery}</div> : null}
+              {e.recovery ? <div>What to do: {e.recovery}</div> : null}
               <div className="muted">{e.recoverable ? "Recoverable" : "Not recoverable"}</div>
             </div>
           </div>
@@ -1227,7 +1230,7 @@ function AboutCard({ d }: { d: ContentItemDetail }) {
               <ul className="small plain">
                 {(internal.providers ?? []).map((x) => (
                   <li key={x.stage_index} data-kind={x.kind}>
-                    {humanize(x.stage)}: {KIND_LABEL[x.kind]}
+                    {humanize(withoutCodes(x.stage))}: {KIND_LABEL[x.kind]}
                     {x.kind === "computed" ? "" : ` · ${x.provider_id ?? "provider not reported"} · ${x.model_id ?? "model not reported"}`}
                   </li>
                 ))}
@@ -1246,6 +1249,7 @@ export function ActionsCard({ d, tenant, onDone, onVersion }: { d: ContentItemDe
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [key, setKey] = useState("");
   const [note, setNote] = useState("");
+  const [purpose, setPurpose] = useState("");
   const [forPublication, setForPublication] = useState(false);
   const [confirmed, setConfirmed] = useState<string[]>([]);
   // Mission 45: an approval for publication is about exactly the passport that is shown here.
@@ -1265,6 +1269,7 @@ export function ActionsCard({ d, tenant, onDone, onVersion }: { d: ContentItemDe
   const open = (k: Dialog) => {
     a.reset();
     setNote("");
+    setPurpose("");
     setForPublication(false);
     setKey(intentKey(`content-${k}`));
     setDialog(k);
@@ -1314,7 +1319,14 @@ export function ActionsCard({ d, tenant, onDone, onVersion }: { d: ContentItemDe
           </div>
         ))}
         {!dialog ? <ActionStatus a={a} testId="content-action" /> : null}
-        {acts.regenerate.allowed && latest ? (
+        {acts.needs_purpose && latest ? (
+          <div data-testid="content-needs-purpose">
+            <Notice tone="warn">
+              Nearly the same subject is planned already. If this piece is still wanted, make a new version and say what it is for. After that it can also be made for real.
+            </Notice>
+          </div>
+        ) : null}
+        {acts.regenerate.allowed && latest && !acts.needs_purpose ? (
           <RealRun
             heading={`Make version ${acts.expected_version + 1} for real`}
             intro="Real AI providers make the new version and charge money for it. First look at what it may cost at most. Looking costs nothing."
@@ -1415,11 +1427,12 @@ export function ActionsCard({ d, tenant, onDone, onVersion }: { d: ContentItemDe
           title={`Regenerate as version ${acts.expected_version + 1}`}
           confirmLabel="Start the new version"
           busy={a.busy}
+          confirmDisabled={acts.needs_purpose && purpose.trim().length < 3}
           onCancel={close}
           testId="content-regenerate-dialog"
           onConfirm={() =>
             void a.run(async () => {
-              const r = await contentApi.regenerate(d.content_id, tenant, { expected_version: acts.expected_version, feedback: note.trim() || null }, key);
+              const r = await contentApi.regenerate(d.content_id, tenant, { expected_version: acts.expected_version, feedback: note.trim() || null, ...(acts.needs_purpose ? { other_purpose: purpose.trim() } : {}) }, key);
               onVersion(null);
               return finish(`Version ${r.new_version ?? "?"} started. Its progress is shown at the top of this page; it needs its own approval.`);
             })
@@ -1429,6 +1442,12 @@ export function ActionsCard({ d, tenant, onDone, onVersion }: { d: ContentItemDe
             A simulated version with the same brand, format, topic and choices starts. No real provider is asked and it costs nothing. The planned time of the version before is
             free again. The new version needs its own independent approval.
           </p>
+          {acts.needs_purpose ? (
+            <div className="field">
+              <label htmlFor={`${noteId}-p`}>What is this piece for, beside the planned one?</label>
+              <input id={`${noteId}-p`} className="input" maxLength={300} value={purpose} onChange={(e) => setPurpose(e.target.value)} data-testid="content-regenerate-purpose" />
+            </div>
+          ) : null}
           <div className="field">
             <label htmlFor={noteId}>Note (optional)</label>
             <textarea id={noteId} className="textarea" maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} data-testid="content-regenerate-note" />

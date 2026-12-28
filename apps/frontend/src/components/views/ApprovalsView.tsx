@@ -20,7 +20,7 @@ import { useRetryAll, useSandbox } from "../../lib/use-sandbox";
 import { approvalDecision, configuredApprover } from "../../lib/policy";
 import { APPROVAL_QUEUE } from "../../mock/data";
 import { formatUtc, humanize, parseSubject, platformLabel, shortId } from "../../lib/format";
-import { whoCan } from "../../lib/who-decides";
+import { WHY_NOT_DECIDE, whoCan } from "../../lib/who-decides";
 import { decisionHref } from "../../lib/work-client";
 import { contentApi, contentHref, contentMediaUrl } from "../../lib/content-client";
 import { executionHref } from "../../lib/executions-client";
@@ -169,19 +169,11 @@ function newKey(): string {
   return typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `k-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
-/** Why the server would refuse this person; it says so with the list and checks it again when they decide. */
-const WHY_NOT: Record<string, string> = {
-  ROLE: "Your account cannot decide about this",
-  OWN_WORK: "You made this or asked for it: another approver decides about it",
-  TAKEN_OVER: "A person has taken over this piece; it is decided after it was handed back",
-  SIGNED: "You have signed this version; another person is still needed",
-};
-
 function blockReason(item: ApiApproval): string | null {
   if (item.kind === "signal") return "HOLD — buy/sell signal content is not approvable";
   if (item.decision === "REVOKED") return `Withdrawn${item.revoked_reason ? `: ${item.revoked_reason.split(": ").slice(1).join(": ") || item.revoked_reason}` : ""}. A new version has its own request`;
   if (item.decision !== "PENDING") return `Already ${item.decision === "GO" ? (item.approver_kind === "HUMAN_PUBLICATION" ? "approved for publication" : "approved in the rehearsal") : "rejected"}`;
-  if (item.why_not !== null) return WHY_NOT[item.why_not ?? "ROLE"] ?? WHY_NOT.ROLE;
+  if (item.why_not !== null) return WHY_NOT_DECIDE[item.why_not ?? "ROLE"] ?? WHY_NOT_DECIDE.ROLE;
   if (!item.asset_hash) return "The content of this version is not stored, so nobody can decide about it";
   return null;
 }
@@ -253,7 +245,7 @@ function DetailPanel({ item, request, onClose, roles, onChanged }: { item: ApiAp
         <dl className="kv">
           <dt>Brand and property</dt>
           <dd>
-            {item.brand_id ?? "—"} / {item.property_id ?? "—"}
+            {item.brand_name ?? item.brand_id ?? "—"} / {item.property_name ?? item.property_id ?? "—"}
           </dd>
           <dt>Requested</dt>
           <dd>{formatUtc(item.requested_at)}</dd>
@@ -494,7 +486,7 @@ function ConnectedApprovals() {
                                   {req ? `${platformLabel(req.platform)} ${humanize(req.format).toLowerCase()} draft` : titleOf(item)}
                                 </button>
                                 <span className="cell-sub">
-                                  {[item.group && item.group !== "content" ? GROUP[item.group] : null, item.about?.format_label ?? item.about?.workflow, item.about?.status_label, item.brand_id ?? "no brand"].filter(Boolean).join(" · ")}
+                                  {[item.group && item.group !== "content" ? GROUP[item.group] : null, item.about?.format_label ?? item.about?.workflow, item.about?.status_label, item.brand_name ?? item.brand_id ?? "no brand"].filter(Boolean).join(" · ")}
                                 </span>
                                 {item.decision === "PENDING" && item.urgent_until ? (
                                   <span className={`badge ${new Date(item.urgent_until) > new Date() ? "badge-warn" : "badge-bad"}`} data-testid="approval-urgent">
