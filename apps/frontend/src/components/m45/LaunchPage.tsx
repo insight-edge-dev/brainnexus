@@ -1,6 +1,7 @@
 "use client";
 
 /** /onboarding, connected: the launch of a client from its brands to the request for activation (Mission 45, T16). */
+import { useState } from "react";
 import type { ApiMode } from "../../lib/mode";
 import { roleBlock, ROLE_REQUIREMENTS } from "../../lib/roles";
 import { DevPrincipalSwitch } from "../DevPrincipalSwitch";
@@ -22,6 +23,7 @@ export function LaunchPage({ mode }: { mode: ApiMode }) {
 
 function Connected({ mode }: { mode: ApiMode }) {
   const scope = useWorkspaceScope(mode);
+  const [accessChanges, setAccessChanges] = useState(0);
   const block = roleBlock(scope.roles, ROLE_REQUIREMENTS.teamAdmin);
   if (scope.ctx.state.status === "ok" && scope.settled && scope.options.length === 0)
     return (
@@ -43,10 +45,10 @@ function Connected({ mode }: { mode: ApiMode }) {
             <ChooseClient />
           ) : scope.tenantId ? (
             <div className="stack mt-2" key={scope.tenantId}>
-              <LaunchBoard mode={mode} scope={scope} withForm />
+              <LaunchBoard mode={mode} scope={scope} withForm accessChanges={accessChanges} />
               {block ? null : (
                 <>
-                  <PeopleAccess mode={mode} scope={scope} />
+                  <PeopleAccess mode={mode} scope={scope} onChanged={() => setAccessChanges((n) => n + 1)} />
                   <InvitationsPanel mode={mode} scope={scope} />
                 </>
               )}

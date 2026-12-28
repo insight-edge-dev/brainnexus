@@ -8,15 +8,21 @@ from __future__ import annotations
 import io
 import json
 import secrets
+import threading
 import time
 import uuid
 import zipfile
 from datetime import date, timedelta
+from pathlib import Path
+from typing import Any
 
 import pytest
 from sqlalchemy import text
 
+from brain_nexus.config.settings import OWNER_ROLE
 from brain_nexus.core.authz import Principal
+from brain_nexus.core.clients import ClientError
+from brain_nexus.core.commercial import privacy
 from brain_nexus.core.commercial.costs import Orders
 from brain_nexus.core.commercial.payments import SECRET_ENV, StandInGateway
 from brain_nexus.core.contracts import Scope
@@ -38,6 +44,7 @@ for _cid in (A, B):
                       "author": {"roles": ["brand_editor", "publisher"], "human": True, "brand_id": f"{_cid}-one", "property_id": f"{_cid}-prop"},
                       "editor": {"roles": ["brand_editor", "publisher"], "human": True, "brand_id": f"{_cid}-one"},
                       "pat": {"roles": ["brand_editor", "publisher"], "human": True, "rostered": True},  # works with chosen brands
+                      "kim": {"roles": ["sandbox_approver"], "human": True, "rostered": True},  # and one who decides about one property
                       "approver": {"roles": ["sandbox_approver"], "human": True, "brand_id": f"{_cid}-one"},
                       "viewer": {"roles": ["client_viewer"], "human": True, "brand_id": f"{_cid}-one"}}.items():
         TOK[f"{_cid}:{_k}"] = _t = secrets.token_urlsafe(32)
@@ -87,7 +94,7 @@ def world(c, db, settings):
         "trial_microcredits": 10 * M, "grace_days": 4, "pipelines": ["whatsapp", "static"]}}), 201)
     prices = ok(c.get(f"{X}/prices", headers=H("padmin")))["items"]
     ok(c.post(f"{X}/prices", headers=H("padmin"), json={**NAMED, "status": "EXAMPLE", "expected_version": max([x["version"] for x in prices], default=0),
-                                                        "credit_price_micropaisa": 900 * M, "charges": CHARGES}), 201)
+                                                        "credit_price_micropaisa": 900 * M, "charges": {**CHARGES, "picture": 2 * M}}), 201)
     n = max([x["version"] for x in prices], default=0) + 1
     for kind, ref in (("PLAN_TERMS", "m45cx-plan:1"), ("CREDIT_PRICE", str(n))):
         said = {**NAMED, "kind": kind, "ref": ref, "outcome": "APPROVED"}
@@ -274,7 +281,78 @@ def test_a_person_with_chosen_brands_reads_only_their_pieces_and_no_total_of_the
         assert not got["sees_documents"] and got["credit_price"] is None and {x["in_use"] for x in got["limits"]} == {None}
         assert got["subscription"]["works"] and got["subscription"]["charges"]["whatsapp"] == 3 * M  # what a piece needs is known before a start
         no(c.get(f"{MY}/my-plan/invoices", headers=H(f"{A}:pat")), 403, "CLIENT_ADMIN_REQUIRED")
+    # /credits: the client's wallet, not test credits; the entries of the asked brand, and no total of the client
+    names = ("granted_microcredits", "available_microcredits", "reserved_microcredits", "consumed_microcredits")
+    for brand in ("one", "two"):
+        at = {"params": {"brand_id": f"{A}-{brand}"}}
+        whole, own = (ok(c.get(f"{MY}/credits/wallet", headers=H(f"{A}:{who}"), **at)) for who in ("admin", "pat"))
+        assert whole["wallet_of"] == own["wallet_of"] == "client" and whole["wallet_exists"] and own["wallet_exists"]
+        assert (whole["available_microcredits"], whole["reserved_microcredits"], whole["consumed_microcredits"]) == before
+        assert {own[k] for k in names} == {None} and own["work"] == whole["work"]
+        whole, own = (ok(c.get(f"{MY}/credits/reconciliation", headers=H(f"{A}:{who}"), **at)) for who in ("admin", "pat"))
+        assert whole["state"] == "BALANCED" and whole["sums"] and (own["state"], own["sums"], own["discrepancies"]) == ("NOT_SHOWN", {}, [])
+        lines = [ok(c.get(f"{MY}/credits/ledger", headers=H(f"{A}:{who}"), **at))["items"] for who in ("admin", "pat")]
+        assert lines[0] == lines[1] and bool(lines[1]) == (brand == "one")
+    give(f"{A}-two")
+    for path in ("wallet", "reconciliation", "ledger", "price-book"):
+        assert c.get(f"{MY}/credits/{path}", headers=H(f"{A}:pat"), params={"brand_id": f"{A}-one"}).status_code in (403, 404), path
     assert wallet(c, A) == before  # reading changed nothing
+
+
+def test_a_person_with_chosen_brands_holds_credits_of_the_client_and_one_property_opens_none(c, world, admin_engine):
+    """After the test above: the person exists. A run writes the wallet of the client, never test credits."""
+    team, one, two = f"{MY}/clients/{A}/team", f"{A}-one", f"{A}-two"
+    names = ("granted_microcredits", "available_microcredits", "reserved_microcredits", "consumed_microcredits")
+
+    def give(*grants: dict) -> None:
+        v = ok(c.get(f"{team}/{A}-pat/access", headers=H(f"{A}:admin")))["version"]
+        ok(c.put(f"{team}/{A}-pat/access", headers=H(f"{A}:admin"), json={"expected_version": v, "reason": "agreed with the client", "grants": list(grants)}))
+
+    def run(who: str, brand: str, *ops: dict, header: str | None = None):
+        return c.post(f"{MY}/credits/runs", headers={**H(f"{A}:{who}"), **({"X-BN-Brand": header} if header else {})}, json={"brand_id": brand, "operations": list(ops)})
+
+    def balances(v: Any) -> list[Any]:
+        if isinstance(v, dict):
+            return [x for k, x in v.items() if k in names] + [y for x in v.values() for y in balances(x)]
+        return [y for x in v for y in balances(x)] if isinstance(v, list) else []
+
+    give({"brand_id": one, "role": "editor"}, {"brand_id": two, "role": "editor"})
+    free, held, used = before = wallet(c, A)
+    hold = {"op": "reserve", "op_key": "pat-print", "unit": "picture", "quantity": 2}
+    no(run("pat", one, hold), 422, "BRAND_REQUIRED")  # two brands are open: the page names the one it shows
+    no(run("pat", two, hold, header=one), 403, "SCOPE_DENIED")
+    assert wallet(c, A) == before
+    got = ok(run("pat", one, hold, header=one), 202)
+    assert got["wallet_of"] == "client" and [x["decision"] for x in got["ledger_results"] if x["op_key"] == "pat-print"] == ["RESERVED"], got
+    assert wallet(c, A) == (free - 4 * M, held + 4 * M, used)
+    with admin_engine.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM credit_wallets WHERE tenant_id=:t AND brand_id IS NOT NULL"), {"t": A}).scalar_one() == 0
+    # the record keeps the balances; the person of chosen brands is not told, somebody of the whole client is
+    at = f"{MY}/brain/executions/{got['execution_id']}"
+    mine, whole = (ok(c.get(at, headers={**H(f"{A}:{who}"), "X-BN-Brand": one})) for who in ("pat", "admin"))
+    assert balances(whole) and None not in balances(whole) and set(balances(mine)) == {None}
+    assert got["reconciliation_state"] is None and {k: x for k, x in mine["result"].items() if k.startswith("reconciliation")} == {"reconciliation_after": None}
+    listed = {who: next(x for x in ok(c.get(f"{MY}/credits/runs", headers=H(f"{A}:{who}"), params={"brand_id": one}))["items"] if x["execution_id"] == got["execution_id"])
+              for who in ("pat", "admin")}
+    assert listed["pat"]["reconciliation_state"] is None and listed["admin"]["reconciliation_state"] == "BALANCED"
+    # not needed: a second person says so too, and everything comes back
+    back = ok(run("pat", one, {"op": "release", "op_key": "pat-print.end", "reservation_op_key": "pat-print"}, header=one), 202)
+    assert wallet(c, A) == (free - 4 * M, held + 4 * M, used)  # nothing before the second person
+    a = next(x for x in ok(c.get(f"{MY}/approvals", headers=H(f"{A}:approver")))["items"] if x["approval_id"] == back["approval_id"])
+    ok(c.post(f"{MY}/approvals/{a['approval_id']}/decision", headers=H(f"{A}:approver"), json={"decision": "approve", "asset_hash": a["asset_hash"], "note": "an example"}))
+    assert wallet(c, A) == before
+    # access to one property of the brand opens none of its credits; the editor of the brand still reads
+    reads = ("wallet", "ledger", "reconciliation")
+    for path in reads:
+        ok(c.get(f"{MY}/credits/{path}", headers=H(f"{A}:pat"), params={"brand_id": one}))
+    ok(c.post(team, headers=H(f"{A}:admin"), json={"actor_id": f"{A}-kim", "display_name": "Kim", "roles": ["sandbox_approver"], "choose_access": True}), 201)
+    for grant, code in (({"brand_id": one, "role": "approver"}, 200), ({"brand_id": one, "property_id": f"{A}-prop", "role": "approver"}, 403)):
+        v = ok(c.get(f"{team}/{A}-kim/access", headers=H(f"{A}:admin")))["version"]
+        ok(c.put(f"{team}/{A}-kim/access", headers=H(f"{A}:admin"), json={"expected_version": v, "reason": "agreed with the client", "grants": [grant]}))
+        for path in reads:
+            r = c.get(f"{MY}/credits/{path}", headers=H(f"{A}:kim"), params={"brand_id": one})
+            assert r.status_code == code and (code == 200 or r.json()["error_code"] == "SCOPE_DENIED"), (path, r.text)
+    give({"brand_id": two, "role": "editor"})
 
 
 def test_the_stored_grant_of_a_person_names_its_brands_its_end_and_what_happens_with_later_brands(c, world, db, admin_engine):
@@ -571,14 +649,44 @@ def test_every_file_of_the_export_is_named_with_its_licence(c, world, admin_engi
             assert "3 of somebody else without a cleared licence" in manifest["media_not_included"]["why"]
 
 
-def test_a_deletion_needs_another_person_time_and_no_hold_and_then_leaves_nothing(c, world, admin_engine):
+def test_a_deletion_needs_another_person_time_and_no_hold_and_then_leaves_nothing(c, world, admin_engine, monkeypatch, tmp_path):
+    monkeypatch.setenv(privacy.STORE_ENV, str(tmp_path))
+    files = [tmp_path / A / f"{A}-one" / f"{i}.bin" for i in range(3)]
+    with admin_engine.begin() as conn:  # one of them is on record
+        sha = "ab" * 32
+        files[0] = tmp_path / A / f"{A}-one" / "objects" / sha[:2] / sha
+        conn.execute(text("SET LOCAL session_replication_role = replica"))
+        conn.execute(text("INSERT INTO media_assets (asset_id, tenant_id, brand_id, sha256, backend, storage_key, byte_size, mime_type, label, source, license_status,"
+                          " synthetic, provenance, rights_status, retention_days, expires_at, registered_by, registered_human) VALUES (:a, :t, :b, :s, 'local', 'k', 1,"
+                          " 'image/png', 'kept', 'manual_upload', 'UNKNOWN', false, '{}', 'BLOCKED', 30, now() + interval '30 days', 'x', true)"),
+                     {"a": uuid.uuid4(), "t": A, "b": f"{A}-one", "s": sha})
+    for f in (*files, tmp_path / B / "theirs.bin"):
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(b"x")
+    monkeypatch.setenv("BN_TEMPORAL_DISPATCH", "queue")  # the text stays waiting; nobody works on it while it is erased
+    library = ("knowledge_entries", "knowledge_entry_versions", "knowledge_feed_jobs", "client_intelligence_items")
+    for cid in (A, B):
+        ok(c.post(f"/sandbox/v1/clients/{cid}/library", headers=H(f"{cid}:admin"), json={"text": f"The library of {cid}.", "title": "Kept", "ai_use": "allowed"}), 202)
+
     def left(cid: str) -> dict[str, int]:
         with admin_engine.connect() as conn:
             return {t: conn.execute(text(f"SELECT count(*) FROM {t} WHERE tenant_id=:t"), {"t": cid}).scalar_one()
-                    for t in ("automations", "memory_items", "brain_executions", "content_index", "social_accounts", "audit_log", "credit_ledger_entries")}
+                    for t in ("automations", "memory_items", "brain_executions", "content_index", "social_accounts", "audit_log", "credit_ledger_entries", *library)}
 
     def mine(cid: str) -> dict:
         return next(x for x in ok(c.get(f"{X}/client-data", headers=H("padmin")))["items"] if x["tenant_id"] == cid)
+
+    def everything() -> dict[str, dict[str, int]]:
+        """Every table a deletion erases, as the rules name them today, counted past row security: client -> table -> rows."""
+        with admin_engine.connect() as conn:
+            erased = conn.execute(text("SELECT table_name FROM privacy_rules JOIN information_schema.columns c USING (table_name) WHERE rule='ERASE' AND"
+                                       " c.table_schema='public' AND c.column_name='tenant_id'")).scalars().all()
+            assert len(erased) > 60
+            found: dict[str, dict[str, int]] = {A: {}, B: {}}
+            for t in erased:
+                for cid, n in conn.execute(text(f"SELECT tenant_id, count(*) FROM {t} WHERE tenant_id IN (:a, :b) GROUP BY 1"), {"a": A, "b": B}).all():
+                    found[cid][t] = n
+        return found
 
     other = left(B)
     ok(c.post(f"{MY}/my-data/deletion", headers=H(f"{A}:admin"), json=WHY), 201)
@@ -607,16 +715,188 @@ def test_a_deletion_needs_another_person_time_and_no_hold_and_then_leaves_nothin
     ok(c.post(f"{X}/clients/{A}/legal-holds", headers=H("padmin"), json={**NAMED, "lifts": mine(A)["holds"][0]["entry_id"]}), 201)
     no(c.post(f"{url}/carry-out", headers=H("padmin"), json={"confirm": B}), 422, "CONFIRMATION_DIFFERS")
     before = left(A)
-    assert before["automations"] and before["memory_items"] and before["brain_executions"]
+    assert before["automations"] and before["memory_items"] and before["brain_executions"] and before["knowledge_entries"] and before["knowledge_entry_versions"]
     pv = ok(c.get(url, headers=H("padmin")))
     assert pv["problems"] == [] and pv["rows"] > 0 and pv["undecided"] == {}
-    ok(c.post(f"{url}/carry-out", headers=H("padmin"), json={"confirm": A}))
-    done = next(r for r in mine(A)["requests"] if r["request_id"] == rid)
+    full = everything()
+    assert pv["tables"] == full[A] and len(full[A]) > 10  # what the deletion sees is what is there
+    with admin_engine.begin() as conn:  # a table of a later migration that nobody opened to the deletion: said, not passed over
+        conn.execute(text("DROP POLICY privacy_erase_takes ON knowledge_entries"))
+    try:
+        said = ok(c.get(url, headers=H("padmin")))["problems"]
+        assert [x["code"] for x in said] == ["DATA_OUT_OF_REACH"] and "knowledge_entries" in said[0]["text"]
+        no(c.post(f"{url}/carry-out", headers=H("padmin"), json={"confirm": A}), 409, "DATA_OUT_OF_REACH")
+        assert everything()[A]["knowledge_entries"] == full[A]["knowledge_entries"]  # refused before the first record
+    finally:
+        with admin_engine.begin() as conn:
+            conn.execute(text(f'SET LOCAL ROLE "{OWNER_ROLE}"'))
+            conn.execute(text("DROP POLICY IF EXISTS privacy_erase_sees ON knowledge_entries"))
+            assert conn.execute(text("SELECT privacy_reach()")).scalar_one() == 1
+    with admin_engine.connect() as conn:  # while the deletion of A runs, as the role it runs as: no record of B can go, whoever names it
+        conn.execute(text(f'SET LOCAL ROLE "{OWNER_ROLE}"'))
+        conn.execute(text("SELECT set_config('app.tenant_id', :t, true), set_config('app.brand_id', '', true), set_config('app.privacy_erase', 'on', true)"), {"t": A})
+        for t in full[B]:
+            assert conn.execute(text(f"DELETE FROM {t} WHERE tenant_id=:b"), {"b": B}).rowcount == 0, t
+        conn.rollback()
+    this = lambda: next(r for r in mine(A)["requests"] if r["request_id"] == rid)  # noqa: E731
+    carry = lambda: c.post(f"{url}/carry-out", headers=H("padmin"), json={"confirm": A})  # noqa: E731
+
+    # tables nobody thought of: one without a rule whose rows the application is not shown, one to be erased that names no client
+    with admin_engine.begin() as conn:
+        conn.execute(text("CREATE TABLE m45cx_no_rule (tenant_id text)"))
+        conn.execute(text("CREATE TABLE m45cx_no_client (x text)"))
+        conn.execute(text("INSERT INTO m45cx_no_rule VALUES (:t)"), {"t": A})
+        conn.execute(text("INSERT INTO privacy_rules (table_name, rule, what) VALUES ('m45cx_no_client', 'ERASE', 'of this test')"))
+    try:
+        got = ok(c.get(url, headers=H("padmin")))
+        assert {x["code"]: x["text"].rsplit(" ", 1)[-1] for x in got["problems"]} == {"DATA_NOT_CLASSIFIED": "m45cx_no_rule", "DATA_OUT_OF_REACH": "m45cx_no_client"}
+        no(carry(), 409, "DATA_NOT_CLASSIFIED")
+    finally:
+        with admin_engine.begin() as conn:
+            conn.execute(text("DELETE FROM privacy_rules WHERE table_name = 'm45cx_no_client'"))
+            conn.execute(text("DROP TABLE m45cx_no_rule, m45cx_no_client"))
+
+    # the storage is not there at the very first try: files are on record, so nothing begins, and the request stays open
+    # (no folder, no name of it, or an empty one because its volume is not mounted)
+    assert full[A]["media_assets"]
+    (tmp_path / "empty").mkdir()
+    for gone in (str(tmp_path / "not there"), None, str(tmp_path / "empty")):
+        with monkeypatch.context() as m:
+            m.setenv(privacy.STORE_ENV, gone) if gone else m.delenv(privacy.STORE_ENV)
+            assert [x["code"] for x in ok(c.get(url, headers=H("padmin")))["problems"]] == ["FILES_NOT_REACHED"]
+            no(carry(), 503, "FILES_NOT_REACHED")
+        assert everything()[A] == full[A] and all(f.exists() for f in files) and (this()["state"], this()["result"]) == ("approved", None)
+
+    # asked for once and allowed; then, before the first file and the first record, something forbids it: files AND records stay whole
+    def sql(statement: str) -> None:
+        with admin_engine.begin() as conn:
+            conn.execute(text("SET LOCAL session_replication_role = replica"))
+            conn.execute(text(statement), {"t": A, "r": rid})
+
+    def right_after_the_look(do) -> Any:
+        real, looks = privacy.Privacy._problems, []
+
+        def problems(self, *a):
+            found = real(self, *a)
+            looks.append(found)
+            if len(looks) == 1:
+                assert found == []
+                do()
+            return found
+
+        with monkeypatch.context() as m:
+            m.setattr(privacy.Privacy, "_problems", problems)
+            try:
+                return carry()
+            finally:
+                assert all(f.exists() for f in files), "a file is gone although the deletion was forbidden before the first one"
+
+    hold = lambda: ok(c.post(f"{X}/clients/{A}/legal-holds", headers=H("padmin"), json=NAMED), 201)  # noqa: E731
+    lift = lambda: ok(c.post(f"{X}/clients/{A}/legal-holds", headers=H("padmin"), json={**NAMED, "lifts": mine(A)["holds"][0]["entry_id"]}), 201)  # noqa: E731
+    asked, of = "UPDATE privacy_requests SET state='{}' WHERE request_id=CAST(:r AS uuid) AND tenant_id=:t", "UPDATE tenants SET status='{}' WHERE tenant_id=:t AND :r <> ''"
+    for do, back, code in ((hold, lift, "LEGAL_HOLD"),
+                           (lambda: sql(asked.format("withdrawn")), lambda: sql(asked.format("approved")), "NOT_APPROVED"),
+                           (lambda: sql(of.format("active")), lambda: sql(of.format("archived")), "CLIENT_NOT_ARCHIVED")):
+        got = right_after_the_look(do)
+        no(got, 409, code)
+        assert everything()[A] == full[A], code
+        back()
+
+    # a hold that comes when the records are being erased waits for them; the files, which go last, it still saves
+    answers: list[Any] = []
+
+    def held_meanwhile(real, self, *a, **k):
+        if not answers:
+            answers.append(threading.Thread(target=lambda: answers.append(c.post(f"{X}/clients/{A}/legal-holds", headers=H("padmin"), json=NAMED))))
+            answers[0].start()
+            answers[0].join(1.5)
+            assert answers[0].is_alive() and len(answers) == 1  # it waits
+        return real(self, *a, **k)
+
+    def break_off(*_a, **_k):
+        raise ClientError(503, "BROKEN_OFF", "of this test")
+
+    def patched(name: str, do, *, call: int = 1) -> Any:
+        real, n = getattr(privacy.Privacy, name), []
+
+        def stand_in(self, *a, **k):
+            n.append(1)
+            return do(real, self, *a, **k) if len(n) == call else real(self, *a, **k)
+
+        with monkeypatch.context() as m:
+            m.setattr(privacy.Privacy, name, stand_in)
+            return carry()
+
+    try:
+        with admin_engine.begin() as conn:  # something nobody thought of still needs a record of the client
+            conn.execute(text("CREATE TABLE m45cx_holds_on (item_id uuid REFERENCES memory_items (item_id))"))
+            conn.execute(text("INSERT INTO m45cx_holds_on SELECT item_id FROM memory_items WHERE tenant_id=:t LIMIT 1"), {"t": A})
+        no(patched("_kept", break_off), 503, "BROKEN_OFF")  # before the records are gone for good: nothing is gone
+        assert all(f.exists() for f in files) and everything()[A]["memory_items"] == full[A]["memory_items"] and this()["result"] is None
+        for tries in (1, 2):  # not done, says what is left, and can be carried out again; no file goes before the last record
+            ok(carry())
+            r = this()
+            assert (r["state"], r["done_at"], r["result"]["finished"], r["result"]["left"], r["result"]["tries"]) == ("approved", None, False, {"memory_items": 1}, tries), r["result"]
+            assert all(f.exists() for f in files) and (r["result"]["files_erased"], r["result"]["files_left"] >= len(files)) == (0, True)
+        sql(of.format("active"))  # it has begun: nobody takes it back any more
+        no(c.post(f"{MY}/my-data/deletion/{rid}/withdraw", headers=H(f"{A}:admin")), 409, "ALREADY_BEGUN")
+        sql(of.format("archived"))
+    finally:
+        with admin_engine.begin() as conn:
+            conn.execute(text("DROP TABLE IF EXISTS m45cx_holds_on"))
+
+    no(patched("_kept", held_meanwhile), 409, "LEGAL_HOLD")
+    answers[0].join(30)
+    assert len(answers) == 2 and answers[1].status_code == 201 and everything()[A] == {} and all(f.exists() for f in files)
+    lift()
+    no(patched("_erase_files", break_off), 503, "BROKEN_OFF")  # after the records and before the files: it says so and can be finished
+    r, waiting = this(), this()["result"]["files_left"]
+    assert (r["state"], r["result"]["finished"], r["result"]["left"], r["result"]["files_erased"]) == ("approved", False, {}, 0) and waiting >= len(files)
+    assert all(f.exists() for f in files)
+    monkeypatch.setenv(privacy.STORE_ENV, str(tmp_path / "not there"))  # a storage that is not there is not an erased one
+    no(carry(), 503, "FILES_NOT_REACHED")
+    monkeypatch.setenv(privacy.STORE_ENV, str(tmp_path))
+    with monkeypatch.context() as m:  # one file is in use: the others are gone, and exactly their number is on record
+        real_rmtree = privacy.shutil.rmtree
+
+        def all_but_one(folder, **k):
+            if Path(folder) != tmp_path / A:
+                return real_rmtree(folder, **k)
+            for f in files[1:]:
+                f.unlink()
+
+        m.setattr(privacy.shutil, "rmtree", all_but_one)
+        no(carry(), 503, "FILES_IN_USE")
+    r = this()
+    assert files[0].exists() and (r["state"], r["result"]["files_left"], r["result"]["files_erased"]) == ("approved", 1, waiting - 1), r["result"]
+    no(patched("_kept", break_off, call=2), 503, "BROKEN_OFF")  # after the last file and before the end
+    r = this()
+    assert not (tmp_path / A).exists() and (tmp_path / B / "theirs.bin").exists()
+    assert (r["state"], r["result"]["files_left"], r["result"]["files_erased"]) == ("approved", 0, waiting), r["result"]
+    second: list[Any] = []
+
+    def two_at_once(real, self, *a, **k):
+        second.append(carry())
+        return real(self, *a, **k)
+
+    first = patched("_erase_records", two_at_once)  # two people at once: one does it, the other is told
+    ok(first)
+    no(second[0], 409, "ALREADY_RUNNING")
+    no(carry(), 409, "NOT_APPROVED")
+    done = this()
+    assert (done["result"]["files_erased"], done["result"]["files_left"]) == (waiting, 0)  # of all tries together
+    assert (done["result"]["finished"], done["result"]["left"]) == (True, {}) and done["result"]["tries"] > 3 and done["result"]["rows_erased"] >= before["memory_items"]
+    kept = {k["what"]: k["records"] for k in done["result"]["kept"]}
+    assert any(w.startswith("accounts:") for w in kept) and any(w.startswith("proof of who did what") for w in kept) and all(kept.values())  # named with the reason
     assert done["state"] == "done" and done["result"]["rows_erased"] > 0 and done["result"]["not_reached"]
+    now = everything()
+    assert now[A] == {} and now[B] == full[B]  # every table with the rule, and nothing of the other client
     after = left(A)
+    assert not {t: after[t] for t in library if after[t]} and not set(done["result"]["left"]) & set(library), done["result"]  # with all versions and files
     assert after["memory_items"] == 0 and after["content_index"] == 0 and after["audit_log"] >= before["audit_log"], after
     assert after["credit_ledger_entries"] == before["credit_ledger_entries"]  # the books stay, as the rules say
     assert {t: n for t, n in left(B).items() if t != "audit_log"} == {t: n for t, n in other.items() if t != "audit_log"}
     assert c.post(f"{url}/carry-out", headers=H("padmin"), json={"confirm": A}).status_code == 409
+    no(c.post(f"{X}/clients/{A}/legal-holds", headers=H("padmin"), json=NAMED), 409, "NOTHING_TO_HOLD")
     with admin_engine.connect() as conn:  # every protection of the tables is on again
         assert conn.execute(text("SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal AND tgenabled = 'D'")).scalar_one() == 0

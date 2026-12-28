@@ -89,7 +89,7 @@ for (const width of [1440, 390])
     await next();
 
     await at("accounts");
-    await expect(first.getByTestId("route-no-accounts")).toContainText("Connected accounts");
+    await expect(first.getByTestId("route-no-accounts")).toContainText("Accounts for publishing");
     await seen(first, "accounts");
     await first.getByTestId("step-functions").click();
     await at("functions");

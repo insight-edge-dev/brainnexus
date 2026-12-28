@@ -22,6 +22,7 @@ test.describe("Automation Studio: settings and accounts", () => {
     await expect(page.getByTestId("settings-summary-instructions")).toHaveText("not set");
     await expect(page.getByTestId("settings-providers")).toContainText("simulated: paid work is switched off");
     await page.getByTestId("settings-edit").click();
+    await expect(page.getByTestId("settings-providers").getByRole("link", { name: "provider selection" })).toHaveAttribute("href", "/platform/provider-selection");
     await page.getByTestId("settings-instructions").fill("Explain one savings idea in plain words.");
     await expect(page.getByTestId("settings-language").locator("option")).toHaveText(["The language of the brand", "English", "Hindi"]); // a wrong one cannot be typed
     await page.getByTestId("settings-topic").fill("ab");
@@ -184,7 +185,7 @@ test.describe("Automation Studio: runs", () => {
         n += 1;
         if (n === 1) return { body: runDetail("fx-run-live", "running", [stage("research", "running"), stage("script", "pending"), stage("qa", "pending")]) };
         if (n === 2) return { body: runDetail("fx-run-live", "running", [stage("research", "succeeded"), stage("script", "running"), stage("qa", "pending")]) };
-        return { body: runDetail("fx-run-live", "awaiting_approval", [stage("research", "succeeded"), stage("script", "succeeded"), stage("qa", "succeeded"), stage("approval", "awaiting_approval"), stage("scheduling", "skipped")], { finished_at: "2026-12-21T10:07:30.000Z" }) };
+        return { body: runDetail("fx-run-live", "awaiting_approval", [stage("research", "succeeded"), stage("script", "succeeded"), stage("qa", "succeeded"), stage("approval", "awaiting_approval"), stage("scheduling", "skipped")], { finished_at: "2026-12-21T10:07:30.000Z", detail: { plan: { topics_passed_over: [{ topic: "Proofing baskets well", planned: "Proofing baskets" }] } } }) };
       }
       return undefined;
     });
@@ -197,6 +198,7 @@ test.describe("Automation Studio: runs", () => {
     await expect(page.getByTestId("run-detail")).toHaveAttribute("data-polling", "false");
     await expect(page.getByTestId("run-stage-progress-text")).toHaveText("3 of 4 done · 1 waiting · 1 left out"); // what waits or was left out is not done
     await expect(page.getByTestId("run-production-id")).toContainText("fx-prod-run-1");
+    await expect(page.getByTestId("run-passed-over")).toHaveText("Passed over: “Proofing baskets well”, because “Proofing baskets” is already planned on this channel.");
     const settled = n;
     await page.waitForTimeout(3500);
     expect(n).toBe(settled); // no polling after the run settled

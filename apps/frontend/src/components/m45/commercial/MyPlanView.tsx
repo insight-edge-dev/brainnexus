@@ -1,19 +1,24 @@
 "use client";
 
 /** /plan: a client's own plan, limits, credits and documents (Mission 45, T37 to T40). Never what a supplier costs. */
+import Link from "next/link";
 import type { InvoiceList, MyPlan } from "../../../contracts/generated";
 import { myPlanApi, rupees } from "../../../lib/commercial-client";
 import { creditsText } from "../../../lib/credits";
 import { formatInt } from "../../../lib/format";
 import type { ApiMode } from "../../../lib/mode";
+import { portalKind } from "../../../lib/portal";
 import { useSandbox } from "../../../lib/use-sandbox";
 import { ActionError } from "../../m37/common";
+import { useShellStatus } from "../../shell/ShellStatus";
 import { EmptyState, LoadingState, Notice } from "../../ui/primitives";
 import { BrandLimits } from "./BrandLimits";
 import { Card, CommercialPage, DataTable } from "./kit";
 import { CreditEntries, CreditNumbers, Documents, History, PlanFacts } from "./shared";
 
 export function MyPlanView({ mode }: { mode: ApiMode }) {
+  const { portal } = useShellStatus();
+  const reads = portalKind(portal.status === "ok" ? portal.data : null) === "client_viewer"; // a read-only account does not open /credits
   return (
     <CommercialPage<MyPlan>
       mode={mode}
@@ -67,6 +72,11 @@ export function MyPlanView({ mode }: { mode: ApiMode }) {
                   ) : (
                     <CreditNumbers w={r.credits} />
                   )}
+                  {r.credits.exists && !reads ? (
+                    <p className="small mt-1">
+                      <Link href="/credits" data-testid="plan-credit-records">Credit records of a brand</Link>: compare open holds with what was made, hold credits for other work, or close a hold.
+                    </p>
+                  ) : null}
                 </div>
                 <CreditEntries w={r.credits} own={r.own_brands_only} />
                 {r.own_brands_only ? (

@@ -15,6 +15,7 @@ import secrets
 import threading
 import time
 import uuid
+from dataclasses import replace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -176,6 +177,34 @@ def test_client_never_reads_supplier_cost(client):
     assert seen and all(e["supplier_cost_microcredits"] is None and e["gross_spread"] is None for e in seen)
     assert '"supplier_cost_microcredits":200' not in cv.text.replace(" ", "")  # never in the client body
     assert '"supplier_cost_microcredits":null' in cv.text.replace(" ", "")
+    # whoever is signed in for a client reads the client's price book, whatever they do there (Mission 45)
+    authn = client.app.state.sandbox.authn
+    known = authn.authenticate
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(authn, "authenticate", lambda a: replace(known(a), session_id="signed-in"))
+        for who in (H_ED, H_APP, H_F):
+            said = client.get(f"{CR}/price-book", headers=who)
+            assert said.status_code == 200 and said.json()["audience"] == "client", said.text
+            assert all(e["supplier_cost_microcredits"] is None and e["gross_spread"] is None for e in said.json()["items"])
+            assert '"supplier_cost_microcredits":200' not in said.text.replace(" ", "")
+
+
+def test_nobody_signed_in_for_a_client_reads_supplier_cost(client, monkeypatch):
+    """The page is in the menu of a client's team (Mission 45): its editor and its approver get the client's price list."""
+    from dataclasses import replace
+
+    from brain_nexus.sandbox import auth_router
+
+    t = _tag()
+    out = _run(client, H_F, changes=[{"unit_key": f"vid.team{t[:4]}", "rate_status": "SYNTHETIC", "rate_microcredits": 300,
+                                      "supplier_cost_microcredits": 200, "effective_from": FUTURE}])
+    assert _decide(client, out["approval_id"], H_APP).status_code == 200
+    monkeypatch.setattr(auth_router, "session_principal", lambda svc, a: replace(svc.authn.authenticate(a), human=True, session_id="s-cr"))
+    for who in (H_ED, H_APP, H_F):
+        r = client.get(f"{CR}/price-book", headers=who)
+        assert r.status_code == 200 and r.json()["audience"] == "client", r.text
+        seen = [e for e in r.json()["items"] if e["unit_key"] == f"vid.team{t[:4]}"]
+        assert seen and all(e["supplier_cost_microcredits"] is None and e["gross_spread"] is None for e in r.json()["items"])
 
 
 def test_concurrent_reservations_cannot_overspend(db):

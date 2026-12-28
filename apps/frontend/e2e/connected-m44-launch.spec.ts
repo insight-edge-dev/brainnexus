@@ -43,6 +43,7 @@ test("closed: the package says it is for checking only and there is no way to a 
   await expect(page.getByTestId("wa-package-steps").getByRole("listitem")).toHaveCount(2);
   await expect(page.getByTestId("wa-package-download")).toHaveAttribute("href", `/api/sandbox/whatsapp/jobs/${ID}/package/download`);
   await expect(page.getByTestId("wa-release-closed")).toContainText("Real posting is closed here. This is a development or test installation.");
+  await expect(page.getByTestId("wa-release-who")).toContainText("The team page cannot give these two roles today: the owner of the platform decides who holds them.");
   await expect(page.getByTestId("wa-release-next")).toHaveCount(0);
 });
 
@@ -64,6 +65,7 @@ test("open: a person without the reviewer role reads the release but cannot sign
   await page.getByTestId("wa-release-reason").fill("checked");
   await expect(page.getByTestId("wa-release-next")).toBeDisabled();
   await expect(page.getByTestId("wa-release-role-note")).toContainText("needs this role: Release reviewer");
+  await expect(page.getByTestId("wa-release-who")).toBeVisible();
 });
 
 const approved = (approver_kind: string) => {

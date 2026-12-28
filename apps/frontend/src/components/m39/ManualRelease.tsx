@@ -94,6 +94,11 @@ export function ManualRelease({ platform, jobId, version, roles, onDone }: { pla
           <Notice tone="info">{say.closed} {s.reasons.map((x) => x.message).join(" ")}</Notice>
         </div>
       )}
+      {step === "request" || step === "review" || step === "go" ? (
+        <p className="small muted" data-testid="wa-release-who">
+          Before anything is published, a release reviewer and a release approver have to agree. The team page cannot give these two roles today: the owner of the platform decides who holds them.
+        </p>
+      ) : null}
       {s.alike ? <NearRepeat jobId={jobId} a={s.alike} roles={roles} onDone={reload} /> : null}
       {r ? (
         <>

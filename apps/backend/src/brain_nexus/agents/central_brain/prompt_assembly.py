@@ -135,8 +135,11 @@ _COMMON = (
 TASK_INSTRUCTIONS: dict[str, str] = {
     "editorial_brief": _COMMON + " Task: write a short editorial brief for the selected idea (already chosen by "
                                  "deterministic ranking) and list the key claims with their evidence ids.",
-    "draft_copy": _COMMON + " Task: write a short educational post: one intro sentence, one sentence per evidence "
-                            "point (paraphrase faithfully, keep its evidence id), and one neutral closing sentence.",
+    "draft_copy": _COMMON + " Task: write a short educational post that is told as one story. intro: the opening, one line of "
+                            "at most 160 characters made for this subject, a question or a contrast that makes a beginner curious, "
+                            "true to the evidence, not an announcement of the text. points: one sentence per evidence point "
+                            "(paraphrase faithfully, keep its evidence id), in the order in which each builds on the one before. "
+                            "closing: one neutral sentence that takes up the opening again.",
 }
 
 

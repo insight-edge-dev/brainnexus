@@ -191,6 +191,12 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
         cid = getattr(request.state, "correlation_id", str(uuid.uuid4()))
         return _sandbox_error(503, exc.code, exc.message, cid, True, {"job_id": exc.job_id, "state": exc.state})
 
+    from brain_nexus.media.store import AssetPurged
+
+    @app.exception_handler(AssetPurged)
+    async def _file_removed_for_good(request: Request, exc: AssetPurged):
+        return _sandbox_error(410, "ASSET_PURGED", str(exc), getattr(request.state, "correlation_id", str(uuid.uuid4())), False, None)
+
     from brain_nexus.media.cloudinary_store import CloudinaryError  # Mission 41 lane B
 
     @app.exception_handler(CloudinaryError)

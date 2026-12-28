@@ -5,7 +5,7 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 import { usable } from "./fixtures/a11y";
-import { CTX_ADMIN, CTX_EDITOR, err, installM37, m37Gets, posts, type Handler } from "./fixtures/m37-backend";
+import { client, CTX_ADMIN, CTX_EDITOR, err, installM37, m37Gets, posts, type Handler } from "./fixtures/m37-backend";
 import { CATALOGUE } from "./fixtures/studio";
 
 const T = "2026-12-26T09:00:00.000Z";
@@ -512,12 +512,14 @@ test("a role that may not read gets the reason instead of an empty page", async 
 
 test("an evidence run takes what the system recorded, unless somebody types observations", async ({ page }) => {
   const run = { execution_id: "00000000-0000-4000-8000-0000000000a9", status: "AWAITING_APPROVAL", workflow: "W28", spec_workflow_id: "W28", approval_id: null, from_records: true, guardian_status: "NOT_GREEN", p0: [], report: null, payload: null, created_at: T, probed: false, restored: false, recharged: false, applied: false, published: false, synthetic: true };
-  const log = await installM37(page, { ...m37Gets(CTX_ADMIN), brands: { items: [{ brand_id: "fx-brand-a", tenant_id: "fx-client-a", name: "Fixture brand", synthetic: true }], next_cursor: null, synthetic: true }, "lifecycle/runs": { items: [run], next_cursor: null, synthetic: true } }, (c) => (c.path === "lifecycle/checks" ? { status: 202, body: run } : undefined));
+  // a check is started for a brand of the platform's own organization, by a person of it who may start it (connected-m45-platform-start.spec.ts)
+  const own = { brand_id: "fx-own-brand", tenant_id: "platform-operator", name: "Fixture brand", synthetic: true };
+  const log = await installM37(page, { ...m37Gets({ ...CTX_ADMIN, roles: ["platform_admin", "publisher"] }), brands: { items: [own], next_cursor: null, synthetic: true }, "clients/platform-operator": { ...client(), tenant_id: "platform-operator", brands: [{ brand_id: own.brand_id, name: own.name, status: "active", settings: {}, version: 1 }] }, "lifecycle/runs": { items: [run], next_cursor: null, synthetic: true } }, (c) => (c.path === "lifecycle/checks" ? { status: 202, body: run } : undefined));
   await page.goto("/lifecycle");
   await expect(page.getByTestId("guardian-basis")).toContainText("had recorded");
   await page.getByTestId("guardian-submit").click();
   await expect.poll(() => posts(log.calls, "lifecycle/checks").length).toBe(1);
-  expect(posts(log.calls, "lifecycle/checks")[0].body).toMatchObject({ brand_id: "fx-brand-a", from_records: true });
+  expect(posts(log.calls, "lifecycle/checks")[0].body).toMatchObject({ brand_id: own.brand_id, from_records: true });
   await page.getByText("For technicians").click();
   await page.getByTestId("guardian-observations").fill('{"assets": []}');
   await page.getByTestId("guardian-submit").click();

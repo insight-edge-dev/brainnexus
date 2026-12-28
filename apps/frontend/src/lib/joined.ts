@@ -10,7 +10,7 @@ export interface JoinedPages {
   label: string;
   icon: IconName;
   pages: { href: string; tab: string }[];
-  /** only for a navigation that contains the first page: the set of the platform team, never of a client */
+  /** only for a navigation that contains the first page: a set of the platform team, or of a client alone */
   lead?: boolean;
 }
 
@@ -23,17 +23,18 @@ const set = (label: string, icon: IconName, pages: Record<string, string>): Join
 export const JOINED: JoinedPages[] = [
   // before the sets it takes pages from: a page stands in the first set of the navigation that has it
   { ...set("Intelligence", "cpu", { "/platform/feed": "Data Feed", "/platform/library": "Library", "/platform/sources": "Sources", "/platform/guides": "Guides", "/platform/taxonomy": "Categories", "/platform/taxonomy/authorizations": "Per client", "/prompts": "Agents and prompts", "/benchmark": "Comparison", "/intelligence/center": "Training Center", "/intelligence/feedback": "Feedback", "/learning": "Learning", "/intelligence/playground": "Playground", "/intelligence/competitors": "Competitors", "/platform/knowledge": "Shared knowledge", "/platform/strategies": "Strategies" }), lead: true },
-  set("Content", "inbox", { "/content": "All content", "/content/requests": "Requests", "/content/posts": "Overviews and questions", "/content/published": "Published", "/content/playlists": "Playlists", "/content/corrections": "Corrections", "/production": "Production" }),
+  set("Content", "inbox", { "/content": "All content", "/content/requests": "Requests", "/content/posts": "Overviews and questions", "/content/published": "Published", "/content/playlists": "Playlists", "/content/corrections": "Corrections", "/production": "Production", "/pipeline": "From the calendar" }),
   set("Performance", "analytics", { "/analytics": "Results", "/search-figures": "Google figures" }),
   set("Onboarding", "brand", { "/onboarding": "Brand details", "/client-studio": "Client Studio selections" }),
   set("Media Library", "database", { "/media/library": "Library", "/media": "File checks" }),
   set("Runs", "activity", { "/executions": "All runs", "/workspace/watch": "Queue and connections", "/factory": "Pieces at the same time", "/recovery": "Repair a failed run", "/runs": "Start by hand", "/handoffs": "Handovers" }),
+  // a client's own set, before "Costs": its credits and what it may order stand with its plan
+  { ...set("Plan & Credits", "receipt", { "/plan": "Plan and credits", "/credits": "Credit records", "/spending": "What is allowed", "/my-data": "Your data" }), lead: true },
   set("Costs", "spend", { "/spending": "What is allowed", "/spend": "Spending", "/budget": "Limits", "/usage": "Usage", "/credits": "Credits" }),
   set("Commercial", "receipt", {
     "/platform/commercial": "Clients", "/platform/commercial/prices": "Prices and plans", "/platform/commercial/costs": "Supplier costs", "/platform/commercial/rates": "Supplier rates",
     "/platform/commercial/supplier-bills": "Supplier bills", "/platform/commercial/applications": "Applications", "/platform/commercial/data": "Clients' data",
   }),
-  set("Plan & Credits", "receipt", { "/plan": "Plan and credits", "/spending": "What is allowed", "/my-data": "Your data" }),
   set("System Health", "health", { "/health": "Now", "/platform/guardian": "Watch and alerts", "/continuity": "Continuity", "/lifecycle": "Renewals", "/security": "Credentials" }),
   set("AI Services", "plug", { "/providers": "Services", "/readiness": "Agents", "/platform/readiness": "Connections", "/platform/provider-selection": "Which service is used" }),
   set("Strategy & Trends", "brand", { "/workspace/strategy": "Content strategy", "/workspace/niches": "Subjects of the brand", "/intelligence": "Trends", "/research": "Research", "/articles": "Articles" }),
