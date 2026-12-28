@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The first installation of a server, step by step as on the real one, on a throwaway Ubuntu 24.04 machine of GitHub.
-#   sudo tools/ci/install_walk.sh operate|recover|live   all install first; then daily operation, backup and restore, or opening real AI
+#   sudo tools/ci/install_walk.sh operate|recover|live   all install first; then daily operation, backup and restore (with media also at a stand-in Cloudinary), or opening real AI
 #                          content with two invented people and throwaway provider keys: nothing is ordered, no provider is reached
 #   sudo tools/ci/install_walk.sh promote              installs, then the switch from staging to production rules and both ways back
 # Differs from a real server only in: names in /etc/hosts, certificates of a throwaway authority, images made on the machine
@@ -79,9 +79,37 @@ say "installing again changes nothing"; i database; i migrate; i start
 fi
 
 if [ "$PART" = recover ]; then
+say "finished media also at Cloudinary: a stand-in on this machine under the real names, and no container reaches anybody outside"
+out="$(ip route show default | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -1)"; iptables -I DOCKER-USER -o "$out" -j REJECT
+c=$w/cloudinary; mkdir $c; cp "$ROOT/tools/ci/cloudinary_stand_in.py" "$ROOT/apps/backend/src/brain_nexus/tests/cloudinary_fake.py" $c/
+openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=walk-ca -keyout $c/ca.key -out $c/ca.crt 2>/dev/null
+openssl req -newkey rsa:2048 -nodes -subj /CN=api.cloudinary.com -keyout $c/server.key -out $c/server.csr 2>/dev/null
+openssl x509 -req -in $c/server.csr -CA $c/ca.crt -CAkey $c/ca.key -CAcreateserial -days 2 -extfile <(echo 'subjectAltName=DNS:api.cloudinary.com,DNS:res.cloudinary.com') -out $c/server.crt 2>/dev/null
+docker run -d --name walk-cloudinary --user 0 --network brain-nexus-staging-edge --network-alias api.cloudinary.com --network-alias res.cloudinary.com -v $c:/stand-in:ro \
+  --entrypoint python "brain-nexus-backend:$first_release" /stand-in/cloudinary_stand_in.py >/dev/null
+there() { docker logs walk-cloudinary 2>&1 | grep -q '^REFUSED' && { docker logs walk-cloudinary 2>&1 | tail -20; fail "the stand-in refused a request"; }; docker logs walk-cloudinary 2>&1 | sed -n 's/^POST .* files: //p' | tail -1; }
+media() { bn exec -T backend python - "$@" <"$ROOT/tools/ci/walk_media.py" || fail "media: $*"; }
+# the only change of a file: who signed the certificate of the stand-in
+files_c() { files; install -m 0644 $c/ca.crt /var/lib/node_exporter/textfile/walk-ca.crt; echo 'SSL_CERT_FILE=/var/lib/brainnexus/backup-metrics/walk-ca.crt' >>/etc/brain-nexus/backend.config.env; }
+no_c() { local want="$1"; shift; bash "$H/install.example.sh" "$@" >$w/refused 2>&1 </dev/null && { cat $w/refused; fail "accepted: $*"; }; grep -q -- "$want" $w/refused || { cat $w/refused; fail "wrong refusal: $*"; }; }
+state() { bash "$H/install.example.sh" cloudinary-status >$w/state 2>&1 </dev/null || true; grep -q -- "$1" $w/state || { cat $w/state; fail "cloudinary-status does not say $1"; }; }
+health() { i health | tee $w/health; grep -q -- "$1" $w/health || fail "health does not say: $1"; }
+no_c 'BN_CLOUDINARY_ENABLED is 0 in the form' cloudinary
+sed -i 's/^BN_CLOUDINARY_ENABLED=.*/BN_CLOUDINARY_ENABLED=1/' $F; files_c; i check; i start; health 'LOOK  nothing goes to Cloudinary'
+for s in worker-core worker-media; do bn exec -T $s python -c 'import os; assert not [k for k in os.environ if k.startswith("CLOUDINARY_") and os.environ[k]]' || fail "$s holds a key of Cloudinary"; done
+media make; media file before; media refused STORE_NOT_ACTIVATED; state STORE_NOT_ACTIVATED; [ -z "$(there)" ] || fail "something was sent before a person opened it"
+# the command is for a person at a terminal, and nobody plays one here; the invented Super Admin uses what stands behind the page Media storage
+no_c INTERACTIVE_TERMINAL_REQUIRED cloudinary --name "Olga Owner"; state STORE_NOT_ACTIVATED
+media connect; state '"ready": true'; health 'ok    finished media also goes to Cloudinary'
+media again before; media file one; media wait 2; [ "$(there)" = 2 ] || fail "two files are not there"; media look 2 0 before one
+say "opened by the Super Admin only; the API sent a finished file by itself; both files here and there, read back and compared"
+git -C "$ROOT" -c user.name=ci -c user.email=ci@bn.test commit -q --allow-empty -m newer; images; files_c; i check; i backup; i migrate; i start; health 'ok    finished media also goes to Cloudinary'
+media file two; media wait 3; media look 3 0 before one two; say "a newer release: still open, nobody confirmed again"
 docker volume create brain-nexus-staging-generation-paid >/dev/null; docker run --rm --user 0 -v brain-nexus-staging-generation-paid:/v --entrypoint python "brain-nexus-backend:$first_release" \
   -c 'import os; os.mkdir("/v/paid-media"); open("/v/paid-media/one", "w").write("paid"); [os.chown(p, 10001, 10001) for p in ("/v", "/v/paid-media", "/v/paid-media/one")]'
 i backup; tar -tf <(age -d -i $w/key.txt "$(ls -t /srv/other-provider/backups/staging/*.tar.age | head -1)") | grep -c 'volumes/brain-nexus-staging-generation-paid.tar$' >/dev/null || fail "paid files are not in the backup"
+journalctl -u brain-nexus-backup.service -o cat --no-pager | grep 'media files are also at Cloudinary' | tail -1 | tee $w/out; grep -q '3 media files are also at Cloudinary (not read by this backup); 0 of them have no copy' $w/out || fail "the backup does not say what of the media it holds"
+media file late; media wait 4   # after the backup: the restored server cannot know of it
 install -d -m 0750 /var/backups/brain-nexus-drill
 echo "::group::restore"; RCLONE_CONFIG=/etc/brain-nexus/rclone.conf BN_RESTORE_DRILL_DRY_RUN=0 BN_RESTORE_DRILL_AGE_IDENTITY_FILE=$w/key.txt \
   bash "$ROOT/infra/deploy/backup/restore_drill.example.sh" /etc/brain-nexus/backup.env >$w/drill 2>&1 || { tail -40 $w/drill; fail "restore"; }; tail -1 $w/drill; echo "::endgroup::"
@@ -99,6 +127,13 @@ i backup; i migrate; move finish; i start; i health
 [ "$(person)" = "$sub" ] || fail "the Super Admin is another person now"; first "$sub" >/dev/null 2>&1 && fail "a second first administrator after the restore"
 docker run --rm -v brain-nexus-staging-generation-paid:/v --entrypoint python "brain-nexus-backend:$first_release" -c 'assert open("/v/paid-media/one").read() == "paid"' || fail "paid files"
 say "restored on the same server: healthy, same Super Admin, paid files there"
+state '"ready": true'; media look 3 1 before one two; media file late; media wait 4; media look 4 0 before one two late; [ "$(there)" = 4 ] || fail "a file was stored twice"
+say "restored with Cloudinary: still open, every file here and there; a file sent after the backup was found there and not stored twice"
+no_c INTERACTIVE_TERMINAL_REQUIRED cloudinary-stop --name "Olga Owner"; state '"ready": true'; media disconnect; state STORE_STOPPED; health 'LOOK  nothing goes to Cloudinary'
+media file after; media refused STORE_STOPPED; media look 4 0 before one two late after; [ "$(there)" = 4 ] || fail "something was sent after the stop"
+sed -i 's/^BN_CLOUDINARY_ENABLED=.*/BN_CLOUDINARY_ENABLED=0/' $F; files; i start; health 'off   media at Cloudinary'; media look 4 0 before one two late after
+bn exec -T backend python -c 'import os; assert not [k for k in os.environ if k.startswith("CLOUDINARY_") and os.environ[k]]' || fail "the API still holds a key of Cloudinary"
+say "stopped, then switched off in the form: nothing more is sent, every file is still on this server"
 fi
 if [ "$PART" = live ]; then
 a=$w/activation; install -d -m 0700 $a
