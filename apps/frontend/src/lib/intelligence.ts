@@ -14,6 +14,8 @@ export const COLLECTED_TYPES: readonly SourceType[] = [
   "podcast", "competitor_feed", "regulatory_filing", "industry_report", "web_page", "api_endpoint", "financial_data",
   "market_data", "custom",
 ];
+/** Types whose address can be a feed (RSS, Atom) or a calendar file (backend feed_reader). */
+export const FEED_TYPES: readonly SourceType[] = ["rss_feed", "competitor_feed", "regulatory_filing"];
 /** Imported by a person only (backend MANUAL_SOURCE_TYPES). */
 export const MANUAL_TYPES: readonly SourceType[] = ["manual_entry", "document"];
 export const SOURCE_TYPES: readonly SourceType[] = [...COLLECTED_TYPES, ...MANUAL_TYPES];

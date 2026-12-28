@@ -92,7 +92,7 @@ def make_production_executor(svc: Any, app: Any, forward: dict[str, str], correl
             if paid is not None or before is not None:
                 view = wait_for_generation(coord, p, view)
             elif not created and view["run_status"] in OPEN:  # its worker died: go on with it
-                view = coord.view(coord.carry_out(p, coord._row(p, view["run_id"])))
+                view = coord.view(coord.carry_out(p, coord._row(p, view["run_id"]), repeated=False))
         except ProductionError as e:
             if e.code == "RUN_BUSY":
                 raise RunBusy(e.message) from None

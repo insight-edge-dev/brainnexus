@@ -101,7 +101,11 @@ test.describe("Automation Studio: settings and accounts", () => {
 test.describe("Automation Studio: Temporal schedules", () => {
   test("schedule panel shows automatic (Temporal) state and next fires; PATCH sends only changes + expected_version", async ({ page }) => {
     let patches = 0;
-    const log = await installM37(page, m38Gets(CTX_EDITOR), (c) => {
+    const gets = m38Gets(CTX_EDITOR);
+    const own = gets["automations/fx-auto-1"] as Record<string, unknown>;
+    let status = "active";
+    const log = await installM37(page, gets, (c) => {
+      if (c.method === "GET" && c.path === "automations/fx-auto-1") return { body: { ...own, status } };
       if (c.method === "PATCH" && c.path === "automations/schedules/fx-sched-1") {
         patches += 1;
         return patches === 1 ? err(409, "VERSION_CONFLICT", "schedule changed since it was read") : { body: scheduleRow({ version: 1, spec: { times: ["08:00", "19:30"] } }) };
@@ -110,6 +114,7 @@ test.describe("Automation Studio: Temporal schedules", () => {
     });
     await page.goto("/automations/fx-auto-1");
     await expect(page.getByTestId("sched-row").first()).toContainText("starts by itself");
+    await expect(page.getByTestId("sched-waits")).toHaveCount(0);
     await page.getByTestId("sched-details").click();
     await expect(page.getByTestId("sched-automatic")).toHaveText("starts by itself");
     await expect(page.getByTestId("temporal-state")).toHaveAttribute("data-state", "active");
@@ -132,6 +137,11 @@ test.describe("Automation Studio: Temporal schedules", () => {
     expect(bodies[0]).toEqual({ expected_version: 0, spec: { times: ["08:00", "19:30"] }, missed_policy: "run_once" });
     // Nothing on this page starts a run: no POST to runs or tick happened.
     expect(log.calls.filter((c) => c.method === "POST" && /runs|tick/.test(c.path))).toEqual([]);
+    // the automation itself is paused: its schedule is kept but starts nothing, and the page says so
+    status = "paused";
+    await page.reload();
+    await expect(page.getByTestId("sched-waits").first()).toHaveText("waits: the automation is paused");
+    await expect(page.getByTestId("sched-row").first()).not.toContainText("starts by itself");
   });
 
   test("absent or unreported Temporal state is said plainly, never shown as active", async ({ page }) => {

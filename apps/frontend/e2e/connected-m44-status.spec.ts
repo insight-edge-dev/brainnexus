@@ -156,6 +156,19 @@ test("approvals: approved news says until when it is true, and stays in the orde
   }
 });
 
+test("approvals: a draft of the Content Studio stands under its own title, two of one kind can be told apart", async ({ page }) => {
+  const base = baseFixtures().approvals as { items: Record<string, unknown>[] };
+  const drafts = [["fx-draft-1", "A checklist for the first loaf"], ["fx-draft-2", "Why the dough rests"]];
+  const items = drafts.map(([approval_id, display_title]) => ({ ...base.items[0], approval_id, display_title, group: "draft" }));
+  const lines = drafts.map(([approval_id, subject]) => ({
+    approval_id, subject, brand_id: "fx-brand-a", channel_id: "fx-ch", created_at: T, engine: "central_brain", format: "text_post", platform: "whatsapp", property_id: null, request_id: `r-${approval_id}`, status: "waiting_approval", synthetic: true,
+  }));
+  await installM37(page, { ...m41Gets("editor"), approvals: { ...base, items, next_cursor: null, counts: null }, "content-requests": { items: lines, next_cursor: null, synthetic: true, total: 2 } });
+  await page.goto("/approvals");
+  await expect(page.getByTestId("approval-title")).toHaveText(drafts.map(([, title]) => title));
+  await expect(page.getByTestId("approval-row").first()).toContainText("WhatsApp text post");
+});
+
 test("media library: badge on every file, download name, both filters", async ({ page }) => {
   const asset = (sha: string, media_status: unknown) => ({
     asset_id: `fx-${sha.slice(0, 4)}`, asset_role: "final_video", brand_id: "fx-brand-a", byte_size: 1024, content: null, created_at: T, duration_ms: null, expired_by_date: false, expires_at: T, final_deliverable: true, height: 1080,

@@ -16,7 +16,7 @@ import { parseObject } from "../../lib/platforms-client";
 import { formatInt, humanize, shortId } from "../../lib/format";
 import { NOT_REPORTED } from "../../lib/reported";
 import { useSandbox } from "../../lib/use-sandbox";
-import { errText, newKey } from "../forms/shared";
+import { errText, newKey, usePropertyLimit, WHOLE_BRAND } from "../forms/shared";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Notice, StatusBadge } from "../ui/primitives";
 import { RenderResult, RenderedItem } from "./MediaRender";
@@ -247,6 +247,8 @@ export function MediaTools({ mode, brand }: { mode: ApiMode; brand: string }) {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<Record<string, unknown> | null>(null);
   const parsed = parseObject(raw, "Request");
+  const limited = usePropertyLimit(mode, WHOLE_BRAND);
+  const limit = op.id === "sweep" || op.id === "expire" ? limited : null;
   const errors = [...(parsed.ok ? [] : [parsed.error]), ...placeholderErrors(raw)];
   function pick(next: string) {
     const o = MEDIA_OPS.find((x) => x.id === next) ?? MEDIA_OPS[0];
@@ -307,10 +309,11 @@ export function MediaTools({ mode, brand }: { mode: ApiMode; brand: string }) {
           </ul>
         )}
         <div className="btn-row">
-          <button type="button" className="btn btn-primary" disabled={offline || busy || errors.length > 0} onClick={submit} data-testid="media-tool-run">
+          <button type="button" className="btn btn-primary" disabled={offline || busy || !!limit || errors.length > 0} onClick={submit} data-testid="media-tool-run">
             {busy ? "Running…" : "Run"}
           </button>
         </div>
+        {limit && <p className="small muted" data-testid="media-tool-limit">{limit}</p>}
         {offline && (
           <p className="small muted" data-testid="media-tool-offline">
             This is not possible in the offline demonstration; the order can still be edited.

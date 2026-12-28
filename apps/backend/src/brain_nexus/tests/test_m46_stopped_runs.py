@@ -218,6 +218,27 @@ def test_a_run_that_goes_on_again_is_in_the_making_again(world, admin_engine):
     same_everywhere(c, p, making={"running"}, stopped=STOPPED)
 
 
+def test_reading_the_approvals_counts_from_the_records_and_leaves_the_index_alone(world, admin_engine):
+    """A production run looks for its approval in this list. That must not build the index of its client on the way."""
+    c, p = world
+    ask(c, "owner", "content/overview")  # up to date from here on
+
+    def index() -> list[str]:
+        with admin_engine.connect() as x:
+            return list(x.execute(text("SELECT to_jsonb(i)::text FROM content_index i WHERE tenant_id=:t UNION ALL"
+                                       " SELECT to_jsonb(d)::text FROM content_index_dirty d WHERE tenant_id=:t ORDER BY 1"), {"t": T}).scalars())
+
+    try:
+        put(admin_engine, p["running"], "failed", "EXECUTION_ERROR")
+        before = index()
+        for who in ("owner", "editor"):
+            assert ask(c, who, "approvals", limit=50)["counts"]["stopped"] == len(STOPPED) + 1  # at once, before any list of pieces is read
+        assert index() == before
+    finally:
+        put(admin_engine, p["running"], "running")
+    assert ask(c, "owner", "approvals", limit=50)["counts"]["stopped"] == len(STOPPED)
+
+
 def test_a_row_written_before_this_rule_is_put_right_without_a_change_of_its_records(world, admin_engine, monkeypatch):
     """The index keeps what it was told until a record changes. A piece that stopped earlier does not change any more, so the first look
     of a new process compares such rows once."""

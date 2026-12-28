@@ -38,6 +38,7 @@ os.environ.setdefault("BN_CONFIG_FILES", "0")
 from brain_nexus.agents.central_brain import planner as P  # noqa: E402
 from brain_nexus.agents.central_brain.proposed_annex import BY_TRIPLE as ANNEX_BY_TRIPLE  # noqa: E402
 from brain_nexus.agents.central_brain.proposed_annex import TESTS as ANNEX_TESTS  # noqa: E402
+from brain_nexus.agents.central_brain.skills_m46_advisory import OWN as ANNEX_OWN  # noqa: E402
 from brain_nexus.agents.central_brain.runtime_paths import entry_points, primary  # noqa: E402
 from brain_nexus.agents.central_brain.service import default_registry  # noqa: E402
 
@@ -139,6 +140,7 @@ def classify_triple(reg, eps, r: str, c: str, w: str) -> tuple[str, str, str, st
                     f"PLATFORM_DISABLED", "approved isolation evidence (L00 + independent reviewer)")
         if (r, c, w) in ANNEX_BY_TRIPLE:  # Mission 43: opt-in advisory run, never a plan step; the decision stays open
             a = ANNEX_BY_TRIPLE[(r, c, w)]
+            impl_any = ANNEX_OWN[(r, c, w)].implementation if (r, c, w) in ANNEX_OWN else impl_any
             return (PFA, "EXECUTABLE_PROPOSED_ANNEX", f"{impl_any.handler.__module__.replace('brain_nexus.', '')}:"
                     f"{getattr(impl_any.handler, '__qualname__', '?')}",
                     f"proposed_annex: {a.proposal_id} (PROPOSED, reads a {a.source_workflow_id} run; "

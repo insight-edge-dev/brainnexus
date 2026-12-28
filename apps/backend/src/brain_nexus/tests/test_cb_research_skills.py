@@ -417,6 +417,19 @@ def test_w03_candidates_entitlement_dedup_expiry_and_w04_route(reg):
     assert [t["source_id"] for t in c["polling_targets"]] == ["sy"]  # only entitled polling targets
 
 
+def test_w03_two_places_of_one_publisher_confirm_nothing(reg):
+    """Two pages of one website, or one proof entered for both places, are one voice; another website is a second one."""
+    def told(one, two):
+        said = [{**ev("x", "s-manual"), "evidence_ref": one}, {**ev("x", "s-news"), "evidence_ref": two}]
+        _, prior = _chain(reg, _req("W03", sources=TWO, signals=[sig("a", evidence=said)]))
+        d = prior["s2"]["dossiers"][0]
+        return d["status"], d["voices"], len(d["supporting_sources"])
+
+    assert told("https://news.example.org/1", "https://www.example.org/2") == ("PENDING_EVIDENCE", 1, 2)
+    assert told("ev:agency", "ev:agency") == ("PENDING_EVIDENCE", 1, 2)
+    assert told("https://news.example.org/1", "https://daily.example.net/1") == ("VERIFIED", 2, 2)
+
+
 def test_w03_one_announcement_through_two_places_is_one_subject(reg):
     """T010: the same announcement with the same first source reaches two connectors; the monitor runs twice."""
     words = {"topic": "Rye week", "claim": "The bakers' guild holds its rye week in May"}
