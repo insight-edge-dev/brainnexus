@@ -55,14 +55,21 @@ def without_prices(x: Any) -> Any:
 
 _SERVICES = frozenset({"preflight", "providers", "calls_by_provider", "model_id"})  # the accounts, their limits and models are the platform's
 
+# what the server itself wrote about a step; what people wrote (a script, a title, a brief) is never changed
+_WRITTEN_HERE = frozenset({"provider_id", "op", "engine", "media_store", "media_store_problem", "reason", "reasons", "message", "note",
+                           "provider", "generation_reason", "stored_asset_id"})
+_FIELDS = {"cloudinary_asset_id": "stored_asset_id"}  # a field that carries the name of a service itself
 
-def stored_for_client(x: Any) -> Any:
-    """The same run where it is read as a stored run of the brain (``/brain/executions``): no price, no account, and what a service
-    does in place of its name."""
-    def of(v: Any) -> Any:
+
+def for_client(x: Any) -> Any:
+    """A run or its evidence for the people of a client, on its own addresses and as a stored run of the brain (``/brain/executions``):
+    no price, no account, and what a service does in place of its name."""
+    def of(v: Any, here: bool = False) -> Any:
         if isinstance(v, dict):
-            return {k: plain(y) if k == "provider_id" and isinstance(y, str) else of(y) for k, y in v.items() if k not in _SERVICES}
-        return [of(y) for y in v] if isinstance(v, (list, tuple)) else v
+            return {(n := _FIELDS.get(k, k)): of(y, n in _WRITTEN_HERE) for k, y in v.items() if k not in _SERVICES}
+        if isinstance(v, (list, tuple)):
+            return [of(y, here) for y in v]
+        return plain(v) if here and isinstance(v, str) else v
 
     return without_prices(of(x))
 
@@ -239,7 +246,7 @@ def build_benchmark_router(svc: SandboxService, *, gateway: Callable[[], Any] | 
             raise SandboxError(e.status, e.code, e.message, details=e.details) from e
 
     def out(p: Any, view: dict[str, Any]) -> dict[str, Any]:
-        v = without_prices(view) if is_client_person(p) else dict(view)
+        v = for_client(view) if is_client_person(p) else dict(view)
         v["created_at"], v["updated_at"] = _ts(v.get("created_at")), _ts(v.get("updated_at"))
         return BenchmarkRunOut.model_validate(v).model_dump(mode="json")
 
@@ -408,7 +415,7 @@ def build_benchmark_router(svc: SandboxService, *, gateway: Callable[[], Any] | 
         p = svc.principal(authorization)
         view = guarded(lambda: runner(request).get(p, run_id))
         found = ev.build(svc, p, view)
-        return without_prices(found) if is_client_person(p) else found
+        return for_client(found) if is_client_person(p) else found
 
     @r.get("/readiness", response_model=BenchmarkReadinessOut)
     def readiness(authorization: str | None = Header(default=None)) -> dict[str, Any]:

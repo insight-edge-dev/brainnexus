@@ -83,6 +83,7 @@ value (`B/config/settings.py`).
 | 32 | `ghcr.io` was unreachable at times while building | `UV_IMAGE` argument, see the handover, section C | `apps/backend/Dockerfile` |
 | 33 | A client can read the model name of a supplier where the work of the engines is listed. Amounts of suppliers are not shown | name the maker only | `B/sandbox/work_registry_router.py` |
 | 34 | Configuring an automation, starting it by hand and trying a failed run again are tested in the page and on the server separately, not in one piece from the button to the database | one browser test against the real server | `F/e2e-integration/automation-studio.spec.ts` (not run on GitHub) |
+| 35 | The rules that refuse calls to buy or sell compare wording (English and usual Hindi). A call in unusual words can pass, and some ordinary sentences are refused wrongly; the tests hold examples of both | none by more wording rules: the second person who approves the observation and the checks on the finished piece stand behind them. An accepted text is not a check for investment advice | `B/agents/central_brain/trade_calls.py` |
 
 ## Creative defects of the four revised pieces
 
