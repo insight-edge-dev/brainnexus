@@ -41,7 +41,7 @@ import math
 import re
 import string
 import uuid
-from collections.abc import Iterator
+from collections.abc import Collection, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -56,7 +56,7 @@ from brain_nexus.core.clients import (ClientError, claim, is_platform_admin, ope
                                       row)
 from brain_nexus.core.contracts import format_utc
 from brain_nexus.core.redaction import secret_kinds
-from brain_nexus.core.separation import SELF_APPROVAL, is_self_decision
+from brain_nexus.core.separation import SELF_APPROVAL, among, own_accounts, sign_ins, signed_in, verdict
 from brain_nexus.core.taxonomy import LABEL, audit_event, brand_principal, uuid_or_422
 from brain_nexus.infra.db import Database
 from brain_nexus.memory import change_control as cc
@@ -77,6 +77,7 @@ COLS = ("proposal_id, tenant_id, scope_level, brand_id, node_id, kind, target_ke
         " source_memory_proposal_id, auto_apply, fine_tuning,"
         # Mission 41 lane H (0045): change-control record
         " base_proposal_id, corrects_proposal_id, origin, lineage, hold, held_by, held_at, recheck")
+SIGN_IN = "proposed_by_user AS proposer_sign_in"  # to compare the person; ``_present`` takes it out, it is never served
 OPEN_STATUSES = ("PROPOSED", "EVALUATED", "APPROVED")
 
 # The synthetic offline benchmark (platform-curated, deterministic, never client data). Gold grades 0-3.
@@ -135,7 +136,7 @@ def _uuids(values: Any) -> list[str]:
 def _citing(conn: Any, tenant: str, brand: str, execution_id: str) -> dict[str, Any] | None:
     """Mission 41 Lane G: the brand's strategy proposal that already cites ``execution_id`` (the first version)."""
     r = conn.execute(text(
-        f"SELECT {COLS} FROM learning_proposals WHERE tenant_id=:t AND brand_id=:b AND scope_level='brand'"
+        f"SELECT {COLS}, {SIGN_IN} FROM learning_proposals WHERE tenant_id=:t AND brand_id=:b AND scope_level='brand'"
         " AND kind='strategy' AND coalesce(payload->'source'->>'execution_id', payload->'source'->>'experiment_id') = :e ORDER BY version LIMIT 1"),
         {"t": tenant, "b": brand, "e": execution_id}).mappings().first()
     return row(r) if r is not None else None
@@ -382,7 +383,7 @@ class LearningCenter:
                     brand=brand)
 
     def _load(self, conn: Any, pid: str) -> dict[str, Any]:
-        r = conn.execute(text(f"SELECT {COLS} FROM learning_proposals WHERE proposal_id=:p FOR UPDATE"),
+        r = conn.execute(text(f"SELECT {COLS}, {SIGN_IN} FROM learning_proposals WHERE proposal_id=:p FOR UPDATE"),
                          {"p": pid}).mappings().first()
         if r is None:
             raise ClientError(404, "NOT_FOUND", "learning proposal not found")
@@ -444,7 +445,7 @@ class LearningCenter:
                                   " || :e))"), {"t": tenant, "e": one})
                 have = _citing(conn, tenant, brand, one)
                 if have is not None:
-                    return self._present(have), False
+                    return self._present(conn, p, have)[0], False
             if corrects is not None:  # correction lineage: only a HELD proposal of the same scope, kind and target
                 held = conn.execute(text(
                     "SELECT status, kind, target_key FROM learning_proposals WHERE proposal_id=:p AND tenant_id=:t"
@@ -465,8 +466,7 @@ class LearningCenter:
                              "source_workflow": source["workflow"]} if source and "execution_id" in source else {}),
                          **({"experiment_id": source["experiment_id"]} if source and source.get("kind") == "experiment" else {}),
                          **({"feedback_insights": source["insights"]} if source and source.get("kind") == "feedback" else {})})
-            out = self._load(conn, pid)
-        return self._present(out), True
+            return self._present(conn, p, self._load(conn, pid))[0], True
 
     def _insert(self, conn: Any, *, tenant: str, brand: str | None, scope_level: str, node: str | None, kind: str,
                 target: str, payload: dict[str, Any], rationale: str, actor: str, user: str | None,
@@ -508,11 +508,12 @@ class LearningCenter:
         tenant, brand = self._scope(p, scope_level, tenant_id, brand_id)
         with self.db.scoped(tenant, brand) as conn:
             rows = [row(r) for r in conn.execute(text(
-                f"SELECT {COLS} FROM learning_proposals WHERE tenant_id=:t AND brand_id IS NOT DISTINCT FROM :b"
+                f"SELECT {COLS}, {SIGN_IN} FROM learning_proposals WHERE tenant_id=:t AND brand_id IS NOT DISTINCT FROM :b"
                 " ORDER BY kind, target_key, version DESC LIMIT 300"), {"t": tenant, "b": brand}).mappings()]
+            shown = self._present(conn, p, *rows)
         weights, source = active_weights(self.db, tenant, brand) if brand else (None, None)
         return {"scope_level": scope_level, "tenant_id": tenant, "brand_id": brand,
-                "proposals": [self._present(r) for r in rows], "active_weights": weights,
+                "proposals": shown, "active_weights": weights,
                 "active_weights_source": source, "benchmark_id": BENCHMARK_ID, "label": LABEL,
                 "fine_tuning": False, "cross_client_learning": False}
 
@@ -523,19 +524,22 @@ class LearningCenter:
         tenant, brand = self._scope(p, scope_level, tenant_id, brand_id)
         pid = uuid_or_422(proposal_id, "proposal_id")
         with self.db.scoped(tenant, brand) as conn:
-            r = conn.execute(text(f"SELECT {COLS} FROM learning_proposals WHERE proposal_id=:p"),
+            r = conn.execute(text(f"SELECT {COLS}, {SIGN_IN} FROM learning_proposals WHERE proposal_id=:p"),
                              {"p": pid}).mappings().first()
-        if r is None:  # RLS: another client's or brand's proposal is simply absent
-            raise ClientError(404, "NOT_FOUND", "learning proposal not found")
-        return self._present(row(r))
+            if r is None:  # RLS: another client's or brand's proposal is simply absent
+                raise ClientError(404, "NOT_FOUND", "learning proposal not found")
+            return self._present(conn, p, row(r))[0]
 
-    @staticmethod
-    def _present(r: dict[str, Any]) -> dict[str, Any]:
-        r = dict(r)
-        r["evaluation_label"] = ("synthetic offline evaluation; not evidence" if r.get("evaluation") else
-                                 "not evaluated")
-        r["change_control"] = _change_control(r)
-        return r
+    def _present(self, conn: Any, p: Principal, *rows: dict[str, Any]) -> list[dict[str, Any]]:
+        """As served, with who may approve. The recorded sign-in of the proposer is compared here and never served."""
+        asked = [r for r in rows if self._why_not(p, r, ()) is None]
+        mine: frozenset[tuple[str, bool]] = frozenset()
+        if asked:
+            p = signed_in(self.db, p)
+            mine = self._mine(conn, p, asked[0]["tenant_id"], [x for r in asked for x in self._people(r)])
+        return [{**{k: v for k, v in r.items() if k != "proposer_sign_in"},
+                 "evaluation_label": "synthetic offline evaluation; not evidence" if r.get("evaluation") else "not evaluated",
+                 "change_control": _change_control(r), **verdict(self._why_not(p, r, mine))} for r in rows]
 
     # ---- transitions ----------------------------------------------------------------------------------------
     def _transition(self, p: Principal, proposal_id: str, body: dict[str, Any], action: str) -> dict[str, Any]:
@@ -553,7 +557,7 @@ class LearningCenter:
             out = getattr(self, f"_do_{action}")(conn, p, cur, body, tenant, brand)
             self._audit(conn, p, tenant, brand, f"learning.proposal_{action}", pid,
                         {"proposal_id": pid, "status": out["status"], **{k: v for k, v in out.items() if k in keep}})
-            res = self._present(self._load(conn, pid))
+            res = self._present(conn, p, self._load(conn, pid))[0]
             res.update({k: v for k, v in out.items() if k in ("restored", "superseded")})
         return res
 
@@ -637,22 +641,62 @@ class LearningCenter:
 
     def approve(self, p: Principal, proposal_id: str, body: dict[str, Any]) -> dict[str, Any]:
         self._approver(p, body.get("scope_level", "brand"))
-        return self._transition(p, proposal_id, body, "approved")
+        return self._transition(signed_in(self.db, p), proposal_id, body, "approved")
+
+    @staticmethod
+    def _fault(r: dict[str, Any]) -> dict[str, Any]:
+        if r.get("origin") != "self_heal":
+            return {}
+        return next((x for x in r.get("lineage") or [] if x.get("kind") == "self_heal_fault"), {})
+
+    @classmethod
+    def _people(cls, r: dict[str, Any]) -> list[tuple[str | None, bool]]:
+        """Whose own work it is: the proposer and (lane H) the human who triggered the self-heal, each with whether the sign-in was
+        recorded with the proposal."""
+        fault = cls._fault(r)
+        return [(r["proposed_by"], r.get("proposer_sign_in") is not None),
+                (fault.get("triggered_by"), fault.get("triggered_by_user_sha256") is not None)]
+
+    def _mine(self, conn: Any, p: Principal, tenant: str, people: Iterable[tuple[str | None, bool]]) -> frozenset[tuple[str, bool]]:
+        """Which of ``people`` are this person. Without a recorded sign-in, an account that is not in the client's team list is looked
+        for among the platform's own people. One question for a whole page, two when there is such an account."""
+        named = {(a, stored) for a, stored in people if a}
+        users = sign_ins(conn, tenant, {a for a, _ in named} | {p.actor_id})
+        mine = among(p, {a for a, _ in named}, users)
+        rest = {a for a, stored in named if not stored} - mine - users.keys()
+        staff: frozenset[str] = frozenset()
+        if rest and p.user_id is not None and tenant != operator_tenant():
+            with self.db.scoped(operator_tenant()) as own:
+                staff = own_accounts(own, operator_tenant(), p, rest)
+        return frozenset((a, stored) for a, stored in named if a in mine or (not stored and a in staff))
+
+    def _why_not(self, p: Principal, r: dict[str, Any], mine: Collection[tuple[str, bool]]) -> str | None:
+        """Why this person may not approve the proposal (None: may): the list and the decision ask the same."""
+        if r["status"] != "EVALUATED":
+            return "NOT_OPEN"
+        try:
+            self._approver(p, r["scope_level"])
+        except ClientError:
+            return "ROLE"
+        ev = r.get("evaluation") or {}
+        return self._own(p, r, mine) or (None if ev.get("passed") and ev.get("replay_sha256") else "NOT_READY")
+
+    @classmethod
+    def _own(cls, p: Principal, r: dict[str, Any], mine: Collection[tuple[str, bool]]) -> str | None:
+        proposer, trigger = cls._people(r)
+        if proposer in mine or (p.user_id is not None and p.user_id == r.get("proposer_sign_in")):
+            return "OWN_WORK"
+        if trigger in mine or (p.user_id is not None and cls._fault(r).get("triggered_by_user_sha256") == _user_sha(p.user_id)):
+            return "STARTED_REPAIR"
+        return None
 
     def _do_approved(self, conn: Any, p: Principal, cur: dict[str, Any], body: dict[str, Any], tenant: str,
                      brand: str | None) -> dict[str, Any]:
-        # the human identity is compared too (another actor id of the same person is still the proposer); it is
-        # read here only, never served on the wire
-        proposer_user = conn.execute(text("SELECT proposed_by_user FROM learning_proposals WHERE proposal_id=:p"),
-                                     {"p": cur["proposal_id"]}).scalar()
-        if is_self_decision(cur["proposed_by"], p.actor_id) or (
-                p.user_id is not None and p.user_id == proposer_user):
-            raise ClientError(403, SELF_APPROVAL, "the proposer cannot approve its own proposal")
-        if cur.get("origin") == "self_heal":  # lane H: nor the human who triggered the self-heal detection
-            fault = next((x for x in cur.get("lineage") or [] if x.get("kind") == "self_heal_fault"), {})
-            if is_self_decision(fault.get("triggered_by"), p.actor_id) or (
-                    p.user_id is not None and fault.get("triggered_by_user_sha256") == _user_sha(p.user_id)):
-                raise ClientError(403, SELF_APPROVAL, "the human who triggered a self-heal cannot approve its repair")
+        # the human identity is compared too: another actor id of the same person is still the proposer
+        own = self._own(p, cur, self._mine(conn, p, tenant, self._people(cur)))
+        if own is not None:  # lane H: nor the human who triggered the self-heal detection
+            raise ClientError(403, SELF_APPROVAL, "the proposer cannot approve its own proposal" if own == "OWN_WORK" else
+                              "the human who triggered a self-heal cannot approve its repair")
         if cur["status"] != "EVALUATED":
             raise ClientError(409, "EVALUATION_REQUIRED", "only an EVALUATED proposal can be approved")
         ev = cur.get("evaluation") or {}
@@ -824,7 +868,7 @@ class LearningCenter:
                                   " is held and teaches nothing", {"reasons": list(record.get("reasons") or [])[:6]})
             have = _citing(conn, tenant, brand, eid)
             if have is not None:  # idempotent (the inserting transaction re-checks under a lock)
-                return self._present(have), False
+                return self._present(conn, p, have)[0], False
             sources = _uuids(res.get("source_execution_ids"))[:20] if wf == "W18" else []
             measured = _uuids(r[0] for r in conn.execute(text(
                 "SELECT DISTINCT result->'state'->'run'->>'execution_id' FROM brain_executions WHERE tenant_id=:t"
@@ -907,7 +951,7 @@ class LearningCenter:
             else:
                 problems = cc.health_problems(kind, active, HEALTH_BASELINE)
                 repairs = [row(r) for r in conn.execute(text(
-                    f"SELECT {COLS} FROM learning_proposals WHERE tenant_id=:t AND brand_id IS NOT DISTINCT FROM :b"
+                    f"SELECT {COLS}, {SIGN_IN} FROM learning_proposals WHERE tenant_id=:t AND brand_id IS NOT DISTINCT FROM :b"
                     " AND kind=:k AND target_key=:tk AND origin='self_heal' AND base_proposal_id=:base"
                     " ORDER BY version"), {"t": tenant, "b": brand, "k": kind, "tk": target,
                                            "base": active["proposal_id"]}).mappings()]
@@ -954,7 +998,7 @@ class LearningCenter:
                                                 "active_proposal_id": fault["active_proposal_id"],
                                                 "source": plan.source, "triggered_by": p.actor_id})
                             created, incident = True, "REPAIR_PROPOSED"
-                            repair = row(conn.execute(text(f"SELECT {COLS} FROM learning_proposals WHERE"
+                            repair = row(conn.execute(text(f"SELECT {COLS}, {SIGN_IN} FROM learning_proposals WHERE"
                                                            " proposal_id=:p"), {"p": pid}).mappings().one())
             w1 = cc.own_writes(conn, watched)
             auth_after, live_after = cc.authority_digest(conn, tenant), cc.live_digest(conn, tenant, brand)
@@ -962,6 +1006,7 @@ class LearningCenter:
             live_same, auth_same = live_after["digest"] == live_before["digest"], auth_after == auth_before
             # the only write allowed: the one PROPOSED repair row (its audit row is in audit_log, not watched)
             allowed = {"learning_proposals": {"inserted": 1, "updated": 0, "deleted": 0}} if created else {}
+            shown = self._present(conn, p, repair)[0] if repair else None
             wrote = writes != allowed if writes is not None else not (live_same and auth_same)
             if wrote:  # never expected: nothing is kept (the transaction rolls back, the repair row included)
                 raise ClientError(409, "SELF_HEAL_NOT_ISOLATED", "the self-heal wrote live state or authority;"
@@ -970,7 +1015,7 @@ class LearningCenter:
                 "target_key": target, "incident": incident, "note": note,
                 "active_proposal_id": str(active["proposal_id"]) if active else None,
                 "active_version": int(active["version"]) if active else None,
-                "problems": problems, "repair": self._present(repair) if repair else None, "repair_created": created,
+                "problems": problems, "repair": shown, "repair_created": created,
                 "isolation": {"live_state_unchanged": live_same, "authority_unchanged": auth_same,
                               "concurrent_change": not (live_same and auth_same),
                               "live_state_sha256": live_after["digest"], "authority_sha256": auth_after,
