@@ -9,6 +9,10 @@ reference_runs/
 .env
 .env.*
 !.env.example
+# filled forms and settings of a server (templates end with .env.example)
+*.env
+internal-secrets*
+rclone.conf
 *.pem
 *.key
 

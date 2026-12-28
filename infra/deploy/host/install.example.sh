@@ -2,7 +2,9 @@
 # BRAIN NEXUS first installation on one Ubuntu 24.04 server, in the only order that works. TEMPLATE: run as root on the server
 # after host/bootstrap.example.sh, from the release folder. Every step can be repeated; it stops at the first problem.
 # Production HOLD: this installs the application. It switches no paid provider and no publishing on.
-#   install.sh files DIR   put the files of make_server_files (DIR = .../etc-brain-nexus) into /etc/brain-nexus; certificates, backup job
+#   install.sh files FORM  FORM = your filled copy of infra/deploy/server.env.example. Makes the missing internal secrets once, puts all
+#                          settings into /etc/brain-nexus, makes the internal certificates, installs the backup job and the command bn
+#   install.sh build       staging rules only: makes the three images from this release folder (production takes them by digest)
 #   install.sh check       settings accepted? images there?
 #   install.sh database    PostgreSQL, roles, databases of the application, Temporal and Keycloak
 #   install.sh temporal    tables, server and namespace of the workflow server
@@ -21,9 +23,11 @@ val() { sed -n "s/^$1=//p" "$E/${2:-deploy.env}" | tail -1; }
 step="${1:-}"
 
 if [ "$step" = files ]; then
-  SRC="${2:?folder etc-brain-nexus made by make_server_files}"
+  FORM="${2:?your filled copy of infra/deploy/server.env.example}"; was="$(sed -n 's/^BN_DEPLOY_ENV=//p' "$E/deploy.env" 2>/dev/null | tail -1 || true)"
+  env="$(sed -n 's/^BN_DEPLOY_ENV=//p' "$FORM" | tail -1 | tr -d "\r\"' ")"; SRC="$(cd "$(dirname "$FORM")" && pwd)/$env/etc-brain-nexus"
+  [ -z "$was" ] || [ "$was" = "$env" ] || die "this server is installed as $was; $env needs a server of its own"
+  python3 "$D/host/make_server_files.example.py" "$FORM" || die "fill what is missing in $FORM, then repeat"
   [ -s "$SRC/deploy.env" ] && [ -s "$SRC/secrets/app.env" ] || die "$SRC does not hold the files"
-  if left="$(grep -rhoE '^[^#].*REPLACE_[A-Z0-9_]+' "$SRC" | grep -oE 'REPLACE_[A-Z0-9_]+' | sort -u | tr '\n' ' ')" && [ -n "$left" ]; then die "still open: $left"; fi
   install -d -m 0750 "$E" "$E/proxy"; install -d -m 0700 "$E/secrets"
   install -m 0640 "$SRC/deploy.env" "$SRC/backend.config.env" "$SRC/backup.env" "$SRC/backup-recipients.txt" "$E/"
   install -m 0644 "$SRC/proxy/Caddyfile" "$SRC/proxy/auth.caddy" "$E/proxy/"
@@ -48,7 +52,7 @@ B
   say "files are in $E. Take $E/internal-ca/ca.key to a safe place away from this server"; exit 0
 fi
 
-[ -r "$E/deploy.env" ] || die "first: install.sh files DIR"
+[ -r "$E/deploy.env" ] || die "first: install.sh files FORM"
 export BN_DEPLOY_ENV; BN_DEPLOY_ENV="$(val BN_DEPLOY_ENV)"
 bn() { /usr/local/sbin/bn "$@"; }
 psql_in() { bn exec -T postgres sh -c 'psql -q -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d postgres'; }
@@ -56,9 +60,17 @@ has() { [ "$(printf '%s' "$1" | bn exec -T postgres sh -c 'psql -X -At -U "$POST
 py() { bn exec -T "$1" python -c "import urllib.request as u; print(u.urlopen('$2', timeout=5).read().decode()[:400])"; }
 
 case "$step" in
+  build)
+    [ "$BN_DEPLOY_ENV" = staging ] || die "production needs images by digest (GitHub -> Actions -> Release images)"
+    # one after the other: together they need more memory than a small server has. BN_BUILD_ARGS: e.g. another source of the uv image
+    for x in "BN_BACKEND_IMAGE backend/Dockerfile" "BN_MEDIA_WORKER_IMAGE backend/Dockerfile --target media --build-arg BUILD_JOBS=4" "BN_FRONTEND_IMAGE frontend/Dockerfile"; do
+      read -r name file more <<<"$x"; ref="$(val "$name")"; case "$ref" in *@*) die "$name is a digest: nothing to build" ;; esac
+      say "building $ref (the media image takes longest)"; extra=""; [ "$file" = frontend/Dockerfile ] || extra="${BN_BUILD_ARGS:-}"
+      docker build -q -f "$REL/apps/$file" $more $extra -t "$ref" "$REL"; done ;;
   check)
     bn config --quiet; say "compose accepts the settings"
-    case "$(val BN_BACKEND_IMAGE)" in *@sha256:*) bn --profile temporal-setup pull --quiet ;; *) say "images made on this server: nothing to fetch"; [ "$BN_DEPLOY_ENV" = staging ] || die "production needs images by digest" ;; esac
+    case "$(val BN_BACKEND_IMAGE)" in *@sha256:*) bn --profile temporal-setup pull --quiet ;; *) [ "$BN_DEPLOY_ENV" = staging ] || die "production needs images by digest"
+      for n in BACKEND FRONTEND MEDIA_WORKER; do docker image inspect "$(val "BN_${n}_IMAGE")" >/dev/null 2>&1 || die "no image $(val "BN_${n}_IMAGE"): first install.sh build"; done; say "images made on this server: there" ;; esac
     bn run --rm --no-deps -T backend python -m brain_nexus.config.check >/tmp/bn-check.json || { grep -A12 '"refusals"' /tmp/bn-check.json; die "the application refuses these settings"; }
     for r in core media; do bn run --rm --no-deps -T "worker-$r" python -m brain_nexus.workflows.worker_main check --role "$r" >/dev/null || die "worker $r refuses these settings"; done
     say "API and both workers accept the settings" ;;
@@ -82,8 +94,13 @@ case "$step" in
     bn run --rm --no-deps -T migrate
     bn run --rm --no-deps -T migrate python scripts/deploy_db.py status | tee /dev/stderr | grep -q '"up_to_date": true' || die "the database is not up to date" ;;
   start)
+    # also the safety of an update and of the way back: a program never runs on tables of another release
+    bn up -d --wait postgres
+    bn run --rm --no-deps -T migrate python scripts/deploy_db.py status 2>/dev/null | grep -q '"up_to_date": true' \
+      || die "the tables do not belong to this release. Newer release: backup, then migrate. Older release: only a restore helps (DEPLOYMENT_HANDOVER.md, Rollback)"
     bn up -d --wait --wait-timeout 420 idp; /usr/local/sbin/idp_admin.sh setup
-    bn up -d --wait --wait-timeout 420; bn ps --format 'table {{.Service}}\t{{.Status}}' ;;
+    bn up -d --wait --wait-timeout 420; bn restart proxy >/dev/null 2>&1; bn up -d --wait --wait-timeout 120   # reads a changed Caddyfile
+    bn ps --format 'table {{.Service}}\t{{.Status}}' ;;
   health)
     host="$(val BN_PUBLIC_HOST)"; auth="$(val BN_AUTH_HOST)"; bad=0; k="${BN_INSTALL_CURL:-}"
     c() { local got; got="$(curl $k -s -m 20 -o /dev/null -w '%{http_code}' "$2" || true)"; [ "$got" = "$1" ] && say "ok    $3" || { say "NOT   $3: $got instead of $1"; bad=1; }; }
@@ -95,6 +112,6 @@ case "$step" in
     n="$(bn ps -a --format '{{.Service}} {{.Status}}' | grep -vE 'healthy\)' || true)"; [ -z "$n" ] && say "ok    every service healthy" || { say "NOT   healthy: $n"; bad=1; }
     p="$(docker ps --format '{{.Ports}}' | grep -oE '(0\.0\.0\.0|\[::\]):[0-9]+->' | sort -u | tr '\n' ' ')"; say "open to the outside: $p"
     [ "$bad" = 0 ] || die "not healthy" ;;
-  *) sed -n '5,13p' "$0" >&2; exit 2 ;;
+  *) sed -n '5,16p' "$0" >&2; exit 2 ;;
 esac
 say "$step done"

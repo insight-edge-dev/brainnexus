@@ -145,16 +145,11 @@ jobs:
     if: contains(github.ref_name, '-install-')
     name: lane first installation of a server
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
-      - name: Build from the repository root (nothing is pushed)
-        run: |
-          docker build -q -f apps/backend/Dockerfile -t brain-nexus-backend:lane . &
-          docker build -q -f apps/frontend/Dockerfile -t brain-nexus-frontend:lane .
-          wait $!
       - name: The installation, step by step
-        run: sudo -E bash tools/ci/install_walk.sh brain-nexus-backend:lane brain-nexus-frontend:lane
+        run: sudo -E bash tools/ci/install_walk.sh
 
   bootstrap:
     if: contains(github.ref_name, '-harden-')
@@ -176,4 +171,4 @@ jobs:
         run: |
           sudo sshd -T | grep -E '^(permitrootlogin no|passwordauthentication no|allowusers ops)$' | wc -l | grep -qx 3
           sudo ufw status verbose; sudo ufw status | grep -E '^22/tcp +ALLOW +203.0.113.7' ; sudo ufw status verbose | grep -q 'deny (incoming)'
-          sudo docker run --rm hello-world | grep -q 'Hello from Docker'; ls -ld /etc/brain-nexus/secrets | grep -q '^drwx------'
+          sudo docker run --rm hello-world | grep -q 'Hello from Docker'; sudo ls -ld /etc/brain-nexus/secrets | grep -q '^drwx------'
