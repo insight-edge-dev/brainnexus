@@ -126,7 +126,7 @@ test("a client's administrator changes a role: when only one side is done the pa
 });
 
 test("the Super Admin gives the role of a billing approver on the team page of a client", async ({ page }) => {
-  await installM37(page, { ...superAdmin(true), [`${C}/team`]: { items: [member("fx-writer", ["brand_editor"])], total: 1 }, [`${C}/invitations`]: { items: [], total: 0 }, [`${C}/sign-in-service`]: service(true), [`${C}/people-activity`]: DID });
+  await installM37(page, { ...superAdmin(true), "platform/clients": { items: [{ ...summary(1), tenant_id: "fx-client-a" }], total: 1 }, [`${C}/team`]: { items: [member("fx-writer", ["brand_editor"])], total: 1 }, [`${C}/invitations`]: { items: [], total: 0 }, [`${C}/sign-in-service`]: service(true), [`${C}/people-activity`]: DID });
   await page.goto("/workspace?tenant=fx-client-a&tab=team");
   await expect(page.getByTestId("inv-role-billing_approver")).toBeVisible();
   await page.getByTestId("team-edit").click();
