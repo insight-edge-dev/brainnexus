@@ -4230,6 +4230,7 @@
               {
                 "enum": [
                   "ROLE",
+                  "OTHER_PROPERTY",
                   "OWN_WORK",
                   "TAKEN_OVER",
                   "SIGNED",
@@ -4249,6 +4250,7 @@
               {
                 "enum": [
                   "ROLE",
+                  "OTHER_PROPERTY",
                   "OWN_WORK",
                   "TAKEN_OVER",
                   "SIGNED",
@@ -21989,6 +21991,7 @@
               {
                 "enum": [
                   "ROLE",
+                  "OTHER_PROPERTY",
                   "OWN_WORK",
                   "TAKEN_OVER",
                   "SIGNED",
@@ -69851,6 +69854,7 @@
               {
                 "enum": [
                   "ROLE",
+                  "OTHER_PROPERTY",
                   "OWN_WORK",
                   "TAKEN_OVER",
                   "SIGNED",
@@ -69870,6 +69874,7 @@
               {
                 "enum": [
                   "ROLE",
+                  "OTHER_PROPERTY",
                   "OWN_WORK",
                   "TAKEN_OVER",
                   "SIGNED",
