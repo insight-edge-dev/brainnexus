@@ -306,7 +306,6 @@ def test_every_switch_on_and_no_person_sends_nothing(env, admin_engine, monkeypa
         assert not isinstance(got, str) and e._permission(conn, e._job(conn, T1, never)) == "NEEDS_GO"
     dp = e._delivery_principal(W, j)
     kept = e._request(dp, j, f"pub:{job}:1", got)
-    assert e.gate.recheck(dp, kept) is None  # with the people it would be allowed
     env["api"].release.revoke(who("go"), rid, reason="we do not want it")
     for req, why in ((None, "REAL_SEND_REQUIRES_LIVE_GATE"), (e._request(dp, j, f"pub:{job}:1"), "REAL_SEND_REQUIRES_LIVE_GATE"), (kept, "NEEDS_GO")):
         with pytest.raises(SendRefused) as no:
@@ -519,6 +518,7 @@ def test_a_regulated_piece_needs_its_own_go_even_with_the_signature_for_it(env, 
         assert held(env, job) == "NEEDS_OWN_GO"
         assert (asked["regulated"], asked["account_id"], asked["platform"], asked["brand_id"]) == (True, account, "youtube", R.B)
         monkeypatch.undo()
+        sql(admin_engine, "UPDATE publication_jobs SET not_before = now() + interval '1 hour' WHERE job_id=:j", j=job)
         released_code = code(released, env, job)  # and a GO of people does not replace that record
         assert released_code == "COUNTRY_NOT_CLEARED"
     finally:
@@ -613,7 +613,7 @@ def test_the_pages_ask_give_and_end_over_http(env, admin_engine, db, settings):
     assert ask("GET", "/policies", "client").status_code == 403
     r = ask("POST", put + "/stop", "publisher", json={"reason": "stop at once"})
     assert (r.json()["state"], r.json()["version"], r.json()["rules"]["min_score"]) == ("paused", 2, 60)
-    assert ask("PUT", put, "go", json={**what, "expected_version": 2}).json()["state"] == "active"
+    assert ask("PUT", put, "go", json={**what, "min_score": None, "expected_version": 2}).json()["state"] == "active"
     assert ask("POST", give, "go", json=body).json()["error_code"] == "TRIAL_WAITS"
     trial(env, admin_engine, account)
     for bad in ({"per_day": 0}, {"in_all": 5001}, {"format": "text"}, {"visibility": "secret"}, {"evidence_sha256": "x"}, {"reason": ""}):

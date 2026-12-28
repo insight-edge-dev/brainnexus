@@ -11,7 +11,7 @@ import yaml
 from brain_nexus.config import hardening
 from brain_nexus.publishing.youtube.transport import publish_allowed
 from brain_nexus.tests.test_home_d_topology import REPO, TOPO, _minimal_app, _tc
-from brain_nexus.tests.test_m45_generation_activation import desk, form  # noqa: F401 (fixtures)
+from brain_nexus.tests.test_m45_generation_activation import form  # noqa: F401 (fixture)
 from brain_nexus.workflows import worker_main
 
 SWITCH = "BN_YOUTUBE_PUBLISH_ENABLED"

@@ -30,7 +30,7 @@ const PLACED = {
 };
 
 async function open(page: Page, tab: string, ctx: Parameters<typeof m39Gets>[0], over: Record<string, unknown>, handler?: (c: Call) => { body: unknown; status?: number } | undefined) {
-  const log = await installM37(page, { ...m39Gets(ctx), ...over }, handler);
+  const log = await installM37(page, { ...m39Gets(ctx), "publishing/capabilities": { items: [] }, ...over }, handler);
   await page.goto(`/workspace?tab=${tab}`);
   return log;
 }
