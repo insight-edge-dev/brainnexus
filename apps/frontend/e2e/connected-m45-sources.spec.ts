@@ -4,7 +4,7 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 import { usable } from "./fixtures/a11y";
-import { libraryBackend } from "./fixtures/m45-library";
+import { aiUseReply, libraryBackend } from "./fixtures/m45-library";
 import { CTX_EDITOR, T, err, installM37, posts, type Call, type Reply } from "./fixtures/m37-backend";
 
 const NODE = "11111111-1111-4111-8111-111111111111";
@@ -20,7 +20,7 @@ function backend({ internet = false, may = true } = {}) {
     source_id: id(++n), tenant_id: "fx-client-a", level: "client", node_id: NODE, node_path: "Food / Baking", name: "Source", source_type: "website", collector: "website_fetch", collector_enabled: internet, network_access: internet,
     url: "https://example.com/news", terms_url: "https://example.com/terms", terms_reviewed_at: T, permission_basis: "licensed", robots_policy: "allowed", robots_checked_at: null, compliance_notes: null, competitor_label: null, fetch_interval_minutes: 1440,
     min_interval_minutes: 60, max_items_per_run: 20, rate_limit_per_minute: 10, retention_days: 365, backfill_days: 30, trust: "normal", fresh_for_days: null, freshness: "unknown", consecutive_failures: 0, last_collected_at: null, last_run_at: null, last_error_code: null,
-    next_retry_at: null, next_collection_at: internet ? T : null, status: "active", synthetic: false, created_by: "fx-editor", created_at: T, updated_at: T, ...over,
+    next_retry_at: null, next_collection_at: internet ? T : null, status: "active", synthetic: false, created_by: "fx-editor", created_at: T, updated_at: T, ai_use: "unknown", ai_use_by: null, ai_use_at: null, ai_use_note: null, ...over,
   });
   const sources: Row[] = [source({ name: "Baking news", consecutive_failures: 2, last_error_code: "ROBOTS_DISALLOWED" }), source({ name: "Sample feed", collector: "fixture", url: null, synthetic: true, collector_enabled: true, next_collection_at: T })];
   const runs: Row[] = [];
@@ -47,6 +47,7 @@ function backend({ internet = false, may = true } = {}) {
       sources.unshift(source({ ...b }));
       return { status: 201, body: sources[0] };
     }
+    if (c.path === "clients/fx-client-a/library/ai-use") return aiUseReply(c, [{ kind: "source", key: "source_id", name: "name", rows: sources }], "fx-editor", may);
     const m = c.path.match(new RegExp(`^${SRC}/([0-9a-f-]{36})(?:/(.+))?$`));
     if (m) {
       const s = sources.find((x) => x.source_id === m[1])!;
@@ -132,6 +133,33 @@ test("sources: read now, switch off and on, end for good; a failed reading is ne
   await expect(page.getByTestId("source-actions")).toHaveCount(0);
 });
 
+test("may AI read it: what nobody decided is listed, one answer holds for several and needs a reason, and it can be changed", async ({ page }) => {
+  const log = await open(page, "/intelligence/sources");
+  const answers = () => posts(log.calls, "clients/fx-client-a/library/ai-use").map((c) => c.body);
+  await expect(page.getByTestId("ai-use-waiting")).toContainText("For 2 sources nobody has said whether AI may read it. Until then AI does not read it");
+  await expect(page.getByTestId("ai-use-allow")).toBeDisabled();
+  await page.getByTestId("ai-use-all").click();
+  await expect(page.getByTestId("ai-use-allow")).toBeDisabled(); // an answer without a reason is no answer
+  await page.getByTestId("ai-use-why").fill("The owner allowed it in writing");
+  await page.getByTestId("ai-use-allow").click();
+  await expect(page.getByTestId("ai-use-last")).toContainText("Recorded for 2: AI may read this.");
+  await expect(page.getByTestId("ai-use-none")).toHaveText("Nothing waits for an answer.");
+  await expect(page.getByTestId("ai-use-waiting")).toHaveCount(0);
+  expect(answers()[0]).toMatchObject({ answer: "allowed", note: "The owner allowed it in writing", items: [{ kind: "source" }, { kind: "source" }] });
+  await page.reload();
+  await page.getByTestId("ai-use-state-allowed").click();
+  await expect(page.getByTestId("ai-use-table-row")).toHaveCount(2);
+  await expect(page.getByTestId("ai-use-table-row").first()).toContainText("The owner allowed it in writing");
+  await page.getByTestId("sources-table-open").first().click();
+  const drawer = page.getByTestId("source");
+  await expect(drawer.getByTestId("source-ai-use")).toContainText("AI may read it. fx-editor");
+  await drawer.getByTestId("ai-use-why").fill("The contract ended");
+  await expect(drawer.getByTestId("ai-use-allow")).toHaveCount(0);
+  await drawer.getByTestId("ai-use-refuse").click();
+  await expect(drawer.getByTestId("source-ai-use")).toContainText("AI may not read it. fx-editor");
+  expect(answers()[1]).toMatchObject({ answer: "refused", items: [{ kind: "source" }] });
+});
+
 test("sources: a new one names what is still needed", async ({ page }) => {
   const log = await open(page, "/intelligence/sources");
   await page.getByTestId("source-new").click();
@@ -144,15 +172,19 @@ test("sources: a new one names what is still needed", async ({ page }) => {
   await page.getByTestId("source-form-robots").selectOption("allowed");
   await expect(page.getByTestId("source-form-missing")).toHaveText("Still needed: your confirmation that you read the terms.");
   await page.getByTestId("source-form-read").check();
+  await expect(page.getByTestId("source-form").getByText("AI does not read it until somebody says so.")).toBeVisible();
   await page.getByTestId("source-form-save").click();
   await expect(page.getByTestId("sources-action-done")).toContainText("It waits until reading from the internet is switched on");
   expect(posts(log.calls, SRC)[0].body).toMatchObject({ name: "Bakers journal", collector: "website_fetch", terms_reviewed: true, robots_policy: "allowed", trust: "normal" });
+  expect(posts(log.calls, SRC)[0].body).not.toHaveProperty("ai_use"); // left open is sent as left open, never as a yes
   await expect(page.getByTestId("sources-table-row")).toHaveCount(3);
 });
 
 test("somebody who only reads sees sources and competitors without buttons", async ({ page }) => {
   await open(page, "/intelligence/sources", { may: false });
   await expect(page.getByTestId("source-new")).toHaveCount(0);
+  await expect(page.getByTestId("ai-use-read-only")).toBeVisible();
+  await expect(page.getByTestId("ai-use-pick")).toHaveCount(0);
   await page.getByTestId("sources-table-open").first().click();
   await expect(page.getByTestId("source-settings")).toHaveCount(0);
   await expect(page.getByTestId("source-actions")).toHaveCount(0);
