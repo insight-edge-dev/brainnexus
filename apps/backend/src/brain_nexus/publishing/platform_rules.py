@@ -48,6 +48,7 @@ SENTENCE = {UNKNOWN: "nobody has recorded and approved what the official rules o
             TOO_OLD: "the last look at the official rules of this platform is too old; somebody has to read them again first",
             CHANGED: "what the official rules of this platform ask for changed after this piece was approved; it has to be approved again"}
 REAL_SENTENCE = {**SENTENCE, **page_content.SENTENCE}
+CALLS = ("allowed", "not_allowed")
 SHA = re.compile(r"[0-9a-f]{64}")
 
 
@@ -80,6 +81,10 @@ def value(subject: str, v: Mapping[str, Any]) -> dict[str, Any]:
            "follows": words(v, "follows", 20, 800, "what follows for us, in own words")}
     if (scope := words(v, "applies_to", 3, 200, "for which region, account or content it counts", True)):
         out["applies_to"] = scope
+    if (calls := v.get("trading_calls")) is not None:  # Mission 47: absent means that nobody knows, and then none goes out
+        if topic != "content" or calls not in CALLS:
+            raise ValueError("say for what may be posted whether trading signals are allowed or not allowed")
+        out["trading_calls"] = calls
     return out
 
 
@@ -121,7 +126,7 @@ def state(found: list[dict[str, Any]], approved_at: datetime | None = None) -> s
         return TOO_OLD
     if approved_at is not None and now["reviewed_at"] > approved_at:
         at_that_time = next((e for e in found[1:] if _counts(e) and e["reviewed_at"] <= approved_at), None)
-        said = ("source_url", "follows", "applies_to")
+        said = ("source_url", "follows", "applies_to", "trading_calls")
         if at_that_time and any(at_that_time["value"].get(k) != now["value"].get(k) for k in said):
             return CHANGED  # a new day with the same conclusions changes nothing for an approved piece
     return None
