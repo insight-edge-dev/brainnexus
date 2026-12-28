@@ -686,6 +686,10 @@ class CloudinaryIndexView:
                 found = True
         return found
 
+    def left(self, tenant_id: str, brand_id: str, sha: str) -> bool:
+        """Is anything of this file still on the disk here? Says nothing about the remote object (``reconcile`` does)."""
+        return any(self._path(tenant_id, brand_id, kind, sha).exists() for kind in ("meta", "objects", "uploads", "cache"))
+
     def cleanup_partials(self, tenant_id: str, brand_id: str) -> int:
         """Remove interrupted atomic-write temp files of this scope (local only; nothing remote is ever deleted)."""
         base, n = self._base(tenant_id, brand_id), 0

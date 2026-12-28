@@ -3,43 +3,29 @@
 A page counts when a person recorded it in the destination registry and another person approved it
 (``publishing.registries``), or approved it as a destination of one of the brand's properties (``property_destinations``,
 launch page): nobody approves the same page twice. A property set up in the launch page sends people only to its own
-approved destinations. The gate asks here: a text that links to anything else is not published. Tracking tags of a
-link (``utm_…``) do not matter; everything else does.
+approved destinations. The gate asks here: a text that links to anything else is not published. What one
+page is, and which tags of a link do not matter, says ``core.page_address``.
 """
 
 from __future__ import annotations
 
 import re
 from typing import Any
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from sqlalchemy import Connection, text
 
 from brain_nexus.core import property_gate
+from brain_nexus.core.page_address import norm
 
 NOT_REGISTERED = "DESTINATION_NOT_REGISTERED"
 NO_LINKS = "LINKS_NOT_ALLOWED"
 WRONG_PLACE = "PAGE_NOT_FOR_THIS_PLACE"
 NAMES = {"whatsapp": "WhatsApp", "youtube": "YouTube"}
 NO_LINKS_TEXT = "the approved link rule of this platform says that a text has no link: leave the link out, or use another platform"
-_TAGS = re.compile(r"(?:utm_[a-z]+|gclid|fbclid)")
 # what a platform turns into a link: an address with its scheme, "www.…", or a bare name such as example.com/page
 _LINK = re.compile(r"(?:https?://|(?<![\w@.-])www\.)[^\s<>\"'“”]+"
                    r"|(?<![\w@./-])(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+"
                    r"(?:com|org|net|info|biz|in|co|io|ai|app|me|shop|store|online|site|link|ly)(?![\w-])(?:/[^\s<>\"'“”]*)?", re.ASCII)
-
-
-def norm(url: str) -> str:
-    """One spelling for the same page. An address nobody can read stays as it is and matches nothing."""
-    u = url if "://" in url else f"https://{url}"
-    try:
-        s = urlsplit(u)
-        host, port = (s.hostname or "").lower(), s.port
-    except ValueError:
-        return url
-    query = urlencode([(k, v) for k, v in parse_qsl(s.query, keep_blank_values=True) if not _TAGS.fullmatch(k.lower())])
-    where = f"{s.username}@{host}" if s.username else host  # "https://known.example@other.example" is not known.example
-    return urlunsplit((s.scheme.lower(), where + (f":{port}" if port not in (None, 443) else ""), s.path.rstrip("/"), query, ""))
 
 
 def links(content: Any) -> list[str]:

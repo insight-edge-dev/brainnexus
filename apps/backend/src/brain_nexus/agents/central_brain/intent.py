@@ -134,12 +134,13 @@ def sanitize(text: str) -> tuple[str, list[str]]:
     return t, notes
 
 
+def words_of(low: str) -> tuple[str, ...]:
+    """Every word of an order that says something, once, in its order."""
+    return tuple(dict.fromkeys(t for t in re.findall(r"[a-z][a-z0-9/-]{2,}", low) if t not in STOPWORDS))
+
+
 def _keywords(low: str) -> tuple[str, ...]:
-    out: list[str] = []
-    for tok in re.findall(r"[a-z][a-z0-9/-]{2,}", low):
-        if tok not in STOPWORDS and tok not in out:
-            out.append(tok)
-    return tuple(out[:12])
+    return words_of(low)[:12]
 
 
 def _topic(low: str, keywords: tuple[str, ...]) -> str:
