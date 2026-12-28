@@ -110,10 +110,15 @@ export interface AccountOut {
   "account_id": string;
   "authorization_state": string;
   "brand_id": string;
+  /** what is really there: connected, renewal_failed, needs_sign_in, permission_missing, disconnected, test, by_hand, not_ready, waiting, not_connected, paused, off, closed, unavailable or archived */
+  "connection_state": string;
+  "connection_text": string;
   "credential_configured": boolean;
   "display_name": string;
   "handle": string;
   "live_enabled": false;
+  /** where this account can go from here */
+  "next_statuses": string[];
   "platform": string;
   "platform_state": string;
   "status": string;
@@ -179,7 +184,8 @@ export interface ActivationApprove {
   "accept": boolean;
   /** the price list that was shown */
   "config_sha256": string;
-  "days": number;
+  /** absent: it has no end */
+  "days"?: number | null;
   "elevenlabs_microcredits": number;
   "full_name": string;
   "heygen_microcredits": number;
@@ -237,7 +243,7 @@ export interface ActivationRecord {
   "confirmed_at": UtcTimestamp | null;
   "confirmed_by": string | null;
   "elevenlabs_microcredits": number;
-  "expires_at": UtcTimestamp;
+  "expires_at": UtcTimestamp | null;
   "heygen_microcredits": number;
   "openai_microcredits": number;
   "seq": number;
@@ -1912,8 +1918,8 @@ export interface BudgetAllow {
   "brand_id"?: string | null;
   /** the code from ./dev.sh paid-starts code; not needed on a server */
   "code"?: string | null;
-  /** after so many days it ends by itself */
-  "days": number;
+  /** after so many days it ends by itself; absent: it has no end */
+  "days"?: number | null;
   "full_name": string;
   "max_microcredits": number;
   /** the most one piece may cost of it */
@@ -13531,7 +13537,7 @@ export interface PlatformConnectorView {
   "publishing_method": "MANUAL_ADMIN" | "API_PREPARED_DISABLED" | "NONE";
   "reason": string;
   "sources": PlatformSourceView[];
-  "state": "ENABLED_PLANNING" | "DISABLED_BY_SCOPE" | "EXCLUDED" | "PENDING_SCOPE";
+  "state": "ENABLED_PLANNING" | "DISABLED_BY_SCOPE" | "EXCLUDED" | "PENDING_SCOPE" | "CLOSED";
 }
 
 export interface PlatformCredentialRefView {
@@ -13779,6 +13785,49 @@ export interface PlatformSourceView {
 export interface PlatformStateCount {
   "count": number;
   "state": string;
+}
+
+export interface PlatformSwitchBody {
+  "expected_version": number;
+  "open": boolean;
+  "reason": string;
+  /** for this client only; without it for the whole installation */
+  "tenant_id"?: string | null;
+}
+
+export interface PlatformSwitchEvent {
+  "created_at": UtcTimestamp;
+  "level": "installation" | "client";
+  "open": boolean;
+  "platform": string;
+  "reason": string;
+  "set_by": string;
+  "version": number;
+}
+
+export interface PlatformSwitchItem {
+  "can_open": boolean;
+  "client": PlatformSwitchState | null;
+  "installation": PlatformSwitchState;
+  "label": string;
+  /** what is missing before it could be opened */
+  "needs": string | null;
+  "open": boolean;
+  "platform": string;
+}
+
+export interface PlatformSwitchState {
+  "created_at": UtcTimestamp | null;
+  "open": boolean;
+  "reason": string | null;
+  "set_by": string | null;
+  "version": number;
+}
+
+export interface PlatformSwitchesView {
+  "history": PlatformSwitchEvent[];
+  "items": PlatformSwitchItem[];
+  "tenant_id": string | null;
 }
 
 export interface PlatformValidateBody {
@@ -15968,6 +16017,44 @@ export interface ProviderKeyVersion {
   "version": number;
 }
 
+export interface ProviderMoneyLine {
+  /** the most this installation may ever order from it */
+  "approved_microcredits": number | null;
+  "budgets": SpendingBudget[];
+  "ceilings_at": UtcTimestamp | null;
+  "ceilings_by": string | null;
+  "ceilings_version": number;
+  "ever_microcredits": number | null;
+  "health": "ok" | "look" | "problem" | "not_used";
+  "health_notes": string[];
+  "may_order": boolean;
+  "name": string;
+  "price_page": string;
+  "price_state": "confirmed" | "within" | "waits" | "above" | "unknown" | "cost" | "none";
+  "price_words": string;
+  "prices": ProviderPrice[];
+  "prices_not_confirmed": number;
+  "prices_since": UtcTimestamp | null;
+  "provider_id": string;
+  "renews_at": UtcTimestamp | null;
+  "stopped": boolean;
+  "tolerance_percent": number | null;
+  "unclear": ProviderUnclear[];
+  "usage": ProviderUsage[];
+  /** the balance of the account at the provider; never the same as the budget here */
+  "wallet": ProviderWallet | null;
+  "why_not": string[];
+}
+
+export interface ProviderMoneyOut {
+  /** does work go on by itself when a changed price stays inside the approved maximums */
+  "automatic": boolean;
+  "now": UtcTimestamp;
+  "providers": ProviderMoneyLine[];
+  "source_note": string;
+  "stopped": SpendingStopped | null;
+}
+
 export interface ProviderOption {
   "chosen": string | null;
   "in_use": string | null;
@@ -16051,6 +16138,45 @@ export interface ProviderPlanTestIn {
   "person_name": string;
   "proof": string;
   "record_id": string;
+}
+
+export interface ProviderPrice {
+  "before_microcredits": number | null;
+  "microcredits": number;
+  "model_id": string;
+  "most_microcredits": number | null;
+  "name": string;
+  "version": string;
+}
+
+export interface ProviderPriceMost {
+  "model_id": string;
+  "most_microcredits": number;
+  "name": string;
+}
+
+export interface ProviderPricesRemove {
+  /** the code from ./dev.sh paid-starts code; not needed on a server */
+  "code"?: string | null;
+  /** CONTINUE or REMOVE */
+  "confirmation": string;
+  "full_name": string;
+  "reason": string;
+  "version": number;
+}
+
+export interface ProviderPricesSet {
+  /** the code from ./dev.sh paid-starts code; not needed on a server */
+  "code"?: string | null;
+  /** the name of the provider; needed when a maximum is higher or new */
+  "confirmation"?: string | null;
+  /** needed when a maximum is higher or new */
+  "full_name"?: string | null;
+  "lines": ProviderPriceMost[];
+  "reason": string;
+  /** how far a price may be above the confirmed one, and a bill above what was reserved */
+  "tolerance_percent": number;
+  "version": number;
 }
 
 export interface ProviderRight {
@@ -16174,10 +16300,45 @@ export interface ProviderTotal {
   "requests": number;
 }
 
+export interface ProviderUnclear {
+  "brand_name": string | null;
+  "client_name": string | null;
+  "operation": string;
+  "request_id": string;
+  "reserved_micro_usd": number | null;
+  "sent_at": UtcTimestamp;
+  "why": string;
+}
+
+export interface ProviderUsage {
+  /** what the finished orders cost */
+  "actual_microcredits": number;
+  /** what was reserved for the finished orders: the most they could cost */
+  "estimated_microcredits": number;
+  "finished": number;
+  /** orders that cost more than was reserved */
+  "higher": number;
+  "orders": number;
+  "period_start": UtcTimestamp;
+  "reserved_microcredits": number;
+  "unclear_microcredits": number;
+}
+
 export interface ProviderUse {
   "model": string | null;
   "provider": string;
   "real": boolean;
+}
+
+export interface ProviderWallet {
+  "as_of": UtcTimestamp | null;
+  "balance": number | null;
+  "days_left": number | null;
+  "left": number | null;
+  "reason": string;
+  "source": string | null;
+  "state": string;
+  "unit": "usd_micro" | "credits";
 }
 
 export interface PublicPiece {
@@ -19781,6 +19942,172 @@ export interface SpendingAutomation {
   "name": string;
 }
 
+export interface SpendingAutomationChoice {
+  "automation_id": string;
+  "name": string;
+}
+
+export interface SpendingBrandChoice {
+  "automations": SpendingAutomationChoice[];
+  "brand_id": string;
+  "name": string;
+  "pieces": SpendingPieceChoice[];
+  "properties": SpendingPropertyChoice[];
+}
+
+export interface SpendingBudget {
+  "automation_id": string | null;
+  "client_brand_id": string | null;
+  "client_id": string | null;
+  "client_property_id": string | null;
+  "created_at": UtcTimestamp;
+  "ends_at": UtcTimestamp | null;
+  /** set aside for pieces that are being made */
+  "held_microcredits": number;
+  "human_name": string;
+  "label": string;
+  "left_microcredits": number;
+  "max_microcredits": number;
+  "paused": boolean;
+  "per_piece_max_microcredits": number | null;
+  "per_run_max_microcredits": number | null;
+  "per_video_max_microcredits": number | null;
+  "period": "day" | "week" | "month" | "custom" | "once";
+  "period_end": UtcTimestamp | null;
+  "period_start": UtcTimestamp;
+  "provider_id": string | null;
+  "reason": string;
+  /** ordered, the bill is not known yet */
+  "reserved_microcredits": number;
+  "scope": "global" | "provider" | "client" | "brand" | "property" | "automation" | "workflow" | "task";
+  "seq": number;
+  "spent_microcredits": number;
+  "starts_at": UtcTimestamp | null;
+  "state": "active" | "reached" | "paused" | "over" | "planned";
+  "task_id": string | null;
+  /** ordered, and nobody knows yet whether it was charged; counts as spent */
+  "unclear_microcredits": number;
+  "used_percent": number;
+  "version": number;
+  "warn_percents": number[];
+  "workflow_kind": string | null;
+}
+
+export interface SpendingBudgetLoosen {
+  /** the code from ./dev.sh paid-starts code; not needed on a server */
+  "code"?: string | null;
+  /** CONTINUE or REMOVE */
+  "confirmation": string;
+  "full_name": string;
+  "reason": string;
+}
+
+export interface SpendingBudgetPause {
+  "reason": string;
+}
+
+export interface SpendingBudgetSet {
+  "automation_id"?: string | null;
+  "brand_id"?: string | null;
+  "client_id"?: string | null;
+  /** the code from ./dev.sh paid-starts code; not needed on a server */
+  "code"?: string | null;
+  /** the amount in USD typed again; needed when more money is allowed */
+  "confirmation"?: string | null;
+  /** its last day (UTC); absent: it begins again with each period */
+  "ends_on"?: string | null;
+  /** needed when more money is allowed */
+  "full_name"?: string | null;
+  "max_microcredits": number;
+  /** the most one piece may cost of it; absent: no own limit */
+  "per_piece_max_microcredits"?: number | null;
+  /** the same for one run of an automation */
+  "per_run_max_microcredits"?: number | null;
+  /** the same for one video */
+  "per_video_max_microcredits"?: number | null;
+  "period": "day" | "week" | "month" | "custom" | "once";
+  "property_id"?: string | null;
+  "provider_id"?: "openai" | "elevenlabs" | "heygen" | "cloudinary" | null;
+  "reason": string;
+  "scope": "global" | "provider" | "client" | "brand" | "property" | "automation" | "workflow" | "task";
+  /** its first day (UTC); only for the period custom */
+  "starts_on"?: string | null;
+  /** one single piece that is being made; its period is once */
+  "task_id"?: string | null;
+  /** the version that was shown; 0: there is no budget for this now */
+  "version": number;
+  /** 1 to 99; a warning once for each in a period */
+  "warn_percents"?: number[];
+  "workflow_kind"?: "whatsapp" | "shorts" | "longform" | "static" | "carousel" | null;
+}
+
+export interface SpendingBudgetValues {
+  "ends_at": UtcTimestamp | null;
+  "max_microcredits": number;
+  "paused": boolean;
+  "per_piece_max_microcredits": number | null;
+  "per_run_max_microcredits": number | null;
+  "per_video_max_microcredits": number | null;
+  "starts_at": UtcTimestamp | null;
+  "warn_percents": number[];
+}
+
+export interface SpendingBudgetsOut {
+  "budgets": SpendingBudget[];
+  /** what the owner or the two people of this server approved, for everything ever ordered; no budget raises it */
+  "ceilings": SpendingCeilings;
+  "code_needed": boolean;
+  "command": string | null;
+  "may_raise": boolean;
+  "not_set": string[];
+  "now": UtcTimestamp;
+  "options": SpendingOptions;
+  "server": boolean;
+  /** emergency stops that are on */
+  "stops": SpendingStop[];
+  "totals": SpendingPeriodTotals[];
+  "waiting": SpendingWait[];
+  "why_not": string | null;
+}
+
+export interface SpendingCeilings {
+  "elevenlabs_microcredits": number;
+  "heygen_microcredits": number;
+  "openai_microcredits": number;
+  "total_microcredits": number;
+}
+
+export interface SpendingChoice {
+  "id": string;
+  "name": string;
+}
+
+export interface SpendingClientChoice {
+  "brands": SpendingBrandChoice[];
+  "client_id": string;
+  "name": string;
+}
+
+export interface SpendingDecision {
+  "after": SpendingBudgetValues | null;
+  "before": SpendingBudgetValues | null;
+  "change": "set" | "raised" | "lowered" | "changed" | "paused" | "continued" | "removed";
+  "created_at": UtcTimestamp;
+  "human_name": string;
+  "label": string;
+  "more_money": boolean;
+  "period": "day" | "week" | "month" | "custom" | "once";
+  "reason": string;
+  "scope": "global" | "provider" | "client" | "brand" | "property" | "automation" | "workflow" | "task";
+  "seq": number;
+  "version": number;
+}
+
+export interface SpendingHistory {
+  "items": SpendingDecision[];
+  "next_before": number | null;
+}
+
 export interface SpendingInForce {
   "budget": boolean;
   "standing": number;
@@ -19792,6 +20119,125 @@ export interface SpendingMissing {
   "provider_id": string | null;
   /** who can give what is missing */
   "who": string;
+}
+
+export interface SpendingNamedSums {
+  /** set aside for pieces that are being made */
+  "held_microcredits": number;
+  "id": string;
+  "name": string;
+  /** ordered, the bill is not known yet */
+  "reserved_microcredits": number;
+  "spent_microcredits": number;
+  /** ordered, and nobody knows yet whether it was charged; counts as spent */
+  "unclear_microcredits": number;
+}
+
+export interface SpendingOptions {
+  "clients": SpendingClientChoice[];
+  "providers": SpendingChoice[];
+  "workflows": SpendingChoice[];
+}
+
+export interface SpendingOtherDecision {
+  "change": "stopped" | "released" | "prices_set" | "prices_removed";
+  "created_at": UtcTimestamp;
+  "human_name": string;
+  "name": string;
+  "provider_id": string | null;
+  "reason": string;
+  "tolerance_percent": number | null;
+}
+
+export interface SpendingOtherDecisions {
+  "items": SpendingOtherDecision[];
+}
+
+export interface SpendingPastPeriod {
+  "max_microcredits": number | null;
+  "period_end": UtcTimestamp | null;
+  "period_start": UtcTimestamp;
+  "used_microcredits": number;
+}
+
+export interface SpendingPastPeriods {
+  "items": SpendingPastPeriod[];
+}
+
+export interface SpendingPeriodTotals {
+  "clients": SpendingNamedSums[];
+  /** set aside for pieces that are being made */
+  "held_microcredits": number;
+  "period": "day" | "week" | "month";
+  "period_end": UtcTimestamp;
+  "period_start": UtcTimestamp;
+  "providers": SpendingNamedSums[];
+  /** ordered, the bill is not known yet */
+  "reserved_microcredits": number;
+  "spent_microcredits": number;
+  /** real orders that belong to no client: tests of the owner and evaluation */
+  "tests": SpendingSums;
+  /** ordered, and nobody knows yet whether it was charged; counts as spent */
+  "unclear_microcredits": number;
+  "workflows": SpendingNamedSums[];
+}
+
+export interface SpendingPieceChoice {
+  "name": string;
+  "task_id": string;
+}
+
+export interface SpendingPropertyChoice {
+  "name": string;
+  "property_id": string;
+}
+
+export interface SpendingStop {
+  "at": UtcTimestamp;
+  "by": string;
+  "name": string;
+  "provider_id": string | null;
+  "reason": string;
+}
+
+export interface SpendingStopRelease {
+  /** the code from ./dev.sh paid-starts code; not needed on a server */
+  "code"?: string | null;
+  /** RELEASE */
+  "confirmation": string;
+  "full_name": string;
+  /** absent: everything */
+  "provider_id"?: "openai" | "elevenlabs" | "heygen" | "cloudinary" | null;
+  "reason": string;
+}
+
+export interface SpendingStopSet {
+  /** absent: everything */
+  "provider_id"?: "openai" | "elevenlabs" | "heygen" | "cloudinary" | null;
+  "reason": string;
+}
+
+export interface SpendingStopped {
+  "at": UtcTimestamp;
+  "by": string;
+  "reason": string;
+}
+
+export interface SpendingSums {
+  /** set aside for pieces that are being made */
+  "held_microcredits": number;
+  /** ordered, the bill is not known yet */
+  "reserved_microcredits": number;
+  "spent_microcredits": number;
+  /** ordered, and nobody knows yet whether it was charged; counts as spent */
+  "unclear_microcredits": number;
+}
+
+export interface SpendingWait {
+  "client": string;
+  "kind": string;
+  "reasons": string[];
+  "since": UtcTimestamp;
 }
 
 export interface Stage {
@@ -19944,8 +20390,8 @@ export interface StandingAllow {
   "brand_id": string;
   /** the code from ./dev.sh paid-starts code; not needed on a server */
   "code"?: string | null;
-  /** after so many days it ends by itself */
-  "days": number;
+  /** after so many days it ends by itself; absent: it has no end */
+  "days"?: number | null;
   "full_name": string;
   "max_microcredits": number;
   /** the most one piece may cost of it */

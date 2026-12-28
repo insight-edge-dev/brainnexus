@@ -218,6 +218,9 @@ def requirement(conn: Connection, row: dict[str, Any], *, regulated_slugs: froze
                           {"p": row["property_id"]}).first()
         regulated = regulated or (pr is not None and (pr[1] == "REGULATED" or pr[0] in regulated_slugs))
         own_rule = pr is not None and pr[1] == "REGULATED" and not pr[2]
+    elif regulated and row.get("brand_id"):  # Mission 47: about the whole brand, so it may go out under any property: the strictest of them counts
+        own_rule = bool(conn.execute(text("SELECT EXISTS (SELECT 1 FROM properties WHERE tenant_id=:t AND brand_id=:b AND risk_class='REGULATED'"
+                                          " AND NOT carried_over)"), {"t": row["tenant_id"], "b": row["brand_id"]}).scalar())
     financial = regulated and (policy == "dual_independent" or client_regulated)
     if own_rule:  # Mission 45: regulated topics of a property set up in the product need two people, one of them qualified
         n, financial = max(n, 2), True
@@ -668,6 +671,24 @@ def decide(conn: Connection, p: Principal, row: dict[str, Any], decision: str, *
 
 
 # ---- publication / scheduling authorization -------------------------------------------------------------------
+PLACE_MISSING = "PROPERTY_NOT_CHOSEN"
+PLACE_TEXT = ("This post is about the whole brand and goes out under the property of its channel. This channel is not given to exactly one property:"
+              " choose it in the workspace under Accounts.")
+
+
+def under(conn: Connection, row: dict[str, Any], property_id: str, asset_hash: str | None, *, regulated_slugs: frozenset[str] = frozenset(),
+          now: datetime | None = None) -> tuple[dict[str, Any], str | None]:
+    """An approval about the whole brand, used for a channel of this property (Mission 47): it keeps every rule of its own, and those of the property
+    come on top. ``(the approval under that property, why it does not authorize now)``. An approval of one property is never used for another."""
+    if row.get("property_id") not in (None, property_id):
+        return row, "APPROVAL_OF_OTHER_PROPERTY"
+    why = publish_authorization(conn, row, asset_hash, regulated_slugs=regulated_slugs, now=now)
+    if why or row.get("property_id"):
+        return row, why
+    row = {**row, "property_id": property_id}
+    return row, publish_authorization(conn, row, asset_hash, regulated_slugs=regulated_slugs, now=now)
+
+
 def publish_authorization(conn: Connection, row: dict[str, Any] | None, asset_hash: str | None, *,
                           regulated_slugs: frozenset[str] = frozenset(), now: datetime | None = None) -> str | None:
     """``None`` when this approval authorizes scheduling/publishing ``asset_hash`` now; else the refusal code."""

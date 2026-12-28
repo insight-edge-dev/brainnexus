@@ -14,7 +14,8 @@
  *                   the backend marks them visible; prices PENDING_OWNER: no price is ever shown)
  * Mission 38 (lane E routes, hand-typed): Team, Media library, Notifications (unread badge), Audit history and
  * Analytics tabs (src/components/m38/WorkspaceTabs.tsx); the tab is addressable as /workspace?tab=<key>; accounts
- * gain explicit Suspend (→ disabled) and Resume (→ draft) actions with a reason and the record version.
+ * gain explicit Switch off (→ disabled) and Resume (→ draft) actions with a reason and the record version. Mission 47: the state is what is really
+ * there (connection_state), and Pause / Go on keep the connection.
  * Credentials are vault:// references only: the console never asks for or shows a raw token.
  * Mission 39 lane G: Channel connections (YouTube OAuth connect/reconnect/refresh/revoke/health with granted vs required
  * scopes, publishing capabilities, experimental WhatsApp), Publishing history (universal engine jobs, history,
@@ -32,7 +33,7 @@ import type { ApiMode } from "../../lib/mode";
 import {
   ACCOUNT_STATUSES,
   accountStatusLabel,
-  ACCOUNT_TRANSITIONS,
+  CONNECTION_WORDS,
   CONTENT_FORMATS,
   SECRETISH,
   VAULT_REF,
@@ -442,17 +443,23 @@ const PLATFORM_STATE_TEXT: Record<string, string> = {
   DISABLED_BY_SCOPE: "Disabled by client scope",
   EXCLUDED: "Excluded by client scope",
   PENDING_SCOPE: "Scope pending owner decision",
+  CLOSED: "Closed at the moment",
   UNKNOWN: "Unknown platform",
 };
 
 function PlatformStateBadge({ state }: { state: string }) {
-  const cls = state === "ENABLED_PLANNING" ? "badge-ok" : state === "PENDING_SCOPE" ? "badge-hold" : "badge-bad";
+  const cls = state === "ENABLED_PLANNING" ? "badge-ok" : state === "PENDING_SCOPE" || state === "CLOSED" ? "badge-hold" : "badge-bad";
   return (
     <span className={`badge ${cls}`} data-testid="platform-state" data-state={state}>
       {PLATFORM_STATE_TEXT[state] ?? humanize(state)}
     </span>
   );
 }
+
+/** A channel of WhatsApp is never signed in to: a person posts there by hand. */
+const statusWord = (platform: string, to: string) => (platform === "whatsapp" && to === "connected_synthetic" ? "Posted by hand" : accountStatusLabel(to));
+const NEEDS_SIGN_IN = ["not_connected", "waiting", "disconnected", "needs_sign_in", "permission_missing"];
+const goOn = (a: AccountRow) => (a.next_statuses.includes("connected_synthetic") ? "connected_synthetic" : "draft");
 
 function Accounts({ mode, scope, brandId, openProperties }: { mode: ApiMode; scope: WorkspaceScope; brandId: string; openProperties: () => void }) {
   const [platform, setPlatform] = useState("");
@@ -548,23 +555,41 @@ function Accounts({ mode, scope, brandId, openProperties }: { mode: ApiMode; sco
                             </div>
                           </td>
                           <td data-label="Status"><div>
-                            <StatusBadge value={a.status} label={accountStatusLabel(a.status)} />
-                            <div className="cell-sub">{SIGNED_IN[a.authorization_state] ?? humanize(a.authorization_state)} · posting for real {flagText(a.live_enabled)}</div>
-                            {a.status_reason ? <div className="cell-sub">{a.status_reason}</div> : null}
+                            <span data-testid="acc-connection" data-state={a.connection_state}><StatusBadge value={a.connection_state} label={CONNECTION_WORDS[a.connection_state] ?? humanize(a.connection_state)} /></span>
+                            <div className="cell-sub" style={{ whiteSpace: "normal" }}>{a.connection_text}</div>
+                            <div className="cell-sub">posting for real {flagText(a.live_enabled)}</div>
                           </div></td>
-                          <td data-label="Key">{a.credential_configured ? <span className="badge badge-ok">its place is stored</span> : <span className="badge badge-neutral">not stored</span>}</td>
+                          <td data-label="Key">{a.platform === "whatsapp" && !a.credential_configured ? <span className="badge badge-neutral">none needed</span> : a.credential_configured ? <span className="badge badge-ok">its place is stored</span> : <span className="badge badge-neutral">not stored</span>}</td>
                           <td>
                             <div className="btn-row">
                               <button type="button" className="btn btn-sm" data-testid="acc-edit" disabled={!!block || notTheirs(a) || a.status === "archived"} onClick={() => (act.reset(), setToProperty(false), setEditing(a))}>
                                 Edit
                               </button>
-                              {(ACCOUNT_TRANSITIONS[a.status] ?? []).includes("disabled") ? (
-                                <button type="button" className="btn btn-sm btn-danger" data-testid="acc-suspend" disabled={!!block || notTheirs(a)} onClick={() => setTransition({ a, to: "disabled" })}>
-                                  Suspend
+                              {a.connection_state === "not_ready" && a.next_statuses.includes("connected_synthetic") ? (
+                                <button type="button" className="btn btn-sm btn-primary" data-testid="acc-by-hand" disabled={!!block || notTheirs(a)} onClick={() => setTransition({ a, to: "connected_synthetic" })}>
+                                  A person posts here
                                 </button>
                               ) : null}
-                              {a.status === "disabled" && (ACCOUNT_TRANSITIONS.disabled ?? []).includes("draft") ? (
-                                <button type="button" className="btn btn-sm btn-success" data-testid="acc-resume" disabled={!!block || notTheirs(a) || a.platform_state !== "ENABLED_PLANNING"} title={a.platform_state !== "ENABLED_PLANNING" ? "The platform is disabled by the client scope." : undefined} onClick={() => setTransition({ a, to: "draft" })}>
+                              {a.platform === "youtube" && NEEDS_SIGN_IN.includes(a.connection_state) && !block && !notTheirs(a) ? (
+                                <Link className="btn btn-sm btn-primary" data-testid="acc-connect" href="/workspace?tab=connections">Connect the channel</Link>
+                              ) : null}
+                              {a.next_statuses.includes("suspended") ? (
+                                <button type="button" className="btn btn-sm" data-testid="acc-pause" disabled={!!block || notTheirs(a)} onClick={() => setTransition({ a, to: "suspended" })}>
+                                  Pause
+                                </button>
+                              ) : null}
+                              {a.status === "suspended" ? (
+                                <button type="button" className="btn btn-sm btn-success" data-testid="acc-go-on" disabled={!!block || notTheirs(a) || a.platform_state !== "ENABLED_PLANNING"} onClick={() => setTransition({ a, to: goOn(a) })}>
+                                  Go on
+                                </button>
+                              ) : null}
+                              {a.next_statuses.includes("disabled") ? (
+                                <button type="button" className="btn btn-sm btn-danger" data-testid="acc-suspend" disabled={!!block || notTheirs(a)} onClick={() => setTransition({ a, to: "disabled" })}>
+                                  Switch off
+                                </button>
+                              ) : null}
+                              {a.status === "disabled" && a.next_statuses.includes("draft") ? (
+                                <button type="button" className="btn btn-sm btn-success" data-testid="acc-resume" disabled={!!block || notTheirs(a) || a.platform_state !== "ENABLED_PLANNING"} title={a.platform_state !== "ENABLED_PLANNING" ? "The platform is not open." : undefined} onClick={() => setTransition({ a, to: "draft" })}>
                                   Resume
                                 </button>
                               ) : null}
@@ -573,13 +598,13 @@ function Accounts({ mode, scope, brandId, openProperties }: { mode: ApiMode; sco
                                 className="select"
                                 data-testid="acc-transition"
                                 value=""
-                                disabled={!!block || notTheirs(a) || (ACCOUNT_TRANSITIONS[a.status] ?? []).length === 0}
+                                disabled={!!block || notTheirs(a) || a.next_statuses.length === 0}
                                 onChange={(e) => e.target.value && setTransition({ a, to: e.target.value })}
                               >
                                 <option value="">Change status…</option>
-                                {(ACCOUNT_TRANSITIONS[a.status] ?? []).map((s) => (
+                                {a.next_statuses.map((s) => (
                                   <option key={s} value={s} disabled={s === "connected_synthetic" && a.platform_state !== "ENABLED_PLANNING"}>
-                                    {accountStatusLabel(s)}
+                                    {statusWord(a.platform, s)}
                                   </option>
                                 ))}
                               </select>
@@ -605,7 +630,7 @@ function Accounts({ mode, scope, brandId, openProperties }: { mode: ApiMode; sco
       </section>
       {transition ? (
         <ReasonDialog
-          title={`Set ${transition.a.display_name} to ${humanize(transition.to)}?`}
+          title={`${transition.a.display_name}: change to “${statusWord(transition.a.platform, transition.to)}”?`}
           confirmLabel="Change status"
           tone={transition.to === "archived" || transition.to === "disabled" ? "danger" : "primary"}
           busy={act.busy}
@@ -615,7 +640,7 @@ function Accounts({ mode, scope, brandId, openProperties }: { mode: ApiMode; sco
             void act
               .run(async () => {
                 const r = await accountsApi.transition(tp, transition.a.account_id, { status: transition.to as AccountTransition["status"], reason, expected_version: transition.a.version });
-                return `Account ${r.account_id} is now: ${accountStatusLabel(r.status).toLowerCase()}.`;
+                return `Account ${r.account_id} is now: ${statusWord(r.platform, r.status).toLowerCase()}.`;
               })
               .then(() => {
                 setTransition(null);
@@ -624,10 +649,16 @@ function Accounts({ mode, scope, brandId, openProperties }: { mode: ApiMode; sco
           }
         >
           <p>
-            {transition.to === "connected_synthetic"
+            {transition.to === "connected_synthetic" && transition.a.platform === "whatsapp"
+              ? "A person who runs the channel posts here by hand and records the link of each post. Nothing is sent by a program, and no key is needed."
+              : transition.to === "suspended"
+              ? "Nothing goes out here until somebody lets it go on. The connection stays, so nobody has to sign in again."
+              : transition.to === "draft" && transition.a.status === "suspended"
+              ? "The account goes on with the connection it has. Every approval and limit counts as before."
+              : transition.to === "connected_synthetic"
               ? "A test connection only: no real platform authorization is made and live publishing stays OFF."
               : transition.to === "disabled"
-                ? "Suspending the account stops every automation from targeting it; its history stays readable."
+                ? "Switching the account off stops every automation from targeting it; its history stays readable. To stop it for a while only, choose Pause."
                 : transition.to === "draft" && transition.a.status === "disabled"
                   ? "Resuming returns the account to draft: it must be authorized again (test data) before automations can target it."
                   : "The change is versioned and audited."}
@@ -655,8 +686,6 @@ function Accounts({ mode, scope, brandId, openProperties }: { mode: ApiMode; sco
     </div>
   );
 }
-
-const SIGNED_IN: Record<string, string> = { none: "Not signed in", pending: "Waits for the sign-in", authorized_synthetic: "Signed in for testing", authorized: "Signed in", revoked: "Sign-in ended" };
 
 function credentialErr(ref: string): string | null {
   if (!ref) return null;
@@ -700,7 +729,7 @@ function AccountCreateForm({ tp, brandId, connectors, properties, own, block, on
         const body: AccountCreate = { brand_id: brandId, platform, handle: handle.trim(), display_name: name.trim(), approved_formats: formats, approval_required: true };
         if (prop) body.property_id = prop;
         if (tz.trim()) body.timezone = tz.trim();
-        if (cred.trim()) body.credential_ref = cred.trim();
+        if (cred.trim() && platform !== "whatsapp") body.credential_ref = cred.trim();
         if (budget.trim()) body.budget_microcredits = Number(budget);
         void a.run(async () => {
           const r = await accountsApi.create(tp, body);
@@ -746,11 +775,11 @@ function AccountCreateForm({ tp, brandId, connectors, properties, own, block, on
           <label htmlFor={`${id}-tz`}>Timezone (IANA)</label>
           <input id={`${id}-tz`} className="input" data-testid="acc-tz" value={tz} maxLength={64} placeholder="Asia/Kolkata" onChange={(e) => setTz(e.target.value)} />
         </div>
-        <div className="field span-2">
+        {platform === "whatsapp" ? null : <div className="field span-2">
           <label htmlFor={`${id}-c`}>Where the key of this account is kept</label>
           <input id={`${id}-c`} className="input" data-testid="acc-cred" value={cred} maxLength={270} autoComplete="off" spellCheck={false} placeholder="vault://clients/acme/youtube/main" onChange={(e) => setCred(e.target.value)} />
-          <span className="field-hint">Only its place in the key store, for example vault://clients/acme/youtube/main. Never the key or a password.</span>
-        </div>
+          <span className="field-hint">Only its place in the key store, for example vault://clients/acme/youtube/main. Never the key or a password. For YouTube leave it empty: it is filled in when the owner signs in under Channel connections.</span>
+        </div>}
         <div className="field">
           <label htmlFor={`${id}-b`}>Monthly budget (credits, optional)</label>
           <CreditsInput id={`${id}-b`} data-testid="acc-budget" value={budget} onChange={setBudget} />

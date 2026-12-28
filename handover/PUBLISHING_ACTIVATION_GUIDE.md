@@ -161,7 +161,7 @@ or an unclear risk always need a GO of their own.
 |---|---|---|
 | Has the AI review passed this version? | no, until it is joined | nothing goes out on a standing permission |
 | Is part 4 of the amendment in force? | no | a person approves each piece for publication. With yes, an ordinary piece is planned and sent without that |
-| May a regulated piece go to the countries of this channel? | no | the application uploads none |
+| May a regulated piece go to the countries of this channel? | the rules for financial content answer; no while the compliance check of exactly this piece has not passed | it waits, and says why |
 
 ## 7. How an upload behaves
 

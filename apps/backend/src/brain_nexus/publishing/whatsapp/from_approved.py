@@ -171,7 +171,10 @@ def read(engine: PublishingEngine, p: Principal, *, approval_id: str, account_id
             raise EngineError(409, "WRONG_CHANNEL", "This channel does not belong to the brand of the piece.")
         if acct["platform"] != platform:
             raise EngineError(409, "WRONG_CHANNEL", f"This is not a {channel} channel.")
-        if acct["property_id"] != row["property_id"]:
+        if row["property_id"] is None:  # Mission 47: about the whole brand; it goes out under the property its channel is given to
+            if acct["property_id"] is None:
+                raise EngineError(409, AD.PLACE_MISSING, AD.PLACE_TEXT)
+        elif acct["property_id"] != row["property_id"]:
             raise EngineError(409, "WRONG_CHANNEL", "This channel belongs to another property than the piece.")
         if row["decision"] == "PENDING" and not routine.covered(conn, approval_id, row["asset_sha256"], account_id):
             raise EngineError(409, "APPROVAL_NOT_GO", "This piece is not approved.")
@@ -179,6 +182,9 @@ def read(engine: PublishingEngine, p: Principal, *, approval_id: str, account_id
             raise EngineError(409, "CHANNEL_NOT_IN_USE", "This channel is not in use.")
         conn.execute(text("SELECT set_config('app.brand_id', :b, true)"), {"b": brand})
         got = check(conn, engine, t, brand, row)
+        if row["property_id"] is None and AD.under(conn, row, acct["property_id"], row["asset_sha256"],
+                                                   regulated_slugs=engine.settings.regulated_properties)[1]:
+            raise EngineError(409, "APPROVAL_NOT_VALID", "The approval is not enough for the property of this channel. The piece must be approved again.")
         if got.get("native") and got["native"]["platform"] != platform:
             raise EngineError(409, "OTHER_PLATFORM", f"This version was made for another platform than {channel}.")
         earlier = conn.execute(text(

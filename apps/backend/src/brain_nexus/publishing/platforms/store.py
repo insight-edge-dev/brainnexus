@@ -31,7 +31,8 @@ from brain_nexus.core.contracts import EventStatus, format_utc
 from brain_nexus.infra.db import Database
 from brain_nexus.publishing.calendar import check_timezone, CalendarError
 from brain_nexus.publishing.platforms import adapters, credentials as cred, formats, oauth
-from brain_nexus.publishing.platforms.descriptors import DESCRIPTORS, PlatformDenied, require_enabled
+from brain_nexus.publishing.platforms import switches
+from brain_nexus.publishing.platforms.descriptors import CLOSED_CODE, DESCRIPTORS, PlatformDenied, require_enabled
 from brain_nexus.publishing.platforms.limits import RetryPolicy, youtube_quota_check
 
 CONFIG_ROLES = frozenset({"publisher"})
@@ -385,6 +386,8 @@ class PlatformStore:
             with self.db.scoped(p.scope.tenant_id, brand) as conn:
                 if self._killed(conn, p.scope.tenant_id, platform):
                     raise PlatformError(423, "KILL_SWITCH", "a kill switch stops this platform/tenant")
+                if (why := switches.closed(conn, p.scope.tenant_id, platform)):
+                    raise PlatformError(403, CLOSED_CODE, why)
                 cap = conn.execute(text("SELECT manual_daily_capacity, timezone FROM platform_channel_configs"
                                         " WHERE brand_id=:b AND channel_id=:c"), {"b": brand, "c": channel_id}).first()
                 if cap is not None and cap[0] is not None:  # manual admin capacity (owner-set), channel-local day

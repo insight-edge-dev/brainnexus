@@ -8,9 +8,9 @@ At the end a person makes real pieces with OpenAI, ElevenLabs and HeyGen from th
 | Who | Does what | How often |
 |---|---|---|
 | Operator | two files and two switches on the server | once |
-| Super Admin | approves the most that may be spent on this server, on the page **Spending Approvals** | at most every 92 days |
+| Super Admin | approves the most that may be spent on this server, on the page **Spending Approvals** | once; again only when the price list, the rules about money or the amounts change, or when an end date was chosen |
 | Reviewer | compares the prices and confirms, on the same page | after each approval |
-| Super Admin | gives each client its own budget | when a client starts, or its budget ends |
+| Super Admin | gives each client its own budget | when a client starts. Its day, week or month begins again by itself |
 
 The reviewer is a real second person: not the Super Admin, not whoever wrote this program or its price list, not an AI. The program checks that account and name differ. The rest is
 for the owner to answer for.
@@ -44,7 +44,7 @@ This also makes the reviewer's sign-in; without an e-mail service the page shows
 ## 3. Super Admin: approve
 
 1. Same section → **Approve real AI content**.
-2. The most in US dollars for OpenAI, ElevenLabs, HeyGen and for all together; the end (at most 92 days).
+2. The most in US dollars for OpenAI, ElevenLabs, HeyGen and for all together; if you want one, an end in days (empty: it counts until somebody ends it).
 3. First and last name, tick the sentence, **Approve in my name**.
 
 The section now says **Waiting for the reviewer**. Everything is still closed.
@@ -72,10 +72,14 @@ By hand, a person at the server's terminal: `$I read-accounts`.
 
 1. **Avatar & Voice Studio:** "Collections" → **New collection** with the presenter and the voice, open to the client. Then "Own avatars and rights" → **Record a right** for each: brands, languages,
    uses, end date, and where the permission is written down. The likeness or voice of a real person needs that person's signed consent and a second person's approval.
-2. **Spending Approvals** → choose the client → **Allow a budget** for each provider: amount for each day, week or month, the most for one piece, an end date.
-3. Only for automations: **Allow an automation to spend**: one automation, one total, an end date.
+2. **Spending Approvals** → choose the client → **Allow a budget** for each provider: amount for each day, week or month, the most for one piece, an end date if you want one.
+3. Only for automations: **Allow an automation to spend**: one automation, one total, an end date if you want one.
 
 HeyGen takes API orders from the prepaid API balance, not from a subscription.
+
+If you want tighter limits: page **Budgets** (Platform). Limits for everything, a provider, a client, a brand, a channel, an automation, a kind of
+content or one piece; for a day, a week, a month or between two dates. A budget never allows more than what was approved above. When it is used up,
+automations wait and go on by themselves in the next period. The page also shows what each provider costs and which prices are in use.
 
 ## 7. The first real piece
 
@@ -90,9 +94,12 @@ one who allowed the budget. Begin in English with one picture post, then a narra
 | What | Then |
 |---|---|
 | **End real AI content now** (Super Admin or reviewer) | nothing more is ordered, also for pieces being made. Both decide again to open it |
-| The end date | both decide again |
+| The end date, if one was chosen | both decide again |
 | The price list changes (`providers.json`) | both decide again, and budgets are allowed again |
 | A release that changes the rules about money | the page says so; both decide again. **Any other update changes nothing** |
+
+**Stop in the application:** Super Admin, page **Budgets**, **Emergency stop**: everything, or one provider. It works at once and needs only a reason.
+To end it, a Super Admin gives the own name and types RELEASE.
 
 **Stop on the server:** `sudo bn stop worker-generation`. **Switch off:** both switches to `0`, then `$I files …`, `$I start`. Paid files stay. One client only: end its budget.
 

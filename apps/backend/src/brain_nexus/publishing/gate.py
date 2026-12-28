@@ -51,6 +51,8 @@ from brain_nexus.core.separation import is_self_decision
 from brain_nexus.infra.db import Database
 from brain_nexus.memory import revocation
 from brain_nexus.publishing import day_limit, destinations, near_repeat, platform_rules, routine
+from brain_nexus.publishing.platforms import switches
+from brain_nexus.publishing.platforms.descriptors import CLOSED_CODE
 
 
 def _is_workload(p: Principal) -> bool:
@@ -176,6 +178,8 @@ class PublishGate:
         platform = req.route.platform
         if platform not in self.settings.platforms.in_planning_scope:
             return PublishOutcome(Decision.DENY, "PLATFORM_DISABLED")
+        if switches.closed(conn, p.scope.tenant_id, platform):  # Mission 47: read again before every request, so closing stops a running upload too
+            return PublishOutcome(Decision.DENY, CLOSED_CODE)
         killed = conn.execute(
             text("SELECT 1 FROM kill_switches WHERE enabled=false AND ((level='global' AND key='*')"
                  " OR (level='tenant' AND key=:t) OR (level='brand' AND key=:b) OR (level='platform' AND key=:pl))"),

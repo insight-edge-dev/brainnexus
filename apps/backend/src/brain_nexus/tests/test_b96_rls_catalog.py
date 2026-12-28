@@ -100,6 +100,9 @@ POLICY_EXCEPTIONS = {
     # Mission 45 (0068): a stop of the whole installation concerns every client, so everyone may read that it exists. The
     # rows name no client; the API leaves out the reason and the person. Writing stays with the platform administrator.
     ("work_pauses", "work_pauses_everyone"): ("SELECT", "{public}", "'global'"),
+    # Mission 47 (0134; PROPOSED ADR-0087): the same for a platform that is closed for the whole installation. Those rows name no client; the
+    # API leaves out the reason and the person for everybody but the platform administrator.
+    ("platform_switches", "platform_switches_everyone"): ("SELECT", "{public}", "'installation'"),
     # Mission 45 (0062): the spending limits of real client work count against the same wallets as the development tests. Owner-role
     # only SELECTs used solely inside SECURITY DEFINER functions: they return the caller's own sums (client_spend_used filters by the
     # caller's client), refusal codes, or whether a record number exists; never rows. The functions that return rows are not granted.
@@ -110,6 +113,12 @@ POLICY_EXCEPTIONS = {
     # number and the ceilings of the approval in force, or sums; never a row, a name or a client. The one that reads both tables is not granted.
     **{(t, f"{t}_installation"): ("SELECT", "{" + OWNER_ROLE + "}", "app.development_total")
        for t in ("generation_activations", "release_decisions")},
+    # Mission 47 (0128; PROPOSED ADR-0079): the budgets of the Super Admin count every real order of the installation. Owner-role only SELECTs used solely
+    # inside SECURITY DEFINER functions: refusal codes for everybody; sums only for the platform's own organization; never rows.
+    **{(t, f"{t}_installation"): ("SELECT", "{" + OWNER_ROLE + "}", "app.development_total") for t in ("spend_reservations", "spend_ledger", "spending_budgets",
+                                                                                                                      "spending_stops", "provider_price_lists", "provider_price_ceilings")},
+    # the one row such a function writes: a price list of this installation that was not on record yet; no client, no person
+    ("provider_price_lists", "provider_price_lists_seen"): ("INSERT", "{" + OWNER_ROLE + "}", "app.development_total"),
     # Mission 47 (0126): one Cloudinary account and one record of its limits serve the installation. Owner-role only SELECTs, switched on
     # solely inside the SECURITY DEFINER functions media_store_used and media_store_problems: two sums or refusal codes, never rows.
     **{(t, "media_store_total"): ("SELECT", "{" + OWNER_ROLE + "}", "app.media_store_total") for t in ("media_store_activations", "staging_usage_records")},

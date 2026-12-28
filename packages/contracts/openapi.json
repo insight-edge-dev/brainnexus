@@ -640,6 +640,15 @@
             "title": "Brand Id",
             "type": "string"
           },
+          "connection_state": {
+            "description": "what is really there: connected, renewal_failed, needs_sign_in, permission_missing, disconnected, test, by_hand, not_ready, waiting, not_connected, paused, off, closed, unavailable or archived",
+            "title": "Connection State",
+            "type": "string"
+          },
+          "connection_text": {
+            "title": "Connection Text",
+            "type": "string"
+          },
           "credential_configured": {
             "title": "Credential Configured",
             "type": "boolean"
@@ -656,6 +665,14 @@
             "const": false,
             "title": "Live Enabled",
             "type": "boolean"
+          },
+          "next_statuses": {
+            "description": "where this account can go from here",
+            "items": {
+              "type": "string"
+            },
+            "title": "Next Statuses",
+            "type": "array"
           },
           "platform": {
             "title": "Platform",
@@ -689,6 +706,9 @@
           "authorization_state",
           "credential_configured",
           "platform_state",
+          "connection_state",
+          "connection_text",
+          "next_statuses",
           "live_enabled",
           "version"
         ],
@@ -1070,10 +1090,18 @@
             "type": "string"
           },
           "days": {
-            "maximum": 92.0,
-            "minimum": 1.0,
-            "title": "Days",
-            "type": "integer"
+            "anyOf": [
+              {
+                "maximum": 3660.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "absent: it has no end",
+            "title": "Days"
           },
           "elevenlabs_microcredits": {
             "maximum": 500000000.0,
@@ -1111,7 +1139,6 @@
           "elevenlabs_microcredits",
           "heygen_microcredits",
           "total_microcredits",
-          "days",
           "config_sha256",
           "full_name",
           "accept"
@@ -1376,10 +1403,17 @@
             "type": "integer"
           },
           "expires_at": {
-            "format": "date-time",
-            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
-            "title": "Expires At",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "date-time",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
           },
           "heygen_microcredits": {
             "title": "Heygen Microcredits",
@@ -11810,11 +11844,18 @@
             "title": "Code"
           },
           "days": {
-            "description": "after so many days it ends by itself",
-            "maximum": 92.0,
-            "minimum": 1.0,
-            "title": "Days",
-            "type": "integer"
+            "anyOf": [
+              {
+                "maximum": 3660.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "after so many days it ends by itself; absent: it has no end",
+            "title": "Days"
           },
           "full_name": {
             "maxLength": 120,
@@ -11874,7 +11915,6 @@
         "required": [
           "max_microcredits",
           "per_run_max_microcredits",
-          "days",
           "full_name",
           "reason",
           "provider_id",
@@ -85161,7 +85201,8 @@
               "ENABLED_PLANNING",
               "DISABLED_BY_SCOPE",
               "EXCLUDED",
-              "PENDING_SCOPE"
+              "PENDING_SCOPE",
+              "CLOSED"
             ],
             "title": "State",
             "type": "string"
@@ -86534,6 +86575,247 @@
           "count"
         ],
         "title": "PlatformStateCount",
+        "type": "object"
+      },
+      "PlatformSwitchBody": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "minimum": 0.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "open": {
+            "title": "Open",
+            "type": "boolean"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 5,
+            "title": "Reason",
+            "type": "string"
+          },
+          "tenant_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "for this client only; without it for the whole installation",
+            "title": "Tenant Id"
+          }
+        },
+        "required": [
+          "open",
+          "reason",
+          "expected_version"
+        ],
+        "title": "PlatformSwitchBody",
+        "type": "object"
+      },
+      "PlatformSwitchEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+            "title": "Created At",
+            "type": "string"
+          },
+          "level": {
+            "enum": [
+              "installation",
+              "client"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "open": {
+            "title": "Open",
+            "type": "boolean"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "set_by": {
+            "title": "Set By",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "level",
+          "platform",
+          "version",
+          "open",
+          "reason",
+          "set_by",
+          "created_at"
+        ],
+        "title": "PlatformSwitchEvent",
+        "type": "object"
+      },
+      "PlatformSwitchItem": {
+        "additionalProperties": false,
+        "properties": {
+          "can_open": {
+            "title": "Can Open",
+            "type": "boolean"
+          },
+          "client": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlatformSwitchState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "installation": {
+            "$ref": "#/components/schemas/PlatformSwitchState"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "needs": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what is missing before it could be opened",
+            "title": "Needs"
+          },
+          "open": {
+            "title": "Open",
+            "type": "boolean"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          }
+        },
+        "required": [
+          "platform",
+          "label",
+          "can_open",
+          "needs",
+          "open",
+          "installation",
+          "client"
+        ],
+        "title": "PlatformSwitchItem",
+        "type": "object"
+      },
+      "PlatformSwitchState": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "open": {
+            "title": "Open",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "set_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Set By"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "open",
+          "version",
+          "reason",
+          "set_by",
+          "created_at"
+        ],
+        "title": "PlatformSwitchState",
+        "type": "object"
+      },
+      "PlatformSwitchesView": {
+        "additionalProperties": false,
+        "properties": {
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/PlatformSwitchEvent"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PlatformSwitchItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "tenant_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tenant Id"
+          }
+        },
+        "required": [
+          "tenant_id",
+          "items",
+          "history"
+        ],
+        "title": "PlatformSwitchesView",
         "type": "object"
       },
       "PlatformValidateBody": {
@@ -100417,6 +100699,275 @@
         "title": "ProviderKeyVersion",
         "type": "object"
       },
+      "ProviderMoneyLine": {
+        "properties": {
+          "approved_microcredits": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the most this installation may ever order from it",
+            "title": "Approved Microcredits"
+          },
+          "budgets": {
+            "items": {
+              "$ref": "#/components/schemas/SpendingBudget"
+            },
+            "title": "Budgets",
+            "type": "array"
+          },
+          "ceilings_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ceilings At"
+          },
+          "ceilings_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ceilings By"
+          },
+          "ceilings_version": {
+            "title": "Ceilings Version",
+            "type": "integer"
+          },
+          "ever_microcredits": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ever Microcredits"
+          },
+          "health": {
+            "enum": [
+              "ok",
+              "look",
+              "problem",
+              "not_used"
+            ],
+            "title": "Health",
+            "type": "string"
+          },
+          "health_notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Health Notes",
+            "type": "array"
+          },
+          "may_order": {
+            "title": "May Order",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "price_page": {
+            "title": "Price Page",
+            "type": "string"
+          },
+          "price_state": {
+            "enum": [
+              "confirmed",
+              "within",
+              "waits",
+              "above",
+              "unknown",
+              "cost",
+              "none"
+            ],
+            "title": "Price State",
+            "type": "string"
+          },
+          "price_words": {
+            "title": "Price Words",
+            "type": "string"
+          },
+          "prices": {
+            "items": {
+              "$ref": "#/components/schemas/ProviderPrice"
+            },
+            "title": "Prices",
+            "type": "array"
+          },
+          "prices_not_confirmed": {
+            "title": "Prices Not Confirmed",
+            "type": "integer"
+          },
+          "prices_since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prices Since"
+          },
+          "provider_id": {
+            "title": "Provider Id",
+            "type": "string"
+          },
+          "renews_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Renews At"
+          },
+          "stopped": {
+            "title": "Stopped",
+            "type": "boolean"
+          },
+          "tolerance_percent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tolerance Percent"
+          },
+          "unclear": {
+            "items": {
+              "$ref": "#/components/schemas/ProviderUnclear"
+            },
+            "title": "Unclear",
+            "type": "array"
+          },
+          "usage": {
+            "items": {
+              "$ref": "#/components/schemas/ProviderUsage"
+            },
+            "title": "Usage",
+            "type": "array"
+          },
+          "wallet": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProviderWallet"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the balance of the account at the provider; never the same as the budget here"
+          },
+          "why_not": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Why Not",
+            "type": "array"
+          }
+        },
+        "required": [
+          "provider_id",
+          "name",
+          "approved_microcredits",
+          "ever_microcredits",
+          "budgets",
+          "renews_at",
+          "usage",
+          "wallet",
+          "price_state",
+          "price_words",
+          "price_page",
+          "prices_since",
+          "prices",
+          "prices_not_confirmed",
+          "ceilings_version",
+          "tolerance_percent",
+          "ceilings_by",
+          "ceilings_at",
+          "health",
+          "health_notes",
+          "stopped",
+          "may_order",
+          "why_not",
+          "unclear"
+        ],
+        "title": "ProviderMoneyLine",
+        "type": "object"
+      },
+      "ProviderMoneyOut": {
+        "properties": {
+          "automatic": {
+            "description": "does work go on by itself when a changed price stays inside the approved maximums",
+            "title": "Automatic",
+            "type": "boolean"
+          },
+          "now": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+            "title": "Now",
+            "type": "string"
+          },
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/ProviderMoneyLine"
+            },
+            "title": "Providers",
+            "type": "array"
+          },
+          "source_note": {
+            "title": "Source Note",
+            "type": "string"
+          },
+          "stopped": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpendingStopped"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "now",
+          "source_note",
+          "automatic",
+          "stopped",
+          "providers"
+        ],
+        "title": "ProviderMoneyOut",
+        "type": "object"
+      },
       "ProviderOption": {
         "properties": {
           "chosen": {
@@ -100991,6 +101542,217 @@
           "proof"
         ],
         "title": "ProviderPlanTestIn",
+        "type": "object"
+      },
+      "ProviderPrice": {
+        "properties": {
+          "before_microcredits": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before Microcredits"
+          },
+          "microcredits": {
+            "title": "Microcredits",
+            "type": "integer"
+          },
+          "model_id": {
+            "title": "Model Id",
+            "type": "string"
+          },
+          "most_microcredits": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Most Microcredits"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model_id",
+          "name",
+          "microcredits",
+          "before_microcredits",
+          "most_microcredits",
+          "version"
+        ],
+        "title": "ProviderPrice",
+        "type": "object"
+      },
+      "ProviderPriceMost": {
+        "additionalProperties": false,
+        "properties": {
+          "model_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Model Id",
+            "type": "string"
+          },
+          "most_microcredits": {
+            "maximum": 1500000000.0,
+            "minimum": 0.0,
+            "title": "Most Microcredits",
+            "type": "integer"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model_id",
+          "name",
+          "most_microcredits"
+        ],
+        "title": "ProviderPriceMost",
+        "type": "object"
+      },
+      "ProviderPricesRemove": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the code from ./dev.sh paid-starts code; not needed on a server",
+            "title": "Code"
+          },
+          "confirmation": {
+            "description": "CONTINUE or REMOVE",
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Confirmation",
+            "type": "string"
+          },
+          "full_name": {
+            "maxLength": 120,
+            "minLength": 3,
+            "title": "Full Name",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 300,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "reason",
+          "full_name",
+          "confirmation",
+          "version"
+        ],
+        "title": "ProviderPricesRemove",
+        "type": "object"
+      },
+      "ProviderPricesSet": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the code from ./dev.sh paid-starts code; not needed on a server",
+            "title": "Code"
+          },
+          "confirmation": {
+            "anyOf": [
+              {
+                "maxLength": 60,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the name of the provider; needed when a maximum is higher or new",
+            "title": "Confirmation"
+          },
+          "full_name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "needed when a maximum is higher or new",
+            "title": "Full Name"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/ProviderPriceMost"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Lines",
+            "type": "array"
+          },
+          "reason": {
+            "maxLength": 300,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          },
+          "tolerance_percent": {
+            "description": "how far a price may be above the confirmed one, and a bill above what was reserved",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Tolerance Percent",
+            "type": "integer"
+          },
+          "version": {
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "reason",
+          "lines",
+          "tolerance_percent",
+          "version"
+        ],
+        "title": "ProviderPricesSet",
         "type": "object"
       },
       "ProviderRight": {
@@ -101854,6 +102616,125 @@
         "title": "ProviderTotal",
         "type": "object"
       },
+      "ProviderUnclear": {
+        "properties": {
+          "brand_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Name"
+          },
+          "client_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Name"
+          },
+          "operation": {
+            "title": "Operation",
+            "type": "string"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "reserved_micro_usd": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reserved Micro Usd"
+          },
+          "sent_at": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+            "title": "Sent At",
+            "type": "string"
+          },
+          "why": {
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "client_name",
+          "brand_name",
+          "operation",
+          "sent_at",
+          "reserved_micro_usd",
+          "why"
+        ],
+        "title": "ProviderUnclear",
+        "type": "object"
+      },
+      "ProviderUsage": {
+        "properties": {
+          "actual_microcredits": {
+            "description": "what the finished orders cost",
+            "title": "Actual Microcredits",
+            "type": "integer"
+          },
+          "estimated_microcredits": {
+            "description": "what was reserved for the finished orders: the most they could cost",
+            "title": "Estimated Microcredits",
+            "type": "integer"
+          },
+          "finished": {
+            "title": "Finished",
+            "type": "integer"
+          },
+          "higher": {
+            "description": "orders that cost more than was reserved",
+            "title": "Higher",
+            "type": "integer"
+          },
+          "orders": {
+            "title": "Orders",
+            "type": "integer"
+          },
+          "period_start": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+            "title": "Period Start",
+            "type": "string"
+          },
+          "reserved_microcredits": {
+            "title": "Reserved Microcredits",
+            "type": "integer"
+          },
+          "unclear_microcredits": {
+            "title": "Unclear Microcredits",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "period_start",
+          "orders",
+          "finished",
+          "estimated_microcredits",
+          "actual_microcredits",
+          "reserved_microcredits",
+          "unclear_microcredits",
+          "higher"
+        ],
+        "title": "ProviderUsage",
+        "type": "object"
+      },
       "ProviderUse": {
         "properties": {
           "model": {
@@ -101882,6 +102763,95 @@
           "real"
         ],
         "title": "ProviderUse",
+        "type": "object"
+      },
+      "ProviderWallet": {
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "balance": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Balance"
+          },
+          "days_left": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Days Left"
+          },
+          "left": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Left"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "unit": {
+            "enum": [
+              "usd_micro",
+              "credits"
+            ],
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "unit",
+          "balance",
+          "left",
+          "as_of",
+          "source",
+          "days_left",
+          "state",
+          "reason"
+        ],
+        "title": "ProviderWallet",
         "type": "object"
       },
       "PublicPiece": {
@@ -124185,6 +125155,1096 @@
         "title": "SpendingAutomation",
         "type": "object"
       },
+      "SpendingAutomationChoice": {
+        "properties": {
+          "automation_id": {
+            "title": "Automation Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "automation_id",
+          "name"
+        ],
+        "title": "SpendingAutomationChoice",
+        "type": "object"
+      },
+      "SpendingBrandChoice": {
+        "properties": {
+          "automations": {
+            "items": {
+              "$ref": "#/components/schemas/SpendingAutomationChoice"
+            },
+            "title": "Automations",
+            "type": "array"
+          },
+          "brand_id": {
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "pieces": {
+            "items": {
+              "$ref": "#/components/schemas/SpendingPieceChoice"
+            },
+            "title": "Pieces",
+            "type": "array"
+          },
+          "properties": {
+            "items": {
+              "$ref": "#/components/schemas/SpendingPropertyChoice"
+            },
+            "title": "Properties",
+            "type": "array"
+          }
+        },
+        "required": [
+          "brand_id",
+          "name",
+          "automations",
+          "properties",
+          "pieces"
+        ],
+        "title": "SpendingBrandChoice",
+        "type": "object"
+      },
+      "SpendingBudget": {
+        "properties": {
+          "automation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Automation Id"
+          },
+          "client_brand_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Brand Id"
+          },
+          "client_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Id"
+          },
+          "client_property_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Property Id"
+          },
+          "created_at": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+            "title": "Created At",
+            "type": "string"
+          },
+          "ends_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ends At"
+          },
+          "held_microcredits": {
+            "description": "set aside for pieces that are being made",
+            "title": "Held Microcredits",
+            "type": "integer"
+          },
+          "human_name": {
+            "title": "Human Name",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "left_microcredits": {
+            "title": "Left Microcredits",
+            "type": "integer"
+          },
+          "max_microcredits": {
+            "title": "Max Microcredits",
+            "type": "integer"
+          },
+          "paused": {
+            "title": "Paused",
+            "type": "boolean"
+          },
+          "per_piece_max_microcredits": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Per Piece Max Microcredits"
+          },
+          "per_run_max_microcredits": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Per Run Max Microcredits"
+          },
+          "per_video_max_microcredits": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Per Video Max Microcredits"
+          },
+          "period": {
+            "enum": [
+              "day",
+              "week",
+              "month",
+              "custom",
+              "once"
+            ],
+            "title": "Period",
+            "type": "string"
+          },
+          "period_end": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period End"
+          },
+          "period_start": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+            "title": "Period Start",
+            "type": "string"
+          },
+          "provider_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Id"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "reserved_microcredits": {
+            "description": "ordered, the bill is not known yet",
+            "title": "Reserved Microcredits",
+            "type": "integer"
+          },
+          "scope": {
+            "enum": [
+              "global",
+              "provider",
+              "client",
+              "brand",
+              "property",
+              "automation",
+              "workflow",
+              "task"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "spent_microcredits": {
+            "title": "Spent Microcredits",
+            "type": "integer"
+          },
+          "starts_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starts At"
+          },
+          "state": {
+            "enum": [
+              "active",
+              "reached",
+              "paused",
+              "over",
+              "planned"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "unclear_microcredits": {
+            "description": "ordered, and nobody knows yet whether it was charged; counts as spent",
+            "title": "Unclear Microcredits",
+            "type": "integer"
+          },
+          "used_percent": {
+            "title": "Used Percent",
+            "type": "integer"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "warn_percents": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Warn Percents",
+            "type": "array"
+          },
+          "workflow_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow Kind"
+          }
+        },
+        "required": [
+          "spent_microcredits",
+          "reserved_microcredits",
+          "unclear_microcredits",
+          "held_microcredits",
+          "seq",
+          "version",
+          "scope",
+          "label",
+          "provider_id",
+          "client_id",
+          "client_brand_id",
+          "client_property_id",
+          "automation_id",
+          "workflow_kind",
+          "task_id",
+          "period",
+          "max_microcredits",
+          "per_piece_max_microcredits",
+          "per_video_max_microcredits",
+          "per_run_max_microcredits",
+          "starts_at",
+          "warn_percents",
+          "ends_at",
+          "paused",
+          "state",
+          "period_start",
+          "period_end",
+          "left_microcredits",
+          "used_percent",
+          "human_name",
+          "reason",
+          "created_at"
+        ],
+        "title": "SpendingBudget",
+        "type": "object"
+      },
+      "SpendingBudgetLoosen": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the code from ./dev.sh paid-starts code; not needed on a server",
+            "title": "Code"
+          },
+          "confirmation": {
+            "description": "CONTINUE or REMOVE",
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Confirmation",
+            "type": "string"
+          },
+          "full_name": {
+            "maxLength": 120,
+            "minLength": 3,
+            "title": "Full Name",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 300,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "full_name",
+          "confirmation"
+        ],
+        "title": "SpendingBudgetLoosen",
+        "type": "object"
+      },
+      "SpendingBudgetPause": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "maxLength": 300,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "SpendingBudgetPause",
+        "type": "object"
+      },
+      "SpendingBudgetSet": {
+        "additionalProperties": false,
+        "properties": {
+          "automation_id": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Automation Id"
+          },
+          "brand_id": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Id"
+          },
+          "client_id": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Id"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the code from ./dev.sh paid-starts code; not needed on a server",
+            "title": "Code"
+          },
+          "confirmation": {
+            "anyOf": [
+              {
+                "maxLength": 60,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the amount in USD typed again; needed when more money is allowed",
+            "title": "Confirmation"
+          },
+          "ends_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "its last day (UTC); absent: it begins again with each period",
+            "title": "Ends On"
+          },
+          "full_name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "needed when more money is allowed",
+            "title": "Full Name"
+          },
+          "max_microcredits": {
+            "maximum": 1500000000.0,
+            "minimum": 1.0,
+            "title": "Max Microcredits",
+            "type": "integer"
+          },
+          "per_piece_max_microcredits": {
+            "anyOf": [
+              {
+                "maximum": 1500000000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the most one piece may cost of it; absent: no own limit",
+            "title": "Per Piece Max Microcredits"
+          },
+          "per_run_max_microcredits": {
+            "anyOf": [
+              {
+                "maximum": 1500000000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the same for one run of an automation",
+            "title": "Per Run Max Microcredits"
+          },
+          "per_video_max_microcredits": {
+            "anyOf": [
+              {
+                "maximum": 1500000000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the same for one video",
+            "title": "Per Video Max Microcredits"
+          },
+          "period": {
+            "enum": [
+              "day",
+              "week",
+              "month",
+              "custom",
+              "once"
+            ],
+            "title": "Period",
+            "type": "string"
+          },
+          "property_id": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Property Id"
+          },
+          "provider_id": {
+            "anyOf": [
+              {
+                "enum": [
+                  "openai",
+                  "elevenlabs",
+                  "heygen",
+                  "cloudinary"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Id"
+          },
+          "reason": {
+            "maxLength": 300,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          },
+          "scope": {
+            "enum": [
+              "global",
+              "provider",
+              "client",
+              "brand",
+              "property",
+              "automation",
+              "workflow",
+              "task"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "starts_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "its first day (UTC); only for the period custom",
+            "title": "Starts On"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "one single piece that is being made; its period is once",
+            "title": "Task Id"
+          },
+          "version": {
+            "description": "the version that was shown; 0: there is no budget for this now",
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          },
+          "warn_percents": {
+            "description": "1 to 99; a warning once for each in a period",
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 5,
+            "title": "Warn Percents",
+            "type": "array"
+          },
+          "workflow_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "whatsapp",
+                  "shorts",
+                  "longform",
+                  "static",
+                  "carousel"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow Kind"
+          }
+        },
+        "required": [
+          "scope",
+          "period",
+          "max_microcredits",
+          "version",
+          "reason"
+        ],
+        "title": "SpendingBudgetSet",
+        "type": "object"
+      },
+      "SpendingBudgetValues": {
+        "properties": {
+          "ends_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ends At"
+          },
+          "max_microcredits": {
+            "title": "Max Microcredits",
+            "type": "integer"
+          },
+          "paused": {
+            "title": "Paused",
+            "type": "boolean"
+          },
+          "per_piece_max_microcredits": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Per Piece Max Microcredits"
+          },
+          "per_run_max_microcredits": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Per Run Max Microcredits"
+          },
+          "per_video_max_microcredits": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Per Video Max Microcredits"
+          },
+          "starts_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starts At"
+          },
+          "warn_percents": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Warn Percents",
+            "type": "array"
+          }
+        },
+        "required": [
+          "max_microcredits",
+          "per_piece_max_microcredits",
+          "per_video_max_microcredits",
+          "per_run_max_microcredits",
+          "warn_percents",
+          "starts_at",
+          "ends_at",
+          "paused"
+        ],
+        "title": "SpendingBudgetValues",
+        "type": "object"
+      },
+      "SpendingBudgetsOut": {
+        "properties": {
+          "budgets": {
+            "items": {
+              "$ref": "#/components/schemas/SpendingBudget"
+            },
+            "title": "Budgets",
+            "type": "array"
+          },
+          "ceilings": {
+            "$ref": "#/components/schemas/SpendingCeilings",
+            "description": "what the owner or the two people of this server approved, for everything ever ordered; no budget raises it"
+          },
+          "code_needed": {
+            "title": "Code Needed",
+            "type": "boolean"
+          },
+          "command": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command"
+          },
+          "may_raise": {
+            "title": "May Raise",
+            "type": "boolean"
+          },
+          "not_set": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Not Set",
+            "type": "array"
+          },
+          "now": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+            "title": "Now",
+            "type": "string"
+          },
+          "options": {
+            "$ref": "#/components/schemas/SpendingOptions"
+          },
+          "server": {
+            "title": "Server",
+            "type": "boolean"
+          },
+          "stops": {
+            "description": "emergency stops that are on",
+            "items": {
+              "$ref": "#/components/schemas/SpendingStop"
+            },
+            "title": "Stops",
+            "type": "array"
+          },
+          "totals": {
+            "items": {
+              "$ref": "#/components/schemas/SpendingPeriodTotals"
+            },
+            "title": "Totals",
+            "type": "array"
+          },
+          "waiting": {
+            "items": {
+              "$ref": "#/components/schemas/SpendingWait"
+            },
+            "title": "Waiting",
+            "type": "array"
+          },
+          "why_not": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Why Not"
+          }
+        },
+        "required": [
+          "now",
+          "totals",
+          "ceilings",
+          "server",
+          "stops",
+          "budgets",
+          "not_set",
+          "waiting",
+          "options",
+          "may_raise",
+          "why_not",
+          "code_needed",
+          "command"
+        ],
+        "title": "SpendingBudgetsOut",
+        "type": "object"
+      },
+      "SpendingCeilings": {
+        "properties": {
+          "elevenlabs_microcredits": {
+            "title": "Elevenlabs Microcredits",
+            "type": "integer"
+          },
+          "heygen_microcredits": {
+            "title": "Heygen Microcredits",
+            "type": "integer"
+          },
+          "openai_microcredits": {
+            "title": "Openai Microcredits",
+            "type": "integer"
+          },
+          "total_microcredits": {
+            "title": "Total Microcredits",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "openai_microcredits",
+          "elevenlabs_microcredits",
+          "heygen_microcredits",
+          "total_microcredits"
+        ],
+        "title": "SpendingCeilings",
+        "type": "object"
+      },
+      "SpendingChoice": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "SpendingChoice",
+        "type": "object"
+      },
+      "SpendingClientChoice": {
+        "properties": {
+          "brands": {
+            "items": {
+              "$ref": "#/components/schemas/SpendingBrandChoice"
+            },
+            "title": "Brands",
+            "type": "array"
+          },
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "name",
+          "brands"
+        ],
+        "title": "SpendingClientChoice",
+        "type": "object"
+      },
+      "SpendingDecision": {
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpendingBudgetValues"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "before": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpendingBudgetValues"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "change": {
+            "enum": [
+              "set",
+              "raised",
+              "lowered",
+              "changed",
+              "paused",
+              "continued",
+              "removed"
+            ],
+            "title": "Change",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+            "title": "Created At",
+            "type": "string"
+          },
+          "human_name": {
+            "title": "Human Name",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "more_money": {
+            "title": "More Money",
+            "type": "boolean"
+          },
+          "period": {
+            "enum": [
+              "day",
+              "week",
+              "month",
+              "custom",
+              "once"
+            ],
+            "title": "Period",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "scope": {
+            "enum": [
+              "global",
+              "provider",
+              "client",
+              "brand",
+              "property",
+              "automation",
+              "workflow",
+              "task"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seq",
+          "label",
+          "scope",
+          "period",
+          "version",
+          "change",
+          "more_money",
+          "human_name",
+          "reason",
+          "created_at",
+          "before",
+          "after"
+        ],
+        "title": "SpendingDecision",
+        "type": "object"
+      },
+      "SpendingHistory": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SpendingDecision"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_before": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Before"
+          }
+        },
+        "required": [
+          "items",
+          "next_before"
+        ],
+        "title": "SpendingHistory",
+        "type": "object"
+      },
       "SpendingInForce": {
         "properties": {
           "budget": {
@@ -124237,6 +126297,569 @@
           "who"
         ],
         "title": "SpendingMissing",
+        "type": "object"
+      },
+      "SpendingNamedSums": {
+        "properties": {
+          "held_microcredits": {
+            "description": "set aside for pieces that are being made",
+            "title": "Held Microcredits",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reserved_microcredits": {
+            "description": "ordered, the bill is not known yet",
+            "title": "Reserved Microcredits",
+            "type": "integer"
+          },
+          "spent_microcredits": {
+            "title": "Spent Microcredits",
+            "type": "integer"
+          },
+          "unclear_microcredits": {
+            "description": "ordered, and nobody knows yet whether it was charged; counts as spent",
+            "title": "Unclear Microcredits",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "spent_microcredits",
+          "reserved_microcredits",
+          "unclear_microcredits",
+          "held_microcredits",
+          "id",
+          "name"
+        ],
+        "title": "SpendingNamedSums",
+        "type": "object"
+      },
+      "SpendingOptions": {
+        "properties": {
+          "clients": {
+            "items": {
+              "$ref": "#/components/schemas/SpendingClientChoice"
+            },
+            "title": "Clients",
+            "type": "array"
+          },
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/SpendingChoice"
+            },
+            "title": "Providers",
+            "type": "array"
+          },
+          "workflows": {
+            "items": {
+              "$ref": "#/components/schemas/SpendingChoice"
+            },
+            "title": "Workflows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "clients",
+          "workflows",
+          "providers"
+        ],
+        "title": "SpendingOptions",
+        "type": "object"
+      },
+      "SpendingOtherDecision": {
+        "properties": {
+          "change": {
+            "enum": [
+              "stopped",
+              "released",
+              "prices_set",
+              "prices_removed"
+            ],
+            "title": "Change",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+            "title": "Created At",
+            "type": "string"
+          },
+          "human_name": {
+            "title": "Human Name",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "provider_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Id"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "tolerance_percent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tolerance Percent"
+          }
+        },
+        "required": [
+          "provider_id",
+          "name",
+          "change",
+          "tolerance_percent",
+          "human_name",
+          "reason",
+          "created_at"
+        ],
+        "title": "SpendingOtherDecision",
+        "type": "object"
+      },
+      "SpendingOtherDecisions": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SpendingOtherDecision"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "SpendingOtherDecisions",
+        "type": "object"
+      },
+      "SpendingPastPeriod": {
+        "properties": {
+          "max_microcredits": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Microcredits"
+          },
+          "period_end": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period End"
+          },
+          "period_start": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+            "title": "Period Start",
+            "type": "string"
+          },
+          "used_microcredits": {
+            "title": "Used Microcredits",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "period_start",
+          "period_end",
+          "max_microcredits",
+          "used_microcredits"
+        ],
+        "title": "SpendingPastPeriod",
+        "type": "object"
+      },
+      "SpendingPastPeriods": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SpendingPastPeriod"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "SpendingPastPeriods",
+        "type": "object"
+      },
+      "SpendingPeriodTotals": {
+        "properties": {
+          "clients": {
+            "items": {
+              "$ref": "#/components/schemas/SpendingNamedSums"
+            },
+            "title": "Clients",
+            "type": "array"
+          },
+          "held_microcredits": {
+            "description": "set aside for pieces that are being made",
+            "title": "Held Microcredits",
+            "type": "integer"
+          },
+          "period": {
+            "enum": [
+              "day",
+              "week",
+              "month"
+            ],
+            "title": "Period",
+            "type": "string"
+          },
+          "period_end": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+            "title": "Period End",
+            "type": "string"
+          },
+          "period_start": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+            "title": "Period Start",
+            "type": "string"
+          },
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/SpendingNamedSums"
+            },
+            "title": "Providers",
+            "type": "array"
+          },
+          "reserved_microcredits": {
+            "description": "ordered, the bill is not known yet",
+            "title": "Reserved Microcredits",
+            "type": "integer"
+          },
+          "spent_microcredits": {
+            "title": "Spent Microcredits",
+            "type": "integer"
+          },
+          "tests": {
+            "$ref": "#/components/schemas/SpendingSums",
+            "description": "real orders that belong to no client: tests of the owner and evaluation"
+          },
+          "unclear_microcredits": {
+            "description": "ordered, and nobody knows yet whether it was charged; counts as spent",
+            "title": "Unclear Microcredits",
+            "type": "integer"
+          },
+          "workflows": {
+            "items": {
+              "$ref": "#/components/schemas/SpendingNamedSums"
+            },
+            "title": "Workflows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "spent_microcredits",
+          "reserved_microcredits",
+          "unclear_microcredits",
+          "held_microcredits",
+          "period",
+          "period_start",
+          "period_end",
+          "providers",
+          "clients",
+          "workflows",
+          "tests"
+        ],
+        "title": "SpendingPeriodTotals",
+        "type": "object"
+      },
+      "SpendingPieceChoice": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "name"
+        ],
+        "title": "SpendingPieceChoice",
+        "type": "object"
+      },
+      "SpendingPropertyChoice": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "property_id": {
+            "title": "Property Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "property_id",
+          "name"
+        ],
+        "title": "SpendingPropertyChoice",
+        "type": "object"
+      },
+      "SpendingStop": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "title": "By",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "provider_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Id"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider_id",
+          "name",
+          "by",
+          "at",
+          "reason"
+        ],
+        "title": "SpendingStop",
+        "type": "object"
+      },
+      "SpendingStopRelease": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the code from ./dev.sh paid-starts code; not needed on a server",
+            "title": "Code"
+          },
+          "confirmation": {
+            "description": "RELEASE",
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Confirmation",
+            "type": "string"
+          },
+          "full_name": {
+            "maxLength": 120,
+            "minLength": 3,
+            "title": "Full Name",
+            "type": "string"
+          },
+          "provider_id": {
+            "anyOf": [
+              {
+                "enum": [
+                  "openai",
+                  "elevenlabs",
+                  "heygen",
+                  "cloudinary"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "absent: everything",
+            "title": "Provider Id"
+          },
+          "reason": {
+            "maxLength": 300,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "full_name",
+          "confirmation"
+        ],
+        "title": "SpendingStopRelease",
+        "type": "object"
+      },
+      "SpendingStopSet": {
+        "additionalProperties": false,
+        "properties": {
+          "provider_id": {
+            "anyOf": [
+              {
+                "enum": [
+                  "openai",
+                  "elevenlabs",
+                  "heygen",
+                  "cloudinary"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "absent: everything",
+            "title": "Provider Id"
+          },
+          "reason": {
+            "maxLength": 300,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "SpendingStopSet",
+        "type": "object"
+      },
+      "SpendingStopped": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "title": "By",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "by",
+          "at",
+          "reason"
+        ],
+        "title": "SpendingStopped",
+        "type": "object"
+      },
+      "SpendingSums": {
+        "properties": {
+          "held_microcredits": {
+            "description": "set aside for pieces that are being made",
+            "title": "Held Microcredits",
+            "type": "integer"
+          },
+          "reserved_microcredits": {
+            "description": "ordered, the bill is not known yet",
+            "title": "Reserved Microcredits",
+            "type": "integer"
+          },
+          "spent_microcredits": {
+            "title": "Spent Microcredits",
+            "type": "integer"
+          },
+          "unclear_microcredits": {
+            "description": "ordered, and nobody knows yet whether it was charged; counts as spent",
+            "title": "Unclear Microcredits",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "spent_microcredits",
+          "reserved_microcredits",
+          "unclear_microcredits",
+          "held_microcredits"
+        ],
+        "title": "SpendingSums",
+        "type": "object"
+      },
+      "SpendingWait": {
+        "properties": {
+          "client": {
+            "title": "Client",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "since": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+            "title": "Since",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client",
+          "kind",
+          "since",
+          "reasons"
+        ],
+        "title": "SpendingWait",
         "type": "object"
       },
       "Stage": {
@@ -125162,11 +127785,18 @@
             "title": "Code"
           },
           "days": {
-            "description": "after so many days it ends by itself",
-            "maximum": 92.0,
-            "minimum": 1.0,
-            "title": "Days",
-            "type": "integer"
+            "anyOf": [
+              {
+                "maximum": 3660.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "after so many days it ends by itself; absent: it has no end",
+            "title": "Days"
           },
           "full_name": {
             "maxLength": 120,
@@ -125208,7 +127838,6 @@
         "required": [
           "max_microcredits",
           "per_run_max_microcredits",
-          "days",
           "full_name",
           "reason",
           "automation_id",
@@ -250861,6 +253490,7 @@
     },
     "/sandbox/v1/platforms/connectors": {
       "get": {
+        "description": "The platforms as they are for the caller's client now (Mission 47: with what a Super Admin closed).",
         "operationId": "connectors_sandbox_v1_platforms_connectors_get",
         "parameters": [
           {
@@ -251613,6 +254243,174 @@
           }
         },
         "summary": "Readiness"
+      }
+    },
+    "/sandbox/v1/platforms/switches": {
+      "get": {
+        "description": "Super Admin: which platform is open for the installation and for one client, who decided it and why. ``client`` and not ``tenant_id``:\nthis is a page of the Super Admin and not a look at a page of the client.",
+        "operationId": "switches_view_sandbox_v1_platforms_switches_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "client",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Client"
+            }
+          },
+          {
+            "description": "Platform administrators only: read this client (GET only, audited). Needs brand_id.",
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Platform administrators only: read this client (GET only, audited). Needs brand_id.",
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformSwitchesView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Switches View"
+      }
+    },
+    "/sandbox/v1/platforms/switches/{platform}": {
+      "post": {
+        "operationId": "switch_sandbox_v1_platforms_switches__platform__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "platform",
+            "required": true,
+            "schema": {
+              "title": "Platform",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Platform administrators only: read this client (GET only, audited). Needs brand_id.",
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Platform administrators only: read this client (GET only, audited). Needs brand_id.",
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlatformSwitchBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformSwitchesView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Switch"
       }
     },
     "/sandbox/v1/platforms/validate/{platform}": {
@@ -263175,6 +265973,1738 @@
           }
         },
         "summary": "Spend"
+      }
+    },
+    "/sandbox/v1/spending-budgets": {
+      "get": {
+        "operationId": "view_sandbox_v1_spending_budgets_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpendingBudgetsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "View",
+        "tags": [
+          "spending-budgets"
+        ]
+      },
+      "post": {
+        "operationId": "set_budget_sandbox_v1_spending_budgets_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpendingBudgetSet"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpendingBudgetsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Set Budget",
+        "tags": [
+          "spending-budgets"
+        ]
+      }
+    },
+    "/sandbox/v1/spending-budgets/decisions": {
+      "get": {
+        "operationId": "other_decisions_sandbox_v1_spending_budgets_decisions_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpendingOtherDecisions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Other Decisions",
+        "tags": [
+          "spending-budgets"
+        ]
+      }
+    },
+    "/sandbox/v1/spending-budgets/history": {
+      "get": {
+        "operationId": "history_sandbox_v1_spending_budgets_history_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpendingHistory"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "History",
+        "tags": [
+          "spending-budgets"
+        ]
+      }
+    },
+    "/sandbox/v1/spending-budgets/providers": {
+      "get": {
+        "operationId": "providers_sandbox_v1_spending_budgets_providers_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderMoneyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Providers",
+        "tags": [
+          "spending-budgets"
+        ]
+      }
+    },
+    "/sandbox/v1/spending-budgets/providers/{provider_id}/prices": {
+      "post": {
+        "operationId": "set_prices_sandbox_v1_spending_budgets_providers__provider_id__prices_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider_id",
+            "required": true,
+            "schema": {
+              "enum": [
+                "openai",
+                "elevenlabs",
+                "heygen",
+                "cloudinary"
+              ],
+              "title": "Provider Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderPricesSet"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderMoneyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Set Prices",
+        "tags": [
+          "spending-budgets"
+        ]
+      }
+    },
+    "/sandbox/v1/spending-budgets/providers/{provider_id}/prices/remove": {
+      "post": {
+        "operationId": "remove_prices_sandbox_v1_spending_budgets_providers__provider_id__prices_remove_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider_id",
+            "required": true,
+            "schema": {
+              "enum": [
+                "openai",
+                "elevenlabs",
+                "heygen",
+                "cloudinary"
+              ],
+              "title": "Provider Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderPricesRemove"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderMoneyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Remove Prices",
+        "tags": [
+          "spending-budgets"
+        ]
+      }
+    },
+    "/sandbox/v1/spending-budgets/release": {
+      "post": {
+        "operationId": "release_sandbox_v1_spending_budgets_release_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpendingStopRelease"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpendingBudgetsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Release",
+        "tags": [
+          "spending-budgets"
+        ]
+      }
+    },
+    "/sandbox/v1/spending-budgets/stop": {
+      "post": {
+        "operationId": "stop_sandbox_v1_spending_budgets_stop_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpendingStopSet"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpendingBudgetsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Stop",
+        "tags": [
+          "spending-budgets"
+        ]
+      }
+    },
+    "/sandbox/v1/spending-budgets/{seq}/continue": {
+      "post": {
+        "operationId": "resume_sandbox_v1_spending_budgets__seq__continue_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "seq",
+            "required": true,
+            "schema": {
+              "title": "Seq",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpendingBudgetLoosen"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpendingBudgetsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Resume",
+        "tags": [
+          "spending-budgets"
+        ]
+      }
+    },
+    "/sandbox/v1/spending-budgets/{seq}/pause": {
+      "post": {
+        "operationId": "pause_sandbox_v1_spending_budgets__seq__pause_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "seq",
+            "required": true,
+            "schema": {
+              "title": "Seq",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpendingBudgetPause"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpendingBudgetsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Pause",
+        "tags": [
+          "spending-budgets"
+        ]
+      }
+    },
+    "/sandbox/v1/spending-budgets/{seq}/periods": {
+      "get": {
+        "operationId": "periods_sandbox_v1_spending_budgets__seq__periods_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "seq",
+            "required": true,
+            "schema": {
+              "title": "Seq",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "count",
+            "required": false,
+            "schema": {
+              "default": 12,
+              "maximum": 60,
+              "minimum": 1,
+              "title": "Count",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpendingPastPeriods"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Periods",
+        "tags": [
+          "spending-budgets"
+        ]
+      }
+    },
+    "/sandbox/v1/spending-budgets/{seq}/remove": {
+      "post": {
+        "operationId": "remove_sandbox_v1_spending_budgets__seq__remove_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "seq",
+            "required": true,
+            "schema": {
+              "title": "Seq",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpendingBudgetLoosen"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpendingBudgetsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Remove",
+        "tags": [
+          "spending-budgets"
+        ]
       }
     },
     "/sandbox/v1/staging-eval/authorizations": {
@@ -277959,6 +282489,22 @@
             }
           },
           {
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tenant Id"
+            }
+          },
+          {
             "in": "header",
             "name": "authorization",
             "required": false,
@@ -278021,6 +282567,22 @@
             "schema": {
               "title": "Account Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tenant Id"
             }
           },
           {
@@ -278562,6 +283124,22 @@
         "operationId": "oauth_callback_sandbox_v1_youtube_oauth_callback_post",
         "parameters": [
           {
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tenant Id"
+            }
+          },
+          {
             "in": "header",
             "name": "authorization",
             "required": false,
@@ -278617,6 +283195,22 @@
       "post": {
         "operationId": "mock_consent_sandbox_v1_youtube_oauth_mock_consent_post",
         "parameters": [
+          {
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tenant Id"
+            }
+          },
           {
             "in": "header",
             "name": "authorization",

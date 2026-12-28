@@ -404,6 +404,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     app.include_router(build_client_spending_router(sandbox))  # /sandbox/v1/client-spending: a client's money for real content
     from brain_nexus.sandbox.generation_activation_router import build_generation_activation_router  # PROPOSED ADR-0078
     app.include_router(build_generation_activation_router(sandbox))  # …/generation-activation: two people open a server
+    from brain_nexus.sandbox.spending_budgets_router import build_spending_budgets_router  # Mission 47 (PROPOSED ADR-0079)
+    app.include_router(build_spending_budgets_router(sandbox))  # …/spending-budgets: the budgets of the Super Admin
     from brain_nexus.sandbox.finance_router import build_finance_router  # Mission 47 (PROPOSED ADR-0081)
     app.include_router(build_finance_router(sandbox))  # /sandbox/v1/finance: countries, licences, market data, trading signals
     from brain_nexus.sandbox.provider_keys_router import build_provider_keys_router  # Mission 47 (PROPOSED ADR-0085)

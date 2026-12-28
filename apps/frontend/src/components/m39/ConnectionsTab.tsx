@@ -8,8 +8,8 @@
  *            Google's consent URL only. GET /youtube/accounts/{id}/health · POST …/refresh · POST …/revoke {reason}.
  * - Capabilities  GET /publishing/capabilities (per platform: formats, scheduling, upload, thumbnails, analytics).
  * - WhatsApp  experimental gateway console; see WhatsAppPanel (sandbox/whatsapp_router.py; manual work order is the default).
- * The YouTube routes act in the principal's own tenant (no tenant_id parameter), so a platform administrator
- * addressing another client sees why they are not offered. Refresh tokens never reach the browser.
+ * Mission 47: a platform administrator works on the channels of the client that is chosen (tenant_id, recorded for both). Whoever then signs in at
+ * Google must be the owner or a manager of the channel. Refresh tokens never reach the browser.
  */
 import { useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
@@ -21,6 +21,7 @@ import {
   callbackRedirectUri,
   isGoogleConsentUrl,
   publishingApi,
+  rememberClient,
   scopeStatus,
   youtubeApi,
   type YouTubeConnectionView,
@@ -63,13 +64,12 @@ export function ConnectionsTab({ mode, scope, brandId }: { mode: ApiMode; scope:
       {foreign ? (
         <div data-testid="yt-foreign-tenant">
           <Notice tone="warn" icon="lock">
-            <strong>Only the client&apos;s own people connect its channels.</strong> The channel belongs to them: they sign in to YouTube or link WhatsApp themselves, in their own
-            dashboard under Channel connections. As Super Admin you prepare the accounts and invite the people; you never need their passwords.
+            <strong>You work on the channels of a client.</strong> Whoever signs in at Google must be the owner or a manager of the channel. If that is not you, let the client connect
+            it in its own dashboard under Channel connections; never ask for a password. A WhatsApp channel is not signed in to: a person posts there by hand.
           </Notice>
         </div>
-      ) : (
-        <YouTubeConnections mode={mode} scope={scope} brandId={brandId} under={under} />
-      )}
+      ) : null}
+      <YouTubeConnections mode={mode} scope={scope} brandId={brandId} under={under} />
       {foreign || scope.roles?.some((r) => r.startsWith("client_")) ? null : <ChannelProfiles mode={mode} brandId={brandId} under={under} />}
       {foreign || scope.roles?.some((r) => r.startsWith("client_")) ? null : <ChannelPolicies mode={mode} brandId={brandId} roles={scope.roles} under={under} />}
       {foreign || reader ? null : own ? (
@@ -83,11 +83,12 @@ export function ConnectionsTab({ mode, scope, brandId }: { mode: ApiMode; scope:
 }
 
 function YouTubeConnections({ mode, scope, brandId, under }: { mode: ApiMode; scope: WorkspaceScope; brandId: string; under: string }) {
-  const loadAccounts = useCallback(() => avail(accountsApi.list(null, { brand_id: brandId, platform: "youtube", limit: 100 })), [brandId]);
+  const client = scope.tenantParam;
+  const loadAccounts = useCallback(() => avail(accountsApi.list(client, { brand_id: brandId, platform: "youtube", limit: 100 })), [brandId, client]);
   const accounts = useSandbox(mode, loadAccounts);
-  const loadConns = useCallback(() => avail(youtubeApi.connections(brandId)), [brandId]);
+  const loadConns = useCallback(() => avail(youtubeApi.connections(brandId, client)), [brandId, client]);
   const conns = useSandbox(mode, loadConns);
-  const block = roleBlock(scope.roles, YT_MANAGE);
+  const block = client ? null : roleBlock(scope.roles, YT_MANAGE); // for another client only a Super Admin gets here
   return (
     <section className="card" aria-labelledby="yt-conn-h" data-testid="yt-connections">
       <div className="card-head">
@@ -117,6 +118,7 @@ function YouTubeConnections({ mode, scope, brandId, under }: { mode: ApiMode; sc
                         acc={acc}
                         conn={c.items.find((x) => x.account_id === acc.account_id) ?? null}
                         block={block}
+                        client={client}
                         onChanged={() => {
                           conns.refresh();
                           accounts.refresh();
@@ -135,7 +137,7 @@ function YouTubeConnections({ mode, scope, brandId, under }: { mode: ApiMode; sc
   );
 }
 
-function YouTubeAccountRow({ acc, conn, block, onChanged }: { acc: AccountRow; conn: YouTubeConnectionView | null; block: string | null; onChanged: () => void }) {
+function YouTubeAccountRow({ acc, conn, block, client, onChanged }: { client: string | null; acc: AccountRow; conn: YouTubeConnectionView | null; block: string | null; onChanged: () => void }) {
   const act = useAction();
   const router = useRouter();
   const [start, setStart] = useState<YouTubeOAuthStartView | null>(null);
@@ -146,7 +148,8 @@ function YouTubeAccountRow({ acc, conn, block, onChanged }: { acc: AccountRow; c
   const label = conn ? (conn.status === "connected" ? "Reconnect" : "Reconnect channel") : "Connect channel";
   const begin = () =>
     void act.run(async () => {
-      const s = await youtubeApi.startOAuth(acc.account_id, callbackRedirectUri(window.location.origin));
+      const s = await youtubeApi.startOAuth(acc.account_id, callbackRedirectUri(window.location.origin), client);
+      rememberClient(s.state, client);
       if (s.transport === "mock" || s.synthetic) {
         setStart(s);
         return "Simulated consent started. Nothing was sent to Google.";
@@ -157,7 +160,7 @@ function YouTubeAccountRow({ acc, conn, block, onChanged }: { acc: AccountRow; c
     });
   const simulate = (s: YouTubeOAuthStartView) =>
     void act.run(async () => {
-      const r = await youtubeApi.mockConsent(s.state);
+      const r = await youtubeApi.mockConsent(s.state, client);
       const q = new URLSearchParams({ state: r.state, code: r.code, bn_mock: "1" });
       router.push(`${YT_CALLBACK_PATH}?${q.toString()}`);
       return "Returning to the callback page with the simulated consent…";
@@ -169,7 +172,7 @@ function YouTubeAccountRow({ acc, conn, block, onChanged }: { acc: AccountRow; c
         <div>
           <div className="cell-title">{acc.display_name || acc.handle || acc.account_id}</div>
           <div className="cell-sub">
-            <code>{acc.account_id}</code> · account {humanize(acc.status)}
+            <code>{acc.account_id}</code> · {acc.connection_text}
           </div>
         </div>
         <div className="chip-row">
@@ -209,7 +212,7 @@ function YouTubeAccountRow({ acc, conn, block, onChanged }: { acc: AccountRow; c
       {conn ? <ScopeTable status={sc} testId="yt-scopes" /> : null}
       {disabledPlatform ? (
         <p className="small muted" data-testid="yt-platform-disabled">
-          This account&apos;s platform is {humanize(acc.platform_state)}: it cannot be connected.
+          {acc.connection_text} It cannot be connected now.
         </p>
       ) : null}
       <div className="btn-row">
@@ -223,7 +226,7 @@ function YouTubeAccountRow({ acc, conn, block, onChanged }: { acc: AccountRow; c
           disabled={act.busy}
           onClick={() =>
             void act.run(async () => {
-              const h = await youtubeApi.health(acc.account_id);
+              const h = await youtubeApi.health(acc.account_id, client);
               setHealth(h);
               return `Health checked: ${h.readiness}.`;
             })
@@ -239,7 +242,7 @@ function YouTubeAccountRow({ acc, conn, block, onChanged }: { acc: AccountRow; c
           title={connected ? undefined : "Only a connected channel has a grant to refresh"}
           onClick={() =>
             void act.run(async () => {
-              const h = await youtubeApi.refresh(acc.account_id);
+              const h = await youtubeApi.refresh(acc.account_id, client);
               setHealth(h);
               onChanged();
               return `Grant refreshed by the system: ${h.readiness}.`;
@@ -284,7 +287,7 @@ function YouTubeAccountRow({ acc, conn, block, onChanged }: { acc: AccountRow; c
           onConfirm={(reason) =>
             void act
               .run(async () => {
-                const r = await youtubeApi.revoke(acc.account_id, reason);
+                const r = await youtubeApi.revoke(acc.account_id, reason, client);
                 return `Grant revoked (${r.status}); paused schedules: ${countText(r.paused_schedules)}.`;
               })
               .then(() => {

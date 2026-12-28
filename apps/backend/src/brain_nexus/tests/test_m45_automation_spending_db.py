@@ -86,7 +86,7 @@ def test_who_may_give_it_and_that_it_has_an_end(robot):
             "automation_id": x.autos[0], "brand_id": x.b, "max_microcredits": 10, "per_run_max_microcredits": 10, "days": 1,
             "full_name": "Maya Maker", "reason": "mine", "code": x.codes["maker"]}, 403)["error_code"] == "CLIENT_APPROVER_REQUIRED"
     assert x.standing(str(uuid.uuid4()), status=404)["error_code"] == "NOT_FOUND"
-    x.standing(x.autos[0], days=93, status=422)
+    x.standing(x.autos[0], days=3661, status=422)
     assert x.standing(x.autos[0], most=41_000_000, status=422)["error_code"] == "CLIENT_LIMIT_INVALID"  # above the owner's wall
     s = x.standing(x.autos[0])
     assert s["period"] == "total" and s["expires_at"] and x.see()["standing"][0]["automation_name"] == "Weekly picture 0"
