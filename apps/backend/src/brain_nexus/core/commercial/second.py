@@ -16,7 +16,7 @@ from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import ClientError, claim, operator_tenant, require_platform_admin, row
 from brain_nexus.core.commercial.common import audit_row, words
 from brain_nexus.core.notifications import notify
-from brain_nexus.core.separation import SELF_APPROVAL, is_same_person
+from brain_nexus.core.separation import SELF_APPROVAL, is_same_person, own_accounts
 
 # kind: table, its reference in SQL (over the alias e), what versions belong together (an older one is decided first), its name for a person
 KINDS: dict[str, tuple[str, str, str | None, str]] = {
@@ -53,12 +53,14 @@ def table_counts(table: str) -> str | None:
 def states(conn: Connection, kind: str, p: Principal) -> dict[str, dict[str, Any]]:
     """Every entry's state by its reference. ``own``: the person who looks entered it and so can never decide."""
     table, ref = KINDS[kind][:2]
+    rows = conn.execute(text(
+        f"SELECT {ref} AS ref, e.needs_second, e.recorded_by, d.outcome, d.person_name, d.reason, d.decided_by, d.decided_at FROM {table} e"
+        f" LEFT JOIN LATERAL ({_decision(kind)}) d ON true WHERE e.tenant_id = :o"), {"o": operator_tenant()}).mappings().all()
+    mine = own_accounts(conn, operator_tenant(), p, {r["recorded_by"] for r in rows})
     return {r["ref"]: {"kind": kind, "ref": r["ref"], "state": "not_needed" if not r["needs_second"] else
-                       {"APPROVED": "approved", "REFUSED": "refused"}.get(r["outcome"], "waiting"), "own": r["recorded_by"] == p.actor_id,
+                       {"APPROVED": "approved", "REFUSED": "refused"}.get(r["outcome"], "waiting"), "own": r["recorded_by"] in mine,
                        **{k: v for k, v in row(r).items() if k in ("person_name", "reason", "decided_by", "decided_at")}}
-            for r in conn.execute(text(
-                f"SELECT {ref} AS ref, e.needs_second, e.recorded_by, d.outcome, d.person_name, d.reason, d.decided_by, d.decided_at FROM {table} e"
-                f" LEFT JOIN LATERAL ({_decision(kind)}) d ON true WHERE e.tenant_id = :o"), {"o": operator_tenant()}).mappings()}
+            for r in rows}
 
 
 def ask(conn: Connection, kind: str, ref: str, who: str) -> None:

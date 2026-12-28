@@ -39,18 +39,21 @@ evidence -> hold for clarification; unavailable connector -> W04; expired trend 
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from datetime import timedelta
 from statistics import median
 from typing import Any, Literal
 
 from brain_nexus.agents.central_brain.research_history import covers, region_key, with_history
 from brain_nexus.agents.central_brain.contracts import ResultStatus
+from brain_nexus.agents.central_brain.opportunity_engines import Decision, Gate, Observed, decide, of_stream, rules_gate
 from brain_nexus.agents.central_brain.registry import Implementation
 from brain_nexus.agents.central_brain.skill_base import HandlerResult, SkillModel, StepRuntime
 from brain_nexus.agents.central_brain.skills_analytics import ScopeRef, parse_ts, seal, sha
-from brain_nexus.agents.central_brain.trade_calls import is_trade_call
+from brain_nexus.agents.central_brain.trade_calls import is_trade_call, only_a_place
 from brain_nexus.config import provisional_defaults as provisional
 from brain_nexus.connectors.source_connectors import FetchRequest, SourceConnectorGateway
+from brain_nexus.core.ai_use import WHY_NOT
 from brain_nexus.core.redaction import secret_kinds
 
 DEMAND_TARGET_MONTHS = (12, 24)  # launch target, not a hard gate
@@ -79,6 +82,19 @@ def days(start: str, end: str) -> float:
     return round((parse_ts(end) - parse_ts(start)).total_seconds() / 86400, 2)
 
 
+def uncovered(start: str, end: str, periods: Iterable[tuple[str, str]]) -> list[tuple[str, str]]:
+    """The parts of ``start``..``end`` that no period touches. Periods may overlap, repeat or reach over the edges."""
+    out, at = [], start
+    for a, b in sorted(periods, key=lambda p: parse_ts(p[0])):
+        if parse_ts(a) >= parse_ts(end):
+            break
+        if parse_ts(a) > parse_ts(at):
+            out.append((at, a))
+        if parse_ts(b) > parse_ts(at):
+            at = b
+    return [*out, (at, end)] if parse_ts(at) < parse_ts(end) else out
+
+
 class SourceIn(SkillModel):
     source_id: str
     category: str
@@ -86,6 +102,7 @@ class SourceIn(SkillModel):
     method: str
     authorization: str
     authorization_ref: str | None = None
+    ai_use: str = "unknown"
     permission_revoked: bool = False
     paid: bool = False
     simulate: str = "ok"
@@ -103,6 +120,10 @@ class SourceRow(SkillModel):
     route_to: Literal["W04"] | None = None
     memory_eligible: bool
     synthetic: bool
+    # by what right it is used: the claim, the proof it names, and what a person said about AI
+    authorization: str | None = None
+    authorization_ref: str | None = None
+    ai_use: str = "unknown"
 
 
 def authorize_source(s: SourceIn) -> SourceRow:
@@ -115,7 +136,8 @@ def authorize_source(s: SourceIn) -> SourceRow:
         return SourceRow(source_id=s.source_id, category=s.category, connector_id=s.connector_id, method=s.method,
                          status=status, code=code, reason=reason,  # type: ignore[arg-type]
                          route_to="W04" if route else None,
-                         memory_eligible=status == "AUTHORIZED" and not synthetic, synthetic=synthetic)
+                         memory_eligible=status == "AUTHORIZED" and not synthetic, synthetic=synthetic,
+                         authorization=s.authorization, authorization_ref=s.authorization_ref, ai_use=s.ai_use)
 
     if adm.code == "METHOD_FORBIDDEN":
         return row("REFUSED", adm.code, adm.reason)
@@ -137,6 +159,9 @@ def authorize_source(s: SourceIn) -> SourceRow:
     if s.category in REPORTING_ONLY:
         return row("REPORTING_ONLY", "REPORTING_ONLY", "Telegram restricted data: isolated reporting-only layer "
                    "(no applicable permission for AI memory or search)", route=False)
+    if not synthetic and s.ai_use != "allowed":  # TR15-01: these runs exist for AI, so a source without that permission is not taken at all
+        return row("REFUSED" if s.ai_use == "refused" else "GAP", "AI_USE_REFUSED" if s.ai_use == "refused" else "AI_USE_NOT_RECORDED",
+                   f"{WHY_NOT.get(s.ai_use, WHY_NOT['unknown'])}: not taken", route=False)
     return row("AUTHORIZED", "ADMITTED", adm.reason + ("; synthetic fixture (labelled)" if synthetic else ""),
                route=False)
 
@@ -242,6 +267,7 @@ def backfill_queue(rt: StepRuntime, inp: QueueInput) -> HandlerResult:
                                    source_id=r.source_id, connector_id=r.connector_id, window_kind="demand",
                                    start_at=w.demand_start_at, end_at=w.demand_end_at, span=span, span_unit="months",
                                    target="12-24 months demand", target_status=_target(span, *DEMAND_TARGET_MONTHS)))
+    items.sort(key=lambda i: i.start_at, reverse=True)  # the most recent time first
     notes = ["The 12-24 month demand / 30-90 day content windows are launch targets, not a hard gate."]
     if any(i.target_status == "BELOW_TARGET" for i in items):
         notes.append("At least one window is below its target: recorded as a coverage note, never blocking.")
@@ -328,13 +354,6 @@ def raw_manifests(rt: StepRuntime, inp: ManifestInput) -> HandlerResult:
 
 
 # ---- 4. A09 / C047 (W02): validated records and coverage map ---------------------------------------
-class ValidateInput(SkillModel):
-    scope: ScopeRef
-    as_of: str
-    seen_record_ids: tuple[str, ...] = ()
-    manifests: RawManifests
-
-
 class ValidatedRecord(SkillModel):
     record_id: str
     source_id: str
@@ -350,6 +369,20 @@ class ValidatedRecord(SkillModel):
     evidence_ref: str
     usable: bool
     region: str | None = None
+    observed_at: str | None = None  # when it was read off; the period says what time it is about
+
+
+class ValidateInput(SkillModel):
+    scope: ScopeRef
+    as_of: str
+    seen_record_ids: tuple[str, ...] = ()
+    manifests: RawManifests
+    history: tuple[ValidatedRecord, ...] = ()  # what approved runs of this brand hold already
+
+
+class Missing(SkillModel):
+    start_at: str
+    end_at: str  # the first moment that is no longer missing
 
 
 class Coverage(SkillModel):
@@ -360,6 +393,10 @@ class Coverage(SkillModel):
     periods_usable: int | None  # None when nothing was fetched (never 0 for a failed fetch)
     months_covered: float | None
     route_to: Literal["W04"] | None = None
+    days_covered: float | None = None  # the time itself: two figures for the same week are one week
+    days_asked: float | None = None
+    periods_known: int = 0  # held already by an approved run: a repeated entry adds nothing and loses nothing
+    missing: tuple[Missing, ...] = ()  # which part of the asked time has no figure
 
 
 class ValidatedRecords(SkillModel):
@@ -402,7 +439,7 @@ def validated_records(rt: StepRuntime, inp: ValidateInput) -> HandlerResult:
                 value=r.get("value"), unit=str(r["unit"]), period_start_at=r["period_start_at"],
                 period_end_at=r["period_end_at"], status=status, reasons=tuple(reasons),  # type: ignore[arg-type]
                 synthetic=bool(r.get("synthetic")), evidence_ref=str(r["evidence_ref"]), usable=status == "VALID",
-                region=r.get("region")))
+                region=r.get("region"), observed_at=r.get("observed_at")))
         groups: dict[tuple[str, ...], list[int]] = {}
         for i, x in enumerate(mine):
             if x.status == "VALID":
@@ -415,18 +452,24 @@ def validated_records(rt: StepRuntime, inp: ValidateInput) -> HandlerResult:
                         "reasons": mine[i].reasons + ("conflicting values for the same period: annotated, never "
                                                       "averaged",)})
         out.extend(mine)
+        periods = {(x.period_start_at, x.period_end_at) for x in mine if x.usable}
+        known = {(x.period_start_at, x.period_end_at) for x in inp.history if x.usable and x.source_id == m.source_id and (x.kind == "demand") ==
+                 (m.window_kind == "demand") and x.period_start_at < m.window_end_at and x.period_end_at > m.window_start_at} - periods
+        holes = uncovered(m.window_start_at, m.window_end_at, periods | known)
+        asked = days(m.window_start_at, m.window_end_at)
+        window: dict[str, Any] = {"days_asked": asked, "periods_known": len(known), "missing": tuple(Missing(start_at=a, end_at=b) for a, b in holes)}
         if m.outcome != "FETCHED":
             coverage.append(Coverage(source_id=m.source_id, window_kind=m.window_kind, fetch_outcome=m.outcome,
                                      status=m.outcome, periods_usable=None, months_covered=None,  # type: ignore[arg-type]
-                                     route_to="W04" if m.outcome in ("UNAVAILABLE", "REFUSED", "FAILED") else None))
+                                     route_to="W04" if m.outcome in ("UNAVAILABLE", "REFUSED", "FAILED") else None, **window))
             continue
-        periods = {(x.period_start_at, x.period_end_at) for x in mine if x.usable}
-        cov_m = round(sum(months(a, b) for a, b in periods), 2) if periods else 0.0
-        status = "GAP" if not periods else "COVERED" if cov_m >= (DEMAND_TARGET_MONTHS[0] if m.window_kind == "demand"
-                                                                   else CONTENT_TARGET_DAYS[0] / 30.4375) else "PARTIAL"
+        cov_d = max(0.0, round(asked - sum(days(a, b) for a, b in holes), 2))
+        cov_m = round(cov_d / 30.4375, 2)
+        enough = cov_m >= (DEMAND_TARGET_MONTHS[0] if m.window_kind == "demand" else CONTENT_TARGET_DAYS[0] / 30.4375)
+        status = "GAP" if not (periods or known) else "COVERED" if enough and not holes else "PARTIAL"
         coverage.append(Coverage(source_id=m.source_id, window_kind=m.window_kind, fetch_outcome=m.outcome,
-                                 status=status, periods_usable=len(periods), months_covered=cov_m,  # type: ignore[arg-type]
-                                 route_to="W04" if status == "GAP" else None))
+                                 status=status, periods_usable=len(periods), months_covered=cov_m, days_covered=cov_d,  # type: ignore[arg-type]
+                                 route_to="W04" if status == "GAP" else None, **window))
     res = seal(ValidatedRecords, {
         "records": tuple(out), "coverage": tuple(coverage), "usable": sum(1 for x in out if x.usable),
         "rejected": sum(1 for x in out if x.status == "REJECTED"), "missing": sum(1 for x in out if x.status == "MISSING"),
@@ -522,6 +565,14 @@ class ResearchBrief(SkillModel):
     sha256: str
 
 
+def gap_text(c: Coverage) -> str:
+    said = f"{c.source_id}/{c.window_kind}: {c.status}"
+    if c.days_covered is not None and c.days_asked is not None:
+        said += f", {c.days_covered:g} of {c.days_asked:g} days"
+    gone = [f"{m.start_at[:10]} until before {m.end_at[:10]}" for m in c.missing]
+    return said + (f"; missing: {', '.join(gone[:12])}" + (f" and {len(gone) - 12} more" if len(gone) > 12 else "") if gone else "")
+
+
 def demand_baseline(rt: StepRuntime, inp: BaselineInput) -> HandlerResult:
     rt.use_tool("normalizer")
     rt.use_tool("source register")
@@ -543,8 +594,7 @@ def demand_baseline(rt: StepRuntime, inp: BaselineInput) -> HandlerResult:
                               covers=span, region=said[region]))
     real = [b for b in bases if b.evidence_class == "recorded"]
     status = "RECORDED" if real else "SYNTHETIC_ONLY" if bases else "NO_USABLE_RECORDS"
-    gaps = tuple(f"{c.source_id}/{c.window_kind}: {c.status}" for c in inp.validated.coverage
-                 if c.status not in ("COVERED",))
+    gaps = tuple(gap_text(c) for c in inp.validated.coverage if c.status != "COVERED")
     st = [f"Demand window {inp.windows.demand_start_at} to {inp.windows.demand_end_at} "
           f"({months(inp.windows.demand_start_at, inp.windows.demand_end_at)} months; target 12-24, not a hard gate).",
           f"{len([b for b in bases if b.status == 'BASELINE'])} baseline(s); "
@@ -670,7 +720,7 @@ def candidate_signals(rt: StepRuntime, inp: SignalsInput) -> HandlerResult:
         elif r.status == "REPORTING_ONLY":
             status = "REJECTED"
             reasons.append("Telegram restricted data is reporting-only: never a trend trigger")
-        elif is_trade_call(x["topic"], x["claim"], *(e.get("evidence_ref") for e in x.get("evidence") or ())):
+        elif is_trade_call(x["topic"], x["claim"], *(r for e in x.get("evidence") or () if (r := e.get("evidence_ref")) and not only_a_place(r))):
             status = "REJECTED"
             reasons.append(TRADE_CALL)
         elif sid in in_run or sid in seen:
@@ -819,6 +869,7 @@ def audience_context(rt: StepRuntime, inp: AudienceInput) -> HandlerResult:
 class OpportunityInput(SkillModel):
     scope: ScopeRef
     as_of: str
+    regulated: bool = False
     candidates: CandidateSignals
     verification: Verification
     audience: AudienceContext
@@ -863,25 +914,54 @@ class Opportunity(SkillModel):
     stream: Stream | None = None  # None only on records made before Mission 45
     stream_reason: str | None = None
     source_refs: tuple[dict[str, str], ...] = ()  # every place the announcement came through
+    # Mission 45 (TR01-02): what it says about itself; None only on records made before
+    engine: str | None = None
+    confidence: float | None = None
+    score_profile: str | None = None
+    decision: Decision | None = None
+    gates: tuple[Gate, ...] = ()
 
 
 class Opportunities(SkillModel):
     opportunities: tuple[Opportunity, ...]
+    observed: tuple[Observed, ...] = ()  # seen, but a check failed: only watched
     not_scored: tuple[dict[str, str], ...]
     prior_sha256: str
     sha256: str
 
 
 URGENCY_W = {"high": 1.0, "medium": 0.6, "low": 0.3}
+PROFILE = "observed-demand-v1"  # the name of the weights below; other weights get another name
+
+
+def gates_of(d: Dossier, c: Candidate, as_of: str, regulated: bool) -> tuple[Gate, ...]:
+    """The checks of one observation. Each stands for itself; no score makes up for one that failed."""
+    said, against = len(d.supporting_sources), len(d.contradicting)
+    promise = bool(RANK_CLAIM.search(d.claim) or RANK_CLAIM.search(d.topic))
+    return (
+        Gate(name="evidence", outcome="passed" if d.status == "VERIFIED" else "failed", why=(
+            f"{said} places say so." if d.status == "VERIFIED" else f"{against} places say otherwise." if against
+            else f"Only {said} place says so. {VERIFIED_MIN_SOURCES} are needed.")),
+        Gate(name="current", outcome="passed" if c.expires_at > as_of else "failed",
+             why="It still holds." if c.expires_at > as_of else "It ran out. Look again."),
+        Gate(name="wording", outcome="failed" if promise else "passed",
+             why="It promises a rank or a result that nobody can prove." if promise else "No call to trade and no promise."),
+        Gate(name="rights", outcome="passed", why="Every place it came from may be used."),
+        rules_gate(regulated or c.risk == "high"))
 
 
 def score_opportunities(rt: StepRuntime, inp: OpportunityInput) -> HandlerResult:
     rt.use_tool("opportunity scorecard")
     rt.use_tool("expiry registry")
     cand = {c.signal_id: c for c in inp.candidates.candidates}
-    opps, skipped = [], []
+    opps, skipped, observed = [], [], []
     for d in inp.verification.dossiers:
         c = cand[d.signal_id]
+        stream, basis = traffic_stream(c.kind, c.observed_at, c.expires_at)
+        engine, gates = of_stream(stream) or "emerging", gates_of(d, c, inp.as_of, inp.regulated)
+        decision = decide(gates, later=c.kind == "scheduled_release")
+        if decision == "observe":
+            observed.append(Observed(topic=d.topic, engine=engine, confidence=d.confidence, gates=gates, synthetic=d.synthetic))
         if d.status != "VERIFIED":
             skipped.append({"signal_id": d.signal_id, "reason": f"{d.status}: {d.next_action}"})
             continue
@@ -902,12 +982,11 @@ def score_opportunities(rt: StepRuntime, inp: OpportunityInput) -> HandlerResult
         places = sorted({r["source_id"] for r in d.source_refs})
         if len(d.source_refs) > 1:
             rationale += (f"the same announcement came in {len(d.source_refs)} times through {', '.join(places)}: one subject, counted once",)
-        stream, basis = traffic_stream(c.kind, c.observed_at, c.expires_at)
-        opps.append(Opportunity(stream=stream, stream_reason=basis, opportunity_id=f"opp-{sha([d.dossier_id, c.expires_at])[:12]}", signal_id=d.signal_id,
+        opps.append(Opportunity(engine=engine, confidence=d.confidence, score_profile=PROFILE, decision=decision, gates=gates, stream=stream, stream_reason=basis, opportunity_id=f"opp-{sha([d.dossier_id, c.expires_at])[:12]}", signal_id=d.signal_id,
                                 dossier_id=d.dossier_id, topic=d.topic, rationale=rationale, score=score, risk=c.risk,
                                 urgency=c.urgency, expires_at=c.expires_at, synthetic=d.synthetic, source_refs=d.source_refs))
     res = seal(Opportunities, {"opportunities": tuple(sorted(opps, key=lambda o: (-o.score, o.opportunity_id))),
-                               "not_scored": tuple(skipped), "prior_sha256": inp.audience.sha256})
+                               "observed": tuple(observed), "not_scored": tuple(skipped), "prior_sha256": inp.audience.sha256})
     return HandlerResult(ResultStatus.COMPLETED, res, (), 0.9)
 
 

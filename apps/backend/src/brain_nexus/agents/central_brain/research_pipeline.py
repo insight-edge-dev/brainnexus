@@ -104,6 +104,7 @@ def w02_inputs(plan: ExecutionPlan, step: Any, ctx: ExecutionContext, prior: dic
                "content_end_at": req.get("content_window_end_at")}
     by = {s.workflow_step_index: prior.get(s.step_id) or {} for s in plan.steps}
     idx = step.workflow_step_index
+    known = [{k: v for k, v in x.items() if k != "run_id"} for x in _val(ctx, "research_history", [])]
     if idx == 1:
         return {"scope": scope, "as_of": as_of, "sources": list(req.get("sources") or [])}
     if idx == 2:
@@ -112,13 +113,13 @@ def w02_inputs(plan: ExecutionPlan, step: Any, ctx: ExecutionContext, prior: dic
         return {"scope": scope, "as_of": as_of, "sources": list(req.get("sources") or []),
                 "records": list(req.get("records") or []), "queue": by[2]}
     if idx == 4:
-        return {"scope": scope, "as_of": as_of, "seen_record_ids": _seen(ctx, execution_id), "manifests": by[3]}
+        return {"scope": scope, "as_of": as_of, "seen_record_ids": _seen(ctx, execution_id), "manifests": by[3], "history": known}
     if idx == 5:
         return {"scope": scope, "as_of": as_of, "authorization": by[1], "validated": by[4]}
     if idx == 6:
         return {"scope": scope, "as_of": as_of, "windows": windows, "validated": by[4], "registry": by[5],
                 "route_to_w04": list(by[1].get("route_to_w04") or []),
-                "history": [{k: v for k, v in x.items() if k != "run_id"} for x in _val(ctx, "research_history", [])]}
+                "history": known}
     raise KeyError((step.role_id, step.capability_id))
 
 
@@ -138,7 +139,8 @@ def w03_inputs(plan: ExecutionPlan, step: Any, ctx: ExecutionContext, prior: dic
     if idx == 3:
         return {"scope": scope, "audience": list(req.get("audience") or []), "verification": by[2]}
     if idx == 4:
-        return {"scope": scope, "as_of": as_of, "candidates": by[1], "verification": by[2], "audience": by[3]}
+        return {"scope": scope, "as_of": as_of, "regulated": prop.get("risk_class") == "REGULATED", "candidates": by[1],
+                "verification": by[2], "audience": by[3]}
     if idx == 5:
         return {"scope": scope, "as_of": as_of, "regulated": prop.get("risk_class") == "REGULATED",
                 "opportunities": by[4], "audience": by[3]}
@@ -232,7 +234,7 @@ def finalize_w03(brain: CentralBrain, row: dict[str, Any], plan: ExecutionPlan,
               "payload": payload, "payload_sha256": psha, "candidates": cand["candidates"],
               "sources": cand["sources"], "polling_targets": cand["polling_targets"], "fetches": cand["fetches"],
               "route_to_w04": cand["route_to_w04"], "dossiers": ver["dossiers"], "audience": aud,
-              "opportunities": opp["opportunities"], "not_scored": opp["not_scored"], "queue": q["items"],
+              "opportunities": opp["opportunities"], "observed": opp.get("observed") or [], "not_scored": opp["not_scored"], "queue": q["items"],
               "held_for_clarification": [d["signal_id"] for d in held], "evidence_synthetic_only": synthetic_only,
               "approval_level": plan.approval.level, "independent_approval_required": True, "findings": [],
               "claims": [], "applied": False, "published": False, "synthetic": True}

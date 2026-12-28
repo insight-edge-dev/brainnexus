@@ -8,6 +8,7 @@ from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import is_client_person, operator_tenant
 from brain_nexus.core.contracts import Scope
 from brain_nexus.sandbox import watchdog_router
+from brain_nexus.sandbox.benchmark_router import build_benchmark_router, without_prices
 from brain_nexus.sandbox.providers_router import build_providers_router
 from brain_nexus.sandbox.service import SandboxError
 
@@ -68,6 +69,28 @@ def test_nobody_signed_in_for_a_client_reads_the_state_of_the_servers(role, monk
     assert state(person(operator_tenant(), "s", "platform_admin")) == {"status": "MISSING"}
     with pytest.raises(SandboxError):  # nor a development token of a client: no tool needs it
         state(person("client-a", None))
+
+
+@pytest.mark.parametrize("role", ["tenant_admin", "publisher", "brand_editor", "sandbox_approver"])
+def test_nobody_signed_in_for_a_client_reads_what_a_service_costs(role):
+    def plan(p: Principal, gateway=lambda: pytest.fail("read before the refusal")):
+        found = {r.path: r.endpoint for r in build_benchmark_router(Service(p), gateway=gateway).routes}
+        return found["/sandbox/v1/benchmark/plan"](stage="full", mode="live", brand_id=None, authorization=None)
+
+    with pytest.raises(SandboxError) as e:
+        plan(person("client-a", "s", role))
+    assert (e.value.status, e.value.error_code) == (403, "PLATFORM_ONLY")
+
+
+def test_a_client_reads_its_own_test_run_without_our_prices():
+    run = {"run_id": "r", "plan": {"stage": "full", "costs": {"lines": [{"max_microcredits": 5}], "stage_maximum": "USD 5"}},
+           "samples": [{"sample_id": "S1", "status": "PRODUCED", "max_usd": "5", "cost": {"cost_microcredits": 5}}],
+           "failure": {"code": "CAP_EXCEEDED", "message": "needs USD 5 more", "budget": {"left": 5}, "network_calls": 0},
+           "items": [{"item_id": "D01", "ledger": [{"x": 5}], "reconciled_cost": 5, "usage": {"seconds": 8}, "verdict": "PASS"}]}
+    assert without_prices(run) == {
+        "run_id": "r", "plan": {"stage": "full"}, "samples": [{"sample_id": "S1", "status": "PRODUCED"}],
+        "failure": {"code": "CAP_EXCEEDED", "message": "not shown here", "network_calls": 0},
+        "items": [{"item_id": "D01", "usage": {"seconds": 8}, "verdict": "PASS"}]}
 
 
 def test_an_administrator_and_a_development_token_still_read_them():
