@@ -165,7 +165,11 @@ test("a read-only account is not offered the section of brand knowledge, which t
 });
 
 test("the Super Admin sees the drafts of instructions with the way to them, and who decides about a text of the brand", async ({ page }) => {
-  await installM37(page, { ...gets("admin", center({ instruction_drafts: 2 })), knowledge: KNOWLEDGE });
+  await installM37(page, {
+    ...gets("admin", center({ instruction_drafts: 2 })), knowledge: KNOWLEDGE, "clients/fx-client-a": client(),
+    "platform/clients": { items: [{ ...summary(1), tenant_id: "fx-client-a", display_name: "Fixture Client A" }], total: 1, limit: 100, offset: 0 },
+    "clients/platform-operator": { ...client(), tenant_id: "platform-operator", name: "platform-operator", display_name: "Fixture Operator", brands: [] },
+  });
   await page.goto("/intelligence/center?tenant=fx-client-a&brand=fx-brand-a");
   await expect(page.getByTestId("center-known").getByRole("link", { name: "Drafts of instructions" })).toHaveAttribute("href", "/prompts");
   await page.goto("/workspace?tenant=fx-client-a&brand=fx-brand-a&tab=knowledge");

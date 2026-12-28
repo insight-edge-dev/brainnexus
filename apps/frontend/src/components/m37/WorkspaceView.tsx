@@ -470,6 +470,8 @@ function Accounts({ mode, scope, brandId, openProperties }: { mode: ApiMode; sco
   const list = useSandbox(mode, load);
   const connectors = useSandbox<PlatformConnectorList>(mode, platformsApi.connectors);
   const block = roleBlock(scope.roles, ROLE_REQUIREMENTS.accountWriter);
+  const notTheirs = (a: AccountRow) => !!scope.property && a.property_id !== scope.property;
+  const theirs = scope.property ? { ...properties, items: properties.items?.filter((x) => x.property_id === scope.property) ?? null } : properties;
   const act = useAction();
   return (
     <div className="stack">
@@ -535,7 +537,7 @@ function Accounts({ mode, scope, brandId, openProperties }: { mode: ApiMode; sco
                             <div className="cell-sub">
                               {a.handle} · <code>{a.account_id}</code>
                             </div>
-                            <PropertyOfAccount a={a} of={properties} choose={block ? undefined : () => (act.reset(), setToProperty(true), setEditing(a))} />
+                            <PropertyOfAccount a={a} of={properties} choose={block || (a.property_id && notTheirs(a)) ? undefined : () => (act.reset(), setToProperty(true), setEditing(a))} />
                           </td>
                           <td data-label="Platform">
                             <div>
@@ -553,16 +555,16 @@ function Accounts({ mode, scope, brandId, openProperties }: { mode: ApiMode; sco
                           <td data-label="Key">{a.credential_configured ? <span className="badge badge-ok">its place is stored</span> : <span className="badge badge-neutral">not stored</span>}</td>
                           <td>
                             <div className="btn-row">
-                              <button type="button" className="btn btn-sm" data-testid="acc-edit" disabled={!!block || a.status === "archived"} onClick={() => (act.reset(), setToProperty(false), setEditing(a))}>
+                              <button type="button" className="btn btn-sm" data-testid="acc-edit" disabled={!!block || notTheirs(a) || a.status === "archived"} onClick={() => (act.reset(), setToProperty(false), setEditing(a))}>
                                 Edit
                               </button>
                               {(ACCOUNT_TRANSITIONS[a.status] ?? []).includes("disabled") ? (
-                                <button type="button" className="btn btn-sm btn-danger" data-testid="acc-suspend" disabled={!!block} onClick={() => setTransition({ a, to: "disabled" })}>
+                                <button type="button" className="btn btn-sm btn-danger" data-testid="acc-suspend" disabled={!!block || notTheirs(a)} onClick={() => setTransition({ a, to: "disabled" })}>
                                   Suspend
                                 </button>
                               ) : null}
                               {a.status === "disabled" && (ACCOUNT_TRANSITIONS.disabled ?? []).includes("draft") ? (
-                                <button type="button" className="btn btn-sm btn-success" data-testid="acc-resume" disabled={!!block || a.platform_state !== "ENABLED_PLANNING"} title={a.platform_state !== "ENABLED_PLANNING" ? "The platform is disabled by the client scope." : undefined} onClick={() => setTransition({ a, to: "draft" })}>
+                                <button type="button" className="btn btn-sm btn-success" data-testid="acc-resume" disabled={!!block || notTheirs(a) || a.platform_state !== "ENABLED_PLANNING"} title={a.platform_state !== "ENABLED_PLANNING" ? "The platform is disabled by the client scope." : undefined} onClick={() => setTransition({ a, to: "draft" })}>
                                   Resume
                                 </button>
                               ) : null}
@@ -571,7 +573,7 @@ function Accounts({ mode, scope, brandId, openProperties }: { mode: ApiMode; sco
                                 className="select"
                                 data-testid="acc-transition"
                                 value=""
-                                disabled={!!block || (ACCOUNT_TRANSITIONS[a.status] ?? []).length === 0}
+                                disabled={!!block || notTheirs(a) || (ACCOUNT_TRANSITIONS[a.status] ?? []).length === 0}
                                 onChange={(e) => e.target.value && setTransition({ a, to: e.target.value })}
                               >
                                 <option value="">Change status…</option>
@@ -582,6 +584,7 @@ function Accounts({ mode, scope, brandId, openProperties }: { mode: ApiMode; sco
                                 ))}
                               </select>
                             </div>
+                            {!block && notTheirs(a) ? <div className="cell-sub" data-testid="acc-not-yours">{a.property_id ? "It does not belong to your property. Somebody who works for the whole brand changes it." : "It belongs to no property yet. Choose yours first, then you can change it."}</div> : null}
                           </td>
                         </tr>
                       ))}
@@ -636,7 +639,7 @@ function Accounts({ mode, scope, brandId, openProperties }: { mode: ApiMode; sco
           key={`${editing.account_id}-${toProperty}`}
           tp={tp}
           a={editing}
-          properties={properties}
+          properties={theirs}
           toProperty={toProperty}
           onDone={(message) => {
             // Mission 42: the editor closes, so the confirmation is shown by this card.
@@ -647,7 +650,7 @@ function Accounts({ mode, scope, brandId, openProperties }: { mode: ApiMode; sco
           onCancel={() => setEditing(null)}
         />
       ) : (
-        <AccountCreateForm tp={tp} brandId={brandId} connectors={connectors.state.data?.items ?? null} properties={properties} block={block} onCreated={list.refresh} />
+        <AccountCreateForm tp={tp} brandId={brandId} connectors={connectors.state.data?.items ?? null} properties={theirs} own={scope.property} block={block} onCreated={list.refresh} />
       )}
     </div>
   );
@@ -664,14 +667,14 @@ function textSecretErr(label: string, v: string): string | null {
   return SECRETISH.test(v) ? `${label} looks like a password or key. Never enter one here.` : null;
 }
 
-function AccountCreateForm({ tp, brandId, connectors, properties, block, onCreated }: { tp: string | null; brandId: string; connectors: PlatformConnectorView[] | null; properties: BrandProperties; block: string | null; onCreated: () => void }) {
+function AccountCreateForm({ tp, brandId, connectors, properties, own, block, onCreated }: { own: string | null; tp: string | null; brandId: string; connectors: PlatformConnectorView[] | null; properties: BrandProperties; block: string | null; onCreated: () => void }) {
   const id = useId();
   const [platform, setPlatform] = useState("");
   const [handle, setHandle] = useState("");
   const [name, setName] = useState("");
   const [tz, setTz] = useState("");
   const [cred, setCred] = useState("");
-  const [prop, setProp] = useState("");
+  const [prop, setProp] = useState(own ?? "");
   const [formats, setFormats] = useState<string[]>([]);
   const [budget, setBudget] = useState("");
   const a = useAction();
@@ -681,6 +684,7 @@ function AccountCreateForm({ tp, brandId, connectors, properties, block, onCreat
     chosen && chosen.state !== "ENABLED_PLANNING" ? `${chosen.label} is ${PLATFORM_STATE_TEXT[chosen.state] ?? chosen.state}: ${chosen.reason}. The system records it as disabled.` : null,
     !handle.trim() ? "Handle: required" : textSecretErr("Handle", handle),
     !name.trim() ? "Display name: required" : textSecretErr("Display name", name),
+    own && prop !== own ? "Property: choose yours, you work for one property" : null,
     credentialErr(cred),
     budget.trim() && !(Number.isInteger(Number(budget)) && Number(budget) >= 0) ? "Budget: an amount of credits, 0 or more" : null,
   ].filter((x): x is string => !!x);
@@ -703,7 +707,7 @@ function AccountCreateForm({ tp, brandId, connectors, properties, block, onCreat
           setHandle("");
           setName("");
           setCred("");
-          setProp("");
+          setProp(own ?? "");
           onCreated();
           return `Account ${r.account_id} recorded as ${humanize(r.status)} (${PLATFORM_STATE_TEXT[r.platform_state] ?? r.platform_state}).`;
         });

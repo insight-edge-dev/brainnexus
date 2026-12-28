@@ -172,7 +172,7 @@ function Body({ scope, automationId, r, moving, onChanged }: { scope: WorkspaceS
   const [cancelling, setCancelling] = useState(false);
   const [taking, setTaking] = useState(false);
   const own = (r.detail as { own_hands?: { by?: string; reason?: string; at?: string } } | null | undefined)?.own_hands ?? null; // Mission 45: a person carries it on
-  const block = roleBlock(scope.roles, ROLE_REQUIREMENTS.automationAuthor);
+  const block = roleBlock(scope.roles, ROLE_REQUIREMENTS.automationAuthor) ?? r.not_yours ?? null;
   const stages: RunStage[] | null = Array.isArray(r.stages) ? r.stages : null;
   const count = (f: (s: RunStage) => boolean) => (stages ?? []).filter(f).length;
   const done = count((s) => DONE.has(s.status)), waits = count((s) => WAITING.has(s.status)), left = count((s) => s.status === "skipped");

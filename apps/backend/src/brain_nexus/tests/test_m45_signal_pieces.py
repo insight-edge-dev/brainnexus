@@ -105,6 +105,9 @@ def test_approved_news_becomes_a_text_update_that_reports_exactly_it(c, db):
     rid = notice(c, ONE, "hall2", "news_event", "A new hall for bakers", NEWS)
     (x,) = seen(c, ONE)["pieces"]
     assert (x["make"], x["claim"], x["seen_by"], x["why_not"], x["request_state"]) == ("update", NEWS, ["s-man", "s-news"], None, None)
+    # a Super Admin who looks at this client reads the same news, without the button: only the client's own people ask
+    look = A.ok(c.get(f"{R.RES}/history", headers=W.h("padmin1"), params={"brand_id": f"{ONE}-one", "tenant_id": ONE}))
+    assert look["pieces"] == seen(c, ONE)["pieces"] and (look["can_ask"], seen(c, ONE)["can_ask"]) == (False, True)
     for body in ({"run_id": str(uuid.uuid4()), "sid": "hall2"}, {"run_id": rid, "sid": "nothing"}):
         assert no(ask(c, ONE, **body)) == (404, "SIGNAL_NOT_FOUND")
     assert no(ask(c, TWO, rid, "hall2")) == (404, "SIGNAL_NOT_FOUND") and seen(c, TWO)["pieces"] == []  # another client sees nothing of it

@@ -222,6 +222,11 @@ def build_commercial_router(svc: Any, payments: Payments) -> APIRouter:
     def carry_out_deletion(tenant_id: str, request_id: str, body: m.CarryOut, authorization: str | None = Auth) -> Any:
         return _call(privacy.carry_out, who(authorization), tenant_id, request_id, body.confirm)
 
+    @r.post("/clients/{tenant_id}/deletion/{request_id}/files-lost", response_model=m.ClientsData)
+    def say_files_are_lost(tenant_id: str, request_id: str, body: m.FilesLost, authorization: str | None = Auth) -> Any:
+        """The first call says it, the call of a second person confirms it."""
+        return _call(privacy.files_lost, who(authorization), tenant_id, request_id, body.model_dump())
+
     @r.post("/clients/{tenant_id}/legal-holds", response_model=m.ClientsData, status_code=201)
     def change_legal_hold(tenant_id: str, body: m.HoldIn, authorization: str | None = Auth) -> Any:
         return _call(privacy.hold, who(authorization), tenant_id, body.model_dump())

@@ -11,14 +11,14 @@ import { originsApi, registriesApi } from "../../lib/registries-client";
 import { ROLE_REQUIREMENTS, roleBlock } from "../../lib/roles";
 import { useSandbox } from "../../lib/use-sandbox";
 import { useClientRead } from "../ClientReadGate";
-import { newKey, useActorRoles } from "../forms/shared";
+import { newKey, useActorRoles, usePropertyLimit, YOUR_PROPERTY } from "../forms/shared";
 import { ActionError, ActionStatus, RoleNote, useAction } from "../m37/common";
 import { RegistryReview } from "./RegistryReview";
 
 export function useOrigins(brandId: string) {
   const load = useCallback(() => originsApi.view(brandId), [brandId]);
   const { state, refresh } = useSandbox<ResultOrigins>("connected-sandbox", load);
-  return { data: state.data, error: state.error, refresh, roles: useActorRoles("connected-sandbox") };
+  return { data: state.data, error: state.error, refresh, roles: useActorRoles("connected-sandbox"), limit: usePropertyLimit("connected-sandbox", YOUR_PROPERTY) };
 }
 type Origins = ReturnType<typeof useOrigins>;
 
@@ -86,7 +86,7 @@ export function FoundLater({ o }: { o: Origins }) {
   const block = roleBlock(o.roles, ROLE_REQUIREMENTS.registryAuthor);
   return (
     <>
-      {reading ? null : <RoleNote reason={block} testId="origin-role" />}
+      {reading ? null : <RoleNote reason={block ?? o.limit} testId="origin-role" />}
       {o.data.found_later.length ? (
         <p className="small" style={{ margin: 0 }} data-testid="found-later">
           Found later: {o.data.found_later.map((x) => `“${x.piece ?? x.job_id}” ${x.results} ${x.results === 1 ? "result" : "results"}`).join(", ")}. A person said this and another one approved it; it is not added to the counted results.
