@@ -354,6 +354,12 @@ test("the Super Admin sets up a client, and its people bring the content to the 
     await eve.getByTestId("sched-times").fill(new Date(Date.now() + 130_000).toISOString().slice(11, 16));
     await eve.getByTestId("sched-submit").click();
     await expect(eve.getByTestId("sched-row")).toHaveAttribute("data-status", "active");
+    // stopped and set going again by a person, long before its time
+    await eve.getByTestId("sched-pause").click();
+    await expect(eve.getByTestId("sched-row")).toHaveAttribute("data-status", "paused");
+    await expect(eve.getByTestId("sched-cause")).toContainText("Paused by a person");
+    await eve.getByTestId("sched-resume").click();
+    await expect(eve.getByTestId("sched-row")).toHaveAttribute("data-status", "active");
     await shot(eve, "06-scheduled");
     // nobody presses anything: the run is there because its time came
     await arrives(eve, url, () => expect(eve.getByTestId("run-row").first()).toHaveAttribute("data-status", "awaiting_approval", { timeout: 6_000 }), 420);

@@ -324,8 +324,12 @@ def test_a_file_that_cannot_be_removed_is_not_called_removed_and_goes_at_the_nex
         assert ok(c.get(life, headers=h("editor"), params=q))["physical_purge"] == "FILE_STILL_STORED"
         assert c.get(f"/sandbox/v1/creative/assets/{sha}/download", headers=h("editor"), params=q).status_code in (403, 404, 409, 410)  # nobody opens it any more
         assert no(piece(sha)) == (410, "ASSET_PURGED") and ok(piece(other))["assets"]  # and no new piece is made from it
-        job = RenderContext(store=LocalAssetStore(root / "store"), tenant_id=TN, brand_id=b, as_of="2026-12-28T00:00:00Z")
         monkeypatch.setattr(remote, "default_db", lambda: db)
+        job = RenderContext(store=LocalAssetStore(root / "store"), tenant_id=TN, brand_id=b, as_of="2026-12-28T00:00:00Z")
+        for read in (job.store.head, job.store.get):  # every piece that is made inside the API: lab, production page, benchmark
+            with pytest.raises(AssetPurged):
+                read(TN, b, sha)
+            assert read(TN, b, other)
         with pytest.raises(AssetPurged, match="removed for good"):  # nor by the media worker, which has no database to ask
             remote.run_job(job, "delivery_transcode", {"asset_sha256": sha}, input_shas=[sha])
     with monkeypatch.context() as m:  # a storage that does not answer: said, and the list still opens
