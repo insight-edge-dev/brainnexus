@@ -49,7 +49,7 @@ from brain_nexus.sandbox.intelligence_models import (
     SourceRevokeResult,
     SourceUpdate,
 )
-from brain_nexus.sandbox.intelligence_service import IntelligenceService, _require_write, _uuid_or_404
+from brain_nexus.sandbox.intelligence_service import IntelligenceService, _require_brand_write, _uuid_or_404
 from brain_nexus.sandbox.service import SandboxError, SandboxService
 
 STANDARD_ERRORS = {
@@ -199,7 +199,7 @@ def build_intelligence_router(svc: SandboxService) -> APIRouter:
         delete, orphans included). Deterministic; recorded on each source."""
         p = _p(authorization)
         b = _brand(p, brand_id)
-        _require_write(p)
+        _require_brand_write(p)
         isvc._authz(p, b)
         return isvc.schedules.reconcile(p.scope.tenant_id, b)
 

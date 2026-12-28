@@ -29,7 +29,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from brain_nexus.core.authz import Principal, is_client
-from brain_nexus.core.clients import ClientError, is_platform_admin, row
+from brain_nexus.core.clients import ClientError, is_platform_admin, require_whole_brand, row
 from brain_nexus.core.separation import is_same_person
 from brain_nexus.core.taxonomy import audit_event, uuid_or_422
 from brain_nexus.memory.learning_center import APPROVER_ROLES, PROPOSER_ROLES
@@ -128,6 +128,8 @@ class Experiments:
             raise ClientError(403, "APPROVER_REQUIRED", "role 'tenant_admin' or 'sandbox_approver' required")
         if write and not p.roles & PROPOSER_ROLES:
             raise ClientError(403, "FORBIDDEN", "an internal proposer role is required")
+        if write or approve:
+            require_whole_brand(p)
         return tenant, brand
 
     def _load(self, conn: Any, experiment_id: str) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:

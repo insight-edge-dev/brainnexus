@@ -50,7 +50,7 @@ from brain_nexus.sandbox.intelligence_models import (
     SourceCreate,
     SourceUpdate,
 )
-from brain_nexus.sandbox.service import SandboxError
+from brain_nexus.sandbox.service import SandboxError, whole_brand
 
 WRITE_ROLES = frozenset({"publisher", "brand_editor", "tenant_admin", "platform_admin"})
 EDITOR_ROLE = "brand_editor"
@@ -70,6 +70,12 @@ def _wire(row: Any) -> dict[str, Any]:
 def _require_write(p: Principal) -> None:
     if not p.roles & WRITE_ROLES:
         raise SandboxError(403, "FORBIDDEN", "write access requires publisher, brand_editor, tenant_admin or platform_admin role")
+
+
+def _require_brand_write(p: Principal) -> None:
+    """The sources, their timetable and what is kept or becomes brand knowledge hold for the whole brand (Mission 46)."""
+    _require_write(p)
+    whole_brand(p)
 
 
 def _said(p: Principal, brand_id: str, answer: str | None, note: str | None) -> dict[str, Any]:
@@ -242,7 +248,7 @@ class IntelligenceService:
 
     def update_competitor(self, p: Principal, brand_id: str, competitor_id: str,
                           body: CompetitorUpdate) -> dict[str, Any]:
-        _require_write(p)
+        _require_brand_write(p)
         competitor_id = _uuid_or_404(competitor_id, "competitor")
         sets: list[str] = []
         params: dict[str, Any] = {"id": competitor_id, "t": p.scope.tenant_id, "b": brand_id, "now": _now()}
@@ -267,7 +273,7 @@ class IntelligenceService:
         return self.get_competitor(p, brand_id, competitor_id)
 
     def delete_competitor(self, p: Principal, brand_id: str, competitor_id: str) -> None:
-        _require_write(p)
+        _require_brand_write(p)
         competitor_id = _uuid_or_404(competitor_id, "competitor")
         with self._scoped(p, brand_id) as conn:
             result = conn.execute(text(
@@ -351,7 +357,7 @@ class IntelligenceService:
         return sid
 
     def create_source(self, p: Principal, brand_id: str, body: SourceCreate) -> dict[str, Any]:
-        _require_write(p)
+        _require_brand_write(p)
         with self._scoped(p, brand_id) as conn:
             sid = self._insert_source(conn, p, brand_id, body)
         self._sync(p, brand_id, [sid])
@@ -359,7 +365,7 @@ class IntelligenceService:
 
     def bulk_create_sources(self, p: Principal, brand_id: str, body: SourceBulkCreate) -> dict[str, Any]:
         """All rows in ONE transaction: any invalid row refuses the whole request (its index in ``details.row``)."""
-        _require_write(p)
+        _require_brand_write(p)
         seen: dict[tuple[str, str], int] = {}
         for i, s in enumerate(body.sources):
             k = (s.source_type, s.name.strip().lower())
@@ -374,7 +380,7 @@ class IntelligenceService:
         return {"count": len(created), "created": created}
 
     def update_source(self, p: Principal, brand_id: str, source_id: str, body: SourceUpdate) -> dict[str, Any]:
-        _require_write(p)
+        _require_brand_write(p)
         source_id = _uuid_or_404(source_id, "source")
         if body.status == "revoked":  # revocation always takes the full propagation path
             self.revoke_source(p, brand_id, source_id, "revoked through a source update")
@@ -429,7 +435,7 @@ class IntelligenceService:
         """Revocation propagates everywhere: the source never collects again, its items leave every list, analysis,
         brief and Central Brain context, its raw evidence is deleted, trend signals citing it expire, knowledge
         promoted from it is revoked, and its Temporal schedule is deleted. Idempotent."""
-        _require_write(p)
+        _require_brand_write(p)
         source_id = _uuid_or_404(source_id, "source")
         reason = (reason or "").strip()[:500] or "revoked"
         t = p.scope.tenant_id
@@ -822,7 +828,7 @@ class IntelligenceService:
     def apply_retention(self, p: Principal, brand_id: str) -> dict[str, Any]:
         """Purge expired raw evidence and expired items. An item promoted to brand knowledge is kept (archived, its
         link to the knowledge retained so a later revocation still reaches it). Audited."""
-        _require_write(p)
+        _require_brand_write(p)
         now = self.clock()
         t = p.scope.tenant_id
         with self._scoped(p, brand_id) as conn:
@@ -850,7 +856,7 @@ class IntelligenceService:
     def promote_item(self, p: Principal, brand_id: str, item_id: str) -> dict[str, Any]:
         from brain_nexus.memory.intelligence import MemoryIntelligence
 
-        _require_write(p)
+        _require_brand_write(p)
         if not p.human:
             raise SandboxError(403, "HUMAN_REQUIRED", "promoting research to brand knowledge is a person's decision")
         item_id = _uuid_or_404(item_id, "item")

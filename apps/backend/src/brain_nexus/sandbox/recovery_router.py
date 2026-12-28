@@ -41,12 +41,13 @@ from brain_nexus.agents.central_brain.skills_recovery import (
     W24_EXCEPTIONS,
     W24_GATES,
 )
-from brain_nexus.core.authz import Principal
+from brain_nexus.core.authz import WHOLE_BRAND, Principal, property_in_scope
 from brain_nexus.core.client_read import client_scope
 from brain_nexus.sandbox import models as m
 from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
 
 WRITE_ROLES = frozenset({"publisher", "brand_editor"})
+OTHER_RUN = "This run belongs to another property; somebody with access to the whole brand resumes it."
 NOTE = ("Backoff values and the classification table are sandbox configuration. Every retry, resume, rollback and "
         "corrective action is a proposal pending a named human; nothing is retried automatically, applied to an "
         "external system or published.")
@@ -214,6 +215,8 @@ def build_recovery_router(svc: SandboxService) -> APIRouter:
             raise SandboxError(409, "WATCHDOG_UNHEALTHY", f"resume refused: watchdog {wd.get('status')}: "
                                f"{wd['reason']}")
         subject = svc.brain.store.get(t, b, res["subject_execution_id"])
+        if subject is not None and not property_in_scope(p, subject["property_id"]):
+            raise SandboxError(403, "SCOPE_DENIED", OTHER_RUN if subject["property_id"] else WHOLE_BRAND)
         if subject is not None and subject["status"] == "CANCELLED":  # defence in depth (A47 blocks it too)
             raise SandboxError(409, "RESUME_NOT_ALLOWED", "a cancelled execution is never resumed")
         if subject is None or subject["status"] not in ("FAILED", "HELD"):

@@ -10,7 +10,7 @@ import { assetPreviewUrl } from "../../lib/creative-client";
 import type { ApiMode } from "../../lib/mode";
 import { GROUNDS, LOGO_RIGHTS, MAX_LOGO_BYTES, logoMissing, referencesApi, type LogoVariant, type ReferenceIn, type ReferenceOut, type ReferencesOut } from "../../lib/references-client";
 import { useSandbox } from "../../lib/use-sandbox";
-import { errText, newKey } from "../forms/shared";
+import { errText, newKey, usePropertyLimit, WHOLE_BRAND } from "../forms/shared";
 import { SectionGate } from "../m41/common";
 import { StateTag } from "../ui/kit";
 import { Notice } from "../ui/primitives";
@@ -26,8 +26,10 @@ export function BrandLogo({ mode, brand }: { mode: ApiMode; brand: string }) {
   );
 }
 
-export function LogoSection({ brand, d, changed }: { brand: string; d: ReferencesOut; changed: () => void }) {
+export function LogoSection({ brand, d: read, changed }: { brand: string; d: ReferencesOut; changed: () => void }) {
   const id = useId();
+  const limit = usePropertyLimit("connected-sandbox", WHOLE_BRAND);
+  const d = limit ? { ...read, may_add: false, may_decide: false } : read;
   const all = d.items.filter((r) => r.kind === "logo" && r.verdict !== "rejected");
   const used = all.filter((r) => r.guides);
   return (
@@ -43,7 +45,7 @@ export function LogoSection({ brand, d, changed }: { brand: string; d: Reference
           ))}
         </ul>
       ) : null}
-      {d.may_add || d.may_decide ? <LogoForm brand={brand} added={changed} again={all.length > 0} /> : <Notice>Uploading the logo needs the editor, publisher or administrator role of this client&apos;s team.</Notice>}
+      {d.may_add || d.may_decide ? <LogoForm brand={brand} added={changed} again={all.length > 0} /> : <Notice>{limit ?? "Uploading the logo needs the editor, publisher or administrator role of this client's team."}</Notice>}
     </section>
   );
 }

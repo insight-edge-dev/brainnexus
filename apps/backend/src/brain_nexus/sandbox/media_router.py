@@ -50,7 +50,7 @@ from brain_nexus.media import api_models as M  # Batch 7 lane C: typed responses
 from brain_nexus.media.render import engine as render_engine  # Batch 7 lane C
 from brain_nexus.media.render import image as render_image  # Batch 7 lane C
 from brain_nexus.media.render import pipelines as render  # Batch 7 lane C
-from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
+from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService, whole_brand
 from brain_nexus.media import asset_roles, asset_scope  # Mission 43, 45
 from brain_nexus.media.voice_direction import Direction
 from brain_nexus.media import lifecycle as media_lifecycle  # Batch 8 lane C
@@ -1052,6 +1052,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
     @r.post("/lifecycle/expire", response_model=M.LifecycleExpireResponse)
     def lifecycle_expire(body: _Body, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p, b = scope(authorization, body.brand_id, write=True)
+        whole_brand(p)
         return {"expired": registry().expire_due(p.scope.tenant_id, b), "synthetic": True}
 
     # ---- Batch 9 lane 4: FFmpeg capabilities, brand templates, thumbnail composition, retention ----------------
@@ -1086,6 +1087,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
     @r.post("/lifecycle/sweep", response_model=M.RetentionSweepResponse)
     def lifecycle_sweep(body: _Body, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p, b = scope(authorization, body.brand_id, write=True)
+        whole_brand(p)
         return media_retention.sweep(registry(), p.scope.tenant_id, b)
 
     # ---- Final mission fm-4-media: media capabilities on stored assets (Central Brain step engine) ----------

@@ -976,3 +976,29 @@ test("the record of a task names the approved season it was given", async ({ pag
   await expect(page.getByTestId("passport-plans")).toContainText("stollen is in season (15 November to 6 January)");
   await expect(page.getByTestId("passport-plans")).toContainText("Approved by fx-second");
 });
+
+/** Mission 46: somebody limited to one property holds every role here; what acts on the whole brand is still closed, with the reason. */
+test.describe("Somebody of one property", () => {
+  const LIMITED = { ...CTX_EDITOR, roles: ["publisher", "brand_editor", "tenant_admin", "sandbox_approver"], limited_to_property: "fx-prop-a" };
+  const WHY = "This belongs to the whole brand.";
+
+  test("learning: proposing stays, deciding, comparing and setting aside are closed", async ({ page }) => {
+    await open(page, "/learning", LIMITED, { "learning/experiments": experiments([experiment()]) });
+    await expect(page.getByTestId("people-learning-role")).toContainText(WHY);
+    await expect(page.getByTestId("insight-aside").first()).toBeDisabled();
+    await expect(page.getByTestId("insight-open").first()).toBeEnabled();
+    for (const id of ["experiment-approve", "experiment-stop"]) await expect(page.getByTestId(id), id).toBeDisabled();
+    await expect(page.getByTestId("learning-monitor")).toContainText(WHY);
+    await usable(page, "learning-of-one-property");
+  });
+
+  test("instructions: a trial is not stopped, resumed or started and no version is taken back", async ({ page }) => {
+    await open(page, "/prompts", LIMITED, { "prompts/registry": registry(), "prompts/trials": { brand_id: BR, items: [trial()] } });
+    await expect(page.getByTestId("trial-limit")).toContainText(WHY);
+    await expect(page.getByTestId("trial-stop")).toBeDisabled();
+    await expect(page.getByTestId("w21-limit")).toContainText(WHY);
+    await expect(page.getByTestId("w21-rollback-button").first()).toBeDisabled();
+    await expect(page.getByTestId("version-try").first()).toBeDisabled();
+    await usable(page, "instructions-of-one-property");
+  });
+});
