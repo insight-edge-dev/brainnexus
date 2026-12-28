@@ -6,7 +6,8 @@
 #                          release: releases that install themselves and go back by themselves (release_walk.sh)
 # BN_WALK_IMAGES="backend media frontend": exactly these images, already on the machine, instead of building them (release-images.yml).
 # Differs from a real server only in: names in /etc/hosts, certificates of a throwaway authority, images made on the machine
-# (therefore staging rules), "another provider" is a folder.
+# (therefore staging rules), "another provider" is a folder. The website listens on 127.0.0.1 only: a program of GitHub ("outbound-proxy") holds
+# 127.0.0.2:443 on some of these machines, and then nobody gets port 443 of every address.
 # Writes to /etc/brain-nexus: refused outside CI.
 set -euo pipefail
 PART="${1:?operate, recover, live, promote or release}"
@@ -30,7 +31,8 @@ printf '%s\n' BN_ENV=development BN_PROVIDER_REAL_ENABLED=1 GOOGLE_REDIRECT_URI=
 bash "$H/install.example.sh" keys $F $w/old.env >$w/out; grep -q '^taken into the form: HEYGEN_API_KEY$' $w/out && grep -q '^HEYGEN_API_KEY=from-env$' $F || { cat $w/out; fail "keys of the existing .env"; }
 grep -q 'from-env' $w/out && fail "a key was printed"; grep -qE '^(BN_ENV|BN_PROVIDER_REAL_ENABLED|GOOGLE_REDIRECT_URI|BN_YOUTUBE_TOKEN_KEY)=.' $F && fail "a development value came along"
 sed -i -E 's/^((ELEVENLABS|HEYGEN|YOUTUBE|CLOUDINARY)_[A-Z_]+|GOOGLE_[A-Z_]+|BN_ALERT_[A-Z]+)=$/\1=throwaway/' $F   # the switches stay off
-files() { i files $F | tee $w/out; grep -q 'still missing: nothing' $w/out || fail "values missing"; grep -qE '[0-9a-f]{64}' $w/out && fail "a secret was printed"
+near() { sed -i 's/^BN_INGRESS_BIND_ADDR=.*/BN_INGRESS_BIND_ADDR=127.0.0.1/' "$1"; grep -qx 'BN_INGRESS_BIND_ADDR=127.0.0.1' "$1" || fail "the address of the website"; }
+files() { i files $F | tee $w/out; near /etc/brain-nexus/deploy.env; grep -q 'still missing: nothing' $w/out || fail "values missing"; grep -qE '[0-9a-f]{64}' $w/out && fail "a secret was printed"
   # the only change of a file: where the certificates come from
   grep -q local_certs /etc/brain-nexus/proxy/Caddyfile || sed -i 's/^\tadmin localhost:2019/&\n\tlocal_certs\n\tskip_install_trust/' /etc/brain-nexus/proxy/Caddyfile; }
 [ "$PART" != release ] || { . "$ROOT/tools/ci/release_walk.sh"; release_before; }
@@ -250,7 +252,7 @@ sed -e 's/^BN_DEPLOY_ENV=.*/BN_DEPLOY_ENV=production/' -e "s#^BN_BACKEND_IMAGE=.
   -e 's#^BN_TOMBSTONE_S3_ENDPOINT=.*#BN_TOMBSTONE_S3_ENDPOINT=https://s3.bn.test#' -e 's/^BN_TOMBSTONE_S3_BUCKET=.*/BN_TOMBSTONE_S3_BUCKET=ledger/' -e 's/^BN_TOMBSTONE_S3_REGION=.*/BN_TOMBSTONE_S3_REGION=test-1/' \
   -e "s/^BN_TOMBSTONE_S3_ACCESS_KEY_ID=.*/BN_TOMBSTONE_S3_ACCESS_KEY_ID=$key/" -e "s/^BN_TOMBSTONE_S3_SECRET_ACCESS_KEY=.*/BN_TOMBSTONE_S3_SECRET_ACCESS_KEY=$sec/" $F >$w/p.env; chmod 0600 $w/p.env
 # the only changes of files: who signed the certificates of the website and of the bucket
-rehearse() { sed -i 's/^\tadmin localhost:2019/&\n\tlocal_certs\n\tskip_install_trust/' /etc/brain-nexus/proxy/Caddyfile
+rehearse() { near /etc/brain-nexus/deploy.env; sed -i 's/^\tadmin localhost:2019/&\n\tlocal_certs\n\tskip_install_trust/' /etc/brain-nexus/proxy/Caddyfile
   install -m 0644 $s/ca.crt /var/lib/node_exporter/textfile/walk-ca.crt; echo 'SSL_CERT_FILE=/var/lib/brainnexus/backup-metrics/walk-ca.crt' >>/etc/brain-nexus/backend.config.env; }
 
 say "the switch is refused as long as anything is missing"

@@ -245,7 +245,7 @@ class ReleaseCenter:
                     kinds = ", ".join(K.NAMES[k] for k in c["kinds"])
                     self._note(conn, c["candidate_id"], "announced", f"The owner was told: {kinds}.")
                     self._tell(conn, "warning", "A release starts by itself in four hours", f"Commit {c['commit_sha'][:12]}. Changes: {kinds}. No answer is needed. "
-                               "To stop it, open Automatic Releases.", f"announced:{c['candidate_id']}")
+                               "To stop it, open the page Releases.", f"announced:{c['candidate_id']}")
                 if held:
                     return {"run": None, "open": None, "commit": c["commit_sha"], "why": [f"{x['title']}: {x['text']}" for x in held]}
                 policy, first = self._policy(conn, self._now(conn, env)["policy"]) or {}, self._first(conn, env)

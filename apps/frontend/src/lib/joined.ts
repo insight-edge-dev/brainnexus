@@ -35,6 +35,7 @@ export const JOINED: JoinedPages[] = [
     "/platform/commercial": "Clients", "/platform/commercial/prices": "Prices and plans", "/platform/commercial/costs": "Supplier costs", "/platform/commercial/rates": "Supplier rates",
     "/platform/commercial/supplier-bills": "Supplier bills", "/platform/commercial/applications": "Applications", "/platform/commercial/data": "Clients' data",
   }),
+  set("Releases", "server", { "/platform/releases": "Installing", "/platform/release": "Origin and records" }),
   set("System Health", "health", { "/health": "Now", "/platform/guardian": "Watch and alerts", "/continuity": "Continuity", "/lifecycle": "Renewals", "/security": "Credentials" }),
   set("AI Services", "plug", { "/providers": "Services", "/readiness": "Agents", "/platform/readiness": "Connections", "/platform/provider-selection": "Which service is used" }),
   set("Strategy & Trends", "brand", { "/workspace/strategy": "Content strategy", "/workspace/niches": "Subjects of the brand", "/intelligence": "Trends", "/research": "Research", "/articles": "Articles" }),
