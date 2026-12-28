@@ -157,10 +157,10 @@ def world(c):
         b = f"{t}-one"
         _ok(c.post(f"{P}/clients/{t}/taxonomy", headers=h("padmin1"),
                    json={"node_id": nodes[ROOT[t]]["node_id"], "reason": "Lane G schedule drill subscription"}), 201)
-        rs = _ok(c.post(f"{IH}/sources", headers=h(f"{b}:editor"), params={"brand_id": b}, json={
+        rs = _ok(c.post(f"{IH}/sources", headers=h(f"{b}:editor"), params={"brand_id": b}, json={"ai_use": "allowed",
             "source_type": "youtube_channel", "name": f"LG research feed {secrets.token_hex(3)}",
             "permission_basis": "public_api_terms", "sandbox_interval_seconds": 30}), 201)
-        ks = _ok(c.post(f"{CL}/{t}/knowledge-sources", headers=h(f"{t}:admin1"), json={
+        ks = _ok(c.post(f"{CL}/{t}/knowledge-sources", headers=h(f"{t}:admin1"), json={"ai_use": "allowed",
             "node_id": nodes[NICHE[t]]["node_id"], "name": f"LG knowledge feed {secrets.token_hex(3)}",
             "permission_basis": "client_supplied", "backfill_days": 1, "sandbox_interval_seconds": 30}), 201)
         assert rs["schedule_state"] == "synced" and ks["schedule_state"] == "synced", (rs, ks)

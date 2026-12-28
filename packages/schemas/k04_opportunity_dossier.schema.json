@@ -1,5 +1,44 @@
 {
   "$comment": "PROPOSED (Mission 41 S8): L00 contract review pending; not frozen. RC4 contract K04 schema generated from brain_nexus.agents.central_brain.skills_research.Opportunity (the implementing model itself); field mapping: packages/schemas/rc4_contract_field_map.json",
+  "$defs": {
+    "Gate": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "enum": [
+            "evidence",
+            "current",
+            "wording",
+            "rights",
+            "repeat",
+            "rules"
+          ],
+          "title": "Name",
+          "type": "string"
+        },
+        "outcome": {
+          "enum": [
+            "passed",
+            "open",
+            "failed"
+          ],
+          "title": "Outcome",
+          "type": "string"
+        },
+        "why": {
+          "title": "Why",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "outcome",
+        "why"
+      ],
+      "title": "Gate",
+      "type": "object"
+    }
+  },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
@@ -9,13 +48,62 @@
       "title": "Auto Publish",
       "type": "boolean"
     },
+    "confidence": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Confidence"
+    },
+    "decision": {
+      "anyOf": [
+        {
+          "enum": [
+            "act",
+            "prepare",
+            "observe"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Decision"
+    },
     "dossier_id": {
       "title": "Dossier Id",
       "type": "string"
     },
+    "engine": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Engine"
+    },
     "expires_at": {
       "title": "Expires At",
       "type": "string"
+    },
+    "gates": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Gate"
+      },
+      "title": "Gates",
+      "type": "array"
     },
     "opportunity_id": {
       "title": "Opportunity Id",
@@ -40,6 +128,18 @@
     "score": {
       "title": "Score",
       "type": "number"
+    },
+    "score_profile": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Score Profile"
     },
     "signal_id": {
       "title": "Signal Id",

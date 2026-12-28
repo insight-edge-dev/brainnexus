@@ -367,6 +367,10 @@ def finalize_w05(brain: CentralBrain, row: dict[str, Any], plan: ExecutionPlan,
               "approver_role": "release_human" if level == "L4_qualified_human" else "sandbox_approver",
               "excluded": [*disc.get("excluded", []), *left_out], "strategy_ref": plan_["ref"] if plan_ else None, "unfilled": port.get("unfilled", []),
               "notes": disc.get("notes", []), "coverage": port.get("coverage", {}),
+              # Mission 45 (TR01-02): every subject that was weighed, with what it says about itself
+              "opportunities": [{k: o.get(k) for k in ("topic", "engine", "confidence", "decision", "gates", "score_profile", "synthetic")}
+                                | {"score": (o.get("scores") or {}).get("total")} for o in disc.get("opportunities", [])],
+              "observed": disc.get("observed", []), "score_weights": disc.get("weights", {}),
               "findings": [], "claims": [], "synthetic": True}
     return ExecutionStatus.AWAITING_APPROVAL.value, {"approval_id": approval_id, "result": result}, {
         "approval_id": str(approval_id), "asset_sha256": sha}
