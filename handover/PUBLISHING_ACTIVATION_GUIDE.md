@@ -88,8 +88,9 @@ A security review of the way out comes first. Docker cannot limit the publisher 
    ```
 
    Both files, `release-manifest.json` and `release-manifest.json.sig`, go into `/root/brain-nexus-setup/activation`.
-2. In `/root/brain-nexus-setup/server.env`: `GOOGLE_PROJECT_ID`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `BN_YOUTUBE_CONNECT_ENABLED=1`,
-   `BN_YOUTUBE_PUBLISH_ENABLED=1`. The second switch is refused without the first.
+2. In `/root/brain-nexus-setup/server.env`: `BN_YOUTUBE_CONNECT_ENABLED=1`, `BN_YOUTUBE_PUBLISH_ENABLED=1`. The second switch is refused without the first.
+   The Google app is entered by the Super Admin on the page **Providers**, or in this file (`GOOGLE_PROJECT_ID`, `GOOGLE_CLIENT_ID`,
+   `GOOGLE_CLIENT_SECRET`: all three or none).
 3. ```bash
    cd /srv/brain-nexus/release; I="sudo bash infra/deploy/host/install.example.sh"
    $I files /root/brain-nexus-setup/server.env && $I check && $I start && $I health

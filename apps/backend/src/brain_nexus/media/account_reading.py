@@ -122,6 +122,7 @@ def due(db: Any, settings: Any, environ: Mapping[str, str], now: datetime | None
     from brain_nexus.connectors import client_spend as cs
     from brain_nexus.core.clients import operator_tenant
     from brain_nexus.core.generation_activation import price_list, server
+    from brain_nexus.core.provider_keys import changed_at
     from brain_nexus.media import provider_accounts as pa
 
     if server(settings) is None:
@@ -129,8 +130,11 @@ def due(db: Any, settings: Any, environ: Mapping[str, str], now: datetime | None
     with db.scoped(operator_tenant()) as conn:
         if cs.closed(environ, settings, conn, price_list(environ)) is not None:
             return False
+        key_since = changed_at(conn)  # another key may belong to another account (PROPOSED ADR-0085)
     facts, now = pa.load(pa.path_of(environ)), now or datetime.now(timezone.utc)
     if facts is None or not now - EVERY < facts.read_at <= now + timedelta(minutes=5):
+        return True
+    if key_since is not None and key_since > facts.read_at:
         return True
     if (facts.elevenlabs is None or facts.heygen is None) and now - facts.read_at > timedelta(seconds=RETRY_S):
         return True  # one of the accounts did not answer

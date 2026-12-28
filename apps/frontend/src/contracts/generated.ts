@@ -15927,6 +15927,93 @@ export interface ProviderHoldOut {
   "since": UtcTimestamp;
 }
 
+export interface ProviderKeyCheck {
+  "at": UtcTimestamp;
+  "can": string[];
+  "code": string;
+  /** models of the confirmed price list that this key does not reach */
+  "missing_models": string[];
+  "ok": boolean;
+  "plan": string | null;
+}
+
+export interface ProviderKeyEvent {
+  "at": UtcTimestamp;
+  "by": string;
+  "destroyed": boolean;
+  "kind": "SET" | "REVOKE" | "USE_FILE";
+  "last4": string | null;
+  "reason": string;
+  "version": number | null;
+}
+
+export interface ProviderKeyField {
+  "hint": string;
+  "label": string;
+  "name": string;
+  "required": boolean;
+  "secret": boolean;
+}
+
+export interface ProviderKeyIn {
+  /** by the names of ``fields`` */
+  "values": Record<string, string>;
+}
+
+export interface ProviderKeyList {
+  /** false: this installation has no key box yet */
+  "can_store": boolean;
+  /** this server may connect accounts of a platform */
+  "connecting_on": boolean;
+  "items": ProviderKeyState[];
+  "not_yet": ProviderKeyNotYet[];
+  "worker_running": boolean;
+}
+
+export interface ProviderKeyNotYet {
+  "name": string;
+  "provider_id": string;
+  "text": string;
+}
+
+export interface ProviderKeyReason {
+  "reason": string;
+}
+
+export interface ProviderKeyState {
+  /** the platform's own app, with which accounts are connected; it counts at once */
+  "app": boolean;
+  "check": ProviderKeyCheck | null;
+  "fields": ProviderKeyField[];
+  /** as the worker saw its settings file; null: it did not say yet */
+  "file_has_key": boolean | null;
+  "history": ProviderKeyEvent[];
+  /** null: the key of the settings file, or none */
+  "in_use": ProviderKeyVersion | null;
+  "may_check": boolean;
+  "may_revoke": boolean;
+  "may_use_file": boolean;
+  "name": string;
+  "no_answer": boolean;
+  /** a check nobody answered yet */
+  "open_since": UtcTimestamp | null;
+  "provider_id": string;
+  "source": "page" | "file" | "closed";
+  "state": "works" | "not_checked" | "problem" | "no_key" | "closed";
+  /** a newer key that did not pass its check yet; the one before stays in use */
+  "waiting": ProviderKeyVersion | null;
+  "waiting_check": ProviderKeyCheck | null;
+}
+
+export interface ProviderKeyVersion {
+  "at": UtcTimestamp;
+  "by": string;
+  /** what is no secret: the project or the number of the app */
+  "label": string | null;
+  "last4": string | null;
+  "version": number;
+}
+
 export interface ProviderOption {
   "chosen": string | null;
   "in_use": string | null;
