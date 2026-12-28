@@ -489,7 +489,7 @@ class ContentScheduleAction(ContentActionState):
 
 class ContentActions(_Out):
     approve: ContentActionState
-    why_not_publish: Literal["ROLE", "OWN_WORK", "TAKEN_OVER", "SIGNED", "CLOSED", "NO_ACCOUNT"] | None = Field(
+    why_not_publish: Literal["ROLE", "OTHER_PROPERTY", "OWN_WORK", "TAKEN_OVER", "SIGNED", "CLOSED", "NO_ACCOUNT"] | None = Field(
         description="why the person who asks cannot approve for a publication; a rehearsal and a refusal can still be possible")
     reject: ContentActionState
     request_revision: ContentActionState

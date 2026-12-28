@@ -119,8 +119,10 @@ def test_a_client_reads_its_own_test_run_without_our_prices():
 def test_a_paid_test_run_tells_a_client_no_price_and_no_service_as_a_stored_run_either(role):
     row = {"spec_workflow_id": None, "objective": {"kind": KIND, "stage": "full", "request": {"confirm_spend": True, "max_microcredits": 5}},
            "plan": {"costs": {"lines": [{"provider_id": "openai", "max_usd": "5"}]}, "preflight": {"limits": {"openai": {"max_microcredits": 5}}},
-                    "providers": {"narration": "elevenlabs"}, "made_before": 2},
-           "steps": [{"verdict": "PASS", "max_microcredits": 5, "orders": [{"provider_id": "openai", "model_id": "gpt-x", "status": "READY"}]}],
+                    "providers": {"narration": "elevenlabs"}, "media_store": "cloudinary", "made_before": 2},
+           "steps": [{"verdict": "PASS", "max_microcredits": 5, "orders": [{"provider_id": "openai", "model_id": "gpt-x", "status": "READY"}]},
+                     {"op": "elevenlabs", "title": "Our video about OpenAI", "route": {"engine": "elevenlabs", "reasons": ["the selected narrator is elevenlabs"]},
+                      "message": "artwork u01 (openai): FAILED"}],
            "result": {"halted": None, "spent_microcredits": 5, "calls_by_provider": {"heygen": 1}}}
     own = {**row, "objective": {"kind": "content", "max_microcredits": 6}}  # the limit a client gave its own piece stays
     held = {"paid": row, "own": own}
@@ -129,8 +131,11 @@ def test_a_paid_test_run_tells_a_client_no_price_and_no_service_as_a_stored_run_
         get=lambda _t, _b, e: held[e], list=lambda _t, _b: list(held.values())))
     mine, ours = person("client-a", "s", role), person(operator_tenant(), "s", "platform_admin")
     paid, (first, second) = svc.brain_get(mine, "paid"), svc.brain_list(mine)
-    assert paid["objective"] == {"kind": KIND, "stage": "full", "request": {"confirm_spend": True}} and paid["plan"] == {"made_before": 2}
-    assert paid["steps"] == [{"verdict": "PASS", "orders": [{"provider_id": "text and picture service", "status": "READY"}]}] and paid["result"] == {"halted": None}
+    assert paid["objective"] == {"kind": KIND, "stage": "full", "request": {"confirm_spend": True}} and paid["plan"] == {"media_store": "media storage", "made_before": 2}
+    assert paid["steps"] == [
+        {"verdict": "PASS", "orders": [{"provider_id": "text and picture service", "status": "READY"}]},
+        {"op": "voice service", "title": "Our video about OpenAI", "message": "artwork u01 (text and picture service): FAILED",  # a title is what somebody wrote
+         "route": {"engine": "voice service", "reasons": ["the selected narrator is voice service"]}}] and paid["result"] == {"halted": None}
     assert first["objective"] == paid["objective"] and second["objective"] == own["objective"] and svc.brain_get(mine, "own") == own
     assert svc.brain_get(ours, "paid") == row and svc.brain_list(ours)[0]["objective"] == row["objective"]
 

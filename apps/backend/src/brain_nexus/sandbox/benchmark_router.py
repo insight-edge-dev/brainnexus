@@ -55,14 +55,19 @@ def without_prices(x: Any) -> Any:
 
 _SERVICES = frozenset({"preflight", "providers", "calls_by_provider", "model_id"})  # the accounts, their limits and models are the platform's
 
+# what the server itself wrote about a step; what people wrote (a script, a title, a brief) is never changed
+_WRITTEN_HERE = frozenset({"provider_id", "op", "engine", "media_store", "media_store_problem", "reason", "reasons", "message", "note"})
+
 
 def stored_for_client(x: Any) -> Any:
     """The same run where it is read as a stored run of the brain (``/brain/executions``): no price, no account, and what a service
     does in place of its name."""
-    def of(v: Any) -> Any:
+    def of(v: Any, here: bool = False) -> Any:
         if isinstance(v, dict):
-            return {k: plain(y) if k == "provider_id" and isinstance(y, str) else of(y) for k, y in v.items() if k not in _SERVICES}
-        return [of(y) for y in v] if isinstance(v, (list, tuple)) else v
+            return {k: of(y, k in _WRITTEN_HERE) for k, y in v.items() if k not in _SERVICES}
+        if isinstance(v, (list, tuple)):
+            return [of(y, here) for y in v]
+        return plain(v) if here and isinstance(v, str) else v
 
     return without_prices(of(x))
 
