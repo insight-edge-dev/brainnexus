@@ -34,6 +34,7 @@ from brain_nexus.core.client_read import client_scope
 from brain_nexus.core.clients import ClientError
 from brain_nexus.core.commercial import work_credits as wc
 from brain_nexus.media import media_jobs as mj
+from brain_nexus.media import asset_scope
 from brain_nexus.media.render import remote
 from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService, platform_only
 
@@ -244,6 +245,9 @@ def build_media_jobs_router(svc: SandboxService) -> APIRouter:
     @r.post("/jobs/{job_id}/cancel", response_model=MediaJobOut)
     def cancel_job(job_id: str, body: CancelBody, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p, b = scope(authorization, body.brand_id, write=True)
+        job = mj.MediaJobStore(svc.db).get(p.scope.tenant_id, b, job_id)
+        if job is not None and (why := asset_scope.job_not_theirs(svc.db, p, b, job)) is not None:  # Mission 46
+            raise SandboxError(403, "SCOPE_DENIED", why)
         v = remote.cancel(svc.db, p.scope.tenant_id, b, job_id)
         if v is None:
             raise SandboxError(404, "NOT_FOUND", "media job not found")

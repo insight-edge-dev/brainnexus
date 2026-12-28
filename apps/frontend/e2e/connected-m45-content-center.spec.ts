@@ -130,11 +130,9 @@ test("a piece names its sources; a client viewer sees only how many there were",
   await page.getByTestId("content-tab-sources").click();
   const row = page.getByTestId("content-sources-table-row");
   for (const t of ["Fees of the plan", "Price list", "practice data", "A statement rests on it", "out of date", "this brand"]) await expect(row).toContainText(t);
-  // the time takes two lines, and the source keeps a width in which no usual word is broken
+  // beside the actions the list is narrow: every row is a card there, the time is whole, and no usual word of the source is broken
   await page.setViewportSize({ width: 1440, height: 900 });
-  const at = row.locator("td").last();
-  await expect(at).toHaveText("21 Dec 202610:00 UTC");
-  expect(await at.locator("div").count()).toBe(2);
+  await expect(row.locator("td").last()).toHaveText("21 Dec 2026, 10:00 UTC");
   expect(await row.locator("th").evaluate((e) => e.getBoundingClientRect().width)).toBeGreaterThan(200);
   await page.unrouteAll({ behavior: "ignoreErrors" });
   await installM37(page, m41Gets("viewer", { [`content/items/${CID}`]: detail({ about: { ...about, internal: null } }) }));
@@ -144,6 +142,57 @@ test("a piece names its sources; a client viewer sees only how many there were",
   await expect(page.getByTestId("content-sources-count")).toHaveText("2 sources were used.");
   await expect(page.getByTestId("content-sources-table")).toHaveCount(0);
 });
+
+for (const width of [1440, 390]) {
+  test(`sources, quality and passport are whole at ${width}, in plain words and with the tags`, async ({ page }) => {
+    const about = detail().about;
+    const long = "Risk management means deciding in advance how much of an account may be lost on a single trade";
+    const src = { category: null, freshness: "unknown", item_id: "memory-1", level: "shared", permission: "client_owned", source: "Fixture platform source", source_kind: "client_document", supports_claims: true, synthetic: true, title: long, usage: "provided", used_at: "2026-12-21T10:00:00.000Z" };
+    const quality = {
+      ...(detail().quality as Record<string, unknown>), package_complete: false, package_missing: ["metadata_tags"], package_failing: ["design_quality"], holds: [{ reason: "The picture stands still.", stage_index: 14, stage_key: "video_composition", status: "HELD" }],
+      checks: [
+        { detail: "not written yet", group: "metadata", key: "metadata_tags", ok: false, present: false, required: true },
+        { detail: `60 of 100 points; must be solved: ${long}`, group: "quality", key: "design_quality", ok: false, present: true, required: true },
+      ],
+    };
+    const component = (key: string, label: string, summary: string) => ({ key, label, present: true, summary, sha256: "a1b2c3d4".repeat(8) });
+    const passport = {
+      approval: null, can_record: false, changed: [], content_id: CID, finished: true, history: [], is_recorded: false, offers: [], passport_sha256: "b".repeat(64), publications: [], recorded_version: null, why_not: null, checks: [],
+      components: [component("words", "Words", long), component("claims", "Statements and their proof", `3 statements. ${long}`)],
+    };
+    await page.setViewportSize({ width, height: 900 });
+    await installM37(page, m41Gets("editor", {
+      [`content/items/${CID}`]: detail({ quality, about: { ...about, internal: { ...about.internal, research: [src] } } }), [`content/items/${CID}/passport`]: passport,
+    }));
+    await serveMedia(page);
+    await page.goto(`/content/${CID}`);
+    for (const [tab, table, says] of [
+      ["sources", "content-sources-table", ["May prove a statement", "21 Dec 2026, 10:00 UTC"]],
+      ["quality", "content-quality-checks", ["Tags", "Look of the piece", "60 of 100 points"]],
+      ["passport", "passport-components", ["Statements and their proof", "a1b2c3d4"]],
+    ] as const) {
+      await page.getByTestId(`content-tab-${tab}`).click();
+      const t = page.getByTestId(table);
+      for (const x of says) await expect(t).toContainText(x);
+      await expect(t.locator("td").last()).toBeVisible();
+      // no table of the page is wider than its box, and no value stands outside of it
+      expect(await page.locator(".table-wrap").evaluateAll((all) => all.map((e) => e.scrollWidth - e.clientWidth).filter((n) => n > 1)), tab).toEqual([]);
+      expect(await t.evaluate((e) => {
+        const box = e.closest(".table-wrap")!.getBoundingClientRect();
+        return [...e.querySelectorAll("tbody th, tbody td, tbody td > *")].filter((c) => c.getBoundingClientRect().right > box.right + 1).length;
+      }), tab).toBe(0);
+      expect(await fits(page), tab).toBe(true);
+      if (tab === "quality") {
+        await expect(page.getByTestId("content-quality-package")).toHaveText("no");
+        await expect(page.getByTestId("content-quality-status")).toHaveText("Done");
+        for (const raw of ["metadata_tags", "design_quality", "[14]", "HELD", "Deterministic"]) await expect(page.getByTestId("content-quality")).not.toContainText(raw);
+      }
+      await page.screenshot({ path: test.info().outputPath(`${tab}-${width}.png`), fullPage: true });
+    }
+    await page.getByTestId("content-tab-script").click();
+    await expect(page.getByTestId("content-script")).toContainText("budgeting");
+  });
+}
 
 for (const [w, hgt] of [[1920, 1080], [1440, 900], [1366, 768], [1024, 768], [768, 1024], [390, 844]] as const) {
   test(`steps, gallery and list fit ${w} x ${hgt}`, async ({ page }) => {

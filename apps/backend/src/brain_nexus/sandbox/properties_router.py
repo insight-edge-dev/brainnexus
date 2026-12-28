@@ -429,6 +429,12 @@ class AccessGrant(BaseModel):
     state: Literal["active", "ended", "withdrawn"]
 
 
+class OnlyProperty(BaseModel):
+    brand_id: str
+    property_id: str
+    name: str
+
+
 class MemberAccess(BaseModel):
     actor_id: str
     display_name: str
@@ -444,6 +450,7 @@ class MemberAccess(BaseModel):
     ended: bool
     possible_roles: list[AccessRole]
     grants: list[AccessGrant]
+    only_property: OnlyProperty | None = Field(description="the account itself is limited to this property; no grant goes beyond it")
 
 
 def build_properties_router(svc: Any) -> APIRouter:

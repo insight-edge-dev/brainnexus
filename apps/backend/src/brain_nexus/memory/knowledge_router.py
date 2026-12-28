@@ -24,7 +24,7 @@ from fastapi import APIRouter, Depends, Header
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 
-from brain_nexus.core.authz import AuthError
+from brain_nexus.core.authz import AuthError, why_not_property
 from brain_nexus.core.client_read import client_scope, own_brand
 from brain_nexus.core.clients import ClientError, row
 from brain_nexus.sandbox.service import SandboxError
@@ -130,13 +130,24 @@ def build_knowledge_router(svc: Any) -> APIRouter:
             raise SandboxError(403, "SCOPE_DENIED", "the knowledge base needs a principal scoped to this brand")
         return p
 
+    def own_record(p: Any, table: Literal["memory_items", "memory_chunks"], key: Any) -> None:
+        """Mission 46: somebody limited to one property changes only what is known to belong to it; an unknown id is not found later."""
+        if p.scope.property_id is None or key is None:
+            return
+        with svc.db.scoped(p.scope.tenant_id, p.scope.brand_id) as conn:
+            col = "item_id" if table == "memory_items" else "chunk_id"
+            r = conn.execute(text(f"SELECT property_id FROM {table} WHERE {col}=:i AND brand_id=:b"),
+                             {"i": key, "b": p.scope.brand_id}).first()
+        if r is not None and (why := why_not_property(p, r[0])) is not None:
+            raise SandboxError(403, "SCOPE_DENIED", why)
+
     @r.post("/documents", status_code=201, response_model=IngestOut)
     def ingest(body: DocumentIn, authorization: str | None = Header(default=None)):
         p = brand_principal(authorization, body.brand_id)
         if not p.human:
             raise SandboxError(403, "HUMAN_REQUIRED", "document ingestion here is a human action")
         res = run(MemoryIntelligence(svc.db, svc.settings).ingest, p, body.brand_id, f"{body.title}. {body.content}",
-                  source_kind="brand_document", source_ref=body.source_ref, origin="human", domain=body.domain,
+                  source_kind="brand_document", source_ref=body.source_ref, origin="human", domain=body.domain, property_id=p.scope.property_id,
                   tags=_tags(body.topic, body.tags))
         return {"brand_id": body.brand_id, "chunk_ids": [str(c) for c in res.chunk_ids],
                 "duplicates": len(res.duplicates) if hasattr(res, "duplicates") else 0,
@@ -149,6 +160,7 @@ def build_knowledge_router(svc: Any) -> APIRouter:
             cid = uuid.UUID(chunk_id)
         except ValueError:
             raise SandboxError(404, "NOT_FOUND", "chunk not found") from None
+        own_record(p, "memory_chunks", cid)
         rid = run(MemoryIntelligence(svc.db, svc.settings).review, p, body.brand_id, cid, body.decision, body.note)
         return {"chunk_id": chunk_id, "review_id": str(rid), "decision": body.decision}
 
@@ -157,6 +169,7 @@ def build_knowledge_router(svc: Any) -> APIRouter:
         p = brand_principal(authorization, body.brand_id)
         if not p.human:
             raise SandboxError(403, "HUMAN_REQUIRED", "trusted brand knowledge is added by a human editor")
+        own_record(p, "memory_items", body.replaces)
         iid = run(BrandMemory(svc.db).add_knowledge, p, body.brand_id, kind=body.kind, title=body.title,
                   content=body.content, source_ref=body.source_ref, tags=_tags(body.topic, body.tags), supersedes=body.replaces,
                   facts=Facts(body.confidence, body.confidence_reason, body.expires_at))
@@ -170,6 +183,7 @@ def build_knowledge_router(svc: Any) -> APIRouter:
             raise SandboxError(403, "HUMAN_REQUIRED", "brand knowledge is withdrawn by a person")
         if "brand_editor" not in p.roles:
             raise SandboxError(403, "FORBIDDEN", "withdrawing brand knowledge needs the brand editor role")
+        own_record(p, "memory_items", item_id)
         gone = run(BrandMemory(svc.db).retract_knowledge, p, body.brand_id, item_id=item_id, reason=body.reason,
                    source_ref=f"withdrawn by {p.actor_id}"[:300])
         if gone is None:

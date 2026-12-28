@@ -20,7 +20,7 @@ from typing import Any
 from sqlalchemy import text
 
 from brain_nexus.agents.central_brain import wording
-from brain_nexus.agents.central_brain.context import ContextEngine, ContextScopeError, topic_tags
+from brain_nexus.agents.central_brain.context import ContextEngine, ContextScopeError, for_person, topic_tags
 from brain_nexus.agents.central_brain.contracts import (
     ExecutionContext,
     ExecutionLimits,
@@ -57,7 +57,7 @@ from brain_nexus.agents.handoff.repository import HandoffStore
 from brain_nexus.config.settings import Settings
 from brain_nexus.connectors.provider_gateway import ProviderGateway
 from brain_nexus.core import brand_places, engine_change, property_gate, resource_use, role_judgements, step_leases, takeover
-from brain_nexus.core.authz import Principal
+from brain_nexus.core.authz import WHOLE_BRAND, Principal, property_in_scope
 from brain_nexus.core.contracts import Decision, Scope
 from brain_nexus.core.policy import PolicyStore
 from brain_nexus.core import role_changes
@@ -1088,6 +1088,8 @@ class CentralBrain:
     def submit_policy_change(self, p: Principal, brand_id: str, params: Any, idem: str,
                              correlation_id: str) -> tuple[bool, dict[str, Any]]:
         """W26: version the brand policy and take what it invalidates out of the production path."""
+        if not property_in_scope(p, None):  # the new rules hold at once, for every property
+            raise ContextScopeError("SCOPE_DENIED", WHOLE_BRAND)
         req = ObjectiveRequest(objective=f"Apply a {params.kind} policy and rights change for brand {brand_id}",
                                brand_id=brand_id, platform="policy", channel_id="policy", format="policy",
                                policy_change=params)
@@ -1258,6 +1260,7 @@ class CentralBrain:
         not ended (Mission 44: its caller died, or asked twice) is waited for, never started a second time;
         the same key with a different request raises ``IdempotencyConflict``. Scope is checked before
         anything is stored (``ContextScopeError``)."""
+        req = for_person(p, req)
         self.context_engine.resolve_scope(p, req)
         if (function := property_gate.function_of(req)) is not None:  # Mission 45: the switches of the property
             with self.db.scoped(p.scope.tenant_id, req.brand_id) as conn:

@@ -303,8 +303,8 @@ export function WhyThisTopicPanel({ mode, tenantId, brandId, executionId }: { mo
               <h3 className="small" style={{ margin: 0 }}>
                 <LevelBadge level={g.level} /> {g.refs.length} {g.refs.length === 1 ? "use" : "uses"}
               </h3>
-              <div className="table-wrap">
-                <table>
+              <div className="table-wrap fits">
+                <table className="data-table">
                   <thead>
                     <tr>
                       <th scope="col">Item</th>
@@ -317,25 +317,25 @@ export function WhyThisTopicPanel({ mode, tenantId, brandId, executionId }: { mo
                   <tbody>
                     {g.refs.map((r) => (
                       <tr key={`${r.item_ref}|${r.usage}|${r.claim_support}`} data-testid="why-ref" data-usage={r.usage}>
-                        <td className="cell-title">
+                        <th scope="row" className="cell-title">
                           {referenceTitle(r)} <SyntheticMark synthetic={r.synthetic} />
                           <div className="cell-sub">{r.node_path ?? levelTitle(r.level)}</div>
-                        </td>
-                        <td className="small">
+                        </th>
+                        <td className="small" data-label="Used for"><div>
                           {r.purposes.map((p) => humanize(p)).join(", ")}
                           {r.steps > 1 ? <div className="cell-sub">in {r.steps} steps</div> : null}
-                        </td>
-                        <td className="small">
+                        </div></td>
+                        <td className="small" data-label="Use"><div>
                           {usageText(r.usage)}
                           <div className="cell-sub">{r.claim_support ? "may support a claim" : "context only"}</div>
-                        </td>
-                        <td className="small">
+                        </div></td>
+                        <td className="small" data-label="Source"><div>
                           {r.source_label ?? "not reported"}
                           <div className="cell-sub">
                             {humanize(r.source_kind ?? "")} · {humanize(r.permission_basis ?? "not reported")}
                           </div>
-                        </td>
-                        <td>
+                        </div></td>
+                        <td data-label="Freshness">
                           <ToneBadge tone={knowledgeFreshnessTone(r.freshness)}>{knowledgeFreshnessText(r.freshness)}</ToneBadge>
                         </td>
                       </tr>

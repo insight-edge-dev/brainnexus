@@ -50,7 +50,7 @@ from brain_nexus.media import api_models as M  # Batch 7 lane C: typed responses
 from brain_nexus.media.render import engine as render_engine  # Batch 7 lane C
 from brain_nexus.media.render import image as render_image  # Batch 7 lane C
 from brain_nexus.media.render import pipelines as render  # Batch 7 lane C
-from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
+from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService, whole_brand
 from brain_nexus.media import asset_roles, asset_scope  # Mission 43, 45
 from brain_nexus.media.voice_direction import Direction
 from brain_nexus.media import lifecycle as media_lifecycle  # Batch 8 lane C
@@ -320,6 +320,10 @@ def build_media_router(svc: SandboxService) -> APIRouter:
                             {"b": b, "t": p.scope.tenant_id}).first() is None:
                 raise SandboxError(404, "NOT_FOUND", "brand not found")
         return p, b
+
+    def own_file(p: Principal, brand: str, sha: str) -> None:
+        if (why := asset_scope.not_theirs(svc.db, p, brand, sha)) is not None:  # Mission 46
+            raise SandboxError(403, "SCOPE_DENIED", why)
 
     def _owner_check(t: str, b: str, sha: str) -> None:
         """Mission 41 lane B: DB/RLS ownership + lifecycle (the existing authorized path) before a provider read."""
@@ -865,6 +869,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         from brain_nexus.media.render import presenter_video as pv
 
         p, b = scope(authorization, body.brand_id, write=True)
+        whole_brand(p)
         ctx = _ctx(p, b, request)
         readers = _status_readers(_gateway(True))
         ingest_readers = {k: v[1] for k, v in readers.items()}
@@ -890,6 +895,9 @@ def build_media_router(svc: SandboxService) -> APIRouter:
                          ) -> dict[str, Any]:
         p, b = scope(authorization, body.brand_id, write=True)
         try:
+            job = vjobs.VideoJobStore(svc.db).get(p.scope.tenant_id, b, job_id)
+            if job is not None and (why := asset_scope.job_not_theirs(svc.db, p, b, job)) is not None:  # Mission 46
+                raise SandboxError(403, "SCOPE_DENIED", why)
             out = vjobs.cancel(vjobs.VideoJobStore(svc.db), p.scope.tenant_id, b, job_id, actor_id=p.actor_id)
         except vjobs.JobError as e:
             raise SandboxError(e.status, e.code, e.message) from e
@@ -1021,6 +1029,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
     def lifecycle_change(sha: str, body: LifecycleBody, authorization: str | None = Header(default=None)
                          ) -> dict[str, Any]:
         p, b = scope(authorization, body.brand_id, write=True)
+        own_file(p, b, sha)
         try:
             registry().transition(p.scope.tenant_id, b, sha, body.action, actor_id=p.actor_id, actor_human=p.human,
                                   reason=body.reason)
@@ -1042,6 +1051,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
     def decide_asset_rights(sha: str, body: MediaRightsBody, authorization: str | None = Header(default=None)
                             ) -> dict[str, Any]:
         p, b = scope(authorization, body.brand_id)  # the role check is the approver rule, not the media-write role
+        own_file(p, b, sha)
         try:
             return rights_records.decide(svc.db, p, b, sha, decision=body.decision, uses=body.uses,
                                          evidence_ref=body.evidence_ref, licensor=body.licensor,
@@ -1052,6 +1062,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
     @r.post("/lifecycle/expire", response_model=M.LifecycleExpireResponse)
     def lifecycle_expire(body: _Body, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p, b = scope(authorization, body.brand_id, write=True)
+        whole_brand(p)
         return {"expired": registry().expire_due(p.scope.tenant_id, b), "synthetic": True}
 
     # ---- Batch 9 lane 4: FFmpeg capabilities, brand templates, thumbnail composition, retention ----------------
@@ -1086,6 +1097,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
     @r.post("/lifecycle/sweep", response_model=M.RetentionSweepResponse)
     def lifecycle_sweep(body: _Body, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p, b = scope(authorization, body.brand_id, write=True)
+        whole_brand(p)
         return media_retention.sweep(registry(), p.scope.tenant_id, b)
 
     # ---- Final mission fm-4-media: media capabilities on stored assets (Central Brain step engine) ----------

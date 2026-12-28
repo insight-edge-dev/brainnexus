@@ -307,7 +307,11 @@ def _audit(conn: Connection, settings: Any, p: Any, event: str, key: str, detail
 
 
 def stop_now(db: Any, settings: Any, p: Any, code: str, *, detail: str = "") -> int:
-    """Stop in a transaction of its own, with an audit record. Everyone signed in to the client may stop."""
+    """Stop in a transaction of its own, with an audit record. Everyone signed in to the client may stop, except somebody limited to
+    one property: it stops the real tests of all of them."""
+    from brain_nexus.core.clients import require_whole_brand
+
+    require_whole_brand(p)
     with db.scoped(p.scope.tenant_id, p.scope.brand_id) as conn:
         seq = stop(conn, code, detail=detail)
         _audit(conn, settings, p, "stopped", f"development-stop:{seq}", {"code": code, "detail": detail[:300]})
