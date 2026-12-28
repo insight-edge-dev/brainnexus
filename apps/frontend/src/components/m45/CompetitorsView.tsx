@@ -19,7 +19,7 @@ import { SectionGate } from "../m41/common";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { StateTag } from "../ui/kit";
 import { EmptyState, Notice } from "../ui/primitives";
-import { KnowledgePage, type KnowledgePlace } from "./knowledge-place";
+import { KnowledgePage, OnlyReads, type KnowledgePlace } from "./knowledge-place";
 
 const SURE = { low: "not very sure", medium: "fairly sure", high: "sure" } as const;
 const SITES: [keyof CompetitorAddresses, string][] = [["website", "Website"], ["youtube", "YouTube"], ["instagram", "Instagram"], ["telegram", "Telegram"], ["whatsapp", "WhatsApp"]];
@@ -63,7 +63,7 @@ function Book({ mode, place, tenant, brand }: { mode: ApiMode; place: KnowledgeP
           const r = d.competitors.find((c) => c.competitor_id === open) ?? null;
           return (
             <>
-              {!d.may_change ? <Notice>You can read this. Changing it is for the administrator of the client and the editor of the brand.</Notice> : null}
+              {!d.may_change ? <OnlyReads mode={mode}>You can read this. Changing it is for the administrator of the client and the editor of the brand.</OnlyReads> : null}
               <section className="card" aria-labelledby="rivals-h">
                 <div className="card-head">
                   <h2 id="rivals-h">Whom we watch</h2>

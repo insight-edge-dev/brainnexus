@@ -305,11 +305,14 @@ def build_generation_router(svc: SandboxService, *, gateway: Callable[[str, str]
 
     @r.post("/test-mode/stop", response_model=TestModeOut)
     def stop_test(body: TestModeStop, authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        """Any signed-in member of the client's team may stop. Starting again is the owner's typed decision."""
+        """Any signed-in member of the client's team may stop, except somebody limited to one property. Starting again is the owner's typed decision."""
         from brain_nexus.connectors import development_mode as dev
 
         p = svc.principal(authorization)
-        test_mode_stop(svc, p, body.reason)
+        try:
+            test_mode_stop(svc, p, body.reason)
+        except ClientError as e:
+            raise SandboxError(e.status, e.code, e.message) from None
         return own_limit(p, dev.status(svc.db, svc.settings, p.scope.tenant_id))
 
     @r.get("/usage", response_model=GenerationUsageOut)

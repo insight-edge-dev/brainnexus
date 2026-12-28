@@ -42,8 +42,21 @@ import /etc/caddy/sites/*.caddy
 		-Server
 	}
 
-	# Request size limit (uploads go through the BFF; raise only with a measured need).
-	request_body {
+	# Request size limit (uploads go through the BFF; raise only with a measured need). The one page that stores a media file
+	# takes up to 64 MiB = 67.1 MB (apps/frontend/src/lib/media-tools.ts), so only its address may be larger. The two
+	# matchers exclude each other: with both limits on one request the smaller one would count.
+	@media_upload {
+		method POST
+		path /api/sandbox/creative/assets
+	}
+	request_body @media_upload {
+		max_size 70MB
+	}
+	@no_media_upload not {
+		method POST
+		path /api/sandbox/creative/assets
+	}
+	request_body @no_media_upload {
 		max_size 50MB
 	}
 

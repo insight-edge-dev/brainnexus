@@ -13,6 +13,7 @@ A human takes manual control of a brand's automated operations. Deterministic co
   is held and the approval it requested is revoked; an approval decision on an automated run with a stale fence is
   refused (``APPROVAL_FENCED``). The take and the finish serialize on the brand's fence row (``FOR UPDATE`` vs
   ``FOR SHARE``), so exactly one of them observes the other: no automated effect survives a takeover.
+* **who**: people of the whole brand. Somebody limited to one property takes over single runs of their own property only.
 * **release** (hand back): ``active`` ends; the fence does **not** go back, so anything queued before the takeover
   stays invalid. Automation resumes only for runs queued after the release. Audited (``automation.takeover.released``).
 """
@@ -26,7 +27,7 @@ from typing import Any
 from sqlalchemy import Connection, text
 
 from brain_nexus.core.authz import Principal, is_client
-from brain_nexus.core.clients import ClientError, is_platform_admin
+from brain_nexus.core.clients import ClientError, is_platform_admin, require_whole_brand
 
 TAKEOVER_ROLES = frozenset({"tenant_admin", "brand_editor", "publisher"})
 FENCED = "TAKEOVER_FENCED"
@@ -132,6 +133,7 @@ class TakeoverStore:
 
     def take(self, p: Principal, tid: str, brand: str, reason: str) -> dict[str, Any]:
         _authorize(p, tid, brand)
+        require_whole_brand(p)
         reason = (reason or "").strip()
         if not 1 <= len(reason) <= 500:
             raise ClientError(422, "VALIDATION_FAILED", "a reason (1..500 characters) is required")
@@ -200,6 +202,7 @@ class TakeoverStore:
 
     def release(self, p: Principal, tid: str, brand: str, expected_fence: int) -> dict[str, Any]:
         _authorize(p, tid, brand)
+        require_whole_brand(p)
         with self.db.scoped(tid) as conn:
             self._brand(conn, tid, brand)
             cur = state(conn, tid, brand, lock="update")

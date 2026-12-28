@@ -31,7 +31,7 @@ from sqlalchemy import Connection, text
 from brain_nexus.core import ai_use
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import (ClientError, claim, is_platform_admin, operator_tenant, require_client_admin,
-                                      require_platform_admin, row)
+                                      require_platform_admin, require_whole_brand, row)
 from brain_nexus.core.page_address import YOUTUBE, norm
 from brain_nexus.core.redaction import secret_kinds
 from brain_nexus.core.separation import SELF_APPROVAL, is_same_person
@@ -170,6 +170,8 @@ class Library:
 
     def _write(self, p: Principal, level: str, tenant_id: str | None, brand_id: str | None) -> Place:
         here = self._read(p, level, tenant_id)
+        if level == "client":  # an entry is used for every property of the brand
+            require_whole_brand(p)
         if level == "client" and not (brand_id and p.scope.tenant_id == here.tenant and p.scope.brand_id == brand_id
                                       and "brand_editor" in p.roles and p.human and not is_client(p)):
             require_client_admin(p, here.tenant)

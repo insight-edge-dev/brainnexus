@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import secrets
 import uuid
 
 import pytest
@@ -17,11 +18,14 @@ from brain_nexus.tests.wire_rules import wire_errors
 I = "/sandbox/v1/intelligence"
 HA = {"Authorization": f"Bearer {TOKENS['publisher']}"}
 HB = {"Authorization": f"Bearer {TOKENS['publisher_t2']}"}
+WHOLE = secrets.token_urlsafe(32)  # the same work as ``publisher``, for the whole brand and not for one property
+HW = {"Authorization": f"Bearer {WHOLE}"}
 
 
 @pytest.fixture(scope="module")
 def client(db, settings):
-    return TestClient(create_app(settings=settings, db=db, authn=DevTokenAuthenticator(TOKEN_TABLE)))
+    return TestClient(create_app(settings=settings, db=db, authn=DevTokenAuthenticator(
+        {**TOKEN_TABLE, WHOLE: {**TOKEN_TABLE[TOKENS["publisher"]], "actor_id": "actor-a1-whole", "property_id": None}})))
 
 
 def _competitor(client) -> str:
@@ -45,9 +49,10 @@ def test_other_tenant_cannot_link_a_source_to_a_foreign_competitor(client, admin
 
 def test_same_brand_link_is_scoped_and_wire_clean(client, admin_engine):
     cid = _competitor(client)
-    r = client.post(f"{I}/sources", headers=HA, params={"brand_id": B1},
-                    json={"source_type": "manual_entry", "name": f"own-{uuid.uuid4().hex[:8]}",
-                          "competitor_ids": [cid, cid]})
+    body = {"source_type": "manual_entry", "name": f"own-{uuid.uuid4().hex[:8]}", "competitor_ids": [cid, cid]}
+    r = client.post(f"{I}/sources", headers=HA, params={"brand_id": B1}, json=body)  # Mission 46: a source is read for the whole brand
+    assert r.status_code == 403 and r.json()["error_code"] == "SCOPE_DENIED"
+    r = client.post(f"{I}/sources", headers=HW, params={"brand_id": B1}, json=body)
     assert r.status_code == 201, r.text
     assert wire_errors(r.json()) == []
     got = client.get(f"{I}/competitors/{cid}", headers=HA, params={"brand_id": B1})
