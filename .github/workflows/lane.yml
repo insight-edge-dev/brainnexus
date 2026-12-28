@@ -140,3 +140,40 @@ jobs:
       - name: Sign-in of a server with a real Keycloak (disposable, throwaway secrets)
         if: ${{ !cancelled() }}
         run: bash tools/ci/idp_up_check.sh brain-nexus-backend:lane brain-nexus-frontend:lane
+
+  install:
+    if: contains(github.ref_name, '-install-')
+    name: lane first installation of a server
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - name: Build from the repository root (nothing is pushed)
+        run: |
+          docker build -q -f apps/backend/Dockerfile -t brain-nexus-backend:lane . &
+          docker build -q -f apps/frontend/Dockerfile -t brain-nexus-frontend:lane .
+          wait $!
+      - name: The installation, step by step
+        run: sudo -E bash tools/ci/install_walk.sh brain-nexus-backend:lane brain-nexus-frontend:lane
+
+  bootstrap:
+    if: contains(github.ref_name, '-install-')
+    name: lane hardening of a new server
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - name: The bootstrap script on a throwaway Ubuntu 24.04
+        run: |
+          ssh-keygen -q -t ed25519 -N '' -f /tmp/ops
+          curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo tee /etc/apt/keyrings/docker.asc >/dev/null
+          echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" | sudo tee /etc/apt/sources.list.d/docker.list >/dev/null
+          sudo apt-get -qq update; v=$(apt-cache madison docker-ce | awk 'NR==1{print $3}'); echo "docker $v"
+          sudo BN_BOOTSTRAP_CONFIRM=I-HAVE-WRITTEN-AUTHORIZATION ADMIN_USER=ops ADMIN_SSH_PUBKEY_FILE=/tmp/ops.pub ADMIN_CIDR=203.0.113.7/32 HOST_ROLE=core \
+            DOCKER_VERSION="$v" DOCKER_GPG_FINGERPRINT=9DC858229FC7DD38854AE2D88D81803C0EBFCD88 bash infra/deploy/host/bootstrap.example.sh
+      - name: What it left behind
+        if: ${{ !cancelled() }}
+        run: |
+          sudo sshd -T | grep -E '^(permitrootlogin no|passwordauthentication no|allowusers ops)$' | wc -l | grep -qx 3
+          sudo ufw status verbose; sudo ufw status | grep -E '^22/tcp +ALLOW +203.0.113.7' ; sudo ufw status verbose | grep -q 'deny (incoming)'
+          sudo docker run --rm hello-world | grep -q 'Hello from Docker'; ls -ld /etc/brain-nexus/secrets | grep -q '^drwx------'
