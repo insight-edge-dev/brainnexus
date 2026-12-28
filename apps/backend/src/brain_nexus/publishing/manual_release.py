@@ -173,7 +173,7 @@ class ManualRelease:
         if (why := self.engine.gate.common_refusal(conn, dp, req)):
             refuse(why, {**stop.SENTENCE, destinations.NOT_REGISTERED: "a link of this piece leads to a page that is not registered",
                          destinations.WRONG_PLACE: "a link of this piece leads to a page approved for other platforms or languages only",
-                         destinations.NO_LINKS: destinations.NO_LINKS_TEXT}.get(why, "the publish gate refuses this publication"))
+                         destinations.NO_LINKS: destinations.NO_LINKS_TEXT, "PROPERTY_REQUIRED": AD.PLACE_TEXT}.get(why, "the publish gate refuses this publication"))
         status = conn.execute(text("SELECT status FROM social_accounts WHERE tenant_id=:t AND account_id=:a"),
                               {"t": tenant, "a": job["account_id"]}).scalar()
         if status in ("suspended", "disabled", "archived"):
@@ -189,7 +189,8 @@ class ManualRelease:
         free = standing and row["decision"] == "PENDING" and routine.covered(conn, row["approval_id"], sha, job["account_id"])
         if row["decision"] == "PENDING" and not free:
             refuse("APPROVAL_NOT_GO", "the approval does not cover this file now")
-        if (why := AD.publish_authorization(conn, row, sha, regulated_slugs=slugs)):
+        row, why = AD.under(conn, row, job["property_id"], sha, regulated_slugs=slugs)  # Mission 47: a post about the whole brand, under this property
+        if why:
             refuse(why, "the approval does not cover this file now")
         times = [s["created_at"] for s in AD._signoffs(conn, row) if s["decision"] == "approve"]
         st = AD.state(conn, row, at=max(times) if times else self.clock(), regulated_slugs=slugs)
