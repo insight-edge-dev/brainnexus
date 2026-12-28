@@ -37,6 +37,13 @@ pytestmark = [
 ]
 
 
+def _browser() -> str:
+    """An installed browser that can play H.264. On GitHub there has to be one: there the films are really played."""
+    found = "msedge" if os.name == "nt" else "chrome" if shutil.which("google-chrome") else ""
+    assert found or not os.environ.get("CI"), "no installed Chrome: the film could not be played"
+    return found
+
+
 def _port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -154,7 +161,7 @@ def test_from_the_request_to_the_approved_second_version(client, monkeypatch, db
 def test_a_film_from_the_idea_to_the_approval(client, monkeypatch, db, settings, admin_engine, walk, tmp_path):  # noqa: F811
     """The simulated way: every picture, voice and clip comes from a stand-in, and every page says so."""
     x, seen = paid_client(client, monkeypatch, db, settings, "film"), tmp_path / "seen.json"
-    walk(x, "m45-film-journey", BN_JOURNEY_FILM=json.dumps({
+    walk(x, "m45-film-journey", BN_E2E_CHANNEL=_browser(), BN_JOURNEY_FILM=json.dumps({
         "topic": "Risk per trade for forex beginners", "pictures": os.environ.get("BN_JOURNEY_PICTURES"), "out": str(seen)}))
     said = json.loads(seen.read_text(encoding="utf-8"))
     (run, mode, written), = rows(admin_engine, "SELECT execution_id::text, objective->>'ai_mode', result->'state'->'run'->>'execution_id' FROM"

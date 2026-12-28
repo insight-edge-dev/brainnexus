@@ -35,7 +35,8 @@ const PLACES: Record<string, { href: string; text: string }> = {
   instruction: { href: "/prompts", text: "Instructions" },
 };
 /** Where a person sees what it led to. A read-only account of a client has only the pages of its own pieces and knowledge. */
-export function ledHref(led: { to: string | null; ref: string | null }, team: boolean, tenant: string | null): { href: string; text: string } | null {
+export function ledHref(led: { to: string | null; ref: string | null }, team: boolean, tenant: string | null, own: boolean): { href: string; text: string } | null {
   if (led.to === "piece" && led.ref) return { href: `/content/${encodeURIComponent(led.ref)}${tenant ? `?${new URLSearchParams({ tenant })}` : ""}`, text: "The piece" };
+  if (own && led.to === "instruction") return null; // the page of the instructions belongs to the platform
   return led.to && (team || led.to === "entry") ? (PLACES[led.to] ?? null) : null;
 }

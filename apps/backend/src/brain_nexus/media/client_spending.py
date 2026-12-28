@@ -118,6 +118,11 @@ class ClientSpending:
             return PLATFORM_ADMIN_ROLE
         return APPROVER_ROLE if p.human and not is_client(p) and p.scope.brand_id is None and APPROVER_ROLE in p.roles else None
 
+    @classmethod
+    def may_approve(cls, p: Principal) -> bool:
+        """Does this person decide about the client's money for real content?"""
+        return cls._approver(p) is not None
+
     def _may_approve(self, p: Principal) -> str:
         if (role := self._approver(p)) is None:
             raise ClientError(403, "CLIENT_APPROVER_REQUIRED", "only the Super Admin or a billing approver of the whole client can "
