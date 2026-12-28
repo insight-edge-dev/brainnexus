@@ -236,3 +236,15 @@ def test_the_writer_of_the_benchmark_tests_keeps_the_form_of_every_piece():
         given = N(format=form, language=lang, category="", topic="Forex for beginners",
                   knowledge=[N(item_id=f"ev{i}", text=c) for i, (_t, c) in enumerate(told)])
         assert S._checks(out, given, None) == [], (form, lang)
+
+
+def test_a_topic_that_counts_asks_for_exactly_that_many_points():
+    """"Three checks before a trade" came with four points (M47)."""
+    from types import SimpleNamespace
+
+    from brain_nexus.agents.central_brain.intelligence import script_task as S
+
+    ask = lambda topic, form: S._how_many(SimpleNamespace(topic=topic, format=form))  # noqa: E731
+    assert ask("Three checks before you open a trade", "carousel") == (3, 3) and ask("4 rules for the loss on a trade", "faceless_short") == (4, 4)
+    assert ask("How to place a stop-loss", "carousel") == S.SHAPES["carousel"].points
+    assert ask("Six signs of a tired trader", "carousel") == S.SHAPES["carousel"].points  # it cannot hold six: the title then counts nothing

@@ -186,6 +186,8 @@ def order(key: str, topic: str, execution: dict[str, Any], titles: dict[str, str
           run_id: str, language: str | None = None, form: tuple[str, str, str] | None = None) -> dict[str, Any]:
     """One Creative Lab item from the run's own sentences; ``Declined`` when the script has too little to design with.
     ``form``: what the run asks for (``format_of``); without it the usual format of the pipeline."""
+    from brain_nexus.media.creative.brief import promised_items
+
     fmt, platform, aspect = form or FORMAT[key]
     sents = sentences(execution)
     hi = language == "hi"
@@ -195,6 +197,8 @@ def order(key: str, topic: str, execution: dict[str, Any], titles: dict[str, str
         sents = [s for s in sents if _hindi(str(s["text"]))]
         titles = {k: v for k, v in titles.items() if _hindi(v)}
     pts = points(sents, titles)
+    if n := promised_items(topic.strip()):  # "Three checks ..." shows three, also when the script has more
+        pts = pts[:n]
     if key in ("static", "whatsapp"):  # one picture: the first sentence of each of the first four points
         pts = [_one_sentence(p) for p in pts[:4]]
     if hi and len(pts) < 3:
@@ -527,6 +531,13 @@ def render(ctx: Any, rec: Any) -> dict[str, Any] | None:
                     {**rec.evidence, "language": lang, "design": {"status": "NOT_MADE", "code": e.code,
                                                                   "reason": e.message}}) from e
     simulated = not must
+    # what the piece says about its topic: its points, and of a written script the key message that ties them together
+    said = [*item["copy_override"]["points"], *([str((ctx.st.get("script") or {}).get("key_message") or "")] if must else [])]
+    uncovered = "" if _covers(item["topic"], said) else (
+        f"no approved knowledge in this script is about \"{item['topic']}\"; add and approve knowledge on it, "
+        "or choose another topic")
+    if must and uncovered:  # known before pictures and voice are ordered, so nobody pays for them
+        raise Declined("TOPIC_NOT_COVERED", uncovered)
     brief = _brief(ctx, item, run_id, whole=must)
     aspect = item["aspect"]
     lab = "/sandbox/v1/creative/lab"
@@ -551,11 +562,8 @@ def render(ctx: Any, rec: Any) -> dict[str, Any] | None:
     production, (holds, notes) = rep.get("production") or {}, findings(rep, simulated=simulated)
     origin = media_origin(production)
     fixture = origin == "TEST_FIXTURE"
-    # what the piece says about its topic: its points, and of a written script the key message that ties them together
-    said = [*item["copy_override"]["points"], *([str((ctx.st.get("script") or {}).get("key_message") or "")] if must else [])]
-    if not _covers(item["topic"], said):
-        holds.insert(0, f"TOPIC_NOT_COVERED: no approved knowledge in this script is about \"{item['topic']}\"; add and "
-                        "approve knowledge on it, or choose another topic")
+    if uncovered:
+        holds.insert(0, f"TOPIC_NOT_COVERED: {uncovered}")
     if must and ((rep.get("production") or {}).get("synthetic", True) or (rep.get("summary") or {}).get("synthetic", True)):
         raise Blocked([{"asset": "file", "unit_id": None, "need_id": None, "provider_id": None, "status": "SYNTHETIC",
                         "reason": "the finished file contains simulated material"}], {"brief_id": brief["brief_id"]})

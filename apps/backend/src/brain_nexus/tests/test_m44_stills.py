@@ -247,3 +247,50 @@ def test_three_compositions_that_look_different(pages):
 
     h = [dhash(pages[f"{c}_square"][3].png("full")) for c in ST.COMPOSITIONS]
     assert min(bin(int(a, 16) ^ int(b, 16)).count("1") for i, a in enumerate(h) for b in h[i + 1:]) >= 10, h
+
+
+# ---- whole sentences as points (M47) --------------------------------------------------------------------------------------
+SAID = {"forex": ["A stop-loss order closes a forex position at a pre-set level to limit a loss", "A stop-loss only limits a forex loss when it is left in place",
+                  "Leverage increases both potential gains and potential losses in forex trading"],
+        "health": ["Go to bed at the same time every evening, also at the weekend", "Turn the bright lights down one hour before you want to sleep",
+                   "Coffee in the afternoon can keep you awake for many hours"],
+        "hindi": ["सौदा खोलने से पहले लिख लें कि आप कितना नुकसान उठा सकते हैं", "स्टॉप-लॉस वहाँ रखें जहाँ आपकी सोच गलत साबित होती है",
+                  "सौदे का आकार इन दोनों संख्याओं से तय होता है"]}
+
+
+def test_a_headline_that_counts_keeps_all_of_its_points_or_none():
+    b = _brief("educational_graphic", "forex")
+    for head, least in (("How much of the account is at risk?", 2), ("Three rules for the loss on one trade", 0)):
+        s, _ = _spec(b, "1:1", points=SAID["forex"], composition="summit")
+        s.headline = head
+        H.page_html(s)
+        assert len(ST.of(s).points) in (least, 3), (head, ST.of(s).points)
+
+
+def test_a_graphic_without_a_diagram_shows_no_empty_sheet():
+    s, _ = _spec(_brief("educational_graphic", "health"), "1:1", points=SAID["health"], composition="panel")
+    assert not ST.of(s).diagram and 'data-el="sheet"' not in H.page_html(s)
+
+
+@needs_browser
+def test_whole_sentences_are_as_easy_to_read_as_short_points(tmp_path):
+    """A square gave its points 84 px, however long they were: they shrank to 20 px, were cut off and the piece was held."""
+    out, meta = [], {}
+    for key in SAID:
+        for a in ("1:1", "4:5", "9:16", "16:9"):
+            for c in (*ST.COMPOSITIONS, "photo"):
+                s, fr = _spec(_brief("educational_graphic", key), a, points=SAID[key], **({"presenter": _frame()} if c == "photo" else {"composition": c}))
+                name = f"{key}_{a.replace(':', 'x')}_{c}"
+                out.append(R.Page(id=name, html=H.page_html(s), width=fr[0], height=fr[1], shots=[R.Shot(id="full")]))
+                meta[name] = (s, fr)
+    res, shown = R.render_pages(out, tmp_path), 0
+    for name, (s, fr) in meta.items():
+        r = res[name]
+        m = P._metrics_summary(r.metrics, None, s.safe, fr, placed=s.placed, under=r.png("full"))
+        assert not (m["collisions"] or m["clipped"] or m["outside_frame"] or m["outside_safe"]) and all(t["fit_ok"] for t in m["texts"]), (name, m["clipped"])
+        points = [t for t in m["texts"] if re.fullmatch(r"point_\d", t["id"])]
+        shown += bool(points)
+        assert all(t["font_px"] * 1080 / min(fr) >= 29 for t in points), (name, [t["font_px"] for t in points])
+        head = next(t for t in m["texts"] if t["id"] == "headline")
+        assert head["font_px"] * 1080 / min(fr) >= 48, (name, head["font_px"])  # the headline does not pay for them
+    assert shown >= 0.8 * len(meta), shown
