@@ -20,6 +20,7 @@
 # database knows differently. Schedules are made again from the application's database; an unfinished run waits there for a person.
 # With A also not: accounts and passwords, provider keys, the .local folder. DIR holds everything about every client: delete it afterwards.
 set -euo pipefail
+unset BN_DEPLOY_ENV   # an exported value would win over deploy.env in Docker Compose and reach the other installation
 E="${BN_MOVE_ETC:-/etc/brain-nexus}"; BN="${BN_MOVE_BN:-/usr/local/sbin/bn}"; MARK="${BN_MOVE_MARK:-/var/lib/brain-nexus/data-move}"; PROMOTION="$(dirname "$MARK")/promotion"
 die() { echo "move-data: $*" >&2; exit 2; }
 say() { echo "move-data: $*"; }

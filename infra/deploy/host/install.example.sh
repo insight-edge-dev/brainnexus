@@ -50,6 +50,7 @@ if [ "$step" = files ]; then
   cat >/usr/local/sbin/bn <<B
 #!/usr/bin/env bash
 # Docker Compose for Brain Nexus with all its files (written by install.sh). Never: bn down -v
+unset BN_DEPLOY_ENV   # deploy.env says which installation this is; an exported value would win and reach the other one
 exec docker compose -f $D/compose.yml -f $D/topology/compose.workers.yml -f $D/topology/compose.workers-mtls.yml -f $D/topology/compose.db-tls.yml \\
   -f $D/topology/compose.proxy.yml -f $D/topology/compose.idp.yml --env-file $E/deploy.env --profile bundled-db --profile bundled-temporal "\$@"
 B

@@ -14,6 +14,7 @@
 # New and empty beside the old ones: containers, networks, volumes, the database cluster. move_data.sh fills them and compares every row.
 # After a production start the way back does not take along what was made in production: staging does not know it.
 set -euo pipefail
+unset BN_DEPLOY_ENV   # an exported value would win over deploy.env in Docker Compose and reach the other installation
 E=/etc/brain-nexus; KEEP=/etc/brain-nexus.staging; STATE=/var/lib/brain-nexus; P=$STATE/promotion; B=/var/backups/brain-nexus
 die() { echo "promote: $*" >&2; exit 2; }
 say() { echo "promote: $*"; }
