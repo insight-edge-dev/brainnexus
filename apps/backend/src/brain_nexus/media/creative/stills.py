@@ -33,6 +33,7 @@ from brain_nexus.media.creative.palette import Palette, contrast, derive_palette
 FAMILY = "directed_still"
 COMPOSITIONS = ("summit", "panel", "diagonal")  # feed graphics; "photo" when a picture is given
 THUMB_WORDS = (2, 5)
+W_PANEL = 0.418  # where the points beside the sheet of a square end
 LEAST = 0.36  # the visual of a graphic is at least so tall, as a share of the page's width
 SCRIPT = "production-run:"
 FINE = H.NOTICE_MIN_PX  # fine print of a graphic at the 1080 reference: the least size of a required notice
@@ -627,6 +628,7 @@ class Still:
     cta: str = ""
     presenter: Cut | None = None
     low: bool = False  # set while drawing: the visual found no room
+    least: float = LEAST  # how tall the visual must be at least; whole sentences as points take a little of it
     art: str = ""  # an object drawn here, without figures ("size_fit"), instead of a diagram
 
 
@@ -798,7 +800,7 @@ def _visual(s: PageSpec, st: Still, box: Box, *, size: float, css: str = "", glo
     from brain_nexus.media.creative import diagrams
 
     u = _u(s)
-    if h < (LEAST * s.width if st.kind == "graphic" and _aspect(s) != "16:9" else 170 * u) or w < 260 * u:
+    if h < (st.least * s.width if st.kind == "graphic" and _aspect(s) != "16:9" else 170 * u) or w < 260 * u:
         st.low = True  # ``_graphic`` then takes another composition; a flat strip explains nothing
         return ""
     if h < 470 * u and st.diagram not in _LISTS:  # a low picture says it with fewer words
@@ -1086,6 +1088,45 @@ def _cover_tall(s: PageSpec, st: Still) -> str:
 
 
 # ---- graphics ----------------------------------------------------------------------------------------------------------
+LEAST_SAID = 0.29  # the least height of the visual above whole sentences
+SAID_PX = (36, 33, 30)  # sizes of a whole sentence as a point, at the 1080 reference: the last is the least a phone shows well
+
+
+_COUNTED = re.compile(r"\d|\b(?:three|four|five|six|seven)\b|तीन|चार|पाँच|पांच|[०-९]", re.I)
+
+
+def _lh(s: PageSpec) -> float:
+    return 1.32 if s.language == "hi" else 1.12
+
+
+def _most_lines(s: PageSpec, st: Still, w: float, px: float) -> int:
+    return max((len(_wrap(s, t, w / (px * _u(s)))) for t in st.points), default=0)
+
+
+def _said(s: PageSpec, st: Still, w: float) -> tuple[float, float] | None:
+    """Points that are whole sentences do not fit side by side: (size of their words, height of all) for one under the
+    other. None when they are short enough for the composition's own row."""
+    u, n = _u(s), len(st.points)
+    if not n:
+        return None
+    square = _aspect(s) == "1:1"
+    g = (24 if square else 26) * u
+    beside = (w - g * (n - 1)) / n - (58 * u if square and _numbers(s, st) and st.composition != "diagonal" else 0)
+    if st.composition == "panel":
+        beside = W_PANEL * s.width - s.safe["left_px"] - 95 * u if square else w - 70 * u
+        short = _most_lines(s, st, beside, 34 if square else 31) <= (2 if square else 1)
+    elif st.composition == "diagonal":  # inside the arrows
+        short = _most_lines(s, st, beside - 50 * u, 30) <= (2 if square else 3)
+    else:
+        short = _most_lines(s, st, beside, 31 if square else 34) <= (2 if square else 3 if st.composition == "photo" else 4)
+    if short:
+        return None
+    words = w - (72 * u if _numbers(s, st) else 0)
+    px = next((q for q in SAID_PX[1 if square else 0:] if _most_lines(s, st, words, q) <= 2), SAID_PX[-1])
+    row = max(_most_lines(s, st, words, px) * px * _lh(s) + 6, 58) * u
+    return px, n * row + 14 * u * (n - 1)
+
+
 def _keep(text: str) -> str:
     """"stop-loss" stays on one line."""
     return re.sub(r"(\w+(?:-\w+)+)", r'<span style="white-space:nowrap">\1</span>', H.E(text))
@@ -1124,18 +1165,19 @@ def _line_up(s: PageSpec, st: Still, x: float, y: float, w: float, h: float) -> 
     return "".join(out)
 
 
-def _rows(s: PageSpec, st: Still, x: float, y: float, w: float, h: float, most: float = 0) -> str:
-    """The points one under the other with large figures. ``most``: how high one of them may stand."""
+def _rows(s: PageSpec, st: Still, x: float, y: float, w: float, h: float, most: float = 0, px: float = 0) -> str:
+    """The points one under the other with large figures. ``most``: how high one of them may stand; ``px``: the size of
+    whole sentences (``_said``)."""
     u, n = _u(s), max(1, len(st.points))
     g = 14 * u
     rh = min((h - g * (n - 1)) / n, most or 118 * u)
     out = []
     for i, t in enumerate(st.points):
         y1 = y + i * (rh + g)
-        size = min(rh * 0.92, 92 * u)
+        size = min(rh * 0.92, (64 if px else 92) * u)
         num = (f'<span class="still_num" data-layer="typography" data-el="point_{i + 1}_n1" style="font-size:{_px(size)};min-width:{_px(size * 0.86)}">{i + 1}</span>' if _numbers(s, st) else "")
         out.append(f'<div class="col still_row" data-fit-box="point_{i + 1}" data-fit-group="points" style="{_box(x, y1, w, rh)}gap:{_px(16 * u)}">{num}'
-                   + _t(f"point_{i + 1}", "subhead", t, max_lines=2, inner=_keep(t), style=f"flex:1 1 0;min-width:0;font-size:{_px(min(54 * u, rh * 0.6, w * 0.1))};line-height:{1.3 if s.language == 'hi' else 1.1};font-weight:700") + "</div>")
+                   + _t(f"point_{i + 1}", "subhead", t, max_lines=2, inner=_keep(t), style=f"flex:1 1 0;min-width:0;font-size:{_px(px * u or min(54 * u, rh * 0.6, w * 0.1))};line-height:{1.3 if s.language == 'hi' else 1.1};font-weight:700") + "</div>")
     return "".join(out)
 
 
@@ -1194,14 +1236,20 @@ def _tag_line(topic: str) -> str:
 def _graphic(s: PageSpec, st: Still) -> str:
     """The chosen composition; when its visual finds no room, another one, at last without the points."""
     chosen, points = st.composition, st.points
+    if chosen == "panel" and not st.diagram:
+        chosen = "diagonal"  # an empty sheet of glass shows nothing
     order = [chosen] if chosen == "photo" else [chosen, *(c for c in compositions(s.headline) if c != chosen)]
-    for st.points, st.composition in [(q, c) for q in ((points, []) if points else ([],)) for c in order]:
+    ways: list[tuple[list[str], float]] = [(points, LEAST), (points, LEAST_SAID)] if points else []
+    if len(points) > 2 and not _COUNTED.search(f"{s.headline} {s.kicker}"):  # "Three rules" shows three or none
+        ways.append((points[:2], LEAST_SAID))  # the caption says the third
+    tries = [(q, c, k) for q, k in [*ways, ([], LEAST)] for c in order]
+    for st.points, st.composition, st.least in tries:
         s.placed.clear()
         st.low = False
         out = _composed(s, st)
         if not st.low:
             return out
-    st.points, st.composition = points, chosen
+    st.points, st.composition, st.least = points, chosen, LEAST
     s.placed.clear()
     return _composed(s, st)
 
@@ -1217,6 +1265,7 @@ def _composed(s: PageSpec, st: Still) -> str:
     end = y1 - lh - (34 if st.points else 60) * u  # where the content ends
     ch = end - y0
     pts, square = bool(st.points), asp == "1:1"
+    said = _said(s, st, w)  # whole sentences stand one under the other over the full width
     most, share = (2, 0.175) if square else (3, 0.24)  # the headline leaves the larger part to the visual
     kick, kh = "", 0.0
     fall = f"linear-gradient(180deg,transparent {(end - 60 * u) / H_ * 100:.1f}%,color-mix(in srgb,{bg} 78%,transparent) {(end + 40 * u) / H_ * 100:.1f}%)"
@@ -1227,6 +1276,8 @@ def _composed(s: PageSpec, st: Still) -> str:
     out = [_place(s, st), _shade(s, fall, "shade_foot")]
     if st.composition == "photo":
         ph = y0 + ch * (0.5 if square else 0.56)
+        if said:  # the sentences and a headline of two lines need this much; the picture keeps over a quarter of the page
+            ph = max(H_ * 0.27, min(ph, end - said[1] - (66 + 150 + (76 if s.kicker or bw else 0)) * u))
         if st.presenter is not None:
             out.append(_presenter(s, st, (0, 0, W, ph * 1.12), face=0.5, at=(0.8 if st.diagram else 0.5, 0.36), shape="melt"))
         elif s.image is not None:
@@ -1252,34 +1303,39 @@ def _composed(s: PageSpec, st: Still) -> str:
             ph += kh + 20 * u
         rest = end - ph
         rows = min(rest * 0.6, _point_h(s, st, w, u)) if pts else 0
-        if square and pts:
+        if said:
+            rows = said[1]
+        elif square and pts:
             rows = 92 * u
         head, need = _headline(s, x0, ph, w, rest - rows - 36 * u, most=3, top=104 * u)
-        out += [head, "" if not pts else (_line_up if square else _columns)(s, st, x0, ph + need + 36 * u, w, end - ph - need - 36 * u)]
+        py = ph + need + 36 * u
+        out += [head, "" if not pts else _rows(s, st, x0, py, w, min(end - py, said[1] * 1.15), px=said[0]) if said else (
+            _line_up if square else _columns)(s, st, x0, py, w, end - py)]
     elif st.composition == "summit":  # the visual stands on top, the headline carries it
         kick, _w, kh = _pill(s, "kicker", s.kicker, x0, y0, ksize) if s.kicker else ("", 0, 0)
-        rows = 0 if not pts else 84 * u if square else _point_h(s, st, w, u)
+        rows = 0 if not pts else said[1] if said else 84 * u if square else _point_h(s, st, w, u)
         _probe, need = _headline(s, x0, 0, w, ch * share, most=most, top=122 * u)
         hy = end - rows - (26 * u if pts else 0) - need
         dy = y0 + kh + 24 * u if kh else y0
         out.append(_visual(s, st, (x0, dy, W - x0 - (W - x1 if st.diagram in _LISTS else 26 * u), hy - dy - 26 * u), size=1.45, flush=True))
         out.append(_shade(s, f"linear-gradient(180deg,transparent {(hy - 60 * u) / H_ * 100:.1f}%,color-mix(in srgb,{bg} 80%,transparent) {(hy + 30 * u) / H_ * 100:.1f}%)"))
         head, _n = _headline(s, x0, hy, w, need + 2, most=most, top=122 * u)
-        out += [head, "" if not pts else (_line_up if square else _columns)(s, st, x0, end - rows, w, rows)]
+        out += [head, "" if not pts else _rows(s, st, x0, end - rows, w, rows, px=said[0]) if said else (
+            _line_up if square else _columns)(s, st, x0, end - rows, w, rows)]
     elif st.composition == "panel":  # the headline first, the visual on a sheet of glass inside the margins
         kick, _w, kh = _pill(s, "kicker", s.kicker, x0, y0, ksize, solid=False) if s.kicker else ("", 0, 0)
         hy = y0 + kh + (26 * u if kh else 0)
         head, need = _headline(s, x0, hy, w, ch * share, most=most, top=128 * u)
         py = hy + need + 36 * u
-        if asp == "1:1" and pts:
+        if square and pts and not said:
             box = (W * 0.434, py, x1 - W * 0.434, end - py)
             out += [_glass(s, box), _visual(s, st, (box[0] + 22 * u, box[1] + 28 * u, box[2] - 44 * u, box[3] - 50 * u), size=1.02, glow=False)]
-            rows_html = _rows(s, st, x0, py + 10 * u, W * 0.418 - x0, end - py - 20 * u, most=172 * u)
+            rows_html = _rows(s, st, x0, py + 10 * u, W * W_PANEL - x0, end - py - 20 * u, most=172 * u)
         else:
-            rows = len(st.points) * 62 * u if pts else 0
+            rows = said[1] if said else len(st.points) * 62 * u if pts else 0
             box = (x0, py, x1 - x0, end - py - rows - (30 * u if pts else 0))
             out += [_glass(s, box), _visual(s, st, (box[0] + 26 * u, box[1] + 24 * u, box[2] - 52 * u, box[3] - 46 * u), size=1.4, glow=False)]
-            rows_html = _rows(s, st, x0, end - rows, w, rows) if pts else ""
+            rows_html = _rows(s, st, x0, end - rows, w, rows, px=said[0] if said else 0) if pts else ""
         out += [head, rows_html]
     else:  # diagonal: a field of the brand's strong colour cuts through the frame and carries the headline
         field_c = p.accent if not st.dark else from_hls(hls(p.primary)[0], 0.34, min(0.85, max(0.55, hls(p.primary)[2])))
@@ -1293,10 +1349,10 @@ def _composed(s: PageSpec, st: Still) -> str:
                    f'<svg viewBox="0 0 {_f(W)} {_f(a)}" preserveAspectRatio="none"><path d="M0 0H{_f(W)}V{_f(b)}L0 {_f(a)}Z" fill="{field_c}"/>'
                    f'<path d="M{_f(W * 0.62)} 0H{_f(W)}V{_f(b)}L{_f(W * 0.3)} {_f(b + (a - b) * 0.7)}Z" fill="{mix(field_c, "#FFFFFF", 0.12)}" opacity="0.6"/>'
                    f'<path d="M0 {_f(a - 5 * u)}L{_f(W)} {_f(b - 5 * u)}" stroke="{p.accent if st.dark else p.display}" stroke-width="{_f(10 * u)}"/></svg></div>')
-        rows = (88 if square else 108) * u if pts else 0
+        rows = said[1] if said else (88 if square else 108) * u if pts else 0
         dy = hy + need + (72 if square else 108) * u  # its first words stand clear of the slanted edge
         out.append(_visual(s, st, (x0, dy, w, end - rows - (16 * u if pts else 0) - dy), size=1.4, flush=True))
-        out += [head, _flow(s, st, x0, end - rows, w, rows) if pts else ""]
+        out += [head, "" if not pts else _rows(s, st, x0, end - rows, w, rows, px=said[0]) if said else _flow(s, st, x0, end - rows, w, rows)]
     return "".join(out) + kick + low + _brand(s, 26 * u, None, row + ksize * 0.9, name_on)[0]
 
 
@@ -1336,8 +1392,12 @@ def _graphic_wide(s: PageSpec, st: Still) -> str:
     kick, _w, kh = _pill(s, "kicker", s.kicker, x0, y0, 34 * u) if s.kicker else ("", 0, 0)
     end = y1 - lh - 30 * u
     rows = min(300 * u, (end - y0) * 0.42) if st.points else 0
+    px = 0.0
+    if st.points and _most_lines(s, st, tw - 95 * u, min(54, (rows / u - 28) / 3 * 0.6)) > 1:  # whole sentences
+        words = tw - 72 * u
+        px = next((q for q in SAID_PX if _most_lines(s, st, words, q) <= 2), SAID_PX[-1])
     head, _n = _headline(s, x0, y0 + kh + 24 * u, tw, end - rows - y0 - kh - 60 * u, most=4, top=118 * u, just="center")
-    return "".join(out) + kick + head + (_rows(s, st, x0, end - rows, tw, rows) if rows else "") + low + _brand(s, 26 * u)[0]
+    return "".join(out) + kick + head + (_rows(s, st, x0, end - rows, tw, rows, px=px) if rows else "") + low + _brand(s, 26 * u)[0]
 
 
 def _glass(s: PageSpec, box: Box, tilt: float = 0) -> str:
