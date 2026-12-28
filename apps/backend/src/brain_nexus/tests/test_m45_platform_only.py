@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import re
 from types import SimpleNamespace
 
 import pytest
@@ -415,3 +416,188 @@ def test_a_presenter_part_tells_a_client_no_amount_of_the_supplier():
         assert presenter_sum(person("client-a", "s", role), {"items": [{"cost_bound_microcredits": 7712}]}) == {"items": [{"cost_bound_microcredits": None}]}
     assert presenter_sum(person(operator_tenant(), "s", "platform_admin"), said) == said
     assert "7712" in str(presenter_sum(person("client-a", "s", "platform_client_reader"), said))  # the platform administrator who looks at this client
+
+
+# --- which services stand behind a piece, a file, a job and a setting (directive of 2026-12-28, point 5) ---
+# Three addresses are an exception by decision and are not looked at here: /studio/preferences, /studio/selections and /studio/engines. A client
+# chooses its voice and its presenter there and the page sends the same ids back.
+CLIENT_ROLES = ("tenant_admin", "brand_editor", "sandbox_approver")
+NO_MODEL = re.compile(r"\bgpt-|\beleven_|PAID_BUT|LookupError|REAL_ASSET_MISSING: ", re.I)
+RAW_MEDIA = ("REAL_ASSET_MISSING: artwork u01 (openai): FAILED PAID_BUT_NOT_STORED: LookupError; the file 0a1b is kept with the paid files if it arrived; "
+             "narration u01 (elevenlabs): NOT_SENT STOPPED: art:u01 FAILED. Nothing was put in its place")
+MISSING = "A picture and a voice recording for this version are missing, so it was not finished. Nothing was put in its place."
+OURS = "Why OpenAI and HeyGen matter for traders"  # what people wrote about a company stays
+
+
+def clean(x: object) -> None:
+    from brain_nexus.core.service_names import NAMES
+
+    said = str(x).replace(OURS, "")
+    assert not NAMES.search(said) and not NO_MODEL.search(said), said
+
+
+def test_missing_media_is_one_plain_sentence():
+    from brain_nexus.core.client_words import not_made
+
+    one = "artwork u01 (openai): FAILED PAID_BUT_NOT_STORED: LookupError; a new purchase needs a person"
+    assert not_made(RAW_MEDIA) == MISSING == not_made(RAW_MEDIA[:200])  # also when it was cut
+    assert not_made(one) == "A picture for this version was ordered, but could not be stored, so it was not finished. Nothing was put in its place."
+    assert not_made("The approval was withdrawn. " + one).startswith("The approval was withdrawn. A picture for this version was ordered")
+    assert not_made("PAID_BUT_NOT_STORED: LookupError; the file") == "It was ordered, but its file could not be stored."
+    for people in ("Status (update): LIVE today", OURS, "Our picture (large): see page 2", "the opening is too long"):
+        assert not_made(people) == people
+
+
+def test_a_piece_tells_a_client_in_words_what_is_missing():
+    from brain_nexus.core.plain_reasons import for_client, lifecycle_for_client, stages_for_client
+
+    withdrawn = "The approval was withdrawn. " + RAW_MEDIA.removeprefix("REAL_ASSET_MISSING: ")
+    item = {"title": OURS, "status": "held", "status_reason": "APPROVAL_WITHDRAWN: " + RAW_MEDIA, "reason_text": withdrawn, "selected_status": "held",
+            "selected_status_reason": RAW_MEDIA, "selected_reason_text": withdrawn,
+            "versions": [{"status": "revision_required", "status_reason": OURS, "reason_text": OURS}, {"status": "held", "status_reason": RAW_MEDIA, "reason_text": withdrawn}],
+            "timeline": [{"key": "approval", "reason": RAW_MEDIA, "events": [{"kind": "approval_revoked", "detail": RAW_MEDIA}, {"kind": "x", "detail": None}]}],
+            "quality": {"holds": [{"reason": RAW_MEDIA}]}, "approval": {"revoked_reason": RAW_MEDIA, "note": OURS}}
+    was = copy.deepcopy(item)
+    seen = for_client(item)
+    clean(seen)
+    assert seen["title"] == seen["approval"]["note"] == seen["versions"][0]["reason_text"] == OURS and item == was
+    assert seen["reason_text"] == seen["status_reason"] == "The approval was withdrawn. " + MISSING
+    assert seen["approval"]["revoked_reason"] == seen["timeline"][0]["events"][0]["detail"] == MISSING
+    clean(stages_for_client([{"reason": RAW_MEDIA, "error": {"code": "X", "message": RAW_MEDIA, "recovery": None}}]))
+    clean(lifecycle_for_client({"status": "held", "reason": RAW_MEDIA, "required_action": None, "phases": [{"note": RAW_MEDIA}, {"note": None}]}))
+
+
+RUN = {"topic": OURS, "stages": [
+    {"index": 6, "reason": "script written by gpt-6.2-sol from 3 approved fact(s)", "provenance": {"provider_id": "openai", "model_id": "gpt-6.2-sol", "provider_attempted": "openai"},
+     "evidence": {"provider_pipeline": {"script": "openai_text", "speech_model": "eleven_multilingual_v2", "client_may": {"motion": ["own", "hyperframes"]}}, "script": {"text": OURS}}},
+    {"index": 14, "reason": RAW_MEDIA, "error": {"code": "REAL_ASSET_MISSING", "message": RAW_MEDIA},
+     "evidence": {"real_media": {"items": [{"route": {"engine": "openai_image", "reasons": ["OpenAI picture fits", "the selected narrator is elevenlabs"]},
+                                            "reason": "PAID_BUT_NOT_STORED: LookupError"}]}}}],
+    "invariants": {"spending": {"detail": {"openai_task": {"sent": 1}}}}}
+
+
+@pytest.mark.parametrize("role", CLIENT_ROLES)
+def test_a_production_run_names_no_service_to_a_client(role):
+    from brain_nexus.agents.central_brain.production_b9c_router import told
+
+    was = copy.deepcopy(RUN)
+    mine = told(person("client-a", "s", role), RUN)
+    clean(mine)
+    assert mine["topic"] == OURS == mine["stages"][0]["evidence"]["script"]["text"] and RUN == was
+    assert mine["stages"][1]["reason"] == MISSING and mine["stages"][0]["evidence"]["provider_pipeline"]["client_may"]["motion"] == ["own", "graphics service"]
+    for ours in (person(operator_tenant(), "s", "platform_admin"), person("client-a", None, READER_ROLE), person("client-a", None)):
+        assert told(ours, RUN) is RUN
+
+
+@pytest.mark.parametrize("role", CLIENT_ROLES)
+def test_the_same_run_as_a_stored_run_of_the_brain_names_none_either(role):
+    from brain_nexus.agents.central_brain.production_b9c import KIND as PRODUCTION
+
+    base = {"spec_workflow_id": None, "plan": {}, "steps": []}
+    held = {"piece": {**base, "objective": {"kind": PRODUCTION}, "result": RUN},
+            "monitor": {**base, "objective": {"b6f": {"metrics": [{"metric_id": "runway_days of heygen"}]}}, "result": {"holds": ["runway_days of openai: incomplete source"]}},
+            "text": {**base, "objective": {"goal": OURS}, "plan": {"spend": {"provider": "openai"}}, "result": {}}}
+    svc = SandboxService.__new__(SandboxService)
+    svc._brain = SimpleNamespace(view=lambda r, include_events=True: copy.deepcopy(r), store=SimpleNamespace(get=lambda _t, _b, k: held[k]))
+    for key in ("piece", "monitor"):
+        clean(svc.brain_get(person("client-a", "s", role), key))
+        assert "openai" in str(svc.brain_get(person(operator_tenant(), "s", "platform_admin"), key))
+    # the run of a piece reads its own text run back here with the rights of its author and stores what it reads: that one is not reworded
+    assert svc.brain_get(person("client-a", "s", role), "text")["plan"]["spend"]["provider"] == "openai"
+
+
+FILE = {"sha256": "a" * 64, "tenant_id": "client-a", "brand_id": "b", "byte_size": 1, "info": {"format": "mp3", "mime_type": "audio/mpeg", "kind": "audio", "byte_size": 1, "sha256": "a" * 64},
+        "provenance": {"source": "provider_generated", "provider_id": "elevenlabs", "request_id": "r1", "recorded_by": "provider_ingest:elevenlabs/eleven_multilingual_v2"},
+        "label": "PROVIDER-GENERATED audio (elevenlabs/eleven_multilingual_v2, request r1); rights UNKNOWN until a human rights decision"}
+
+
+def test_a_stored_file_names_neither_its_service_nor_the_model():
+    from pydantic import TypeAdapter
+
+    from brain_nexus.core.access_refusals import ASKER
+    from brain_nexus.core.client_words import asset
+    from brain_nexus.core.service_names import OriginRecord, StoredLabel, stored_label
+    from brain_nexus.media.store import StoredAsset
+
+    mine = asset(FILE)
+    clean(mine)
+    StoredAsset.model_validate(mine)  # the answer has the form it had
+    assert mine["label"] == "PROVIDER-GENERATED audio; rights UNKNOWN until a human rights decision"
+    assert (mine["provenance"]["provider_id"], mine["provenance"]["recorded_by"], mine["provenance"]["request_id"]) == ("voice service", "provider_ingest", "r1")
+    own = {**FILE, "label": OURS, "provenance": {**FILE["provenance"], "provider_id": None, "recorded_by": "person-1"}}
+    assert asset(own) == own and stored_label("PROVIDER-GENERATED image (mock/mock-image, request r1); x") == "PROVIDER-GENERATED image (mock/mock-image, request r1); x"
+    for asker, told in ((person("client-a"), True), (person(operator_tenant(), "s", "platform_admin"), False)):  # the library and the state of a file
+        token = ASKER.set(SimpleNamespace(person=asker))
+        try:
+            seen = [TypeAdapter(StoredLabel).dump_python(FILE["label"]), TypeAdapter(OriginRecord).dump_python(FILE["provenance"])]
+        finally:
+            ASKER.reset(token)
+        assert seen == ([mine["label"], mine["provenance"]] if told else [FILE["label"], FILE["provenance"]])
+
+
+@pytest.mark.parametrize("role", CLIENT_ROLES)
+def test_the_jobs_for_media_name_no_service_to_a_client(role, monkeypatch):
+    from brain_nexus.media import media_jobs as mj
+    from brain_nexus.sandbox import media_jobs_router
+
+    made = {"provider_inputs": [{"provider_id": "openai", "model_id": "gpt-image-2.6"}], "video": {"presenter": {"presenter": "heygen", "provider_id": "heygen"}}, "title": OURS}
+    monkeypatch.setattr(mj, "MediaJobStore", lambda _db: SimpleNamespace(list=lambda *_a, **_k: [{"job_id": "j", "state": "SUCCEEDED", "output": {"result": made}}], events=lambda *_a: []))
+    monkeypatch.setattr(media_jobs_router.remote, "status", lambda *_a: {"job_id": "j", "output": {"result": made}})
+
+    class Conn:
+        def __enter__(self): return self
+        def __exit__(self, *_a): return None
+        def execute(self, *_a): return SimpleNamespace(first=lambda: (1,))
+
+    def jobs(p: Principal) -> list:
+        svc = Service(p)
+        svc.db = SimpleNamespace(scoped=lambda *_a: Conn())
+        found = {(r.path, *r.methods): r.endpoint for r in media_jobs_router.build_media_jobs_router(svc).routes}
+        prefix = next(k[0] for k in found if k[0].endswith("/jobs"))
+        return [found[(prefix, "GET")](brand_id="b", state=None, job_type=None, limit=5, authorization=None)["items"][0],
+                found[(prefix + "/{job_id}", "GET")](job_id="j", brand_id="b", authorization=None)]
+
+    for one in jobs(person("client-a", "s", role)):
+        clean(one)
+        assert one["output"]["result"]["title"] == OURS
+    for one in jobs(person(operator_tenant(), "s", "platform_admin")):
+        assert one["output"]["result"] == made
+
+
+@pytest.mark.parametrize("role", CLIENT_ROLES)
+def test_the_settings_of_a_client_offer_what_a_service_does_and_take_it_back(role, monkeypatch):
+    from brain_nexus.media.provider_pipeline import OPTIONS
+    from brain_nexus.sandbox import provider_selection_router as router
+
+    sent: list = []
+    view = {"tenant_id": "client-a", "brand_id": None, "problem": None, "version": 1, "updated_by": None, "updated_at": None,
+            "settings": [{"key": k, "options": list(v), "chosen": v[0], "in_use": v[-1]} for k, v in OPTIONS.items()] +
+                        [{"key": "voice_en", "options": ["Xb7hH8MSUJpSbSDYk0k2"], "chosen": None, "in_use": None}]}
+    monkeypatch.setattr(router, "ClientChoices", lambda *_a: SimpleNamespace(get=lambda _p, **_k: view, put=lambda _p, **k: sent.append(k["choice"]) or view))
+
+    def page(p: Principal) -> dict:
+        svc = Service(p)
+        svc.db = svc.settings = None
+        return {next(iter(r.methods)): r.endpoint for r in router.build_provider_options_router(svc).routes if r.path.endswith("provider-options")}
+
+    mine = page(person("client-a", "s", role))
+    seen = mine["GET"](tenant_id=None, brand_id=None, authorization=None)
+    clean(seen)
+    for was, now in zip(view["settings"], seen["settings"], strict=True):
+        assert len(set(now["options"])) == len(was["options"])  # every option is still one of its own
+        if was["key"] not in router.ProviderOptionsChoice.model_fields:
+            continue
+        for key, word in zip(was["options"], now["options"], strict=True):
+            for given in (word, key):  # the word of the page and the key itself
+                mine["PUT"](router.ProviderOptionsUpdate.model_validate({"choice": {was["key"]: given}, "expected_version": 1}), tenant_id=None, brand_id=None, authorization=None)
+                assert sent.pop()[was["key"]] == key
+    assert page(person(operator_tenant(), "s", "platform_admin"))["GET"](tenant_id="client-a", brand_id=None, authorization=None) is view
+
+
+@pytest.mark.parametrize("role", CLIENT_ROLES)
+def test_a_run_of_the_watch_names_no_service_to_a_client(role):
+    from brain_nexus.sandbox.b6f_router import told
+
+    run = {"execution_id": "e", "status": "HELD", "holds": ["runway_days of heygen: incomplete source"], "payload": "Step 4: runway_days of openai", "engine_change": None}
+    clean(told(person("client-a", "s", role), run))
+    assert told(person(operator_tenant(), "s", "platform_admin"), run) is run

@@ -26,9 +26,9 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import Connection, text
 
-from brain_nexus.core.authz import CLIENT_ROLES, Principal
+from brain_nexus.core.authz import CLIENT_ROLES, Principal, property_in_scope
 from brain_nexus.core.client_read import own_brand
-from brain_nexus.core.clients import ClientError, is_platform_admin, require_platform_admin, row, target_tenant
+from brain_nexus.core.clients import ClientError, is_platform_admin, require_platform_admin, require_whole_brand, row, target_tenant
 from brain_nexus.core.separation import is_same_person, own_accounts
 from brain_nexus.core.work_people import WORK_ROLES, people, person
 
@@ -278,7 +278,7 @@ class ContentStrategies:
 
     @staticmethod
     def may_write(p: Principal) -> bool:
-        return p.human and (is_platform_admin(p) or bool(p.roles & AUTHOR_ROLES)) and not p.roles & CLIENT_ROLES
+        return p.human and (is_platform_admin(p) or bool(p.roles & AUTHOR_ROLES)) and not p.roles & CLIENT_ROLES and property_in_scope(p, None)
 
     @classmethod
     def may_mark(cls, p: Principal, step: Mapping[str, Any]) -> bool:
@@ -287,9 +287,10 @@ class ContentStrategies:
 
     @staticmethod
     def may_decide(p: Principal) -> bool:
-        return p.human and bool(p.roles & APPROVER_ROLES) and not is_platform_admin(p)
+        return p.human and bool(p.roles & APPROVER_ROLES) and not is_platform_admin(p) and property_in_scope(p, None)
 
     def _writer(self, p: Principal) -> None:
+        require_whole_brand(p)
         if not self.may_write(p):
             raise ClientError(403, "FORBIDDEN", "a content strategy is written by the client's administrator, brand editor or publisher")
 
@@ -433,6 +434,7 @@ class ContentStrategies:
         return self._move(p, t, brand, strategy_id, ("DRAFT",), "SUBMITTED", ", submitted_at = now()")
 
     def decide(self, p: Principal, tenant_id: str | None, brand: str, strategy_id: str, approve: bool, note: str | None) -> dict[str, Any]:
+        require_whole_brand(p)
         if not self.may_decide(p):
             raise ClientError(403, "FORBIDDEN", "the client's approver or administrator decides about a content strategy")
         t = self._scope(p, tenant_id, brand)

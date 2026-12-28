@@ -18,7 +18,7 @@ from sqlalchemy import text
 
 from brain_nexus.config.settings import Settings, load_settings
 from brain_nexus.core import audit
-from brain_nexus.core.authz import AuthError, DevTokenAuthenticator, authorize_scope
+from brain_nexus.core.authz import WHOLE_BRAND, AuthError, DevTokenAuthenticator, authorize_scope
 from brain_nexus.core.contracts import Ack, AckStatus, Error, ErrorCode, EventStatus, K01Envelope
 from brain_nexus.infra.db import Database
 from brain_nexus.sandbox.router import build_router
@@ -179,6 +179,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
         cid = getattr(request.state, "correlation_id", str(uuid.uuid4()))
         if exc.status == 403:
             request.state.refusal = exc.error_code  # Mission 45 (O46): counted by the middleware of the sign-in
+            request.state.whole_brand = exc.message == WHOLE_BRAND  # Mission 46: and recorded in the audit chain of the client
         answer = _sandbox_error(exc.status, exc.error_code, exc.message, cid, exc.retryable, exc.details)
         if exc.status == 429 and exc.details and exc.details.get("retry_after_seconds"):
             answer.headers["Retry-After"] = str(exc.details["retry_after_seconds"])

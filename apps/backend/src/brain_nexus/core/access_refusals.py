@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import logging
 import re
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -24,8 +25,10 @@ from typing import Any
 
 from sqlalchemy import text
 
+from brain_nexus.core import audit
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import ClientStore, is_platform_admin, operator_tenant, row
+from brain_nexus.core.contracts import EventStatus
 from brain_nexus.core.foreign_ids import ForeignIds, client_in, ids_of
 from brain_nexus.core.guardian import alerts as AL
 
@@ -77,7 +80,7 @@ def sort_of(p: Principal, code: str, named: str | None) -> str | None:
 
 class Refusals:
     def __init__(self, db: Any, settings: Any):
-        self.db, self.store, self.ids = db, ClientStore(db, settings), ForeignIds(db)
+        self.db, self.settings, self.store, self.ids = db, settings, ClientStore(db, settings), ForeignIds(db)
         # one at a time, away from the request: how long an answer takes says nothing about whose the id is
         self._later = ThreadPoolExecutor(1, "bn-foreign-ids")
 
@@ -132,6 +135,22 @@ class Refusals:
             return True
         except Exception as e:  # noqa: BLE001 - the refusal stands; only the count is missing, and the log says so
             LOG.error("a refused request could not be recorded", extra={"event": "access_refusal_not_recorded", "error": type(e).__name__})
+            return False
+
+    def whole_brand(self, p: Principal, route: str) -> bool:
+        """Mission 46: somebody limited to one property asked for something that acts on the whole brand. Nothing changed; the audit
+        chain of the client says who asked for what."""
+        try:
+            env = audit.audit_envelope(
+                tenant_id=p.scope.tenant_id, brand_id=p.scope.brand_id, property_id=p.scope.property_id, actor_id=p.actor_id,
+                event_type="access.whole_brand_refused", task_id=route[:200], correlation_id=str(uuid.uuid4()),
+                idempotency_key=f"whole-brand-refused:{uuid.uuid4()}", payload_ref="access:whole-brand", status=EventStatus.rejected)
+            with self.db.scoped(p.scope.tenant_id, p.scope.brand_id) as conn:
+                audit.append(conn, self.settings.audit_hmac_key, self.settings.audit_key_id, env,
+                             {"route": route[:300], "error_code": "SCOPE_DENIED", "property_id": p.scope.property_id})
+            return True
+        except Exception as e:  # noqa: BLE001 - the refusal stands; the log says that its record is missing
+            LOG.error("a refused brand-wide request could not be recorded", extra={"event": "whole_brand_refusal_not_recorded", "error": type(e).__name__})
             return False
 
     def list(self, hours: int = 24, now: datetime | None = None) -> list[dict[str, Any]]:

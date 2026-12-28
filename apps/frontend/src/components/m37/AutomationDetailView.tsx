@@ -54,6 +54,7 @@ import { ResourceGate } from "../ui/resource";
 import { SettingsCard } from "../m38/AutomationSettings";
 import { SchedulePanel } from "../m38/ScheduleDetail";
 import { VersionHistoryDiff } from "../m38/VersionDiff";
+import { WHOLE_BRAND } from "../forms/shared";
 import { ActionStatus, ConnectedOnly, ReasonDialog, RoleNote, ScopeOnNotFound, TimeZones, useAction, useWorkspaceScope, type WorkspaceScope } from "./common";
 
 function Header({ a, tenant = null }: { a?: AutomationDetail; tenant?: string | null }) {
@@ -486,7 +487,7 @@ export function Schedules({ mode, scope, a, accounts, onChanged }: { mode: ApiMo
               <li className="list-row" data-testid="sched-row" data-schedule={s.schedule_id} data-status={s.status}>
                 <div className="grow">
                   <div className="list-title">
-                    <StatusBadge value={s.status} label={humanize(s.status)} /> {humanize(s.kind)} · {s.timezone} <span className="badge badge-info">starts by itself</span>
+                    <StatusBadge value={s.status} label={humanize(s.status)} /> {humanize(s.kind)} · {s.timezone} {a.status === "active" ? <span className="badge badge-info">starts by itself</span> : <span className="badge badge-warn" data-testid="sched-waits">{a.status === "paused" ? "waits: the automation is paused" : "waits: the automation is not active"}</span>}
                   </div>
                   <div className="list-sub">
                     {describeSpec(s.kind, s.spec)} · next {s.next_run_at ? formatUtc(s.next_run_at) : NOT_REPORTED} · if a time was missed: {s.missed_policy ? humanize(s.missed_policy).toLowerCase() : NOT_REPORTED}
@@ -702,7 +703,7 @@ function RunNow({ scope, a, accounts, onStarted }: { scope: WorkspaceScope; a: A
   const keys = useRef<Record<string, string>>({});
   const role = roleBlock(scope.roles, ROLE_REQUIREMENTS.automationAuthor);
   const author = role ?? (account && !a.names_accounts ? null : a.not_yours ?? null);
-  const runner = roleBlock(scope.roles, ROLE_REQUIREMENTS.automationRunner);
+  const runner = roleBlock(scope.roles, ROLE_REQUIREMENTS.automationRunner) ?? (scope.property ? WHOLE_BRAND : null);
   const latest = (a.versions ?? []).find((v) => v.version === a.latest_version);
   const start = (trigger: "manual" | "test") =>
     void act.run(async () => {
@@ -1018,7 +1019,7 @@ function TakeoverCard({ mode, scope, a, onChanged }: { mode: ApiMode; scope: Wor
   // The backend refuses it too: only people of the client take over their brand, or hand it back.
   const block = scope.admin
     ? "You can see who has control. Taking over and handing back stay with the client's own people."
-    : roleBlock(scope.roles, ROLE_REQUIREMENTS.automationAuthor);
+    : (roleBlock(scope.roles, ROLE_REQUIREMENTS.automationAuthor) ?? (scope.property ? WHOLE_BRAND : null));
   const d = t.state.data;
   const done = () => {
     t.refresh();

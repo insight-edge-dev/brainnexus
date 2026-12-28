@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import io
 import math
+import re
 from types import SimpleNamespace
 
 import pytest
@@ -135,6 +136,15 @@ def test_the_falling_price_moves_for_as_long_as_it_is_explained(tmp_path, dark):
         (tmp_path / f"c_{k:03d}.png").write_bytes(res["p"].png(f"c_{k:03d}"))
     stands = ED._stands(tmp_path, SimpleNamespace(frames=round(seconds * fps)), fps, [], built=len(steps))
     assert stands * 1000 <= QM.STANDS_MS, stands
+
+
+def test_the_larger_position_is_as_large_as_the_number_on_it_at_every_moment():
+    """The number ran ahead of its block: 9,286 stood on a block that was less than half grown."""
+    svg = DIA.render("leverage", derive_palette(BRAND, "brand_dark"), 936, 900, unit_px=1.0, dark=True, params=None, language="en").svg
+    head, per = map(float, re.search(r"scale\(calc\(sqrt\(clamp\(0,([\d.]+) \+ var\(--p,1\)\*([\d.]+),1\)\)\)\)", svg).groups())
+    a, b = map(float, re.search(r'data-in="ps" data-even="1" data-anim="count" [^>]*data-at="(-?[\d.]+)" data-end="(-?[\d.]+)"', svg).groups())
+    for p in (0.0, 0.1, 0.2, 0.3, 1.0):
+        assert min(1, head + per * p) == pytest.approx(min(1, (p - a) / (b - a)), abs=0.01)  # the share of the area, the share of the number
 
 
 # ---- where a file comes from, in the piece that uses it ---------------------------------------------------------------

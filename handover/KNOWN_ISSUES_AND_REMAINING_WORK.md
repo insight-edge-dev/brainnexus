@@ -40,7 +40,7 @@ value (`B/config/settings.py`).
 | # | Issue and effect | How to see it | Recommended fix | File |
 |---|---|---|---|---|
 | 1 | **No real generation on a server yet: prepared (M45), closed.** The server mode of the worker, its overlay with its own secrets file and way out, and the client budgets are built. It stays refused until ADR-0076 is accepted and named people sign the gate record; no signer is registered | `python tools/ci/topology_check.py` (rule P16); `python -m brain_nexus.workflows.worker_main check --role generation` with server settings | owner decision on ADR-0076, security review, registered signers, host firewall, T19, T47 and T50; then staging first | `B/config/generation_gate.py`, `D/topology/compose.generation.yml` |
-| 2 | **Creative quality not accepted.** The owner rejected the first four real pieces (pictures of other trades, slide look, too little presenter). New versions were composed from the same paid files; acceptance PENDING. Open defects: "Creative defects" below | the owner looks at them on the development computer; they are not in the repository | wait for the owner's judgement per piece. Fix the engine for every piece, not for these four | `B/media/creative/director.py`, `category.py`, `diagrams.py`, `edit.py` |
+| 2 | **Creative quality not accepted.** The owner rejected the first four real pieces (pictures of other trades, slide look, too little presenter). New versions were composed from the same paid files; acceptance PENDING. What of them is left: "Creative defects" below | the owner looks at them on the development computer; they are not in the repository | wait for the owner's judgement per piece. Fix the engine for every piece, not for these four | `B/media/creative/director.py`, `category.py`, `diagrams.py`, `edit.py` |
 | 3 | **The stop-loss presenter Short is held** for two open points: the rights decision and the brand kit. The presenter is now visible 49 % of the time (45 % needed) after one more clip, ordered by the owner; 98 of 100 points. The leverage Short (98 points) is held for the rights decision | the checks of the piece on its page | a person decides the rights and settles the open point of the brand kit. No new order is needed for this | `B/media/creative/qc.py` |
 | 4 | **H.264 licence (D-9) undecided.** The media image contains an FFmpeg with OpenH264 | – | owner with legal advice, before the image is used outside the project | `docs/sandbox/B8_C_ffmpeg_licensing.md`, `apps/backend/Dockerfile` |
 | 5 | **YouTube has no live upload mode.** Built since (Mission 45, PROPOSED, both off): connecting a channel on a server with its own switch and secrets file, and a release by hand for one private upload | piece page: "Plan for YouTube"; Workspace, Publishing: the release says why it is closed | security review, then `BN_YOUTUBE_CONNECT_ENABLED=1`; accept the extended ADR-0075; ADR for a live mode; limited way out for the publisher. List: `PUBLISHING_ACTIVATION_GUIDE.md`, section 2 | `B/publishing/youtube/transport.py`, `B/publishing/release_platforms.py`, `B/publishing/gate.py`, `D/topology/compose.youtube-connect.yml` |
@@ -73,8 +73,8 @@ value (`B/config/settings.py`).
 | # | Issue | Recommended fix | File |
 |---|---|---|---|
 | 24 | **Done (M45):** `/demo` exists only on a development computer | – | `F/src/lib/nav.ts` (`menuFor`) |
-| 25 | Proxy accepts 50 MB, the app 64 MB | set about 70 MB after review | `D/proxy/Caddyfile.example`, `F/src/lib/media-tools.ts` |
-| 26 | The API has no FFmpeg by design: it stores new provider speech without measuring it, and `/render/renderer` says unavailable | keep; say so on the page | `B/media/render/engine.py` |
+| 25 | **Done (M46):** the proxy accepted 50 MB, the app 64 MB. The proxy file now takes 70 MB on the one address that stores a media file, and 50 MB everywhere else | whoever installs the proxy reviews the file, as before | `D/proxy/Caddyfile.example`, `F/src/lib/media-tools.ts`, `B/tests/test_m46_upload_limit.py` |
+| 26 | **Done (M46):** the API has no FFmpeg by design and stores new provider speech without measuring it. The page "Media" now says both in plain words | – | `F/src/components/views/MediaCatalog.tsx`, `B/media/render/engine.py` |
 | 27 | An OpenAI answer that wrote to the prompt cache is booked at its reserved maximum (D-60): overstated, never understated | the billing approver enters the invoice figure | `B/connectors/usage_cost_b8a.py` |
 | 28 | **Done (M45):** a real run that stored no file says NO FILE YET instead of TEST FIXTURE | – | – | `B/core/content_items.py` |
 | 29 | **Done (M45):** a WhatsApp piece of words only can be made and planned; it has no file and says so | – | `B/publishing/whatsapp/from_approved.py`, `B/agents/central_brain/production_b9c.py` |
@@ -87,8 +87,9 @@ value (`B/config/settings.py`).
 
 ## Creative defects of the four revised pieces
 
-From a review of 26 December by a second **AI**, not by the owner or another person. It replaces no acceptance. Except for C1 the list was not
-checked again on newer versions.
+From a review of 26 December by a second **AI**, not by the owner or another person. It replaces no acceptance. On 28 December the list was compared with
+the engine: "Done" means that the engine is corrected or a check names the fault, each with a test. It says nothing about the four old
+pieces, which were not made again, and nobody has judged the look of new ones by it.
 
 | Piece | Its judgement |
 |---|---|
@@ -104,16 +105,16 @@ Defects, largest effect first. Fix them in the engine (`B/media/creative/`), for
 | # | Defect | Recommended fix | File |
 |---|---|---|---|
 | C1 | **Corrected in the newer version:** the presenter was visible 29.6 %, now 49 % | – | `direct.py`, `qc.py` |
-| C2 | Presenter's clothes and room do not suit the brand; the first 0.4 s shows closed eyes | choose another look; refuse such an opening | `qc.py`, `edit.py`; look in `/avatar-studio` |
-| C3 | Stop-loss chart gives no reason for the level | show what the level rests on | `diagrams.py` |
-| C4 | Position-size scene (5 units) does not connect with the 10,000 position before it | one worked example through the whole piece | `diagrams.py`, `direct.py` |
-| C5 | Hard changes between light and dark scenes; grey-blue wash | one light mood per piece | `shots.py`, `edit.py` |
-| C6 | Candle colours change their meaning between themes | fixed meaning | `diagrams.py` |
-| C7 | Main content nearly still for up to 2.8 s | earlier or longer movement | `edit.py`, `diagrams.py` |
-| C8 | "First stop" and "Moved stop" overlap for 0.3 s; a counter leaves its block at 0.5 s | check positions during the movement, not only at its end | `diagrams.py`, `qc.py` |
-| C9 | Thumbnail says TRADE SIZE while its headline asks about LOSS | block answers the headline | `stills.py` |
-| C10 | Graphic shows the answer above the question | question first | `stills.py` |
-| C11 | Long caption blocks; closing card only about 1.5 s | shorter blocks, longer card | `edit.py`, `B/media/composer/captions.py` |
+| C2 | Presenter's clothes and room do not suit the brand. **Done (M45), the second part:** closed eyes at the start are covered by the title card, and a clip where they stay closed longer is refused (`P-EYES`) | a person chooses another look | look in `/avatar-studio`; `edit.py`, `head.py`, `qc_media.py` |
+| C3 | **Done (M45):** the stop-loss chart gave no reason for the level; it shows the last low it rests on | – | `diagrams.py` |
+| C4 | **Done (M44):** the position-size scene (5 units) did not connect with the 10,000 position before it; one worked example runs through all trading pictures of a piece | – | `diagrams.py` (`worked_example`) |
+| C5 | **Done (M45):** hard changes between light and dark scenes, grey-blue wash; a piece plays in one light, and a jump is a fault (`V-MOOD`) | – | `edit.py` (`mood_of`), `shots.py`, `qc_media.py` |
+| C6 | **Done (M45):** candle colours changed their meaning between themes; rising and falling have two fixed colours | – | `diagrams.py` |
+| C7 | **Done (M45):** main content nearly still for up to 2.8 s; a scene that explains is measured in the finished file, and more than 1.7 s is a fault (`V-STANDS`; 3.5 s in a long film) | – | `diagrams.py`, `edit.py`, `qc_media.py` |
+| C8 | **Done (M45):** "First stop" and "Moved stop" overlapped for 0.3 s, a counter left its block at 0.5 s; both are corrected, and the positions are checked during the movement (`V-CHARTMOVE`) | – | `diagrams.py`, `html.py`, `qc.py` |
+| C9 | **Done (M45):** the thumbnail said TRADE SIZE while its headline asked about LOSS; the block names what the headline asks | – | `stills.py` (`block_word`) |
+| C10 | **Done (M45):** the graphic showed the answer above the question; a question stands first | – | `stills.py` (`compositions`) |
+| C11 | **Done (M45):** long caption blocks, closing card only about 1.5 s; captions of an upright video are one line for at most 2.2 s, and a closing card under 2.2 s is noted (`S-CLOSING`) | – | `edit.py`, `qc_media.py`, `B/media/composer/captions.py` |
 | C12 | Loudness -16.2 LUFS. This meets the engine's own target of -16 | decide the target per platform first | `produce.py` |
 
 ## Waits for something outside the code

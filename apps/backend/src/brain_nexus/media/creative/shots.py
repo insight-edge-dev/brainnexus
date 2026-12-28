@@ -628,11 +628,12 @@ def _colours(s: PageSpec, tone: int) -> tuple[str, str]:
         if tone % 2 == 0:
             return mix(s.palette.primary, "#2A0810" if tone % 4 == 0 else "#5E121E", 0.86), WHITE
         return mix("#FBFAF7", "#D8402F", 0.07 if tone % 4 == 1 else 0.26), mix(s.palette.primary, "#05080C", 0.66)
-    if s.mood and tone % 4 == 3:  # inside one light the closer view keeps nearer to the wide one: a clear tint of the brand, never a grey
+    if s.mood and tone % 4 == 3:  # inside one light the closer view keeps nearer to the wide one: a clear tint of the brand, never a grey, and
+        # deep enough that the viewer sees a new picture (``watch``)
         h, _l, c = hls(s.palette.primary)
         if c < 0.22:  # a brand of ink and grey: its accent gives the warmth
             h, _l, c = hls(s.palette.accent)
-        return from_hls(h, 0.86, min(0.7, max(0.42, c)) if c > 0.08 else c), mix(s.palette.primary, "#05080C", 0.66)
+        return from_hls(h, 0.80, min(0.7, max(0.42, c)) if c > 0.08 else c), mix(s.palette.primary, "#05080C", 0.66)
     if tone % 4 == 2:  # the closer view of a dark scene: the same place, lit in the brand's own colour
         return ensure_contrast(mix(s.palette.primary, "#05080C", 0.06), WHITE, 6.0)[0], WHITE
     if tone % 4 == 3:  # the closer view of a light one
