@@ -316,6 +316,19 @@ test.describe("content requests", () => {
     expect(log.calls.filter((c) => c.path === "automations").map((c) => [q(c).get("brand_id"), q(c).get("status")])).toContainEqual(["fx-brand-a", "active"]);
   });
 
+  test("an automation that is not for the own property cannot be chosen, and the page says who starts it", async ({ page }) => {
+    const gets = m41Gets("editor");
+    const autos = gets.automations as { items: Record<string, unknown>[] };
+    const not_yours = "This belongs to the whole brand; somebody with access to the whole brand changes it.";
+    await installM37(page, { ...gets, automations: { ...autos, items: autos.items.map((x) => ({ ...x, not_yours })) } }, (c) =>
+      c.path === "content/requests" ? { body: listOf([request({ language: "en", format: "static" })]) } : undefined);
+    await page.goto("/content/requests");
+    await page.getByTestId("request-accept").click();
+    await expect(page.getByTestId("request-accept-automations")).toContainText("started by somebody who works for the whole brand");
+    await expect(page.getByTestId("request-accept-with").locator('option[value="fx-auto-1"]')).toBeDisabled();
+    await expect(page.getByTestId("confirm-submit")).toBeEnabled(); // one single production stays possible
+  });
+
   test("the answer to an acceptance is lost on its way: the page finds the started piece by itself", async ({ page }) => {
     let asked = 0;
     let rows = [request({ language: "en", format: "static" })];

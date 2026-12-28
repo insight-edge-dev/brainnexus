@@ -32,6 +32,7 @@ class Piece:
     version: int
     runs: tuple[str, ...]     # the production runs of its versions, oldest first ("" where a version never had one)
     summary: dict[str, Any]
+    not_theirs: str | None = None  # Mission 46: why somebody limited to one property may not change it
 
 
 class PieceStore:
@@ -46,7 +47,8 @@ class PieceStore:
             raise ContentError(409, "NO_BRAND", "this item has no brand")
         self.center._audit(p, "platform.content.viewed", {"client": d.tid, "content_id": cid})
         return Piece(d.tid, summary["brand_id"], cid, len(versions),
-                     tuple(str(v.prun["execution_id"]) if v.prun else "" for v in versions), summary)
+                     tuple(str(v.prun["execution_id"]) if v.prun else "" for v in versions), summary,
+                     self.center.not_theirs(p, d, versions))
 
     @staticmethod
     def may(p: Principal, roles: frozenset[str] = AUTHOR_ROLES, *, person: bool = True) -> str | None:
@@ -63,7 +65,13 @@ class PieceStore:
 
     def acts(self, p: Principal, content_id: str, roles: frozenset[str] = AUTHOR_ROLES) -> Piece:
         self.require(p, roles)
-        return self.reads(p, content_id)
+        return self.own(self.reads(p, content_id))
+
+    @staticmethod
+    def own(it: Piece) -> Piece:
+        if it.not_theirs is not None:
+            raise ContentError(403, "SCOPE_DENIED", it.not_theirs)
+        return it
 
     def require(self, p: Principal, roles: frozenset[str] = AUTHOR_ROLES) -> None:
         if (why := self.may(p, roles)) is not None:

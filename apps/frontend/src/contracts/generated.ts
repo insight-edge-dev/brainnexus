@@ -864,6 +864,8 @@ export interface AssignmentView {
   "current": WorkAssignment | null;
   "history": WorkAssignment[];
   "kind": "approval" | "incident" | "alert" | "hold" | "task";
+  /** why somebody limited to one property does not hand this out */
+  "not_yours"?: string | null;
   "people": WorkPerson[];
   "ref": string;
   /** other open work of this kind and brand about the same subject, on any channel */
@@ -6755,6 +6757,17 @@ export interface FamilyMember {
   "workflow_id": string | null;
 }
 
+export interface FeedApproval {
+  "url": string;
+}
+
+export interface FeedState {
+  "approved_at"?: UtcTimestamp | null;
+  "may_approve": boolean;
+  "sentence": string;
+  "state": "ready" | "waiting" | "off" | "no_record" | "host_not_listed" | "no_address";
+}
+
 export interface FeedbackAverage {
   /** false: too few people to conclude anything */
   "enough": boolean;
@@ -9774,7 +9787,7 @@ export interface LifecycleList {
 export interface LifecycleListResponse {
   "items": MediaAssetRecord[];
   "storage_usage"?: MediaStorageUsage | null;
-  "store_backend": "local" | "s3" | "cloudinary";
+  "store_backend": "local" | "s3" | "cloudinary" | "managed";
   "synthetic"?: true;
 }
 
@@ -10351,7 +10364,7 @@ export interface MeasuredReviewIn {
 export interface MediaAssetRecord {
   "asset_id": string;
   "asset_role"?: string | null;
-  "backend": "local" | "s3" | "cloudinary";
+  "backend": "local" | "s3" | "cloudinary" | "managed";
   "brand_id": string;
   "byte_size": number;
   "created_at"?: string | null;
@@ -10523,7 +10536,7 @@ export interface MediaStorageObject {
   "delivery_type": "authenticated" | "private";
   "etag"?: string | null;
   "format"?: string | null;
-  "provider": "cloudinary";
+  "provider": string;
   "public_id": string;
   "resource_type": "image" | "video" | "raw";
   "synthetic": boolean;
@@ -10537,7 +10550,7 @@ export interface MediaStorageUsage {
   "deliveries": number;
   "derived_operations"?: number | null;
   "price": "PENDING_OWNER";
-  "provider": "cloudinary";
+  "provider": string;
   "purges": number;
   "stored_bytes"?: number | null;
   "stored_objects": number;
@@ -10567,6 +10580,8 @@ export interface MemberAccess {
   "grants": AccessGrant[];
   "include_new_brands": boolean;
   "include_role": "viewer" | "analyst" | "approver" | "editor" | "publisher" | "full" | null;
+  /** the account itself is limited to this property; no grant goes beyond it */
+  "only_property": OnlyProperty | null;
   "possible_roles": ("viewer" | "analyst" | "approver" | "editor" | "publisher" | "full")[];
   "roles": string[];
   "status": string;
@@ -10983,8 +10998,11 @@ export interface MyData {
 export interface MyPlan {
   "credit_price": CreditPrice | null;
   "credits": WalletOut;
+  "exception": WorkException | null;
   "history": SubscriptionEvent[];
   "limits": LimitUse[];
+  /** new paid work may start: a running subscription, or a recorded exception */
+  "may_work": boolean;
   "monthly_credit_limit_microcredits": number | null;
   "own_brands_only": boolean;
   "payments_on": boolean;
@@ -11255,6 +11273,55 @@ export interface Observation {
   "window_start_at": string;
 }
 
+export interface ObservationFigure {
+  "label": string;
+  "platform": string;
+  "value": number;
+}
+
+export interface ObservationPiece {
+  "approved_at": string | null;
+  "content_id": string;
+  "results": ObservationFigure[];
+  "state": "approved" | "in_work" | "refused" | "taken_back";
+  "title": string;
+  "why": string | null;
+}
+
+export interface ObservationResult {
+  "begun": boolean;
+  "confirmed_at": string | null;
+  "first_step_minutes": number | null;
+  "how": "entered" | "taken_over" | "found";
+  "piece_minutes": number | null;
+  "pieces": ObservationPiece[];
+  "practice": boolean;
+  "ref": string;
+  "seen_by": string[];
+  "topic": string;
+  "why_no_piece": string | null;
+}
+
+export interface ObservationResultList {
+  "brand_id": string;
+  "items": ObservationResult[];
+  "limited": boolean;
+  "more": number;
+  "pieces_not_recorded": number;
+  "sources": ObservationSource[];
+}
+
+export interface ObservationSource {
+  "approved": number;
+  "practice": boolean;
+  "read_after_minutes": number | null;
+  "read_every_minutes": number | null;
+  "source": string;
+  "usual_piece_minutes": number | null;
+  "usual_step_minutes": number | null;
+  "with_piece": number;
+}
+
 export interface OfferProvider {
   "max_microcredits": number;
   "max_usd": string;
@@ -11398,6 +11465,12 @@ export interface OnboardingResult {
   "spec_workflow_id"?: string | null;
   "status": string;
   "synthetic"?: true;
+}
+
+export interface OnlyProperty {
+  "brand_id": string;
+  "name": string;
+  "property_id": string;
 }
 
 export interface OpenOrder {
@@ -18827,6 +18900,7 @@ export interface SourceOut {
   "config"?: Record<string, unknown> | null;
   "created_at": UtcTimestamp;
   "error_count"?: number | null;
+  "feed"?: FeedState | null;
   "fetch_interval_minutes"?: number | null;
   "freshness": string;
   "last_collected_at"?: UtcTimestamp | null;
@@ -20398,7 +20472,10 @@ export interface SubscriptionStart {
 }
 
 export interface SubscriptionView {
+  "exception": WorkException | null;
   "history": SubscriptionEvent[];
+  /** new paid work may start: a running subscription, or a recorded exception */
+  "may_work": boolean;
   "subscription": SubscriptionOut | null;
 }
 
@@ -22231,6 +22308,26 @@ export interface WorkEvent {
   "severity": "info" | "warning" | "critical";
   "tenant_id": string;
   "title": string;
+}
+
+export interface WorkException {
+  /** for the platform only */
+  "actor_id": string | null;
+  "origin": "person" | "system";
+  /** for the platform only */
+  "reason": string | null;
+  "recorded_at": string;
+  "state": "in_force" | "over" | "withdrawn" | "replaced";
+  "valid_until": string | null;
+}
+
+export interface WorkExceptionEnd {
+  "reason": string;
+}
+
+export interface WorkExceptionIn {
+  "reason": string;
+  "valid_until": UtcTimestamp;
 }
 
 export interface WorkFlow {

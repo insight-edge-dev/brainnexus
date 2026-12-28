@@ -25,7 +25,7 @@ from brain_nexus.core.authz import AuthError
 from brain_nexus.core.client_read import client_scope, own_brand
 from brain_nexus.core.clients import ClientError
 from brain_nexus.sandbox.category_router import STANDARD_ERRORS
-from brain_nexus.sandbox.service import SandboxError
+from brain_nexus.sandbox.service import SandboxError, whole_brand
 
 Decision = Literal["supported", "expert_confirmed", "rejected", "challenged", "upheld", "withdrawn"]
 
@@ -196,7 +196,9 @@ def build_trust_router(svc: Any) -> APIRouter:
 
     @r.post("/claims/{claim_id}/decision", response_model=ClaimOut)
     def decide(claim_id: uuid.UUID, body: ClaimDecisionIn, authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        return call(claims.decide, of_brand(authorization, body.brand_id), body.brand_id, claim_id, body.decision, body.note, body.checked)
+        p = of_brand(authorization, body.brand_id)
+        whole_brand(p)
+        return call(claims.decide, p, body.brand_id, claim_id, body.decision, body.note, body.checked)
 
     @r.get("/withdrawals", response_model=WithdrawalList, dependencies=reads)
     def list_withdrawals(brand_id: str, authorization: str | None = Header(default=None)) -> dict[str, Any]:
@@ -205,6 +207,7 @@ def build_trust_router(svc: Any) -> APIRouter:
     @r.post("/withdrawals/{tombstone_id}/release", response_model=WithdrawalReleaseOut)
     def release(tombstone_id: uuid.UUID, body: WithdrawalReleaseIn, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = of_brand(authorization, body.brand_id)
+        whole_brand(p)
         call(withdrawals.not_a_doubt, svc.db, p, body.brand_id, tombstone_id)
         done = call(revocation.reinstate, svc.db, svc.settings, p, body.brand_id, str(tombstone_id), body.reason,
                     revocation.TombstoneLedger.from_settings(svc.settings))

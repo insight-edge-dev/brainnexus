@@ -266,7 +266,7 @@ export type AutomationDetail = AutomationOut & {
   /** Whether a version names accounts. Without one, a schedule or a run for an account of the own property is still theirs. */
   names_accounts?: boolean;
 };
-export type AutomationRow = AutomationOut & { runs?: number; last_run_at?: string | null; updated_at?: string; created_at?: string };
+export type AutomationRow = AutomationOut & { runs?: number; last_run_at?: string | null; updated_at?: string; created_at?: string; not_yours?: string | null };
 /** Mission 40 PB: start delay vs the nominal slot and run duration, in seconds (null = not reported, never 0). */
 export interface RunTiming {
   scheduled_for?: string | null;
@@ -759,7 +759,7 @@ export const ERROR_TEXT: Record<string, string> = {
   APPROVER_REQUIRED: "Only an approver or an administrator of the client may approve.",
   NOT_VALIDATED: "Only a validated version can be approved or test-run. Validate it first.",
   APPROVAL_REQUIRED: "Activation and manual runs need an approved version.",
-  BRAND_SCOPED_PRINCIPAL_REQUIRED: "Sign in for this one brand to start it; an account for the whole client cannot.",
+  BRAND_SCOPED_PRINCIPAL_REQUIRED: "Your account cannot start this here. Somebody with an account for this one brand can start it. For accounts of the whole client, a platform administrator has to switch on the background service first.",
   ACCOUNT_BUDGET_EXCEEDED: "The account's monthly budget would be exceeded. Nothing was run.",
   CLIENT_CREDITS_USED_UP: "The client's credits for this month would not be enough. Nothing was run. A Super Admin can raise them.",
   BRAND_CREDITS_USED_UP: "This brand has reached its limit of credits for this month. Nothing was run. An administrator of the client can change the limit under Plan and credits.",

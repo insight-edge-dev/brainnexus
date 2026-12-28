@@ -495,6 +495,9 @@ def audit_claim_conflict(brain: CentralBrain, p: Any, req: ObjectiveRequest, cor
 def submit_claimed(brain: CentralBrain, p: Any, req: ObjectiveRequest, idempotency_key: str,
                    correlation_id: str) -> tuple[bool, dict[str, Any]]:
     """``CentralBrain.submit`` for W24 with the DB-enforced claim (scope is checked before anything is stored)."""
+    if p.scope.property_id is not None and req.failure_recovery is not None:  # Mission 46: the run it is about says whose it is
+        subject = brain.store.get(p.scope.tenant_id, req.brand_id, req.failure_recovery.subject_execution_id)
+        req = req.model_copy(update={"property_id": subject["property_id"] if subject else p.scope.property_id})  # an unknown run: "not found" later
     brain.context_engine.resolve_scope(p, req)
     try:
         row, created = create_claimed_run(brain, p, req, idempotency_key, correlation_id)

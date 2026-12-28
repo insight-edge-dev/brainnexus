@@ -63,6 +63,7 @@ import type {
   SupportLog,
   TaxIn,
   WalletOut,
+  WorkExceptionIn,
 } from "../contracts/generated";
 import { creditsText } from "./credits";
 import { formatInt } from "./format";
@@ -109,6 +110,8 @@ export const commercialApi = {
   start: (t: string, b: SubscriptionStart) => post<SubscriptionView>(`${c(t)}/subscription`, b),
   changePlan: (t: string, b: PlanMove) => post<SubscriptionView>(`${c(t)}/subscription/plan`, b),
   act: (t: string, b: SubscriptionAct) => post<SubscriptionView>(`${c(t)}/subscription/action`, b),
+  giveException: (t: string, b: WorkExceptionIn) => post<SubscriptionView>(`${c(t)}/work-exception`, b),
+  withdrawException: (t: string, reason: string) => post<SubscriptionView>(`${c(t)}/work-exception/withdraw`, { reason }),
   addOn: (t: string, b: AddOnOrder) => post<SubscriptionView>(`${c(t)}/subscription/add-ons`, b),
   credits: (t: string) => sandboxGet<WalletOut>(`${c(t)}/credits`),
   brandLimits: (t: string) => sandboxGet<BrandLimitList>(`${c(t)}/brand-limits`),
@@ -303,7 +306,9 @@ registerErrorText({
   TOO_MANY_KEYS: "The most keys that can work at the same time are in use. Withdraw one first.",
   SUBSCRIPTION_SUSPENDED: "The subscription is paused, so no new work can start.",
   SUBSCRIPTION_NOT_STARTED: "The subscription waits for its first payment, so no work can start yet.",
-  SUBSCRIPTION_ENDED: "The subscription has ended, so no new work can start.",
+  SUBSCRIPTION_ENDED: "The subscription has ended, so no new work can start. Ask the platform team for a new subscription, or for permission to work without one for a while.",
+  SUBSCRIPTION_MISSING: "There is no subscription, so no new paid work can start. Ask the platform team to start one, or to allow work without one for a while. Everything that exists can still be read and exported.",
+  NO_EXCEPTION: "No permission to work without a subscription is in force for this client.",
   SUBSCRIPTION_EXISTS: "This client has a subscription already.",
   SUBSCRIPTION_DECIDES_PLAN: "This client has a subscription. Change its plan under Clients and credits.",
   PLAN_KIND_NOT_INCLUDED: "The plan does not include this kind of content.",

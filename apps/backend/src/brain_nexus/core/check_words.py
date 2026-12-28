@@ -6,7 +6,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-_CODE = re.compile(r"(?<![\w-])[A-Z]{1,2}-[A-Z]{3,}(?::[A-Za-z0-9_.-]+)*: ")               # V-REPETITION:still:
+_CODE = re.compile(r"(?<![\w-])(?:[A-Z]{1,2}-[A-Z]{3,}(?::[A-Za-z0-9_.-]+)*|[A-Z]{3,}(?:_[A-Z]+)+): ")  # V-REPETITION:still: or TOPIC_NOT_COVERED:
 _TIMES = re.compile(r" ?\(ms\): \{([^{}]*)(?:\}|$)")                                       # (ms): {'u03a': 1800}, also cut at the end
 _NAMES = re.compile(r"\[('[^\[\]]*'|\"[^\[\]]*\"|[\d, ]*)\]")                              # ['a', 'b'] or [1, 2]
 _MANY = re.compile(r"\b(\d+) ([a-z ]*?[a-z])\(s\)")                                        # 3 tag(s)
@@ -48,7 +48,7 @@ def detail(key: str, text: str, *, present: bool, ok: bool) -> str:
         return f"{v[1]} × {v[2]}, {int(v[3]) / 1000:.1f} s; needs {v[4]}{span}"
     if key == "design_quality" and text.startswith("quality "):
         points, _, held = text.removeprefix("quality ").partition("; held: ")
-        n = re.fullmatch(r"(\d+)/100", points)
+        n = re.fullmatch(r"(\d+(?:\.[1-9]\d*)?)(?:\.0)?/100", points)  # stored as 98 or 98.0
         first = f"{n[1]} of 100 points" if n else "no points, because it contains test material" if points.startswith("not applicable") else "no points recorded"
         return first + (f"; must be solved: {said(held)}" if held else "")
     out = re.sub(r"\b(\d+)/(\d+) chars\b", _length, _RULE.sub("", text))

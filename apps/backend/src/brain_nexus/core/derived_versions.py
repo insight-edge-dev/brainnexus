@@ -158,7 +158,7 @@ class DerivedVersions(PieceStore):
             return self._view(conn, p, it)
 
     def _view(self, conn: Connection, p: Principal, it: Piece) -> dict[str, Any]:
-        why = self.may(p)
+        why = self.may(p) or it.not_theirs
         try:
             sha, src, fmt = self._now(conn, it)
         except ContentError as e:
@@ -168,7 +168,7 @@ class DerivedVersions(PieceStore):
                                    " ORDER BY derived_id, revision DESC"), {"t": it.tid, "b": it.brand, "c": it.cid}).mappings():
             old = r["piece_sha256"] != sha
             mine = p.actor_id == r["made_by"] or self.key(conn, it.tid, p) == self._person(conn, it.tid, r["made_by"])
-            d = self.may(p, TEAM)
+            d = self.may(p, TEAM) or it.not_theirs
             items.append({**row({k: v for k, v in dict(r).items() if k not in ("body", "problems")}), "derived_id": str(r["derived_id"]),
                           "request_id": str(r["request_id"]) if r["request_id"] else None, "body": r["body"], "problems": r["problems"], "outdated": old,
                           "language_label": LANGUAGES.get(r["language"], r["language"]),

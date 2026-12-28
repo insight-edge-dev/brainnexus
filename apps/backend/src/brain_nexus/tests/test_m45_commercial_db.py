@@ -397,7 +397,7 @@ def test_refund_and_correction_are_new_entries_by_a_person(db, settings, admin_e
 # ---- subscription --------------------------------------------------------------------------------------------------------------
 def test_a_subscription_gives_credits_renews_and_ends(db, settings, fresh):
     with db.scoped(A) as conn:
-        assert subscriptions.allowed(conn, A) is None  # never subscribed: works as before
+        assert subscriptions.allowed(conn, A) is None  # never subscribed: works under its recorded exception (conftest)
     s = start(fresh)
     assert (s["state"], s["works"], s["price_paisa"], s["terms_status"]) == ("active", True, 100_000, "EXAMPLE")
     assert credits(db)["available"] == 100 * M

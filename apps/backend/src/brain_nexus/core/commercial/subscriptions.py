@@ -26,7 +26,7 @@ from brain_nexus.config.settings import load_settings
 from brain_nexus.core.access_scope import whole_client
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import PLAN_LIMIT_MAX, ClientError, ClientStore, _json, require_platform_admin, row
-from brain_nexus.core.commercial import invoices, prices, wallet
+from brain_nexus.core.commercial import invoices, prices, wallet, work_exceptions
 from brain_nexus.core.commercial.common import PIPELINES, audit_both, client_of, known_client, now_utc, sees_documents, words
 from brain_nexus.core.notifications import notify
 
@@ -39,7 +39,10 @@ LIMIT_TEXT = {"max_brands": "brands", "max_accounts": "accounts", "max_automatio
               "max_concurrent_runs": "pieces at the same time"}
 REFUSED = {"draft": ("SUBSCRIPTION_NOT_STARTED", "the subscription waits for its first payment: no new work can start"),
            "suspended": ("SUBSCRIPTION_SUSPENDED", "the subscription is suspended: no new work can start until it is paid or restored"),
-           "expired": ("SUBSCRIPTION_ENDED", "the subscription has ended: no new work can start")}
+           "expired": ("SUBSCRIPTION_ENDED", "the subscription has ended: no new work can start. Ask the platform team for a new subscription, or for"
+                                             " permission to work without one for a while"),
+           "none": ("SUBSCRIPTION_MISSING", "there is no subscription, so no new paid work can start. Ask the platform team to start one, or to allow"
+                                            " work without one for a while. Everything that exists can still be read and exported")}
 
 
 def period_after(start: datetime, period: str, anchor: datetime) -> datetime:
@@ -193,14 +196,22 @@ def _tell(conn: Connection, sub: dict[str, Any], severity: str, title: str, deta
 
 # ---- what a subscription allows: asked by the server wherever work starts --------------------------------------------------
 def allowed(conn: Connection, tenant: str, now: datetime | None = None) -> dict[str, Any] | None:
-    """The live subscription, or ``None`` when the client works without one. ``ClientError`` when no new work may start."""
+    """The live subscription, or ``None`` when the client may work without one: an exception is recorded for it, or it was agreed that work
+    goes on after the end. ``ClientError`` when no new work may start; that is the rule for a client without a subscription."""
     sub = advance(conn, tenant, now)
-    if sub is None or (sub["state"] == "expired" and sub["after_end"] == "GO_ON"):
-        return None
-    if sub["state"] in WORKS:
+    if sub is not None and sub["state"] in WORKS:
         return sub
-    code, why = REFUSED[sub["state"]]
+    if _without(conn, tenant, sub, now or now_utc()):
+        return None
+    code, why = REFUSED["none" if sub is None else sub["state"]]
     raise ClientError(403, code, why)
+
+
+def _without(conn: Connection, tenant: str, sub: dict[str, Any] | None, now: datetime) -> bool:
+    """May paid work start although no subscription is running? A subscription that is paused or waits for its payment decides itself."""
+    if sub is not None and sub["state"] != "expired":
+        return False
+    return (sub is not None and sub["after_end"] == "GO_ON") or work_exceptions.in_force(conn, tenant, sub, now)
 
 
 def check_piece(sub: dict[str, Any], pipeline: str, platform: str | None) -> int:
@@ -277,7 +288,7 @@ def _view(conn: Connection, sub: dict[str, Any] | None, *, client: bool) -> dict
             "grace_days": t["grace_days"], "pipelines": t.get("pipelines"), "platforms": t.get("platforms"),
             "charges": {k: sub["charges"].get(k) for k in PIPELINES}, "terms_status": t.get("status"),
             "offered_add_ons": t.get("add_ons") or [],
-            "works": sub["state"] in WORKS or (sub["state"] == "expired" and sub["after_end"] == "GO_ON"),
+            "works": sub["state"] in WORKS,
             "next_plan": sub["next_plan"] and {"plan_id": sub["next_plan"]["plan_id"], "plan_name": sub["next_plan"]["terms"].get("plan_name"),
                                                 "billing_period": sub["next_plan"]["billing_period"]}}
     events = [row(e) for e in conn.execute(text("SELECT event, from_state, to_state, happened_at, detail, actor_id, recorded_at FROM"
@@ -286,6 +297,15 @@ def _view(conn: Connection, sub: dict[str, Any] | None, *, client: bool) -> dict
     keep = ("event", "from_state", "to_state", "happened_at") if client else ("event", "from_state", "to_state", "happened_at", "detail",
                                                                               "actor_id", "recorded_at")
     return {"subscription": out, "history": [{k: e[k] for k in keep} for e in events]}
+
+
+def view_of(conn: Connection, tenant: str, sub: dict[str, Any] | None, *, client: bool) -> dict[str, Any]:
+    """The subscription, the exception from it, and whether new paid work may start."""
+    out = _view(conn, sub, client=client)
+    may = (sub is not None and sub["state"] in WORKS) or _without(conn, tenant, sub, now_utc())
+    if out["subscription"]:
+        out["subscription"]["works"] = may
+    return {**out, "may_work": may, "exception": work_exceptions.view(conn, tenant, sub, client=client)}
 
 
 class Subscriptions:
@@ -301,7 +321,7 @@ class Subscriptions:
         own = p.brands if chosen else frozenset({p.scope.brand_id}) if p.scope.brand_id is not None else None
         with whole_client(), self.db.scoped(t) as conn:  # the credits belong to the whole client; what of it is shown is decided below
             sub = advance(conn, t)
-            out = _view(conn, sub, client=True)
+            out = view_of(conn, t, sub, client=True)
             ent = conn.execute(text("SELECT max_brands, max_accounts, max_automations, max_concurrent_runs, credit_allocation_microcredits"
                                     " FROM client_entitlements WHERE tenant_id=:t"), {"t": t}).mappings().first()
             used = {"max_brands": "brands", "max_accounts": "social_accounts", "max_automations": "automations"}
@@ -328,7 +348,7 @@ class Subscriptions:
         require_platform_admin(p)
         with self.db.scoped(tenant) as conn:
             known_client(conn, tenant)
-            return _view(conn, advance(conn, tenant), client=False)
+            return view_of(conn, tenant, advance(conn, tenant), client=False)
 
     def overview(self, p: Principal) -> dict[str, Any]:
         """Every client with its subscription and free credits, each read in its own scope."""
@@ -338,14 +358,15 @@ class Subscriptions:
             with self.db.scoped(tid) as conn:
                 t = conn.execute(text("SELECT coalesce(display_name, name) AS name, status FROM tenants WHERE tenant_id=:t"), {"t": tid}).mappings().one()
                 sub = advance(conn, tid)
-                v = _view(conn, sub, client=False)["subscription"]
+                whole = view_of(conn, tid, sub, client=False)
+                v = whole["subscription"]
                 w = wallet.wallet_view(conn, tid, since=sub["period_start"] if sub else None, limit=0)
                 open_docs = conn.execute(text(
                     "SELECT count(*) FILTER (WHERE status='DRAFT'), count(*) FILTER (WHERE status='ISSUED' AND kind='INVOICE' AND NOT"
                     " EXISTS (SELECT 1 FROM client_invoice_events e WHERE e.invoice_id=i.invoice_id AND e.event='paid')) FROM"
                     " client_invoices i WHERE tenant_id=:t"), {"t": tid}).one()
             items.append({"tenant_id": tid, "name": t["name"], "client_status": t["status"], "state": v and v["state"],
-                          "plan_name": v and v["plan_name"], "period_end": v and v["period_end"], "works": v["works"] if v else True,
+                          "plan_name": v and v["plan_name"], "period_end": v and v["period_end"], "works": whole["may_work"],
                           "available_microcredits": w["available_microcredits"], "held_microcredits": w["held_microcredits"],
                           "used_this_period_microcredits": w["used_this_period_microcredits"], "draft_documents": open_docs[0],
                           "unpaid_documents": open_docs[1]})
@@ -400,7 +421,7 @@ class Subscriptions:
                                price_version=price["version"], period_key=f"{sid}:1")
             else:
                 sub = _begin_period(conn, sub, now, p.actor_id, "started", settings=self.settings)
-            return _view(conn, _latest(conn, tenant), client=False)
+            return view_of(conn, tenant, _latest(conn, tenant), client=False)
 
     def _live(self, conn: Connection, tenant: str, expected: int) -> dict[str, Any]:
         known_client(conn, tenant)
@@ -437,7 +458,7 @@ class Subscriptions:
                 if more > 0:
                     wallet.give(conn, tenant, more, f"upgrade:{sub['subscription_id']}:{sub['version']}", p.actor_id, "included",
                                 "additional credits of the larger plan", _credits_end(sub, sub["period_end"]))
-            return _view(conn, sub, client=False)
+            return view_of(conn, tenant, sub, client=False)
 
     def act(self, p: Principal, tenant: str, body: dict[str, Any]) -> dict[str, Any]:
         """``end_later`` / ``keep`` (undo it) / ``end_now`` / ``suspend`` / ``restore`` / ``go_on`` / ``stop`` (after the end)."""
@@ -465,7 +486,7 @@ class Subscriptions:
                 sub = go("restored", state == "suspended", state="active", grace_until=None)
             else:
                 sub = go("after_end_changed", state == "expired", after_end="GO_ON" if what == "go_on" else "STOP")
-            return _view(conn, sub, client=False)
+            return view_of(conn, tenant, sub, client=False)
 
     def add_on(self, p: Principal, tenant: str, body: dict[str, Any]) -> dict[str, Any]:
         """Counts at once, or, when this client pays first and it has a price, when its document is paid."""
@@ -487,7 +508,7 @@ class Subscriptions:
                 if line:
                     invoices.draft(conn, tenant, p.actor_id, line, subscription_id=sub["subscription_id"], price_version=sub["price_version"])
                 sub = _add(conn, self.settings, sub, a, p.actor_id, f"addon:{sub['subscription_id']}:{sub['version']}")
-            return _view(conn, sub, client=False)
+            return view_of(conn, tenant, sub, client=False)
 
 
 __all__ = ["CLOCK", "Subscriptions", "WORKS", "advance", "allowed", "check_piece", "check_platform", "hold_piece", "paid", "period_after", "price_of"]

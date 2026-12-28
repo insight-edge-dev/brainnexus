@@ -7,8 +7,9 @@
   reserved ``.invalid`` TLD (RFC 2606), so nothing points at a real site. Everything it produces is ``synthetic``.
   Its topics follow the brand's category on record (Mission 41 Lane G, journey finding 10): a hand-written synthetic
   vocabulary where one covers the category, else topics built from the category's own taxonomy names and keywords.
-* Real collectors (``rss``, ``youtube_api``, ``website_fetch``) exist only as ``DisabledCollector``: every fetch
-  refuses with ``COLLECTOR_DISABLED`` before any I/O. Nothing in this module opens a socket.
+* ``rss`` reads a feed or a calendar through ``feed_reader`` when reading is switched on and the address is approved (Mission 46). As
+  shipped it is off, and ``youtube_api`` and ``website_fetch`` always are: a ``DisabledCollector`` refuses with ``COLLECTOR_DISABLED``
+  before any I/O. Nothing in this module opens a socket.
 * ``normalize``: parse -> clean text -> secret redaction (``core.redaction``) -> quarantine of instruction-like text
   (the Central Brain's ``INJECTION_MARKERS``) -> topics -> creative attributes -> content hash.
 * ``CollectionRunner.run``: run row (``running``) -> fetch (no DB transaction held) -> ONE transaction: raw evidence,
@@ -197,6 +198,7 @@ class RawEntry:
     published_at: datetime | None
     competitor_id: str | None = None
     synthetic: bool = True
+    expires_at: datetime | None = None  # earlier than the source keeps its entries: a date that is over
 
 
 class CollectorError(Exception):
@@ -808,6 +810,10 @@ class _Html(HTMLParser):
 def _parse_family(fam: str, raw: RawEntry) -> dict[str, Any]:
     """Payload -> {title, text, url, published_at, labels, attrs}. Raises ValueError on a malformed payload."""
     p = raw.payload
+    if fam == "rss" and raw.content_type == "application/json":  # one entry of a feed, as ``feed_reader`` read it
+        e = json.loads(p)
+        return {"title": e.get("title"), "text": e.get("text"), "url": e.get("url"),
+                "attrs": {k: e.get(k) for k in ("format", "item_type", "event_starts_at", "feed_host", "same_website")}}
     if fam == "rss":
         if re.search(r"<!(DOCTYPE|ENTITY)", p, re.I):
             raise ValueError("DTD/entity declarations are refused")
@@ -931,6 +937,12 @@ def effective_interval_seconds(row: dict[str, Any]) -> int:
     return int(sandbox) if sandbox else max(5, int(row.get("fetch_interval_minutes") or 1440)) * 60
 
 
+def _feeds_on() -> bool:
+    from brain_nexus.sandbox.feed_reader import egress_enabled
+
+    return egress_enabled()
+
+
 def freshness_label(row: dict[str, Any], now: datetime) -> str:
     """fresh (collected within 1.5 intervals) | aging (within 3) | stale | never_collected; manual and
     collector_disabled sources are never "fresh" by schedule; revoked sources are labelled revoked."""
@@ -939,7 +951,7 @@ def freshness_label(row: dict[str, Any], now: datetime) -> str:
     col = row.get("collector") or "manual"
     if col == "manual":
         return "manual"
-    if col in REAL_COLLECTORS:
+    if col in REAL_COLLECTORS and not (col == "rss" and _feeds_on()):
         return "collector_disabled"
     last = row.get("last_collected_at")
     if last is None:
@@ -965,7 +977,8 @@ def normalize(source_type: str, raw: RawEntry, *, collected_at: datetime | None 
     vocab = resolve_vocabulary(vocabulary)
     if len(raw.payload) > MAX_PAYLOAD:
         return Rejected("PAYLOAD_TOO_LARGE", f"payload exceeds {MAX_PAYLOAD} bytes")
-    fam = "manual" if raw.external_ref.startswith("manual:") else FAMILY.get(source_type, "manual")
+    from_feed = raw.content_type == "application/json" and '"feed_host"' in raw.payload and not raw.external_ref.startswith("manual:")
+    fam = "manual" if raw.external_ref.startswith("manual:") else "rss" if from_feed else FAMILY.get(source_type, "manual")
     try:
         parsed = _parse_family(fam, raw)
     except (ValueError, ElementTree.ParseError, json.JSONDecodeError, TypeError, KeyError) as e:
@@ -975,7 +988,7 @@ def normalize(source_type: str, raw: RawEntry, *, collected_at: datetime | None 
     if not title:
         return Rejected("MISSING_TITLE", "entry has no title")
     attrs = {k: v for k, v in (parsed.get("attrs") or {}).items() if v not in (None, [], "")}
-    item_type = attrs.pop("item_type", None) if fam == "manual" else None
+    item_type = attrs.pop("item_type", None) if fam == "manual" or from_feed else None
     if item_type not in ITEM_TYPES_ALLOWED:
         item_type = ITEM_TYPE.get(source_type, "article")
     redactions = list(dict.fromkeys(secret_kinds(title) + secret_kinds(body)))
@@ -1048,9 +1061,15 @@ RUN_COLUMNS = ("collection_id, source_id, status, mode, trigger, collector, item
 
 
 class CollectionRunner:
-    def __init__(self, db: Any, *, clock: Any = None):
-        self.db = db
+    def __init__(self, db: Any, *, clock: Any = None, egress: Any = None):
+        self.db, self.egress = db, egress
         self.clock = clock or (lambda: datetime.now(UTC))
+
+    def feeds(self) -> Any:
+        """The way out for feeds, or None while reading is switched off (as shipped)."""
+        from brain_nexus.sandbox.feed_reader import default_egress
+
+        return self.egress if self.egress is not None else default_egress(self.db)
 
     def _source(self, conn: Any, t: str, b: str, sid: str) -> dict[str, Any] | None:
         try:
@@ -1081,6 +1100,9 @@ class CollectionRunner:
             raise CollectionRefused(422, "VALIDATION_FAILED", "mode must be incremental, backfill or manual")
         now = self.clock().astimezone(UTC).replace(microsecond=0)
         t, b = tenant_id, brand_id
+        from brain_nexus.sandbox import feed_reader as fr
+
+        reader: fr.FeedReader | None = None
         # ---- A: checks + the run row (committed: the run is visible as running) ----
         with self.db.scoped(t, b) as conn:
             src = self._source(conn, t, b, source_id)
@@ -1117,6 +1139,10 @@ class CollectionRunner:
             elif collector == "manual":
                 raise CollectionRefused(409, "COLLECTOR_MANUAL", "a manual source is never fetched; import its "
                                         "entries with mode=manual")
+            if collector == "rss" and (way := self.feeds()) is not None:
+                if not fr.approved(src):
+                    raise CollectionRefused(409, fr.NOT_APPROVED, fr.SENTENCE["waiting"])
+                reader = fr.FeedReader(way, b)
             # Mission 41 Lane G (finding 10): the topic vocabulary of the brand's category on record
             vocab, vocab_basis = fixture_vocabulary(conn, t, b)
             cursor = dict(src.get("cursor") or {})
@@ -1128,6 +1154,8 @@ class CollectionRunner:
                 floor = now - timedelta(days=bound)
                 interval = timedelta(minutes=max(5, int(src.get("fetch_interval_minutes") or 1440)))
                 since = max(floor, _cursor_time(cursor) or (now - max(interval, timedelta(days=1))))
+                if reader is not None and cursor:  # a feed also adds what was published earlier; what is known already is not kept twice
+                    since = max(floor, since - timedelta(days=1))
             else:
                 since = now
             cid = str(uuid.uuid4())
@@ -1140,7 +1168,7 @@ class CollectionRunner:
                 "RETURNING collection_id"),
                 {"c": cid, "t": t, "b": b, "s": str(source_id), "m": mode, "tr": trigger, "col": collector,
                  "cb": json.dumps(cursor), "ws": since, "we": now, "tw": temporal_workflow_id, "k": idempotency_key,
-                 "a": actor_id, "syn": collector != "manual" or all(bool(e.get("synthetic", True))
+                 "a": actor_id, "syn": (collector != "manual" and reader is None) or collector == "manual" and all(bool(e.get("synthetic", True))
                                                                     for e in (entries or [])),
                  "now": now}).scalar()
             if inserted is None:  # a concurrent duplicate fire won the idempotency key
@@ -1154,20 +1182,22 @@ class CollectionRunner:
                           competitors=src["competitors"], vocabulary=vocab, vocabulary_basis=vocab_basis)
         # ---- fetch: no DB transaction is held while a collector runs ----
         try:
+            if reader is not None:
+                reader.correlation_id = f"research-run-{cid}"
             raws = (manual_entries(list(entries or []), now) if mode == "manual"
-                    else collector_for(collector).fetch(view, cursor if mode == "incremental" else {}, since, now))
+                    else (reader or collector_for(collector)).fetch(view, cursor if mode == "incremental" else {}, since, now))
         except CollectorError as e:
             return self._fail(t, b, cid, str(source_id), e.code, e.message)
         except Exception as e:  # noqa: BLE001 - recorded on the run, never swallowed
             return self._fail(t, b, cid, str(source_id), "COLLECTOR_ERROR", f"collector failed ({type(e).__name__})")
         # ---- B: everything the run produced, in one transaction (all or nothing) ----
         try:
-            return self._persist(t, b, cid, src, view, raws, mode, cursor, now)
+            return self._persist(t, b, cid, src, view, raws, mode, cursor, now, reader)
         except Exception as e:  # noqa: BLE001 - the transaction rolled back whole; the run records why
             return self._fail(t, b, cid, str(source_id), "PERSIST_FAILED", f"nothing was stored ({type(e).__name__})")
 
     def _persist(self, t: str, b: str, cid: str, src: dict[str, Any], view: SourceView, raws: list[RawEntry],
-                 mode: str, cursor: dict[str, Any], now: datetime) -> dict[str, Any]:
+                 mode: str, cursor: dict[str, Any], now: datetime, reader: Any = None) -> dict[str, Any]:
         names = dict(view.competitors)
         retention = int(src.get("retention_days") or 180)
         raw_exp = now + timedelta(days=min(retention, RAW_RETENTION_MAX_DAYS))
@@ -1176,6 +1206,8 @@ class CollectionRunner:
         detail: dict[str, Any] = {"new_item_ids": [], "rejections": [], "quarantined_item_ids": [],
                                   "topic_vocabulary": {k: view.vocabulary_basis.get(k)
                                                        for k in ("key", "basis", "node_id", "path")}}
+        if reader is not None:
+            detail["feed"] = {**reader.detail, "replaced": 0}
         newest = str(cursor.get("position") or "")
         with self.db.scoped(t, b) as conn:
             for raw in raws:
@@ -1211,10 +1243,15 @@ class CollectionRunner:
                      "tags": json.dumps(n.tags), "ed": json.dumps(n.extracted, default=str),
                      "ps": "quarantined" if n.quarantined else "normalized",
                      "tr": "quarantined" if n.quarantined else "untrusted", "syn": raw.synthetic,
-                     "h": n.content_hash, "now": now, "exp": item_exp, "r": rid}).scalar()
+                     "h": n.content_hash, "now": now, "exp": min(item_exp, raw.expires_at or item_exp), "r": rid}).scalar()
                 if iid is None:
                     counts["duplicate"] += 1
                     continue
+                if reader is not None:  # the same entry, corrected by its publisher: the earlier wording does not count any more
+                    detail["feed"]["replaced"] += conn.execute(text(
+                        "UPDATE research_items SET processing_status='archived', updated_at=:now WHERE tenant_id=:t AND brand_id=:b AND source_id=:s"
+                        " AND extracted_data->>'external_ref' = :ref AND item_id <> :i AND processing_status <> 'archived'"),
+                        {"now": now, "t": t, "b": b, "s": view.source_id, "ref": raw.external_ref[:200], "i": iid}).rowcount
                 if n.quarantined:
                     counts["quarantined"] += 1
                     detail["quarantined_item_ids"].append(str(iid))
@@ -1235,14 +1272,16 @@ class CollectionRunner:
             conn.execute(text(
                 "UPDATE research_collections SET status='completed', items_collected=:rc, items_processed=:ip, "
                 "new_count=:n, duplicate_count=:d, rejected_count=:r, quarantined_count=:q, "
-                "cursor_after=CAST(:ca AS jsonb), detail=CAST(:det AS jsonb), completed_at=:now "
+                "cursor_after=CAST(:ca AS jsonb), detail=CAST(:det AS jsonb), completed_at=:now, synthetic=synthetic OR :syn "
                 "WHERE collection_id=:c AND tenant_id=:t AND brand_id=:b"),
                 {"rc": len(raws), "ip": counts["new"] + counts["quarantined"], "n": counts["new"],
                  "d": counts["duplicate"], "r": counts["rejected"], "q": counts["quarantined"],
-                 "ca": json.dumps(after), "det": json.dumps(detail), "now": now, "c": cid, "t": t, "b": b})
+                 "ca": json.dumps(after), "det": json.dumps(detail), "syn": bool(reader and reader.synthetic), "now": now, "c": cid, "t": t, "b": b})
         return {**(self.get_run(t, b, cid) or {}), "duplicate": False}
 
     def _fail(self, t: str, b: str, cid: str, sid: str, code: str, message: str) -> dict[str, Any]:
+        from brain_nexus.sandbox.knowledge_acquisition import NOT_A_FAILURE
+
         now = self.clock().astimezone(UTC)
         with self.db.scoped(t, b) as conn:
             conn.execute(text(
@@ -1250,9 +1289,10 @@ class CollectionRunner:
                 "completed_at=:now WHERE collection_id=:c AND tenant_id=:t AND brand_id=:b"),
                 {"code": code, "msg": message[:500], "now": now, "c": cid, "t": t, "b": b})
             n = conn.execute(text(
-                "UPDATE research_sources SET error_count=COALESCE(error_count, 0) + 1, last_fetched_at=:now, "
+                "UPDATE research_sources SET error_count=COALESCE(error_count, 0) + :one, last_fetched_at=:now, "
                 "updated_at=:now WHERE source_id=:s AND tenant_id=:t AND brand_id=:b RETURNING error_count"),
-                {"now": now, "s": sid, "t": t, "b": b}).scalar()
+                # what the platform has not opened yet is no fault of the source
+                {"now": now, "s": sid, "t": t, "b": b, "one": 0 if code in NOT_A_FAILURE - {"COLLECTOR_DISABLED"} else 1}).scalar()
             if code not in ("COLLECTOR_DISABLED", "COLLECTOR_MANUAL", FIXTURE_CATEGORY_UNSUPPORTED,
                             FIXTURE_CATEGORY_AMBIGUOUS) and (n or 0) >= MAX_CONSECUTIVE_FAILURES:
                 # repeated failure stops scheduled collection until a human re-activates the source

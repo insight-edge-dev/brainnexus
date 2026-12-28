@@ -42,7 +42,7 @@ from brain_nexus.agents.central_brain.skills_prompt import (
     prompt_sha,
     registered_prompt,
 )
-from brain_nexus.core.authz import Principal
+from brain_nexus.core.authz import WHOLE_BRAND, Principal, property_in_scope
 
 if TYPE_CHECKING:
     from brain_nexus.agents.central_brain.service import CentralBrain
@@ -321,6 +321,8 @@ def rollback_release(brain: CentralBrain, p: Principal, brand: str, execution_id
     """The version ends for the next call, and what was written with it and is not published is held, in one transaction."""
     from brain_nexus.core import prompt_recall
 
+    if not property_in_scope(p, None):
+        raise RollbackRefused(403, "SCOPE_DENIED", WHOLE_BRAND)
     tenant = p.scope.tenant_id
     row = brain.store.get(tenant, brand, execution_id)
     if row is None:

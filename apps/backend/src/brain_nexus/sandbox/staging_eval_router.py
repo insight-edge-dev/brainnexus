@@ -38,7 +38,7 @@ from brain_nexus.connectors import model_routing as mr
 from brain_nexus.connectors import staging_eval as se
 from brain_nexus.connectors import staging_usage as su
 from brain_nexus.core.contracts import format_utc, utc_now_ms
-from brain_nexus.sandbox.service import SandboxError, SandboxService, platform_only
+from brain_nexus.sandbox.service import SandboxError, SandboxService, platform_only, whole_brand
 
 MAX_AUTH_DAYS_ENV = "BN_STAGING_EVAL_MAX_AUTH_DAYS"
 DEFAULT_MAX_AUTH_DAYS = 7  # conservative default: an authorization expires within a week
@@ -345,6 +345,10 @@ def build_staging_eval_router(svc: SandboxService, *, gateway: Callable[[], Any]
             svc._save_idem(p, op, key, h, status, result)
             return JSONResponse(status_code=status, content=result)
 
+    def switch(action: str, p: Any, act: Callable[..., int], **kw: Any) -> tuple[int, dict]:
+        whole_brand(p)  # Mission 46: it holds for the whole client
+        return control(action, act(svc.db, svc.settings, p, **kw), p)
+
     def control(action: str, seq: int, p: Any) -> tuple[int, dict]:
         return 200, StagingControlResult(action=action, seq=seq, tenant_id=p.scope.tenant_id, actor_id=p.actor_id,
                                          recorded_at=format_utc(utc_now_ms())).model_dump(mode="json")
@@ -473,6 +477,7 @@ def build_staging_eval_router(svc: SandboxService, *, gateway: Callable[[], Any]
     def authorize(body: StagingAuthorizationCreate, request: Request,
                   authorization: str | None = Header(default=None)):
         def go(p: Any) -> tuple[int, dict]:
+            whole_brand(p)
             exp = body.expires_at if body.expires_at.tzinfo else body.expires_at.replace(tzinfo=timezone.utc)
             now = datetime.now(timezone.utc)
             if exp <= now or exp > now + timedelta(days=_max_auth_days()):
@@ -488,28 +493,26 @@ def build_staging_eval_router(svc: SandboxService, *, gateway: Callable[[], Any]
     @r.post("/authorizations/revoke", response_model=StagingControlResult)
     def revoke(body: StagingRevokeCreate, request: Request, authorization: str | None = Header(default=None)):
         return idempotent("staging_eval_revoke", body, request, authorization,
-                          lambda p: control("REVOKE", su.revoke(svc.db, svc.settings, p, provider_id=body.provider_id,
-                                                                reason=body.reason), p))
+                          lambda p: switch("REVOKE", p, su.revoke, provider_id=body.provider_id, reason=body.reason))
 
     @r.post("/shutdown", response_model=StagingControlResult)
     def shutdown(body: StagingControlCreate, request: Request, authorization: str | None = Header(default=None)):
         return idempotent("staging_eval_shutdown", body, request, authorization,
-                          lambda p: control("SHUTDOWN", su.shutdown(svc.db, svc.settings, p, reason=body.reason), p))
+                          lambda p: switch("SHUTDOWN", p, su.shutdown, reason=body.reason))
 
     @r.post("/resume", response_model=StagingControlResult)
     def resume(body: StagingControlCreate, request: Request, authorization: str | None = Header(default=None)):
         return idempotent("staging_eval_resume", body, request, authorization,
-                          lambda p: control("RESUME", su.resume(svc.db, svc.settings, p, reason=body.reason), p))
+                          lambda p: switch("RESUME", p, su.resume, reason=body.reason))
 
     @r.post("/corrections", response_model=StagingControlResult)
     def corrections(body: StagingCorrectionCreate, request: Request,
                     authorization: str | None = Header(default=None)):
         return idempotent("staging_eval_correct", body, request, authorization,
-                          lambda p: control("CORRECTION", su.correct(
-                              svc.db, svc.settings, p, corrects_seq=body.corrects_seq,
+                          lambda p: switch("CORRECTION", p, su.correct, corrects_seq=body.corrects_seq,
                               cost_microcredits=body.cost_microcredits, input_units=body.input_units,
                               output_units=body.output_units, reason=body.reason,
-                              evidence_ref=body.evidence_ref), p))
+                              evidence_ref=body.evidence_ref))
 
     return r
 

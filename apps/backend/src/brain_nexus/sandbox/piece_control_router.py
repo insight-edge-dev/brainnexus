@@ -159,6 +159,7 @@ class SameSubject(BaseModel):
 class AssignmentView(BaseModel):
     kind: Kind
     ref: str
+    not_yours: str | None = Field(default=None, description="why somebody limited to one property does not hand this out")
     current: WorkAssignment | None
     history: list[WorkAssignment]
     people: list[WorkPerson]

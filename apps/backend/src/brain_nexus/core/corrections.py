@@ -177,7 +177,7 @@ class Corrections(PieceStore):
     def open(self, p: Principal, content_id: str, *, kind: str, remedy: str, wrong: str, right: str | None) -> dict[str, Any]:
         self.require(p, TEAM)
         native = NATIVE_ID.match(content_id)
-        it = self.reads(p, self._parent(p, content_id) if native else content_id)
+        it = self.own(self.reads(p, self._parent(p, content_id) if native else content_id))
         cid = content_id if native else it.cid
         if remedy == "correct" and not (right or "").strip():
             raise ContentError(422, "RIGHT_VERSION_MISSING", "Write what is right, so that the corrected version can say it.")
@@ -482,9 +482,10 @@ class Corrections(PieceStore):
             return self._one(conn, p, tid, correction_id)
 
     def list(self, p: Principal, *, content_id: str | None = None, brand_id: str | None = None, tenant_id: str | None = None) -> dict[str, Any]:
+        theirs = None
         if content_id:
             it = self.reads(p, self._parent(p, content_id) if NATIVE_ID.match(content_id) else content_id, tenant_id)
-            tid, brands = it.tid, [it.brand]
+            tid, brands, theirs = it.tid, [it.brand], it.not_theirs
         else:
             (tid, own), = self.center.scopes(p, tenant_id)
             with self.db.scoped(tid) as conn:
@@ -498,7 +499,7 @@ class Corrections(PieceStore):
                                         " ORDER BY state DESC, opened_at DESC LIMIT 50"),
                                    {"t": tid, "b": b, "c": content_id, "p": p.scope.property_id}).scalars().all()
                 out += [self._one(conn, p, tid, str(i)) for i in ids]
-        why = self.may(p, TEAM)
+        why = self.may(p, TEAM) or theirs
         return {"items": out, "kinds": [{"key": k, "label": v} for k, v in KINDS.items()], "can_open": why is None, "why_not": why}
 
 

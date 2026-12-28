@@ -572,7 +572,8 @@ backup_sandbox() { # -> prints backup dir
   fi
   [ -f "$STATE_FILE" ] && cp -p "$STATE_FILE" "$dir/sandbox_state.json"
   if ! archive_media "${BN_MEDIA_STORE_DIR:-$MEDIA_STORE_DIR}" "$dir" media_store \
-     || ! archive_media "$PRODUCTION_RUNS_DIR" "$dir" production_runs; then
+     || ! archive_media "$PRODUCTION_RUNS_DIR" "$dir" production_runs \
+     || ! archive_media "$LOCAL_DIR/paid-media" "$dir" paid_media; then
     mv "$dir" "$BACKUP_DIR/INVALID-$ts"; die "media archive failed; LATEST unchanged ($BACKUP_DIR/INVALID-$ts)"
   fi
   (cd "$dir" && sha256sum ./* >SHA256SUMS)
