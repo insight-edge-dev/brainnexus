@@ -13,6 +13,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from brain_nexus.agents.central_brain.opportunity_engines import Decision, Gate
 from brain_nexus.core.contracts import UtcTimestamp
 
 
@@ -111,6 +112,8 @@ class SourceCreate(BaseModel):
     # ``fixture`` otherwise. A non-manual collector needs a ``permission_basis`` (checked by the service: 422).
     collector: CollectorKind | None = None
     permission_basis: PermissionBasis | None = None
+    ai_use: Literal["allowed", "refused"] | None = None  # may AI read it? None: nobody said it yet, so it does not (TR15-01)
+    ai_use_note: str | None = Field(default=None, max_length=1000)
     backfill_days: int = Field(default=14, ge=1, le=90)
     retention_days: int = Field(default=180, ge=1, le=3650)
     # Sandbox test cadence (seconds) for the Temporal schedule; refused in staging/production (422).
@@ -351,6 +354,8 @@ class ResearchItemCreate(BaseModel):
     competitor_id: uuid.UUID | None = None
     tags: list[str] = Field(default_factory=list)
     extracted_data: dict[str, Any] = Field(default_factory=dict)
+    ai_use: Literal["allowed", "refused"] | None = None  # only without a source; otherwise the answer stands on the source
+    ai_use_note: str | None = Field(default=None, max_length=1000)
     synthetic: bool = True
 
     @field_validator("extracted_data")
@@ -494,6 +499,10 @@ class Opportunity(BaseModel):
     topic: str
     label: str
     score: float
+    engine: str  # which of the twenty engines found it (``opportunity_engines``)
+    confidence: float
+    decision: Decision
+    gates: list[Gate]
     components: OpportunityComponents
     external_count: int
     own_count: int | None

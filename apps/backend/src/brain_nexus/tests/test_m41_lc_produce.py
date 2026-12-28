@@ -107,7 +107,7 @@ def test_a_number_that_is_not_from_the_verified_calculation_holds_the_item(infog
 def _reference(content: str) -> D.Reference:
     return D.Reference(reference_id=f"research:{uuid.uuid4()}", source_id=str(uuid.uuid4()),
                        permission_basis="licensed", source_status="active", item_status="normalized", revoked=False,
-                       synthetic=True, platform="manual", observed_on="2026-12-20", title="Reference post",
+                       synthetic=True, for_ai=True, platform="manual", observed_on="2026-12-20", title="Reference post",
                        content=content, extracted={"creative": {"composition": "data_led"}})
 
 
