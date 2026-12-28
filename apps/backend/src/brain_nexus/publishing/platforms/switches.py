@@ -68,11 +68,19 @@ class PlatformSwitches:
     settings: Any
 
     def read(self, p: Principal, tenant_id: str | None) -> dict[str, Any]:
-        """For the Super Admin: every platform with its two switches, who set them and why. ``tenant_id``: also those of this client."""
+        """For the Super Admin: every platform with its two switches, who set them and why. ``tenant_id``: also those of this client, and
+        the look at the client is recorded before it is answered (as with every page of a client)."""
         require_platform_admin(p)
-        with self.db.scoped(tenant_id or operator_tenant()) as conn:
-            if tenant_id:
+        if tenant_id:
+            with self.db.scoped(tenant_id) as conn:
                 self._client(conn, tenant_id)
+            store = ClientStore(self.db, self.settings)
+            store.ensure_operator()
+            store._audit_platform_read(p, "platform.client_page.read", {"client": tenant_id, "brand": None, "path": "/platforms/switches"})
+        return self._view(tenant_id)
+
+    def _view(self, tenant_id: str | None) -> dict[str, Any]:
+        with self.db.scoped(tenant_id or operator_tenant()) as conn:
             rows = _rows(conn, tenant_id)
             history = [dict(r) for r in conn.execute(text(
                 "SELECT level, platform, version, open, reason, set_by, created_at FROM platform_switches WHERE level='installation' OR"
@@ -121,7 +129,7 @@ class PlatformSwitches:
                           "s": p.session_id})
             store._audit_both(conn, p, tenant, f"platform.{'opened' if open_ else 'closed'}",
                               {"platform": platform, "level": level, "version": version + 1, "reason": reason})
-        return self.read(p, tenant_id)
+        return self._view(tenant_id)
 
     @staticmethod
     def _client(conn: Connection, tenant_id: str) -> None:

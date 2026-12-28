@@ -72,15 +72,23 @@ def test_the_confirmed_scope_is_open_and_nothing_else_can_be_opened(env):  # noq
             assert (r.status_code, r.json()["error_code"]) == (409, "PLATFORM_NOT_CONNECTED"), r.text
 
 
-def test_only_the_super_admin_sees_and_sets_it(env):  # noqa: F811
+def test_only_the_super_admin_sees_and_sets_it(env, admin_engine):  # noqa: F811
     c = env["client"]
     for headers in (H, H_CL, H_T2):
         assert c.get(SW, headers=headers).status_code == 403
+        for client in (T1, T2):  # not even the own one, and not by the way of a page of a client either
+            assert c.get(SW, headers=headers, params={"client": client}).status_code == 403
+            assert c.get(SW, headers=headers, params={"client": client, "tenant_id": client, "brand_id": B}).status_code == 403
         assert _set(c, False, headers=headers, version=0).status_code == 403
         assert _set(c, False, headers=headers, version=0, tenant=T1).status_code == 403
     assert _now(c)["open"] is True
     assert _set(c, False, "nowhere", version=0).status_code == 404
     assert c.get(SW, headers=H_PLATFORM, params={"client": "no-such-client"}).status_code == 404
+    looks = "SELECT count(*) FROM audit_log WHERE event->'envelope'->>'event_type'='platform.client_page.read' AND event->'detail'->>'path'='/platforms/switches'"
+    with admin_engine.connect() as a:
+        before = a.execute(text(looks)).scalar()
+        assert c.get(SW, headers=H_PLATFORM, params={"client": T1}).json()["tenant_id"] == T1  # the client as a whole, no brand
+        assert a.execute(text(looks)).scalar() == before + 1
     r = _set(c, False, reason="the key is sk-" + "a" * 40)
     assert r.json()["error_code"] == "SECRET_REFUSED"
 
