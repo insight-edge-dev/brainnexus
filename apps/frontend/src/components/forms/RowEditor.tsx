@@ -7,6 +7,8 @@
  * The editor only edits local state: it never submits, approves or activates anything.
  */
 import { useId } from "react";
+import { humanize } from "../../lib/format";
+import { practiceText } from "../../lib/plain-text";
 
 export type CellValue = string | boolean;
 export type Row = Record<string, CellValue>;
@@ -77,7 +79,7 @@ export function RowEditor({
                     <select id={fid} className="select" value={String(v ?? "")} disabled={disabled} onChange={(e) => set(i, f.key, e.target.value)} data-field={f.key}>
                       {(f.options ?? []).map((o) => (
                         <option key={o} value={o}>
-                          {o === "" ? "(none)" : o}
+                          {o === "" ? "(none)" : /[a-z]_|^synthetic$/.test(o) ? practiceText(humanize(o)) : o}
                         </option>
                       ))}
                     </select>

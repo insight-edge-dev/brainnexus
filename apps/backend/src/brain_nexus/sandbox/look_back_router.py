@@ -97,6 +97,7 @@ class LookBackItem(LookBackFigures):
     version: int
     review: LookBackReview | None
     earlier: list[LookBackReview]
+    not_yours: str | None = Field(default=None, description="why this person may not write it: the piece belongs to another property")
 
 
 class LookBackChoice(BaseModel):

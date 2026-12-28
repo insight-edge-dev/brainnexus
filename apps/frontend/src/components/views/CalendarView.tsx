@@ -43,6 +43,7 @@ import { Icon } from "../ui/Icon";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { EmptyState, KpiCard, LoadingState, Notice, PageHeader, StatusBadge } from "../ui/primitives";
 import { withKind } from "../../lib/property-kind";
+import { WHOLE_BRAND, YOUR_PROPERTY } from "../forms/shared";
 import { useLinkedVariant } from "../forms/VariantField";
 import { countText } from "../../lib/reported";
 import { AppName } from "../shell/Look";
@@ -350,7 +351,7 @@ function AddEntryPanel({ brandId, start, config, pages, block, onDone }: { brand
   );
 }
 
-function EntryDetail({ entryId, block, topics, seasons, onChanged, onClose }: { entryId: string; block: string | null; topics: Record<string, string>; seasons: Seasons; onChanged: () => void; onClose: () => void }) {
+function EntryDetail({ entryId, block: role, property, topics, seasons, onChanged, onClose }: { entryId: string; block: string | null; property: string | null; topics: Record<string, string>; seasons: Seasons; onChanged: () => void; onClose: () => void }) {
   const [detail, setDetail] = useState<CalendarEntryDetail | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -392,6 +393,7 @@ function EntryDetail({ entryId, block, topics, seasons, onChanged, onClose }: { 
   if (loadError) return <Notice tone="bad">{loadError}</Notice>;
   if (!detail) return <LoadingState label="Loading entry…" rows={1} />;
   const e = detail.entry;
+  const block = role ?? (!property || e.property_id === property ? null : e.property_id ? YOUR_PROPERTY : WHOLE_BRAND);
   const prepared = detail.schedules.find((s) => s.state === "PREPARED");
   const canMove = ACTIVE.has(e.status) && e.status !== "DRAFTING";
   return (
@@ -587,6 +589,7 @@ function ConfigPanel({ brandId, config, times, block, onSaved }: { brandId: stri
           </tbody>
         </table>
       </div>
+      {block ? <p className="small muted card-pad" style={{ margin: 0 }} data-testid="config-block">{block}</p> : null}
       {editing && (
         <div className="card-body stack">
           <h3>Edit {editing.label ?? editing.channel_id}</h3>
@@ -670,7 +673,7 @@ const nameOf = (j: PublicationJobView) => String(j.content.title ?? j.content.te
 const MOVABLE: readonly string[] = ["PENDING", "HELD", "FAILED_RETRYABLE"];
 
 /** Publications of the shown days, also those of pieces without a calendar entry, open and closed. A plan is not a publication. */
-function PlannedPublications({ brandId, from, to, period, block, limits, onChanged }: { brandId: string; from: string; to: string; period: string; block: string | null; limits: FormatSettingView[]; onChanged: () => void }) {
+function PlannedPublications({ brandId, from, to, period, block, property, limits, onChanged }: { property: string | null; brandId: string; from: string; to: string; period: string; block: string | null; limits: FormatSettingView[]; onChanged: () => void }) {
   const load = useCallback(() => (brandId ? publishingApi.jobs({ brand_id: brandId, limit: 500 }) : Promise.resolve({ items: [] })), [brandId]);
   const { state, refresh } = useSandbox<PublicationJobList>("connected-sandbox", load);
   const [open, setOpen] = useState<string | null>(null);
@@ -678,6 +681,7 @@ function PlannedPublications({ brandId, from, to, period, block, limits, onChang
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const when = (j: PublicationJobView) => j.not_before ?? j.updated_at;
+  const notTheirs = (j: PublicationJobView) => (!property || j.property_id === property ? null : j.property_id ? YOUR_PROPERTY : WHOLE_BRAND);
   const rows = (state.data?.items ?? [])
     .filter((j) => when(j).slice(0, 10) >= from && when(j).slice(0, 10) <= to)
     .sort((a, b) => when(a).localeCompare(when(b)));
@@ -726,10 +730,11 @@ function PlannedPublications({ brandId, from, to, period, block, limits, onChang
                 <ProgressBadge p={j.progress} />
                 {MOVABLE.includes(j.state) ? (
                   <span className="row">
-                    <button type="button" className="btn btn-sm btn-ghost" disabled={busy || !!block} title={block ?? undefined} aria-expanded={open === j.job_id} onClick={() => setOpen(open === j.job_id ? null : j.job_id)} data-testid="publication-move">Move</button>
-                    <button type="button" className="btn btn-sm btn-ghost" disabled={busy || !!block} title={block ?? undefined} onClick={() => setCancel(j)} data-testid="publication-cancel">Cancel</button>
+                    <button type="button" className="btn btn-sm btn-ghost" disabled={busy || !!block || !!notTheirs(j)} title={block ?? undefined} aria-expanded={open === j.job_id} onClick={() => setOpen(open === j.job_id ? null : j.job_id)} data-testid="publication-move">Move</button>
+                    <button type="button" className="btn btn-sm btn-ghost" disabled={busy || !!block || !!notTheirs(j)} title={block ?? undefined} onClick={() => setCancel(j)} data-testid="publication-cancel">Cancel</button>
                   </span>
                 ) : null}
+                {!block && MOVABLE.includes(j.state) && notTheirs(j) ? <span className="cell-sub" style={{ flex: "1 1 100%" }} data-testid="publication-not-yours">{notTheirs(j)}</span> : null}
                 {open === j.job_id ? <MovePublication job={j} limits={limits} onDone={done} /> : null}
               </li>
             ))}
@@ -858,6 +863,7 @@ function ConnectedCalendar() {
   const refreshAll = useRetryAll(entries.refresh, config.refresh, limits.refresh, times.refresh);
   const seasons = useSeasons("connected-sandbox", brand, (entries.state.data?.items ?? []).map((e) => e.topic));
   const block = roleBlock(context.state.data?.roles, ROLE_REQUIREMENTS.calendarWriter);
+  const property = context.state.data?.limited_to_property ?? null; // this person works for one property
 
   const failed = [brands, entries, config].find((s) => s.state.status === "error");
   if (failed?.state.error) {
@@ -877,7 +883,7 @@ function ConnectedCalendar() {
     );
   }
   const channels = config.state.data.items;
-  const pages = config.state.data.pages ?? [];
+  const pages = (config.state.data.pages ?? []).filter((p) => !property || p.property_id === property); // theirs is what the server takes without a choice
   const placed: Placed[] = entries.state.data.items.map((entry) => ({ entry, ...shownAt(entry, zone, mine) })).filter((r) => r.day >= from && r.day <= to);
   const rows = placed.filter((r) => matches(r.entry, filter));
   const items = rows.map((r) => r.entry);
@@ -891,7 +897,7 @@ function ConnectedCalendar() {
     <>
       <PhoneFold title="Propose a plan" testId="fold-plan"><PlanPanel key={brand} brandId={brand} start={start} channels={channels} pages={pages} times={times.state} block={block} onDone={refreshAll} /></PhoneFold>
       <PhoneFold title="Add an entry" testId="fold-add" startOpen={asked.has("variant")}><AddEntryPanel key={brand} brandId={brand} start={start} config={channels} pages={pages} block={block} onDone={refreshAll} /></PhoneFold>
-      <PhoneFold title="Posting frequency" testId="fold-frequency"><ConfigPanel brandId={brand} config={channels} times={times.state.data?.items ?? []} block={block} onSaved={refreshAll} /></PhoneFold>
+      <PhoneFold title="Posting frequency" testId="fold-frequency"><ConfigPanel brandId={brand} config={channels} times={times.state.data?.items ?? []} block={block ?? (property ? WHOLE_BRAND : null)} onSaved={refreshAll} /></PhoneFold>
     </>
   );
   return (
@@ -955,8 +961,8 @@ function ConnectedCalendar() {
           {placed.length === 0 ? <p className="small muted card-pad">Nothing is planned here yet. Let <AppName /> propose a plan below, or add an entry yourself.</p> : rows.length === 0 ? <p className="small muted card-pad" data-testid="calendar-none-left">No entry of these days fits the filters.</p> : null}
         </section>
 
-        {selected && <EntryDetail key={selected} entryId={selected} block={block} topics={topics} seasons={seasons} onChanged={refreshAll} onClose={() => setSelected(null)} />}
-        <PlannedPublications brandId={brand} from={from} to={to} period={month ? "month" : view === "week" ? "week" : "period"} block={block} limits={limits.state.data?.items ?? []} onChanged={refreshAll} />
+        {selected && <EntryDetail key={selected} entryId={selected} block={block} property={property} topics={topics} seasons={seasons} onChanged={refreshAll} onClose={() => setSelected(null)} />}
+        <PlannedPublications brandId={brand} from={from} to={to} period={month ? "month" : view === "week" ? "week" : "period"} block={block} property={property} limits={limits.state.data?.items ?? []} onChanged={refreshAll} />
         <PhoneFold title="Targets and limits per channel and format" testId="fold-limits"><FormatLimits settings={limits.state.data?.items ?? null} error={limits.state.error ? errText(limits.state.error) : null} week={view === "week"} period={month ? "month" : view === "week" ? "week" : "period"} roles={context.state.data?.roles ?? null} onSaved={limits.refresh} /></PhoneFold>
         {brand ? <PhoneFold title="Events, search words and seasons" testId="fold-seasons"><PlanningEntries key={brand} tenant={known.find((b) => b.brand_id === brand)?.tenant_id ?? null} brand={brand} /></PhoneFold> : null}
         {block ? (

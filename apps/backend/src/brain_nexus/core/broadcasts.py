@@ -16,11 +16,11 @@ from typing import Any
 
 from sqlalchemy import Connection, text
 
-from brain_nexus.core.authz import Principal
+from brain_nexus.core.authz import WHOLE_BRAND, Principal, property_in_scope
 from brain_nexus.core.content_items import ContentError
 from brain_nexus.core.contracts import format_utc
 from brain_nexus.core.own_posts import asks_personal, regulated
-from brain_nexus.core.piece_store import TEAM, PieceStore, uid
+from brain_nexus.core.piece_store import AUTHOR_ROLES, TEAM, PieceStore, uid
 
 PLATFORM = "youtube"
 AHEAD = timedelta(days=366)
@@ -114,6 +114,16 @@ def problems(conn: Connection, tenant: str, brand: str, b: dict[str, Any], *, st
 
 
 class Broadcasts(PieceStore):
+    @staticmethod
+    def may(p: Principal, roles: frozenset[str] = AUTHOR_ROLES, *, person: bool = True) -> str | None:
+        """Mission 46: a broadcast belongs to the whole brand. Somebody limited to one property reads it."""
+        return PieceStore.may(p, roles, person=person) or (None if property_in_scope(p, None) else WHOLE_BRAND)
+
+    def require(self, p: Principal, roles: frozenset[str] = AUTHOR_ROLES) -> None:
+        if self.may(p, roles) == WHOLE_BRAND:
+            raise ContentError(403, "SCOPE_DENIED", WHOLE_BRAND)
+        super().require(p, roles)
+
     # ---- reading
     def view(self, p: Principal, brand_id: str | None, tenant_id: str | None = None) -> dict[str, Any]:
         tid, brand = self.brand(p, brand_id, tenant_id)

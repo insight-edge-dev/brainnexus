@@ -13,6 +13,7 @@ import { WA_CONTRACT, WA_ROLES, whatsappApi, type WaReadiness } from "../../lib/
 import { humanize } from "../../lib/format";
 import { NOT_REPORTED, flagText } from "../../lib/reported";
 import { roleBlock } from "../../lib/roles";
+import { transportText } from "../../lib/plain-text";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ApiUnavailable, SectionState } from "../ui/resource";
 import { EmptyState, Notice } from "../ui/primitives";
@@ -81,7 +82,7 @@ function Readiness({ r }: { r: WaReadiness }) {
       {creds ? <>
       <dt>Gateway flag · transport</dt>
       <dd data-testid="wa-transport">
-        {flagText(r.gateway_flag)} · {r.transport ?? NOT_REPORTED}
+        {flagText(r.gateway_flag)} · {r.transport ? transportText(r.transport) : NOT_REPORTED}
         {r.transport === "mock" ? <span className="badge badge-warn"> SIMULATED</span> : null}
       </dd>
       <dt>Gateway secret</dt>

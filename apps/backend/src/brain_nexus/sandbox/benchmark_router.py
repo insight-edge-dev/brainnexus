@@ -27,7 +27,7 @@ from pydantic import BaseModel, ConfigDict
 
 from brain_nexus.core.client_read import client_scope
 from brain_nexus.core.clients import is_client_person
-from brain_nexus.core.service_names import told, told_all
+from brain_nexus.core.service_names import plain, told, told_all
 from brain_nexus.media import media_status
 from brain_nexus.media.media_status import MediaStatus
 from brain_nexus.media.benchmark import LABEL
@@ -51,6 +51,20 @@ def without_prices(x: Any) -> Any:
     if isinstance(x, list):
         return [without_prices(v) for v in x]
     return "not shown here" if isinstance(x, str) and _AMOUNT.search(x) else x
+
+
+_SERVICES = frozenset({"preflight", "providers", "calls_by_provider", "model_id"})  # the accounts, their limits and models are the platform's
+
+
+def stored_for_client(x: Any) -> Any:
+    """The same run where it is read as a stored run of the brain (``/brain/executions``): no price, no account, and what a service
+    does in place of its name."""
+    def of(v: Any) -> Any:
+        if isinstance(v, dict):
+            return {k: plain(y) if k == "provider_id" and isinstance(y, str) else of(y) for k, y in v.items() if k not in _SERVICES}
+        return [of(y) for y in v] if isinstance(v, (list, tuple)) else v
+
+    return without_prices(of(x))
 
 
 class _Open(BaseModel):

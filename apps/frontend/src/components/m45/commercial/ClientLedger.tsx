@@ -42,7 +42,7 @@ export function namedHolds(runs: CreditRunResult[]): { name: string; unit: strin
   return [...out.values()];
 }
 
-export function ClientLedger({ w, ledger, recon, runs, unread, onDone }: { w: CreditWalletOut; ledger: CreditLedgerOut | null; recon: CreditReconciliationOut | null; runs: CreditRunResult[]; unread: string[]; onDone: () => void }) {
+export function ClientLedger({ w, ledger, recon, runs, unread, block, totals, onDone }: { w: CreditWalletOut; ledger: CreditLedgerOut | null; recon: CreditReconciliationOut | null; runs: CreditRunResult[]; unread: string[]; /** what this person's role is missing to write a record, or null */ block: string | null; /** the totals are told to this person */ totals: boolean; onDone: () => void }) {
   const [open, setOpen] = useState<"hold" | "close" | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -96,12 +96,18 @@ export function ClientLedger({ w, ledger, recon, runs, unread, onDone }: { w: Cr
           <span data-testid="client-ledger-stop">Nothing new can be held: {w.stop}.</span>
         </Notice>
       ) : null}
-      <div className="grid grid-kpi" data-testid="client-ledger-wallet">
-        <KpiCard label="Free" value={creditsOrUnknown(w.available_microcredits)} note="Credits of the client, for all its brands" icon="receipt" tone="green" />
-        <KpiCard label="Held" value={creditsOrUnknown(w.reserved_microcredits)} note={`${holds.length} open for this brand`} icon="lock" tone="amber" />
-        <KpiCard label="Used" value={creditsOrUnknown(w.consumed_microcredits)} note="Since the wallet was opened" icon="activity" />
-      </div>
-      {recon && recon.state !== "BALANCED" && recon.state !== "NO_WALLET" ? (
+      {totals ? (
+        <div className="grid grid-kpi" data-testid="client-ledger-wallet">
+          <KpiCard label="Free" value={creditsOrUnknown(w.available_microcredits)} note="Credits of the client, for all its brands" icon="receipt" tone="green" />
+          <KpiCard label="Held" value={creditsOrUnknown(w.reserved_microcredits)} note={`${holds.length} open for this brand`} icon="lock" tone="amber" />
+          <KpiCard label="Used" value={creditsOrUnknown(w.consumed_microcredits)} note="Since the wallet was opened" icon="activity" />
+        </div>
+      ) : (
+        <Notice tone="info">
+          <span data-testid="client-ledger-whole">How many credits your organization has is shown to people who work for all of its brands. The holds and entries below are those of this brand.</span>
+        </Notice>
+      )}
+      {recon && !["BALANCED", "NO_WALLET", "NOT_SHOWN"].includes(recon.state) ? (
         <Notice tone="bad">
           <span data-testid="client-ledger-unbalanced">The entries of this wallet do not add up to its balance. Nothing is corrected by itself; a platform administrator has to look at it.</span>
         </Notice>
@@ -117,20 +123,27 @@ export function ClientLedger({ w, ledger, recon, runs, unread, onDone }: { w: Cr
         testId="client-ledger-holds"
         actions={
           <OwnRecordsOnly>
-            <button type="button" className="btn btn-primary" onClick={() => void compare()} disabled={busy} data-testid="ledger-compare">
+            <button type="button" className="btn btn-primary" onClick={() => void compare()} disabled={busy || !!block} data-testid="ledger-compare">
               {busy ? "Comparing…" : "Compare with the records"}
             </button>
-            <button type="button" className="btn" onClick={() => setOpen("hold")} disabled={!!w.stop || priced.length === 0} data-testid="ledger-hold">
+            <button type="button" className="btn" onClick={() => setOpen("hold")} disabled={!!block || !!w.stop || priced.length === 0} data-testid="ledger-hold">
               Hold credits
             </button>
             {names.length ? (
-              <button type="button" className="btn" onClick={() => setOpen("close")} data-testid="ledger-close">
+              <button type="button" className="btn" onClick={() => setOpen("close")} disabled={!!block} data-testid="ledger-close">
                 Say what was made
               </button>
             ) : null}
           </OwnRecordsOnly>
         }
       >
+        <OwnRecordsOnly>
+          {block || (!w.stop && priced.length === 0) ? (
+            <p className="card-body small muted" data-testid="ledger-missing">
+              {block ?? "Credits can be held by hand as soon as the platform team has approved a price for a kind of work. Comparing works without it."}
+            </p>
+          ) : null}
+        </OwnRecordsOnly>
         <DataTable
           testId="ledger-open"
           caption="Open holds and what the records say"

@@ -57,6 +57,9 @@ import { sandboxPost } from "./sandbox-client";
 import { DECIMAL, OP_KEY, RowCheck, UNIT_KEY, USAGE_TEXT, WEIGHT, isTs, noteErrors, str, windowErrors } from "./validators";
 
 export const usageWriteApi = {
+  /** Mission 46: a platform administrator starts the run for the named client; `tenantId` and the brand of the body name it. */
+  submitUsageRunFor: (tenantId: string) => (body: UsageRunCreate, idempotencyKey: string) =>
+    sandboxPost<UsageRunResult>("platform/usage/runs", { ...body, tenant_id: tenantId }, idempotencyKey),
   submitUsageRecord: (body: UsageRecordCreate, idempotencyKey: string) => sandboxPost<UsageRecordOut>("usage/records", body, idempotencyKey),
   submitUsageRun: (body: UsageRunCreate, idempotencyKey: string) => sandboxPost<UsageRunResult>("usage/runs", body, idempotencyKey),
   submitCreditRun: (body: CreditRunCreate, idempotencyKey: string) => sandboxPost<CreditRunResult>("credits/runs", body, idempotencyKey),

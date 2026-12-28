@@ -41,7 +41,7 @@ from brain_nexus.core import access_grants, audit, limit_refusals, property_gate
 from brain_nexus.core import owner_toggles as OT  # Mission 41 lane H (QA501-Q03-03)
 from brain_nexus.core import piece_control  # Mission 45
 from brain_nexus.core import takeover as TK
-from brain_nexus.core.authz import Principal, is_client
+from brain_nexus.core.authz import WHOLE_BRAND, Principal, is_client, property_in_scope
 from brain_nexus.core.clients import ClientError, ClientStore, _json, is_platform_admin, row, sees_supplier_costs, target_tenant
 from brain_nexus.core.commercial import brand_limits, subscriptions, wallet
 from brain_nexus.core.contracts import EventStatus, format_utc
@@ -64,6 +64,7 @@ TERMINAL = ("succeeded", "failed", "cancelled", "skipped")
 MAX_ATTEMPTS = 3
 INELIGIBLE_ACCOUNT = INELIGIBLE_STATUSES  # one definition (publishing.accounts): suspended, disabled, archived
 EXECUTED_OK = ("awaiting_approval", "held", "succeeded")
+NOT_THEIRS = "This works through an account that does not belong to your property. Somebody who works for the whole brand looks after it."
 SCHEDULE_FIELDS = ("kind", "spec", "timezone", "missed_policy", "overlap_policy", "account_id")
 # Mission 38: plain-language explanation of failure / skip codes for the run detail and fire history views.
 EXPLAIN = {
@@ -280,6 +281,54 @@ class AutomationStore:
                 out |= set(((n.get("config") or {}).get("account_ids")) or [])
         return {x for x in out if isinstance(x, str)}
 
+    @staticmethod
+    def _not_theirs(conn: Connection, p: Principal, tid: str, accounts: Collection[Any]) -> str | None:
+        """Mission 46: somebody limited to one property changes only what works through accounts of that property alone. What names no
+        account belongs to the whole brand. Why this person may not change it; ``None``: the property is no reason."""
+        named = {x for x in accounts if x}
+        if property_in_scope(p, None):
+            return None
+        if not named:
+            return WHOLE_BRAND
+        of = {a: prop for a, prop in conn.execute(text("SELECT account_id, property_id FROM social_accounts WHERE tenant_id=:t AND account_id = ANY(:a)"),
+                                                  {"t": tid, "a": sorted(named)}).all()}
+        return None if all(property_in_scope(p, of.get(x)) for x in named) else NOT_THEIRS
+
+    def _own_property(self, conn: Connection, p: Principal, tid: str, accounts: Collection[Any]) -> None:
+        if (why := self._not_theirs(conn, p, tid, accounts)) is not None:
+            raise ClientError(403, "SCOPE_DENIED", why)
+
+    def _say_whose(self, conn: Connection, p: Principal, tid: str, rows: Sequence[dict[str, Any]]) -> None:
+        """Schedules and runs say in ``not_yours`` why somebody limited to one property may not change them: their own account counts
+        with those of their automation."""
+        if property_in_scope(p, None):
+            return
+        named = {x: self._named(conn, self._automation(conn, tid, x)) for x in {str(r["automation_id"]) for r in rows}}
+        why: dict[frozenset[str], str | None] = {}
+        for r in rows:
+            of = frozenset({*named[str(r["automation_id"])], r["account_id"]} - {None})
+            if of not in why:
+                why[of] = self._not_theirs(conn, p, tid, of)
+            r["not_yours"] = why[of]
+
+    def own_run(self, p: Principal, tenant_id: str | None, run_id: str) -> None:
+        """Refuses somebody limited to one property the run of another one. An unknown run is left to what comes next."""
+        tid = target_tenant(p, tenant_id)
+        try:
+            args = {"r": uuid.UUID(run_id), "t": tid, "b": p.scope.brand_id}
+        except ValueError:
+            return
+        with self.db.scoped(tid) as conn:
+            r = conn.execute(text("SELECT automation_id, account_id FROM automation_runs WHERE run_id=:r AND tenant_id=:t AND"
+                                  " (CAST(:b AS text) IS NULL OR brand_id=:b)"), args).mappings().first()
+            if r is not None:
+                self._own_property(conn, p, tid, {*self._named(conn, self._automation(conn, tid, str(r["automation_id"]))), r["account_id"]})
+
+    def _named(self, conn: Connection, a: dict[str, Any]) -> set[str]:
+        """The accounts named by the version that runs and by the latest one."""
+        return {x for v in {a["latest_version"], a["approved_version"]} - {None}
+                for x in self._defn_accounts(self._version(conn, a["automation_id"], v)["definition"])}
+
     def _automation(self, conn: Connection, tenant: str, aid: str, *, lock: bool = False) -> dict[str, Any]:
         try:
             uid = uuid.UUID(aid)
@@ -438,6 +487,7 @@ class AutomationStore:
             defn = body["definition"]
         self._account_scope(p, self._defn_accounts(defn))  # Mission 39 lane H
         with limit_refusals.noted(self.db, self.settings, tid, brand, p.actor_id, "max_automations"), self.db.scoped(tid, brand) as conn:
+            self._own_property(conn, p, tid, self._defn_accounts(defn))
             st = conn.execute(text("SELECT status FROM tenants WHERE tenant_id=:t"), {"t": tid}).scalar()
             if st in ("suspended", "archived"):
                 raise ClientError(403, f"CLIENT_{st.upper()}", f"client is {st}")
@@ -480,12 +530,15 @@ class AutomationStore:
                 " created_at, approved_by, approved_at FROM automation_versions WHERE automation_id=:a"
                 " ORDER BY version DESC"), {"a": uuid.UUID(aid)}).mappings()]
             mine = own_accounts(conn, tid, p, [v["created_by"] for v in a["versions"] if self._why_not(p, tid, a, v, ()) is None])
+            named = self._named(conn, a)
+            a["names_accounts"], a["not_yours"] = bool(named), self._not_theirs(conn, p, tid, named)  # the page says it before somebody tries
             for v in a["versions"]:
-                v.update(verdict(self._why_not(p, tid, a, v, mine)))
+                v.update(verdict(self._why_not(p, tid, a, v, mine) or ("OTHER_PROPERTY" if a["not_yours"] else None)))
             a["latest_definition"] = self._version(conn, aid, a["latest_version"])["definition"]
             a["schedules"] = [self._shown_schedule(conn, tid, s, a["status"]) for s in conn.execute(text(
                 "SELECT * FROM automation_schedules WHERE tenant_id=:t AND automation_id=:a ORDER BY created_at"),
                 {"t": tid, "a": uuid.UUID(aid)}).mappings().all()]
+            self._say_whose(conn, p, tid, a["schedules"])
             a["mandatory_controls"] = D.mandatory_controls()
             a["approval_policy"] = self._approval_policy(conn, tid, a["brand_id"])
             used = self._version(conn, aid, a["approved_version"])["definition"] if a["approved_version"] else a["latest_definition"]
@@ -543,6 +596,8 @@ class AutomationStore:
         with self.db.scoped(tid) as conn:
             a = self._automation(conn, tid, aid, lock=True)
             self._author(p, tid, a["brand_id"])
+            self._own_property(conn, p, tid, self._named(conn, a))
+            self._own_property(conn, p, tid, self._defn_accounts(body["definition"]))
             if a["status"] == "archived":
                 raise ClientError(409, "AUTOMATION_ARCHIVED", "an archived automation cannot change")
             if a["latest_version"] != body["expected_latest_version"]:
@@ -602,6 +657,7 @@ class AutomationStore:
         with self.db.scoped(tid) as conn:
             a = self._automation(conn, tid, aid)
             self._author(p, tid, a["brand_id"])
+            self._own_property(conn, p, tid, self._named(conn, a))
             executor, worker = self._who_executes(p, tid, a["brand_id"], executor)
             state = self._version(conn, aid, version)["state"]
         if state == "DRAFT":
@@ -625,6 +681,7 @@ class AutomationStore:
         with self.db.scoped(tid) as conn:
             a = self._automation(conn, tid, aid)
             self._author(p, tid, a["brand_id"])
+            self._own_property(conn, p, tid, self._named(conn, a))
             v = self._version(conn, aid, version)
             res = self._validate(conn, tid, a["brand_id"], v["definition"], a["automation_id"])
             if v["state"] in ("DRAFT", "VALIDATED"):
@@ -661,6 +718,7 @@ class AutomationStore:
             a = self._automation(conn, tid, aid, lock=True)
             if p.scope.tenant_id != tid or p.scope.brand_id not in (None, a["brand_id"]):
                 raise ClientError(403, "SCOPE_DENIED", "approval across client or brand boundaries is refused")
+            self._own_property(conn, p, tid, self._named(conn, a))
             v = self._version(conn, aid, version)
             if v["state"] != "VALIDATED":
                 raise ClientError(409, "NOT_VALIDATED", "only a validated version can be approved")
@@ -698,6 +756,7 @@ class AutomationStore:
         with self.db.scoped(tid) as conn:
             a = self._automation(conn, tid, aid, lock=True)
             self._author(p, tid, a["brand_id"])
+            self._own_property(conn, p, tid, self._named(conn, a))
             if a["version"] != expected_version:
                 raise ClientError(409, "VERSION_CONFLICT", "automation changed since it was read",
                                   {"version": a["version"]})
@@ -738,6 +797,7 @@ class AutomationStore:
         with self.db.scoped(tid) as conn:
             a = self._automation(conn, tid, aid)
             self._author(p, tid, a["brand_id"])
+            self._own_property(conn, p, tid, {*self._named(conn, a), body.get("account_id")})
             if not body.get("timezone"):  # Mission 45: the local time of the account, else of the brand
                 body = {**body, "timezone": SP.local_timezone(conn, tid, a["brand_id"], body.get("account_id"))[0]}
             spec = self._check_spec(body["kind"], body["spec"], body["timezone"])
@@ -927,6 +987,9 @@ class AutomationStore:
         with self.db.scoped(tid) as conn:
             s = self._lock_schedule(conn, tid, sid)
             self._author(p, tid, s["brand_id"])
+            named = self._named(conn, self._automation(conn, tid, str(s["automation_id"])))
+            for acc in (s["account_id"], changes.get("account_id", s["account_id"])):  # what it was and what it becomes
+                self._own_property(conn, p, tid, {*named, acc})
             if s["version"] != body["expected_version"]:
                 raise ClientError(409, "VERSION_CONFLICT", "schedule changed since it was read",
                                   {"version": s["version"]})
@@ -1021,6 +1084,7 @@ class AutomationStore:
             if s is None:
                 raise ClientError(404, "NOT_FOUND", "schedule not found")
             self._author(p, tid, s["brand_id"])
+            self._own_property(conn, p, tid, {*self._named(conn, self._automation(conn, tid, str(s["automation_id"]))), s["account_id"]})
             if s["version"] != expected_version:
                 raise ClientError(409, "VERSION_CONFLICT", "schedule changed since it was read",
                                   {"version": s["version"]})
@@ -1072,6 +1136,7 @@ class AutomationStore:
             items = [row(r) for r in conn.execute(text(
                 f"SELECT * FROM automation_runs WHERE {w} ORDER BY created_at DESC LIMIT :lim OFFSET :off"),
                 args).mappings()]
+            self._say_whose(conn, p, tid, items)
             held = {} if is_client(p) else held_why(conn, tid, [it["run_id"] for it in items if it["status"] == "held" and not it["error_code"]])
         for it in items:
             if it["run_id"] in held:  # the list says the same reason as the run's own page
@@ -1372,6 +1437,7 @@ class AutomationStore:
         with self.db.scoped(tid) as conn:
             a = self._automation(conn, tid, aid)
             self._author(p, tid, a["brand_id"])
+            self._own_property(conn, p, tid, {*self._named(conn, a), body.get("account_id")})
             executor, worker = self._who_executes(p, tid, a["brand_id"], executor)
             run, created = self._guard_and_queue(conn, p, tid, a, trigger=trigger, idem=f"api:{idem}",
                                                  account_id=body.get("account_id"), schedule_id=schedule_id)
@@ -1661,6 +1727,7 @@ class AutomationStore:
             if r is None:
                 raise ClientError(404, "NOT_FOUND", "run not found")
             self._author(p, tid, r["brand_id"])
+            self._own_property(conn, p, tid, {*self._named(conn, self._automation(conn, tid, str(r["automation_id"]))), r["account_id"]})
             if r["status"] in TERMINAL:
                 raise ClientError(409, "RUN_FINISHED", f"run is {r['status']}")
             conn.execute(text("UPDATE automation_runs SET status='cancelled', error_code='CANCELLED_BY_USER',"
@@ -1683,6 +1750,7 @@ class AutomationStore:
             if r is None:
                 raise ClientError(404, "NOT_FOUND", "run not found")
             self._author(p, tid, r["brand_id"])
+            self._own_property(conn, p, tid, {*self._named(conn, self._automation(conn, tid, str(r["automation_id"]))), r["account_id"]})
             self._require_brand_principal(p, executor)
             if r["status"] not in ("failed", "held"):
                 raise ClientError(409, "NOT_RETRYABLE", "only failed or held runs can be retried")
@@ -1998,6 +2066,7 @@ class AutomationStore:
             if r is None or p.scope.brand_id not in (None, r["brand_id"]):
                 raise ClientError(404, "RUN_NOT_FOUND", "run not found")
             run = row(r)
+            self._say_whose(conn, p, tid, [run])
             fire = conn.execute(text("SELECT slot, source, outcome, reason, workflow_id, attempts, escalated,"
                                      " detail->'timing' AS timing, detail->'history' AS history FROM"
                                      " automation_schedule_fires WHERE tenant_id=:t AND run_id=:r ORDER BY created_at"

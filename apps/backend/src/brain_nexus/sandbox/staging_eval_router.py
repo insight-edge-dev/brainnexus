@@ -315,6 +315,10 @@ def build_staging_eval_router(svc: SandboxService, *, gateway: Callable[[], Any]
     def reports() -> se.ReportStore:
         return store() if store is not None else se.ReportStore(se.report_dir())
 
+    def team(authorization: str | None) -> Any:
+        """What our models are, what they cost and how they did in a test: not for somebody signed in for a client."""
+        return platform_only(svc.principal(authorization), also="team")
+
     def registry() -> Any:
         return getattr(svc.brain, "registry", None)
 
@@ -351,7 +355,7 @@ def build_staging_eval_router(svc: SandboxService, *, gateway: Callable[[], Any]
         from brain_nexus.agents.central_brain.intelligence import readiness_list
         from brain_nexus.agents.central_brain.intelligence.evaluation import TASK_PURPOSE
 
-        p = platform_only(svc.principal(authorization), also="team")
+        p = team(authorization)
         g = gw()
         data, problem = se.load_provider_config()
         purposes = mr.purpose_readiness(data)
@@ -389,7 +393,7 @@ def build_staging_eval_router(svc: SandboxService, *, gateway: Callable[[], Any]
 
     @r.get("/smoke-plan", response_model=StagingSmokePlan)
     def smoke_plan(authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        p = svc.principal(authorization)
+        p = team(authorization)
         data, problem = se.load_provider_config()
         plan = se.smoke_plan(data, problem, p.scope.tenant_id)
         plan["approved_cap_microcredits"] = int(gw().approved_cap(p.scope.tenant_id, "openai"))
@@ -397,14 +401,14 @@ def build_staging_eval_router(svc: SandboxService, *, gateway: Callable[[], Any]
 
     @r.get("/evaluations", response_model=StagingEvalReportList)
     def list_reports(limit: int = 50, authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        p = svc.principal(authorization)
+        p = team(authorization)
         rows = [se.summarize(x) for x in reports().list(p.scope.tenant_id, limit)
                 if (p.brands is None or x.brand_id in p.brands) and (p.scope.brand_id is None or x.brand_id in (None, p.scope.brand_id))]
         return {"items": rows, "synthetic": True}
 
     @r.get("/evaluations/{report_id}", response_model=se.EvalReport)
     def get_report(report_id: str, authorization: str | None = Header(default=None)) -> se.EvalReport:
-        p = svc.principal(authorization)
+        p = team(authorization)
         rep = reports().get(p.scope.tenant_id, report_id)
         if rep is None or (p.brands is not None and rep.brand_id not in p.brands) or (
                 p.scope.brand_id is not None and rep.brand_id not in (None, p.scope.brand_id)):
@@ -413,7 +417,7 @@ def build_staging_eval_router(svc: SandboxService, *, gateway: Callable[[], Any]
 
     @r.get("/usage", response_model=StagingUsageSummary)
     def usage(days: int = 30, authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        p = svc.principal(authorization)
+        p = team(authorization)
         end = datetime.now(timezone.utc) + timedelta(minutes=1)
         start = end - timedelta(days=max(1, min(days, 366)))
         with svc.db.scoped(p.scope.tenant_id, p.scope.brand_id) as conn:
@@ -425,6 +429,8 @@ def build_staging_eval_router(svc: SandboxService, *, gateway: Callable[[], Any]
     @r.post("/evaluations", response_model=se.EvalReport)
     def run(body: StagingEvalRunCreate, request: Request, authorization: str | None = Header(default=None)):
         from brain_nexus.agents.central_brain.intelligence.evaluation import EvaluationError, evaluate_tasks
+
+        team(authorization)
 
         def go(p: Any) -> tuple[int, dict]:
             data, problem = se.load_provider_config() if body.mode == "real" else (None, None)

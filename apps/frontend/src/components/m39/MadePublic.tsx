@@ -10,7 +10,7 @@ import { formatUtc } from "../../lib/format";
 import { registriesApi, reviewBlock } from "../../lib/registries-client";
 import { ROLE_REQUIREMENTS, roleBlock } from "../../lib/roles";
 import { useSandbox } from "../../lib/use-sandbox";
-import { newKey } from "../forms/shared";
+import { newKey, usePropertyLimit, YOUR_PROPERTY } from "../forms/shared";
 import { ActionError, ActionStatus, RoleNote, useAction } from "../m37/common";
 import { Notice } from "../ui/primitives";
 
@@ -24,6 +24,7 @@ export function MadePublic({ jobId, brandId, roles, onDone }: { jobId: string; b
   const act = useAction();
   const [url, setUrl] = useState("");
   const [at, setAt] = useState("");
+  const limit = usePropertyLimit("connected-sandbox", YOUR_PROPERTY);
   const author = roleBlock(roles, ROLE_REQUIREMENTS.registryAuthor);
   const reviewer = roleBlock(roles, ROLE_REQUIREMENTS.registryReviewer);
   const e: RegistryEntryView | undefined = state.data?.items.find((x) => x.current);
@@ -102,7 +103,7 @@ export function MadePublic({ jobId, brandId, roles, onDone }: { jobId: string; b
           </div>
         </form>
       ) : null}
-      {stands || !waits ? <RoleNote reason={author} testId="made-public-role-note" /> : null}
+      {stands || !waits ? <RoleNote reason={author ?? limit} testId="made-public-role-note" /> : null}
       <ActionStatus a={act} testId="made-public" />
     </section>
   );

@@ -152,6 +152,18 @@ const THREE = ["one", "two", "three"].map((k) => ({ ...incident, incident_id: `f
 const signedIn = (c: { path: string; method: string }) =>
   c.path === "/api/auth/session" ? { body: { session_id: "fx-session", actor_id: "fx-admin", roles: ["platform_admin"], scope: { tenant_id: "platform-operator", brand_id: null, property_id: null }, human: true, auth_method: "oidc", idle_expires_in_s: 600, absolute_expires_in_s: 6000 } } : undefined;
 
+test("AI services: the light is green only when one is set up", async ({ page }) => {
+  const service = (id: string, configured: boolean) => ({ provider_id: id, name: id, kind: "real", configured, circuit_state: "CLOSED" });
+  const tile = page.getByTestId("pulse-services");
+  for (const [set, tone, text] of [[0, "warn", "0 of 3"], [1, "ok", "1 of 3"]] as const) {
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await installM37(page, m41Gets("admin", { providers: { items: ["fx-one", "fx-two", "fx-three"].map((id, i) => service(id, i < set)), synthetic: true } }));
+    await page.goto("/");
+    await expect(tile).toContainText(text);
+    await expect(tile).toHaveAttribute("data-tone", tone);
+  }
+});
+
 test("the state of the system is the worst that is known, never green by hope", async ({ page }) => {
   const seen = page.getByTestId("health-indicator");
   const with_ = async (over: Record<string, unknown>) => {

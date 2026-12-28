@@ -37,7 +37,7 @@ from brain_nexus.agents.central_brain.opportunity_engines import Decision, Famil
 from brain_nexus.agents.central_brain.contracts import ResearchParams
 from brain_nexus.connectors.source_connectors import readiness_rows
 from brain_nexus.core.authz import Principal
-from brain_nexus.core.client_read import client_scope
+from brain_nexus.core.client_read import client_scope, is_reader
 from brain_nexus.core.clients import is_platform_admin
 from brain_nexus.sandbox import intelligence_analysis
 from brain_nexus.sandbox import models as m
@@ -244,7 +244,7 @@ def build_research_router(svc: SandboxService) -> APIRouter:
         """The approved figures and signals of this brand: what the next calculation counts as well."""
         p = svc.principal(authorization)
         now = datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
-        may = bool(p.human) and not is_platform_admin(p)  # clients who only read are refused above
+        may = bool(p.human) and not is_platform_admin(p) and not is_reader(p)  # who only reads gets no button: the start refuses them
         return {**research_history.view(svc.db, p.scope.tenant_id, brand_of(p, brand_id), now), "can_ask": may}
 
     @r.get("/subjects", response_model=SubjectsFound)
