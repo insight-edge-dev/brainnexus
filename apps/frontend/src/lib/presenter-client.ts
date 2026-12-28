@@ -137,5 +137,6 @@ export function estimateText(e: PresenterEstimate): string {
   const clips = `${e.clips.length} clip${e.clips.length === 1 ? "" : "s"} (≤ ${e.chunk_limit_chars} chars each)`;
   if (e.per_video_microcredits === null || e.per_video_microcredits === undefined) return `${clips}; cost unknown (${e.cost_note})`;
   const per = (m: number) => (e.synthetic ? `$${(m / 1_000_000).toFixed(2)} in test credits` : `≤ $${(m / 1_000_000).toFixed(2)}`);
-  return `${clips}; per clip ${per(e.per_clip_max_microcredits ?? 0)}; per video ${per(e.per_video_microcredits)}${e.synthetic ? " (simulated; no spend)" : " worst case"}`;
+  const clip = e.per_clip_max_microcredits === null || e.per_clip_max_microcredits === undefined ? "" : `; per clip ${per(e.per_clip_max_microcredits)}`; // a client reads the whole amount only
+  return `${clips}${clip}; per video ${per(e.per_video_microcredits)}${e.synthetic ? " (simulated; no spend)" : " worst case"}`;
 }

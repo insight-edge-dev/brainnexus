@@ -22,7 +22,7 @@ def state(engine) -> dict[str, tuple]:
             a = {"t": t}
             out[t] = (
                 c.execute(text("SELECT string_agg(conname || ' ' || pg_get_constraintdef(oid), '|' ORDER BY conname) FROM pg_constraint WHERE conrelid = to_regclass(:t)"), a).scalar(),
-                c.execute(text("SELECT string_agg(policyname || ' ' || permissive || ' ' || coalesce(qual, ''), '|' ORDER BY policyname) FROM pg_policies WHERE tablename = :t"), a).scalar(),
+                c.execute(text("SELECT string_agg(policyname || ' ' || permissive || ' ' || coalesce(qual, ''), '|' ORDER BY policyname) FROM pg_policies WHERE tablename = :t AND policyname NOT LIKE 'privacy_erase_%'"), a).scalar(),
                 c.execute(text("SELECT string_agg(privilege_type || ' ' || column_name, '|' ORDER BY privilege_type, column_name) FROM information_schema.column_privileges"
                                " WHERE table_name = :t"), a).scalar(),
                 c.execute(text("SELECT relrowsecurity AND relforcerowsecurity FROM pg_class WHERE oid = to_regclass(:t)"), a).scalar())

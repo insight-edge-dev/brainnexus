@@ -35,6 +35,7 @@ from brain_nexus.core.clients import (
     PLATFORM_ADMIN_ROLE,
     ClientError,
     ClientStore,
+    is_client_person,
     is_platform_admin,
     row,
     target_tenant,
@@ -118,6 +119,11 @@ class ClientSpending:
             return PLATFORM_ADMIN_ROLE
         return APPROVER_ROLE if p.human and not is_client(p) and p.scope.brand_id is None and APPROVER_ROLE in p.roles else None
 
+    @classmethod
+    def may_approve(cls, p: Principal) -> bool:
+        """Does this person decide about the client's money for real content?"""
+        return cls._approver(p) is not None
+
     def _may_approve(self, p: Principal) -> str:
         if (role := self._approver(p)) is None:
             raise ClientError(403, "CLIENT_APPROVER_REQUIRED", "only the Super Admin or a billing approver of the whole client can "
@@ -165,6 +171,13 @@ class ClientSpending:
         for x in items:
             x["automation_name"] = names.get(x["automation_id"] or "")
         no = cs.closed(None, self.settings)
+        if is_client_person(p) and not self.may_approve(p):  # whether real pieces are possible, and no amount
+            live = [x for x in items if x["state"] == "in_force"]
+            return {"tenant_id": t, "open": no is None, "closed_because": cs.problem(no) if no else None, "may_approve": False,
+                    "code_needed": not cs.deployed(self.settings), "command": None, "budgets": [], "standing": [], "runs": [],
+                    "automations": [], "owner_limits": None,
+                    "in_force": {"budget": any(x["automation_id"] is None for x in live),
+                                 "standing": sum(x["automation_id"] is not None for x in live)}}
         return {"tenant_id": t, "open": no is None, "closed_because": cs.problem(no) if no else None,
                 "may_approve": self._approver(p) is not None, "code_needed": not cs.deployed(self.settings),
                 "command": None if cs.deployed(self.settings) else self.command(p),
@@ -422,7 +435,20 @@ class ClientSpending:
     def offer(self, p: Principal, body: Any) -> dict[str, Any]:
         """What this piece may cost at most, and everything that keeps it from being made for real. Reads only."""
         t, b, who = self._starter(p, body.brand_id)
-        return self._offer(who, t, b, body)[0]
+        out = self._offer(who, t, b, body)[0]
+        if not is_client_person(p):
+            return out
+        out |= {"missing": self._plainly(out["missing"]), "by_provider": []}  # the one sum that is confirmed, not what each supplier takes
+        if any(x["code"] == "PAID_START_NOT_ALLOWED" for x in out["missing"]) and not self.may_approve(p):
+            out["max_microcredits"] = out["max_usd"] = None  # this person confirms nothing
+        return out
+
+    @staticmethod
+    def _plainly(missing: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """The reasons as the people of a client read them: a presenter who was passed over is named, a supplier's price is not."""
+        from brain_nexus.sandbox.studio_for_client import said
+
+        return [{**x, "detail": said(x["detail"])} for x in missing]
 
     def for_piece(self, p: Principal, tenant_id: str, body: Any) -> dict[str, Any]:
         """The same for a client whose run the caller already may see (``media.provider_hold``)."""
@@ -492,6 +518,8 @@ class ClientSpending:
             planned, config = self.highest(gw, fmt, self._people(gw, who, body, fmt)[1], self._makers(who, body))[0], gw.provider_config_sha256
         else:
             offer, planned, config = self._offer(who, t, b, body)
+            if is_client_person(p):
+                offer["missing"] = self._plainly(offer["missing"])
             if offer["missing"]:
                 raise ClientError(409, "CLIENT_RUN_NOT_POSSIBLE", "; ".join(x["detail"] for x in offer["missing"])[:600],
                                   {"missing": offer["missing"]})

@@ -6,7 +6,7 @@ from __future__ import annotations
 import uuid
 from datetime import timedelta
 
-from brain_nexus.tests.test_m45_conversions import B2, NOW, H, entry, http, lost, piece, ready, report, send, totals, visit  # noqa: F401
+from brain_nexus.tests.test_m45_conversions import B2, NOW, H, entry, http, lost, piece, ready, report, send, totals, visit, waits_for_another  # noqa: F401
 from brain_nexus.tests.test_m45_next_steps import wrong
 from brain_nexus.tests.test_m45_unknown_results import unknown
 
@@ -35,6 +35,7 @@ def test_a_result_is_joined_to_its_piece_by_two_people_and_counted_nowhere(http,
     assert {p["job_id"] for p in origins(http)["pieces"]} >= {job} and ready["course-practice"] not in {p["job_id"] for p in origins(http)["pieces"]}
     entry(http, "origin", rid, {"job_id": job, "basis": HOW}, approve=False)
     word = next(w for w in origins(http)["words"] if w["result_id"] == rid)
+    waits_for_another(http, "result-origins", word["entry_id"])
     assert (word["status"], word["job_id"], word["basis"]) == ("PENDING_REVIEW", job, HOW) and found(http, job) == 0  # one person is not enough
     entry(http, "origin", rid, {"job_id": job, "basis": HOW})
     assert found(http, job) == 1

@@ -27,6 +27,7 @@ import { Reconnecting } from "../m44/Reconnecting";
 import { StepIO } from "../m44/StepIO";
 import { UnfinishedRun } from "../m44/UnfinishedRun";
 import { ProviderHold } from "../m45/ProviderHold";
+import { RepairRun } from "../m45/RepairRun";
 import { ConnectedOnly, ScopeOnNotFound, useWorkspaceScope } from "../m37/common";
 import { automationHref } from "../../lib/multiclient-client";
 import { useTrail } from "../shell/Trail";
@@ -164,8 +165,11 @@ function Body({ mode, tenant, brand, desk, g, view, onView, live, lost, onReconn
         title={g.title}
         subtitle={
           <>
-            <StateChip state={g.state} /> {g.media_status ? <MediaBadge of={g} long /> : null} {g.test_run ? <span className="badge badge-info">Test of a draft</span> : null} · started {formatUtc(g.created_at)} · {brand}
-            {g.started_by ? ` · by ${g.started_by}` : ""}
+            <StateChip state={g.state} /> {g.media_status ? <MediaBadge of={g} long /> : null} {g.test_run ? <span className="badge badge-info">Test of a draft</span> : null}
+            <span style={{ display: "block" }} data-testid="execution-when">
+              started {formatUtc(g.created_at)} · {brand}
+              {g.started_by ? ` · by ${g.started_by}` : ""}
+            </span>
           </>
         }
         actions={
@@ -180,11 +184,6 @@ function Body({ mode, tenant, brand, desk, g, view, onView, live, lost, onReconn
                 Open the content
               </Link>
             ) : null}
-            {!tenant && !g.client_view && productionRun(g) && (g.state === "failed" || g.state === "held") ? (
-              <Link className="btn" href={`/recovery?execution=${encodeURIComponent(productionRun(g)!)}&brand=${encodeURIComponent(g.brand_id)}`} data-testid="ex-repair">
-                Repair this run
-              </Link>
-            ) : null}
             <Link className="btn" href="/executions">
               All executions
             </Link>
@@ -193,6 +192,7 @@ function Body({ mode, tenant, brand, desk, g, view, onView, live, lost, onReconn
       />
       <UnfinishedRun g={g} tenant={tenant} onDone={onChanged} />
       <ProviderHold g={g} tenant={tenant} author={desk.author} onDone={onChanged} />
+      <RepairRun mode={mode} g={g} tenant={tenant} desk={desk} />
       {g.stalled && !g.unfinished ? (
         <Notice tone="warn" icon="clock">
           Nothing has been stored for this run for more than 15 minutes although it is not finished. A worker may be stopped.
@@ -301,13 +301,16 @@ function useNow(on: boolean): number | null {
   return on ? now : null;
 }
 
+/** What the suppliers took is read by the platform team only. */
+const NOT_SHOWN = "kept by the platform team";
+
 function Summary({ g, now }: { g: ExecutionGraphOut; now: number | null }) {
   const main = g.nodes.filter((n) => !n.group);
   const done = main.filter((n) => n.state === "completed").length;
   const running = now !== null ? Math.max(0, now - Date.parse(g.created_at)) : null;
   const t = g.totals;
   const cost = (r: RunTotals) =>
-    !g.costs_visible ? "shown to the account owner" : r.real_requests === 0 ? "no real provider was used" : `${usdText(r.cost_microcredits)}${r.without_cost ? ` + ${r.without_cost} order${r.without_cost > 1 ? "s" : ""} without a confirmed cost` : ""}`;
+    !g.costs_visible ? NOT_SHOWN : r.real_requests === 0 ? "no real provider was used" : `${usdText(r.cost_microcredits)}${r.without_cost ? ` + ${r.without_cost} order${r.without_cost > 1 ? "s" : ""} without a confirmed cost` : ""}`;
   return (
     <dl className="ex-totals" data-testid="ex-totals">
       <div>
@@ -509,7 +512,7 @@ function Details({ d, g, tenant, desk, onSelect }: { d: NodeInspector; g: Execut
         {ops && d.confidence !== null && d.confidence !== undefined ? <Row name="Confidence">{String(d.confidence)}</Row> : null}
         {ops && d.cost ? (
           <>
-            <Row name="Real cost">{!g.costs_visible ? "shown to the account owner" : d.cost.real_requests || d.requests?.some((r) => r.real) ? usdText(d.cost_microcredits) : "no real provider was used"}</Row>
+            <Row name="Real cost">{!g.costs_visible ? NOT_SHOWN : d.cost.real_requests || d.requests?.some((r) => r.real) ? usdText(d.cost_microcredits) : "no real provider was used"}</Row>
             <Row name="Provider requests">
               {d.cost.provider_requests} ({d.cost.real_requests} real){d.cost.used_units !== null ? ` · ${d.cost.used_units} units used` : ""}
             </Row>

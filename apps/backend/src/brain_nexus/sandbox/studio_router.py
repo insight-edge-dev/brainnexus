@@ -29,8 +29,10 @@ from brain_nexus.media.studio_choice import Ask, Studio, narrated
 from brain_nexus.media.studio_library import Library
 from brain_nexus.media.studio_preferences import Preferences
 from brain_nexus.media.voice_direction import Direction, Pronunciations
+from brain_nexus.sandbox import studio_for_client as fc
 from brain_nexus.sandbox.category_router import STANDARD_ERRORS
-from brain_nexus.sandbox.service import SandboxError
+from brain_nexus.sandbox.second_person import SecondPerson
+from brain_nexus.sandbox.service import SandboxError, platform_only
 
 PERSON = r"^[A-Za-z0-9_-]{1,128}$"
 SCOPE = r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
@@ -206,7 +208,7 @@ class StudioRightDecision(_In):
     note: str = Field(min_length=3, max_length=500)
 
 
-class StudioRight(BaseModel):
+class StudioRight(SecondPerson):
     right_id: str
     provider_id: str
     kind: Kind
@@ -453,13 +455,13 @@ class StudioEstimateLine(BaseModel):
     part: str
     label: str
     engine: str | None
-    provider_id: str
+    provider_id: str | None = Field(description="null: which company makes it is not told to a client")
     requests: int
     units: int
     unit: str | None
     expected_microcredits: int | None
     highest_microcredits: int | None
-    price: StudioPrice
+    price: StudioPrice | None = Field(description="null: what a supplier takes is not told to a client")
     reasons: list[str]
 
 
@@ -472,11 +474,13 @@ class StudioCredits(BaseModel):
 
 class StudioEstimate(BaseModel):
     lines: list[StudioEstimateLine]
-    expected_microcredits: int
-    highest_microcredits: int
-    expected_usd: str
-    highest_usd: str
-    complete: bool = Field(description="false: at least one price is not known, so the real total is higher")
+    amounts_visible: bool = Field(default=True, description="false: for somebody signed in for a client. No step has an amount then, and the "
+                                  "whole amount is null unless this person may approve the client's spending")
+    expected_microcredits: int | None
+    highest_microcredits: int | None
+    expected_usd: str | None
+    highest_usd: str | None
+    complete: bool | None = Field(description="false: at least one price is not known, so the real total is higher")
     not_known: list[str]
     not_confirmed: list[str] = Field(description="parts the provider only prices 'from'; the owner states a maximum before an order")
     credits: StudioCredits | None = None
@@ -714,6 +718,9 @@ def build_studio_router(svc: Any, *, reader: Reader | None = None) -> APIRouter:
     def who(authorization: str | None) -> Any:
         return svc.principal(authorization, client_ok=True)
 
+    def ours(authorization: str | None) -> Any:
+        return platform_only(who(authorization), fc.WHY, also="team")
+
     def call(fn: Any, *a: Any, **kw: Any) -> Any:
         try:
             return fn(*a, **kw)
@@ -868,14 +875,16 @@ def build_studio_router(svc: Any, *, reader: Reader | None = None) -> APIRouter:
 
     @r.get("/engines", response_model=StudioEngines)
     def engines(authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        p = who(authorization)
+        """Every engine with its price and account: for the platform, never for somebody signed in for a client."""
+        p = ours(authorization)
         rates = se.verified_rates(svc.db, svc.settings, p.scope.tenant_id, p.scope.brand_id or "")
         return {"items": engines_view(rates, pa.load())}
 
     @r.get("/speech-models", response_model=StudioSpeechModels)
     def speech_models(authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        """Every ElevenLabs speech model with limits, price, credits and why it can or cannot be used."""
-        p = who(authorization)
+        """Every ElevenLabs speech model with limits, price, credits and why it can or cannot be used. Not for a client: what is
+        open to one is in the options of ``/preferences``."""
+        p = ours(authorization)
         with svc.db.scoped(p.scope.tenant_id) as conn:
             rows = sm.stored(conn)
         return models_view(rows, se.verified_rates(svc.db, svc.settings, p.scope.tenant_id, p.scope.brand_id or ""))
@@ -885,7 +894,8 @@ def build_studio_router(svc: Any, *, reader: Reader | None = None) -> APIRouter:
     def recommend(body: StudioAsk, tenant_id: str | None = T, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         """Who would present and speak, with candidates and reasons. Stores nothing."""
         p = who(authorization)
-        return call(lambda: studio.propose(p, tenant_id=tenant_id, brand_id=body.brand_id, ask=body.ask(), request=body.wish()))
+        plan = call(lambda: studio.propose(p, tenant_id=tenant_id, brand_id=body.brand_id, ask=body.ask(), request=body.wish()))
+        return fc.proposal(plan) if fc.outside(p) else plan
 
     @r.post("/selections", response_model=StudioSelection, status_code=201)
     def select(body: StudioAsk, tenant_id: str | None = T, authorization: str | None = Header(default=None)) -> dict[str, Any]:
@@ -899,27 +909,31 @@ def build_studio_router(svc: Any, *, reader: Reader | None = None) -> APIRouter:
                 raise ClientError(403, "FORBIDDEN", "a person who may edit this brand's content stores a choice")
             return studio.store(p, studio.propose(p, tenant_id=tenant_id, brand_id=body.brand_id, ask=body.ask(),
                                                   request=body.wish()))
-        return call(go)
+        kept = call(go)
+        return fc.selection(kept) if fc.outside(p) else kept
 
     @r.get("/selections", response_model=StudioSelections)
     def selections(tenant_id: str | None = T, brand_id: str | None = B,
                    execution_id: str | None = Query(default=None, max_length=128), limit: int = Query(default=50, ge=1, le=200),
                    offset: int = Query(default=0, ge=0, le=100_000), authorization: str | None = Header(default=None)
                    ) -> dict[str, Any]:
-        return call(studio.history, who(authorization), tenant_id=tenant_id, brand_id=brand_id, execution_id=execution_id,
-                    limit=limit, offset=offset)
+        p = who(authorization)
+        found = call(studio.history, p, tenant_id=tenant_id, brand_id=brand_id, execution_id=execution_id, limit=limit, offset=offset)
+        return {**found, "items": [fc.selection(x) for x in found["items"]]} if fc.outside(p) else found
 
     @r.post("/selections/{selection_id}/override", response_model=StudioSelection, status_code=201)
     def override(selection_id: str, body: StudioOverride, tenant_id: str | None = T, brand_id: str | None = B,
                  authorization: str | None = Header(default=None)) -> dict[str, Any]:
         """Replace presenter, voice or engine until something was ordered for the run. The first choice stays on record."""
-        return call(studio.override, svc.principal(authorization), selection_id, tenant_id=tenant_id, brand_id=brand_id,
-                    **body.model_dump())
+        p = svc.principal(authorization)
+        kept = call(studio.override, p, selection_id, tenant_id=tenant_id, brand_id=brand_id, **body.model_dump())
+        return fc.selection(kept) if fc.outside(p) else kept
 
     @r.post("/estimate", response_model=StudioEstimate)
     def estimate(body: StudioEstimateBody, tenant_id: str | None = T, authorization: str | None = Header(default=None)
                  ) -> dict[str, Any]:
-        """Expected and highest cost of the piece, before anything is ordered."""
+        """Expected and highest cost of the piece, before anything is ordered. Somebody signed in for a client reads the steps without
+        amounts, and the whole amount when they may approve the client's spending."""
         p = who(authorization)
 
         def go() -> dict[str, Any]:
@@ -932,7 +946,8 @@ def build_studio_router(svc: Any, *, reader: Reader | None = None) -> APIRouter:
             out = se.estimate(sel, ask, rates=se.verified_rates(svc.db, svc.settings, plan["tenant_id"], body.brand_id),
                               characters=body.characters, pictures=body.pictures, b_roll=body.b_roll, motion=body.motion,
                               avatar_engines=(plan["avatar"] or {}).get("engines"))
-            return {**out, "needed_for_real": plan["needed_for_real"], "credits": credits(p, plan, out)}
+            out |= {"needed_for_real": plan["needed_for_real"]}
+            return fc.estimate(p, out) if fc.outside(p) else {**out, "credits": credits(p, plan, out)}
 
         def credits(p: Any, plan: dict[str, Any], out: dict[str, Any]) -> dict[str, Any] | None:
             line = next((x for x in out["lines"] if x["part"] == "narration" and x["provider_id"] == "elevenlabs"), None)

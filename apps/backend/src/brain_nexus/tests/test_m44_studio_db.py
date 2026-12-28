@@ -1061,3 +1061,140 @@ def test_a_restored_backup_never_brings_a_withdrawn_voice_or_avatar_back(env, db
         x.execute(text("SET LOCAL session_replication_role = replica"))
         x.execute(text("DELETE FROM revocation_tombstones WHERE brand_id = :b"), {"b": one})
         x.execute(text("DELETE FROM studio_rights WHERE right_id = ANY(CAST(:i AS uuid[]))"), {"i": [*rights.values(), new]})
+
+
+def test_a_finished_piece_waits_when_the_right_to_its_voice_or_presenter_is_withdrawn(env, db, settings, admin_engine, tmp_path, monkeypatch):
+    """QA501-Q07-03: the piece was made while the right was in force. After the withdrawal nobody approves or publishes it any more, also
+    after a backup from before the withdrawal was put back. Pieces with other people go on, and so does one that another right covers."""
+    from brain_nexus.memory import revocation as rv
+
+    monkeypatch.setenv(rv.LEDGER_ENV, str(tmp_path / "ledger" / "tombstones.jsonl"))
+    c, w = env
+    a, _b = w.clients
+    one, admin = f"{a}-one", f"{a}:admin1"
+
+    def decide(rid: str, decision: str, who: str) -> None:
+        q = {"tenant_id": a} if who.startswith("padmin") else {}
+        ok(c.post(f"{URL}/rights/{rid}/decision", headers=w.h(who), params=q, json={"decision": decision, "note": "a test"}), 200)
+
+    def allowed(pid: str) -> str:
+        rid = right(c, w, admin, [one], pid)["right_id"]
+        decide(rid, "APPROVED", "padmin1")
+        return rid
+
+    def finished(avatar: str, sound: str) -> str:
+        eid, aid = uuid.uuid4(), uuid.uuid4()
+        result = {"stages": [{"key": "creative_direction", "evidence": {"presenter_and_voice": {"avatar_id": avatar, "voice_id": sound}}}]}
+        with admin_engine.begin() as x:
+            x.execute(text("INSERT INTO brain_executions (execution_id, tenant_id, brand_id, actor_id, correlation_id, idempotency_key, request_sha256,"
+                           " temporal_workflow_id, spec_workflow_id, status, objective, result, approval_id) VALUES (:e, :t, :b, 'someone', 'corr-right', :k, :h,"
+                           " :k, 'W06', 'AWAITING_APPROVAL', '{}', CAST(:r AS jsonb), :a)"),
+                      {"e": eid, "t": a, "b": one, "k": f"right-{eid}", "h": "0" * 64, "r": json.dumps(result), "a": aid})
+            x.execute(text("INSERT INTO approvals (approval_id, tenant_id, brand_id, property_id, subject_ref, asset_sha256, author_id, approver_human,"
+                           " risk_class, level, decision, source, synthetic) VALUES (:a, :t, :b, NULL, :s, :h, 'agent:A15', false, 'standard', 'L2', 'PENDING',"
+                           " 'SANDBOX', true)"), {"a": aid, "t": a, "b": one, "s": f"brain:{eid}:draft", "h": "c" * 64})
+        return str(aid)
+
+    def why(aid: str) -> str | None:
+        return rv.approval_block_db(db, a, one, aid)
+
+    tara, gym, gym_again = allowed("voice-hi-w"), allowed("look-gym"), allowed("look-gym")
+    spoken, shown, other = finished("look-sofa", "voice-hi-w"), finished("look-gym", "voice-en-w"), finished("look-sofa", "voice-en-w")
+    try:
+        assert [why(x) for x in (spoken, shown, other)] == [None] * 3
+        decide(tara, "REVOKED", admin)
+        assert [why(x) for x in (spoken, shown, other)] == ["DERIVED_FROM_REVOKED", None, None]
+        decide(gym, "REVOKED", admin)
+        assert why(shown) is None  # the second record still allows this presenter
+        decide(gym_again, "REVOKED", admin)
+        assert [why(x) for x in (spoken, shown, other)] == ["DERIVED_FROM_REVOKED", "DERIVED_FROM_REVOKED", None]
+        with admin_engine.begin() as x:  # a backup from before the withdrawals
+            x.execute(text("SET LOCAL session_replication_role = replica"))
+            x.execute(text("DELETE FROM derived_artifact_holds WHERE brand_id = :b"), {"b": one})
+            x.execute(text("DELETE FROM revocation_tombstones WHERE brand_id = :b"), {"b": one})
+            x.execute(text("UPDATE studio_rights SET status='APPROVED', decided_by='m44st-padmin1' WHERE right_id = ANY(CAST(:i AS uuid[]))"),
+                      {"i": [tara, gym, gym_again]})
+        assert why(spoken) is None
+        rv.reconcile_after_restore(db, settings, rv.TombstoneLedger.from_settings(settings))
+        assert [why(x) for x in (spoken, shown, other)] == ["DERIVED_FROM_REVOKED", "DERIVED_FROM_REVOKED", None]
+    finally:
+        with admin_engine.begin() as x:  # rows of this test only
+            x.execute(text("SET LOCAL session_replication_role = replica"))
+            for t in ("derived_artifact_holds", "revocation_tombstones"):
+                x.execute(text(f"DELETE FROM {t} WHERE brand_id = :b"), {"b": one})
+            x.execute(text("DELETE FROM studio_rights WHERE right_id = ANY(CAST(:i AS uuid[]))"), {"i": [tara, gym, gym_again]})
+            x.execute(text("DELETE FROM approvals WHERE approval_id = ANY(CAST(:i AS uuid[]))"), {"i": [spoken, shown, other]})
+            x.execute(text("DELETE FROM brain_executions WHERE tenant_id = :t AND correlation_id = 'corr-right'"), {"t": a})
+
+
+def test_a_stored_clip_or_narration_of_a_withdrawn_person_goes_into_no_new_piece(env, db, admin_engine, tmp_path, monkeypatch):
+    """QA501-Q07-03: what was paid for while the right was in force is on the disk. After the withdrawal no production takes it, and it
+    is not offered; a new right that a person approved lets it in again."""
+    from brain_nexus.connectors.provider_types import Operation, ProviderRequest
+    from brain_nexus.media import media_jobs as mj
+    from brain_nexus.media import provider_assets as assets
+    from brain_nexus.media import voice_tasks as vo
+    from brain_nexus.media.creative import provider_media as pm
+    from brain_nexus.media.store import LocalAssetStore
+    from brain_nexus.tests.media_b6_fixtures import mp4_bytes, wav_bytes
+
+    monkeypatch.setenv("BN_VOICE_CACHE_DIR", str(tmp_path / "cache"))
+    monkeypatch.setattr(pm, "find_receipt", lambda *_a: {"receipt": "r-1", "model_id": "m"})  # the order itself is not the subject here
+    c, w = env
+    a, _b = w.clients
+    one, admin, made = f"{a}-one", f"{a}:admin1", []
+
+    def decide(rid: str, decision: str, who: str) -> None:
+        q = {"tenant_id": a} if who.startswith("padmin") else {}
+        ok(c.post(f"{URL}/rights/{rid}/decision", headers=w.h(who), params=q, json={"decision": decision, "note": "a test"}), 200)
+
+    def allowed(pid: str) -> str:
+        made.append(right(c, w, admin, [one], pid)["right_id"])
+        decide(made[-1], "APPROVED", "padmin1")
+        return made[-1]
+
+    store = LocalAssetStore(tmp_path / "store")
+
+    def stored(data: bytes, provider: str, kind: str) -> str:
+        ref = assets.ProviderRef(provider_id=provider, model_id="m", request_ref=f"req-{kind}")
+        return store.put(a, one, data, assets.provider_provenance(ref), label=assets.provider_label(kind, ref)).sha256
+
+    speech = stored(wav_bytes(), "elevenlabs", "speech")
+    clip = stored(mp4_bytes(1080, 1920, 10_000), "heygen", "video")
+    key = vo.billable_key(a, one, text="Hello.", voice_id="voice-hi-w", model_id="m", settings={})
+    req = ProviderRequest(idempotency_key=key, correlation_id="m46", tenant_id=a, brand_id=one, provider_id="elevenlabs", operation=Operation.SPEECH,
+                          input_texts=("Hello.",), max_output_units=6, options={"voice_id": "voice-hi-w", "language": "en"})
+    vo.VoiceCache().put(a, one, vo.cache_entry(key, sha256=speech, mime="audio/wav", duration_ms=1000, request=req, model_id="m",
+                                              provider_request_ref="req-speech", synthetic=False))
+    mj.register_outputs(db, store, a, one, [speech, clip], actor_id="m44st-admin1", actor_human=True)
+    with admin_engine.begin() as x:
+        x.execute(text("INSERT INTO video_jobs (job_id, tenant_id, brand_id, provider_id, idempotency_key, state, task_id, correlation_id, spec_sha256,"
+                       " script_sha256, script_chars, avatar_id, voice_id, settings, bound_seconds, asset_sha256, synthetic, created_by) VALUES (:j, :t, :b,"
+                       " 'heygen', :k, 'COMPLETED', 'task-1', 'm46', :h, :h, 6, 'look-gym', 'voice-en-w', '{}', 10, :s, false, 'someone')"),
+                  {"j": uuid.uuid4(), "t": a, "b": one, "k": f"m46-{uuid.uuid4()}", "h": "0" * 64, "s": clip})
+
+    def takes(role: str, sha: str) -> str:
+        offered = sha in {i["asset_sha256"] for i in pm.available(db, store, a, one)}
+        try:
+            pm.authorize(db, store, a, one, [(role, "u01", sha)])
+        except pm.ProviderMediaRefused as e:
+            assert not offered
+            return e.code
+        assert offered
+        return "taken"
+
+    try:
+        tara, gym = allowed("voice-hi-w"), allowed("look-gym")
+        assert (takes("narration", speech), takes("presenter", clip)) == ("taken", "taken")
+        decide(tara, "REVOKED", admin)
+        assert (takes("narration", speech), takes("presenter", clip)) == ("CONSENT_WITHDRAWN", "taken")
+        decide(gym, "REVOKED", admin)
+        assert (takes("narration", speech), takes("presenter", clip)) == ("CONSENT_WITHDRAWN", "CONSENT_WITHDRAWN")
+        allowed("look-gym")
+        assert (takes("narration", speech), takes("presenter", clip)) == ("CONSENT_WITHDRAWN", "taken")
+    finally:
+        with admin_engine.begin() as x:  # rows of this test only
+            x.execute(text("SET LOCAL session_replication_role = replica"))
+            x.execute(text("DELETE FROM revocation_tombstones WHERE brand_id = :b"), {"b": one})
+            x.execute(text("DELETE FROM studio_rights WHERE right_id = ANY(CAST(:i AS uuid[]))"), {"i": made})
+            x.execute(text("DELETE FROM video_jobs WHERE brand_id = :b AND correlation_id = 'm46'"), {"b": one})

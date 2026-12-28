@@ -16,7 +16,26 @@ const STATE: Record<EngineOption["state"], { tone: "ok" | "warn" | "idle"; text:
   ready: { tone: "ok", text: "Can be proposed" },
   not_open: { tone: "idle", text: "Not open to this client" },
   fewer_approved: { tone: "warn", text: "Fewer pieces approved" },
+  tried_and_worse: { tone: "warn", text: "Tried here and taken back" },
 };
+const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
+type Since = NonNullable<EngineChange["since"]>;
+
+/** How people judged the pieces ordered after the change. Going back is proposed here and done with the button below it. */
+function SinceChange({ s, enough }: { s: Since; enough: number }) {
+  const before = `with the engine before it ${s.approved_before_pct ?? 0} percent of ${s.reviewed_before}`;
+  return (
+    <p className="small" style={{ margin: 0 }} data-testid="engine-since" data-state={s.state}>
+      {s.state === "not_enough_runs" ? (
+        <>Not enough runs to judge the change: people decided about {s.reviewed} pieces since then and about {s.reviewed_before} before it, {enough} of each are needed.</>
+      ) : (
+        <>
+          <ToneBadge tone={s.state === "as_good" ? "ok" : "warn"}>{s.state === "as_good" ? "As good as before" : "Going back is proposed"}</ToneBadge> Since the change people approved {s.approved_pct} percent of {s.reviewed} pieces, {before}.
+        </>
+      )}
+    </p>
+  );
+}
 const outcome = (x: EngineChange): string => (x.taken_back ? `Taken back ${formatUtc(x.taken_back.at)} by ${x.taken_back.by}: ${x.taken_back.reason}` : x.applied ? "In force since the approval." : "");
 
 export function EngineChanges({ d, brand, own, roles, onChanged }: { d: EngineResults; brand: string; /** the reader works in this client */ own: boolean; roles: readonly string[] | null; onChanged: () => void }) {
@@ -40,7 +59,7 @@ export function EngineChanges({ d, brand, own, roles, onChanged }: { d: EngineRe
             <li key={x.id} data-testid="engine-option">
               <strong>{engine(x, x.from_value)} to {engine(x, x.to_value)}</strong> <ToneBadge tone={STATE[x.state].tone}>{STATE[x.state].text}</ToneBadge>
               <div className="small muted">
-                Charged per {x.per}: {creditsText(x.charged_before_microcredits)} before, {creditsText(x.charged_after_microcredits)} after, {x.saving_pct} percent less. Approved: {x.approved_before_pct} percent of {x.reviewed_before} pieces before, {x.approved_after_pct} percent of {x.reviewed_after} after. {x.setting === "broll" ? "Other topics can also make a difference." : "Other topics or lengths can also make a difference."}
+                {x.charged_before_microcredits == null || x.charged_after_microcredits == null ? `${x.saving_pct} percent less per ${x.per}.` : `Charged per ${x.per}: ${creditsText(x.charged_before_microcredits)} before, ${creditsText(x.charged_after_microcredits)} after, ${x.saving_pct} percent less.`} Approved: {x.approved_before_pct} percent of {x.reviewed_before} pieces before, {x.approved_after_pct} percent of {x.reviewed_after} after.{x.usual_before_ms != null && x.usual_after_ms != null ? ` Usual time: ${seconds(x.usual_before_ms)} before, ${seconds(x.usual_after_ms)} after.` : ""} {x.setting === "broll" ? "Other topics can also make a difference." : "Other topics or lengths can also make a difference."}
               </div>
             </li>
           ))}
@@ -77,6 +96,7 @@ export function EngineChanges({ d, brand, own, roles, onChanged }: { d: EngineRe
               <li key={x.execution_id} data-testid="engine-change" data-applied={x.applied}>
                 <strong>{engine(x, x.from_value)} to {engine(x, x.to_value)}</strong>, {formatUtc(x.at)}
                 <div className="small">{x.applied ? outcome(x) : x.why}</div>
+                {x.since ? <SinceChange s={x.since} enough={d.enough} /> : null}
                 {x.can_go_back ? (
                   <>
                     <button type="button" className="btn btn-sm" disabled={!!backBlock || a.busy} title={backBlock ?? undefined} onClick={() => setBack(x)} data-testid="engine-back">Go back to {engine(x, x.own_before ?? x.from_value)}</button>
