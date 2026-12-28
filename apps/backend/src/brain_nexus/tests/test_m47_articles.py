@@ -109,7 +109,7 @@ def test_a_practice_article_waits_for_a_person_and_is_in_no_calendar(db, setting
     author = next(k for k, v in pr.table.items() if "publisher" in v["roles"])
     with inprocess.build_client(settings, db, pr.table) as c:
         def ask_for(key, **kw):
-            return c.post(RUNS, headers={"Authorization": f"Bearer {author}", "Idempotency-Key": key}, json={
+            return c.post(RUNS, headers={"Authorization": f"Bearer {author}", "Idempotency-Key": f"{b}-{key}"}, json={
                 "brand_id": b, "property_id": prop, "pipeline": "article", "ai_mode": "mock", **kw})
 
         assert ask_for("day", planned_date="2027-05-01").status_code == 422

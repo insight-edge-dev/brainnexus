@@ -17,17 +17,17 @@ registerErrorText({
   AGENT_OR_CI_SESSION: "Only a signed-in person decides this.",
 });
 
-const BASE = "release-center";
-const send = (path: string, body: unknown) => sandboxPost<ReleaseCenterOut>(`${BASE}${path}`, body, intentKey("releases"));
 const why = (reason: string) => ({ reason: reason.trim() || null });
+const key = () => intentKey("releases");
 
+// The addresses stand whole here: tools/sandbox/rc4_interface_map.py checks that each of them reaches a route.
 export const releasesApi = {
-  get: () => sandboxGet<ReleaseCenterOut>(BASE),
-  decide: (id: string, b: ReleaseDecisionIn) => send(`/releases/${seg(id)}/decision`, b),
-  stop: () => send("/stop", why("")),
-  reopen: (reason: string) => send("/reopen", why(reason)),
-  allow: (b: ReleaseAuthorizationIn) => send("/authorization", b),
-  end: () => send("/authorization/end", why("")),
+  get: () => sandboxGet<ReleaseCenterOut>("release-center"),
+  decide: (id: string, b: ReleaseDecisionIn) => sandboxPost<ReleaseCenterOut>(`release-center/releases/${seg(id)}/decision`, b, key()),
+  stop: () => sandboxPost<ReleaseCenterOut>("release-center/stop", why(""), key()),
+  reopen: (reason: string) => sandboxPost<ReleaseCenterOut>("release-center/reopen", why(reason), key()),
+  allow: (b: ReleaseAuthorizationIn) => sandboxPost<ReleaseCenterOut>("release-center/authorization", b, key()),
+  end: () => sandboxPost<ReleaseCenterOut>("release-center/authorization/end", why(""), key()),
 };
 
 type Tone = "ok" | "warn" | "bad" | "neutral" | "info";
