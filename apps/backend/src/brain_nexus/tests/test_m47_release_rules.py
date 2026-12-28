@@ -26,7 +26,13 @@ def kinds(*paths: str, status: str = "M", **sources: str) -> set[str]:
     (APP + "core/financial_eligibility.py", {"publishing"}), (APP + "core/trading_signals.py", {"publishing"}), (APP + "core/market_data.py", {"publishing"}),
     (APP + "core/compliance_notices.py", {"publishing"}), (APP + "connectors/keybox.py", {"security", "providers"}), (APP + "core/spending_budgets.py", {"money"}),
     (APP + "media/store_activation.py", {"providers"}), ("apps/frontend/src/components/m47/BudgetsView.tsx", {"money"}),
-    (APP + "core/clients.py", {"routine"}), ("apps/frontend/src/app/calendar/page.tsx", {"routine"}), ("docs/x.md", {"routine"}), (APP + "tests/test_x.py", {"routine"}),
+    # who decides, what stops work and whose data is reached is never routine; the rules of the AI review and of the amendment are release controls
+    (APP + "core/approval_decision.py", {"security"}), (APP + "core/clients.py", {"security"}), (APP + "sandbox/service.py", {"security"}),
+    (APP + "core/guardian/stop.py", {"security"}), (APP + "core/takeover.py", {"security"}), (APP + "workflows/automation/continuation.py", {"security"}),
+    (APP + "core/amendment_evidence.py", {"release_controls", "security"}), (APP + "sandbox/amendment_router.py", {"release_controls"}),
+    (APP + "sandbox/ai_governance_router.py", {"release_controls", "ai"}), (APP + "core/standing_roles.py", {"release_controls", "security"}),
+    (APP + "core/compliance_policies.py", {"release_controls", "publishing"}), (APP + "agents/central_brain/ai_review.py", {"ai"}),
+    (APP + "core/priorities.py", {"routine"}), ("apps/frontend/src/app/calendar/page.tsx", {"routine"}), ("docs/x.md", {"routine"}), (APP + "tests/test_x.py", {"routine"}),
     (APP + "core/authz.py", {"security"}), ("infra/deploy/compose.yml", {"security"}), ("apps/backend/uv.lock", {"security"}),
     (APP + "connectors/heygen.py", {"providers"}), (APP + "media/client_spending.py", {"money"}), (APP + "agents/central_brain/x.py", {"ai"}),
     (APP + "core/privacy.py", {"personal_data"}), (APP + "sandbox/publishing_router.py", {"publishing"}),
@@ -38,7 +44,7 @@ def test_every_file_gives_its_kind(path, want):
 
 
 def test_several_kinds_add_up_and_nothing_is_a_kind_of_its_own_choice():
-    assert kinds(APP + "core/clients.py", APP + "connectors/heygen.py", APP + "core/privacy.py") == {"routine", "providers", "personal_data"}
+    assert kinds(APP + "core/priorities.py", APP + "connectors/heygen.py", APP + "core/privacy.py") == {"routine", "providers", "personal_data"}
     assert set(K.classify([], {})) == {"unsorted"}
     assert set(K.classify([["D", APP + "tests/test_rls.py"]], {})) == {"unsorted"}  # a test that disappears is looked at
     assert set(K.PERSON).isdisjoint(K.ALLOWED) and set(K.PERSON) | set(K.ALLOWED) == set(K.NAMES)
