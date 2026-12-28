@@ -186,7 +186,7 @@ function Connected({ mode, admin, ownTenant, readOnly, mayChange }: { mode: ApiM
         ) : (
           <>
             <StorageCard mode={mode} tenant={tenant} />
-            {usageTenant ? <ProviderCard mode={mode} tenant={usageTenant} /> : null}
+            {usageTenant ? <ProviderCard mode={mode} tenant={usageTenant} admin={admin} /> : null}
             <AutomationsCard key={`${tenant}/${brand}`} mode={mode} tenant={tenant} brand={brand} mayChange={mayChange} />
           </>
         )}
@@ -240,18 +240,19 @@ function StorageCard({ mode, tenant }: { mode: ApiMode; tenant: string | null })
   );
 }
 
-function ProviderCard({ mode, tenant }: { mode: ApiMode; tenant: string }) {
+/** What this month used. The services themselves are a page of the platform; the people of a client go to their plan and credits. */
+function ProviderCard({ mode, tenant, admin }: { mode: ApiMode; tenant: string; admin: boolean }) {
   const load = useCallback(() => clientsApi.usage(tenant), [tenant]);
   const usage = useSandbox(mode, load);
   return (
     <section className="card" aria-labelledby="ops-provider-h">
       <div className="card-head">
-        <h2 id="ops-provider-h">Provider use</h2>
-        <Link className="btn btn-sm" href="/providers">
-          Providers
+        <h2 id="ops-provider-h">{admin ? "Provider use" : "Use this month"}</h2>
+        <Link className="btn btn-sm" href={admin ? "/providers" : "/plan"} data-testid="operations-provider-link">
+          {admin ? "Providers" : "Plan and credits"}
         </Link>
       </div>
-      <SectionGate state={usage.state} retry={usage.retry} what="Provider use" testId="operations-provider-state" rows={1}>
+      <SectionGate state={usage.state} retry={usage.retry} what={admin ? "Provider use" : "Use this month"} testId="operations-provider-state" rows={1}>
         {(u) => (
           <dl className="kv card-body" data-testid="operations-provider">
             <Kv label="Month" value={u.month} />

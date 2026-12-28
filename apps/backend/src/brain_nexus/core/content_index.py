@@ -115,9 +115,10 @@ def _row(it: dict[str, Any]) -> dict[str, Any]:
             **{k: _dt(it[k]) for k in ("created_at", "updated_at", "scheduled_at")}}
 
 
-def pieces_of(center: ContentCenter, conn: Connection, tid: str, runs: set[str]) -> set[str]:
+def pieces_of(center: ContentCenter, tid: str, brand: str, runs: set[str]) -> set[str]:
     """The items these production runs can belong to; an id that is no item of its own can be among them."""
-    return _affected(center, conn, tid, {"run": runs})
+    with _REFRESHING, center.db.scoped(tid, brand) as conn:  # like a refresh it reads on a second connection
+        return _affected(center, conn, tid, {"run": runs})
 
 
 #: Mission 46: a row that still says "in the making" although the automation run of the piece was held or failed was written before that

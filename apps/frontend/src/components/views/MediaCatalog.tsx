@@ -13,6 +13,7 @@ import { optionalGet, type Optional } from "../../lib/optional";
 import { useSandbox } from "../../lib/use-sandbox";
 import { humanize } from "../../lib/format";
 import { ConnectionError } from "../ConnectionError";
+import { ForTechnicians } from "../m45/StoredReason";
 import { LoadingState, Notice, StatusBadge } from "../ui/primitives";
 
 export const mediaCatalogApi = {
@@ -90,6 +91,17 @@ function Retention({ r }: { r: RetentionPolicyResponse }) {
 
 function Capabilities({ c }: { c: RendererCapabilitiesResponse }) {
   const k = c.capabilities;
+  if (k.status !== "AVAILABLE")
+    return (
+      <div className="small stack" data-testid="media-renderer-caps" data-status={k.status}>
+        <p style={{ margin: 0 }}>
+          {k.path_source === "BN_FFMPEG_PATH" ? "The program for film and sound is set up here, but it cannot be used." : "The program for film and sound is not part of this service. That is intended."} Films and sound are put
+          together by the media service.
+        </p>
+        <p style={{ margin: 0 }}>New speech that arrives here is stored, but its length is not measured and its subtitles are not timed.</p>
+        <ForTechnicians text={k.reason} />
+      </div>
+    );
   return (
     <p className="small" data-testid="media-renderer-caps" data-status={k.status}>
       <StatusBadge value={k.status} /> {k.reason} · source {k.path_source} · version {k.version ?? "not reported"} · H.264 {k.selected_h264_encoder ?? "none"} · licence class {k.licence_class ?? "UNKNOWN"}

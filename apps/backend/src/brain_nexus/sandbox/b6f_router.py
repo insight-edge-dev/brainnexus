@@ -43,6 +43,8 @@ from brain_nexus.agents.central_brain.b6f_params import (
 from brain_nexus.core import engine_change, monitoring_records
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.client_read import client_scope
+from brain_nexus.core.client_words import record
+from brain_nexus.core.clients import is_client_person
 from brain_nexus.core.commercial import commercial_records
 from brain_nexus.core.service_names import Told
 from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
@@ -116,7 +118,7 @@ class B6FRunResult(BaseModel):
     created_at: str | None = None
     acceptance_evidence: Literal[False] = False
     applied: bool = Field(default=False, description="true only for a cheaper engine that an approval put into force (Mission 45)")
-    engine_change: str | None = Field(default=None, description="what the approval of this run changes, in one sentence")
+    engine_change: Told | None = Field(default=None, description="what the approval of this run changes, in one sentence")
     published: Literal[False] = False
     from_records: bool = False
     synthetic: Literal[True] = True
@@ -127,6 +129,11 @@ class B6FRunList(BaseModel):
     items: list[B6FRunResult]
     next_cursor: str | None = None
     synthetic: Literal[True] = True
+
+
+def told(p: Principal, run: dict[str, Any]) -> dict[str, Any]:
+    """A run as this person may read it: which services the platform uses is not for somebody signed in for a client."""
+    return record(B6FRunResult.model_validate(run).model_dump(mode="json")) if is_client_person(p) else run
 
 
 def run_summary(view: dict[str, Any], decision: str | None = None) -> dict[str, Any]:
@@ -191,11 +198,11 @@ def _build(svc: SandboxService, prefix: str, workflow: str, body_model: Any) -> 
         with svc.state.key_lock(p.scope.tenant_id, op, key):
             prior = svc._check_idem(p, op, key, h)
             if prior is not None:
-                return JSONResponse(status_code=prior[0], content=prior[1])
+                return JSONResponse(status_code=prior[0], content=told(p, prior[1]) if prior[0] == 202 else prior[1])
             _, view = svc._brain_call(svc.brain.submit_b6f, p, b, params, key, corr(request))
             result = run_summary(view)
             svc._save_idem(p, op, key, h, 202, result)
-            return JSONResponse(status_code=202, content=result)
+            return JSONResponse(status_code=202, content=told(p, result))
 
     @r.get("/runs", response_model=B6FRunList)
     def runs(brand_id: str | None = None, limit: int = 50,
@@ -219,7 +226,7 @@ def _build(svc: SandboxService, prefix: str, workflow: str, body_model: Any) -> 
                 done = {x["execution_id"] for x in engine_change.history(conn, p.scope.tenant_id, b) if x["applied"]}
             for x in items:
                 x["applied"] = x["execution_id"] in done
-        return {"items": items, "next_cursor": None, "synthetic": True}
+        return {"items": [told(p, x) for x in items], "next_cursor": None, "synthetic": True}
 
     return r
 
