@@ -109,6 +109,11 @@ class JsonFormatter(logging.Formatter):
         # Longest first, so a secret that contains another is replaced whole.
         self._secrets = tuple(sorted(secrets, key=len, reverse=True))
 
+    def hide(self, value: str) -> None:
+        """A secret this process learned after its start (a provider key set on the page, PROPOSED ADR-0085)."""
+        if len(value) >= _MIN_SECRET_LEN and value not in self._secrets:
+            self._secrets = tuple(sorted({*self._secrets, value}, key=len, reverse=True))
+
     def scrub(self, text: str) -> str:
         for s in self._secrets:
             if s in text:
@@ -146,6 +151,12 @@ class JsonFormatter(logging.Formatter):
             out["exc"] = self.scrub(str(ev))[:2000]
             out["stack"] = self.scrub("".join(traceback.format_tb(tb)))[-4000:]
         return json.dumps(out, ensure_ascii=False, separators=(",", ":"), default=str)
+
+
+def hide_secret(value: str) -> None:
+    for h in logging.getLogger().handlers:
+        if isinstance(h.formatter, JsonFormatter):
+            h.formatter.hide(value)
 
 
 def configure_logging(environ: Mapping[str, str] | None = None, *, stream: Any = None,
@@ -197,7 +208,7 @@ def log_request(method: str, path: str, status: int, duration_ms: float) -> None
                                             "status": status, "duration_ms": round(duration_ms, 1)})
 
 
-__all__ = ["begin_request", "end_request", "bind", "context", "secret_values", "JsonFormatter", "configure_logging",
+__all__ = ["begin_request", "end_request", "bind", "context", "secret_values", "hide_secret", "JsonFormatter", "configure_logging",
            "log_request"]
 
 

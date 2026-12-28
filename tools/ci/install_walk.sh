@@ -133,12 +133,20 @@ one() { bn exec -T "$1" python -c "$2"; }
 for s in backend worker-core worker-media; do one $s '
 import os
 assert (os.environ.get("BN_PROVIDER_REAL_ENABLED") or "0") == "0"
-assert not [k for k in ("OPENAI_API_KEY", "ELEVENLABS_API_KEY", "HEYGEN_API_KEY") if os.environ.get(k)]' || fail "$s holds a key or the real switch"; done
+assert not [k for k in ("OPENAI_API_KEY", "ELEVENLABS_API_KEY", "HEYGEN_API_KEY", "BN_PROVIDER_KEYBOX_SECRET", "BN_PUBLISHER_KEYBOX_SECRET") if os.environ.get(k)]' || fail "$s holds a key or the real switch"; done
 one worker-generation '
 import os
 e = os.environ
 assert e["BN_PROVIDER_REAL_ENABLED"] == "1" and all(e[k] for k in ("OPENAI_API_KEY", "ELEVENLABS_API_KEY", "HEYGEN_API_KEY"))
 assert e["BN_LIVE_PUBLISHING"] == "0" and e.get("BN_MANUAL_RELEASE_ENABLED") != "1"' || fail "the worker for real content"
+# a key entered on the page: the backend closes the box, only this worker opens it (an invented text, nothing is stored or sent)
+box='import os
+from brain_nexus.config.settings import load_settings
+from brain_nexus.connectors import keybox as K
+a = dict(where=K.installation(load_settings()), receiver="generation", provider="openai", version=1)
+'
+shut=$(one backend "$box"'print(K.seal(K.public_half(os.environ, "generation"), {"api_key": "invented"}, **a).hex())' | tail -1)
+one worker-generation "$box"'assert K.unseal(K.secret_half(os.environ, "generation"), bytes.fromhex("'"$shut"'"), **a) == {"api_key": "invented"}' || fail "the box for provider keys"
 # what the page "Spending approvals" does, as two invented people of this machine
 desk='
 import sys

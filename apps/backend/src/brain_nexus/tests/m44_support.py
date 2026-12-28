@@ -14,7 +14,7 @@ from sqlalchemy import text
 
 STUDIO = ("studio_selections", "studio_favourites", "studio_rights", "studio_collection_clients", "studio_collection_items",
           "studio_collections")
-M45 = ("client_spend_ledger", "client_paid_run_ends", "client_paid_runs", "client_spend_approvals", "paid_start_codes", "generation_activations")
+M45 = ("client_spend_ledger", "client_paid_run_ends", "client_paid_runs", "client_spend_approvals", "paid_start_codes", "generation_activations", "provider_credential_checks", "provider_credentials")
 M47_FINANCE = ("trading_signal_events", "trading_signals", "finance_record_events", "finance_records")  # migration 0130
 DEVELOPMENT = ("development_ledger", "development_shutdowns", "development_authorizations")
 CONTENT = ("broadcast_plans", "content_passport_approvals", "content_passports", "content_relations", "content_correction_items", "content_corrections",

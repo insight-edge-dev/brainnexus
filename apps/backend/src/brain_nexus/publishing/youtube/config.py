@@ -46,13 +46,15 @@ class YouTubeConfigError(ValueError):
 
 
 def _default_get() -> Callable[[str], str | None]:
+    from brain_nexus.connectors import app_secrets  # what a Super Admin entered on the page counts first (Mission 47, PROPOSED ADR-0085)
+
     try:
         from brain_nexus.config.environment import bootstrap_environment
 
         src = bootstrap_environment()
-        return lambda k: src.get(k) or os.environ.get(k) or None
+        return lambda k: app_secrets.value(k, lambda: src.get(k) or os.environ.get(k))
     except Exception:  # noqa: BLE001 - configuration errors surface through load_settings, not here
-        return lambda k: os.environ.get(k) or None
+        return lambda k: app_secrets.value(k, lambda: os.environ.get(k))
 
 
 @dataclass(frozen=True)
@@ -113,12 +115,13 @@ class YouTubeConfig:
         if not self.present("BN_YOUTUBE_TOKEN_KEY"):
             reasons.append({"code": "BN_YOUTUBE_TOKEN_KEY_ABSENT",
                             "detail": "token-encryption key not configured: refresh tokens cannot be stored"})
-        if not self.project_id:
+        project = self._get("GOOGLE_PROJECT_ID") or self.project_id
+        if not project:
             reasons.append({"code": "GOOGLE_PROJECT_ID_ABSENT", "detail": "Google Cloud project id not configured"})
         return {
             "status": "READY_FOR_SANDBOX" if not reasons else "NOT_READY",
-            "project_id_configured": bool(self.project_id),
-            "project_id": self.project_id,  # non-secret identifier
+            "project_id_configured": bool(project),
+            "project_id": project,  # non-secret identifier
             "credentials": {n: ("present" if self.present(n) else "absent") for n in SECRET_NAMES},
             "redirect_uris": list(self.redirect_uris),
             "real_transport_flag": self.real_transport_flag,
