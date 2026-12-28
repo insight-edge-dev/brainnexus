@@ -47,9 +47,11 @@ def test_what_belongs_to_the_whole_brand_is_read_and_not_changed(http, ready, jo
                                      ("journey", "course-real", journey(jobs[MINE]))):  # the name of a journey that is not theirs
         no(record(http, "mate", registry, subject, value))
     for registry, subject in (("destination", PAGE), ("consent", "website-visitors"), ("callback_source", "shop-site"), ("journey", "course-real")):
+        before = http.get(f"/sandbox/v1/registries/{registry}/entries", headers=H("mate"), params={"subject_key": subject})
         no(record(http, "mate", registry, subject, action="REVOKE"))
         got = http.get(f"/sandbox/v1/registries/{registry}/entries", headers=H("mate"), params={"subject_key": subject})
-        assert got.status_code == 200 and [x["status"] for x in got.json()["items"]] == ["ACTIVE"], got.text  # read, and unchanged
+        assert got.status_code == 200 and got.json()["items"] == before.json()["items"], got.text  # read, and unchanged
+        assert [x["status"] for x in got.json()["items"]].count("ACTIVE") == 1, got.text  # another test may have recorded the same page before
     assert record(http, "ed", "destination", "https://shop.example/new", {"regulated": False}).status_code == 201
 
 
