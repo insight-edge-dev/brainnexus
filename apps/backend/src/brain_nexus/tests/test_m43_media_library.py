@@ -511,7 +511,9 @@ def test_0048_round_trip_guards_and_refuses_to_drop_records(downgradable, settin
     with world.connect() as c:  # existing runs are queued for the first index build
         runs = c.execute(text("SELECT count(*) FROM brain_executions WHERE objective->>'kind' = 'production_run_b9c'"))
         n = runs.scalar_one()
-        assert c.execute(text("SELECT count(*) FROM content_index_dirty WHERE kind = 'run'")).scalar_one() == n > 0
+        # each of them at least once: a run whose film was made later is told again by 0123
+        assert c.execute(text("SELECT count(*) FROM brain_executions r WHERE r.objective->>'kind' = 'production_run_b9c' AND EXISTS (SELECT 1 FROM"
+                              " content_index_dirty d WHERE d.kind = 'run' AND d.tenant_id = r.tenant_id AND d.ref = r.execution_id::text)")).scalar_one() == n > 0
     assert MediaAssetRegistry(db).get(TN, b, sha)["asset_role"] is None  # dropped with the column, never guessed
     with pytest.raises(LifecycleError):
         MediaAssetRegistry(db).transition(TN, b, sha, "restore", actor_id="m43", actor_human=True)
