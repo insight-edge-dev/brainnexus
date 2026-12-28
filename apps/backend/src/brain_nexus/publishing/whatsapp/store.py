@@ -25,7 +25,7 @@ from sqlalchemy import Connection, text
 
 from brain_nexus.config.settings import Settings
 from brain_nexus.core import audit
-from brain_nexus.core.authz import Principal, account_in_scope, is_client
+from brain_nexus.core.authz import NOT_YOUR_PROPERTY, Principal, account_in_scope, is_client, property_in_scope
 from brain_nexus.core.contracts import EventStatus, format_utc
 from brain_nexus.infra.db import Database
 from brain_nexus.publishing.whatsapp.config import WhatsAppGatewayConfig
@@ -66,13 +66,16 @@ class WhatsAppGatewayStore:
 
     # ---- authorization / audit ---------------------------------------------------------------------------
     @staticmethod
-    def manager(p: Principal, brand: str) -> None:
+    def manager(p: Principal, sa: dict[str, Any] | None) -> None:
+        """``sa``: the account that is changed; ``None``: something of the whole client."""
         if is_client(p) or not p.human:
             raise WhatsAppError(403, "HUMAN_REQUIRED", "only a human tenant administrator manages WhatsApp accounts")
-        if p.scope.brand_id not in (None, brand):
+        if p.scope.brand_id not in (None, sa and sa["brand_id"]):
             raise WhatsAppError(403, "SCOPE_DENIED", "brand is outside the authenticated scope")
         if not p.roles & MANAGE_ROLES:
             raise WhatsAppError(403, "FORBIDDEN", "role tenant_admin is required")
+        if not property_in_scope(p, sa and sa["property_id"]):
+            raise WhatsAppError(403, "SCOPE_DENIED", NOT_YOUR_PROPERTY)
 
     @staticmethod
     def internal(p: Principal) -> None:
@@ -193,7 +196,7 @@ class WhatsAppGatewayStore:
             raise WhatsAppError(422, "DESTINATION_INVALID", "destination id does not match its type")
         with self.db.scoped(tenant) as conn:
             sa = self.social_account(conn, tenant, account_id, p)
-            self.manager(p, sa["brand_id"])
+            self.manager(p, sa)
             cur = self.ensure(conn, tenant, account_id, p.actor_id)
             if cur["engine"] and engine != cur["engine"] and mode == "experimental" and \
                     self.lease_active(conn, tenant, account_id):
@@ -230,7 +233,7 @@ class WhatsAppGatewayStore:
                 if not account_id:
                     raise WhatsAppError(422, "VALIDATION_FAILED", "account_id is required for scope account")
                 sa = self.social_account(conn, tenant, account_id, p)
-                self.manager(p, sa["brand_id"])
+                self.manager(p, sa)
                 brand, key = sa["brand_id"], account_id
             else:
                 if p.scope.brand_id is not None:
@@ -238,7 +241,7 @@ class WhatsAppGatewayStore:
                 if p.accounts is not None and not engaged:  # Mission 39 lane J: engaging is always allowed (safety)
                     raise WhatsAppError(403, "ACCOUNT_SCOPE_DENIED", "an account-scoped member cannot release a"
                                         " tenant-wide kill switch")
-                self.manager(p, "")
+                self.manager(p, None)
                 brand, key = None, tenant
             conn.execute(text(
                 "INSERT INTO whatsapp_gateway_kill_switches (tenant_id, scope, key, engaged, reason, set_by) VALUES"
@@ -282,7 +285,7 @@ class WhatsAppGatewayStore:
         tenant = p.scope.tenant_id
         with self.db.scoped(tenant) as conn:
             sa = self.social_account(conn, tenant, account_id, p)
-            self.manager(p, sa["brand_id"])
+            self.manager(p, sa)
             cur = self.ensure(conn, tenant, account_id, p.actor_id)
             if not cur["enforcement_code"]:
                 raise WhatsAppError(409, "NOT_BLOCKED", "no enforcement block on this account")
@@ -348,7 +351,7 @@ class WhatsAppGatewayStore:
         tenant = p.scope.tenant_id
         with self.db.scoped(tenant) as conn:
             sa = self.social_account(conn, tenant, account_id, p)
-            self.manager(p, sa["brand_id"])
+            self.manager(p, sa)
             lease = self.lease_row(conn, tenant, account_id, lock=True)
             if lease is None or lease["released_at"] is not None:
                 raise WhatsAppError(409, "NO_ACTIVE_LEASE", "no lease to release")
@@ -370,7 +373,7 @@ class WhatsAppGatewayStore:
             raise WhatsAppError(403, why, "the experimental WhatsApp engines are hard-disabled here")
         with self.db.scoped(tenant) as conn:
             sa = self.social_account(conn, tenant, account_id, p)
-            self.manager(p, sa["brand_id"])
+            self.manager(p, sa)
             acct = self.ensure(conn, tenant, account_id, p.actor_id)
             refuse = None
             if acct["mode"] != "experimental":
@@ -429,7 +432,7 @@ class WhatsAppGatewayStore:
             raise WhatsAppError(403, why, "the experimental WhatsApp engines are hard-disabled here")
         with self.db.scoped(tenant) as conn:
             sa = self.social_account(conn, tenant, account_id, p)
-            self.manager(p, sa["brand_id"])
+            self.manager(p, sa)
             acct = self.ensure(conn, tenant, account_id, p.actor_id)
             if acct["mode"] != "experimental" or not acct["engine"]:
                 raise WhatsAppError(409, "NOT_EXPERIMENTAL", "configure experimental mode and an engine first")
@@ -451,7 +454,7 @@ class WhatsAppGatewayStore:
         tenant = p.scope.tenant_id
         with self.db.scoped(tenant) as conn:
             sa = self.social_account(conn, tenant, account_id, p)
-            self.manager(p, sa["brand_id"])
+            self.manager(p, sa)
             if (k := self.killed(conn, tenant, account_id)):
                 raise WhatsAppError(423, k, "a kill switch is engaged")
         r = self.call("POST", "/v1/accounts/qr", {"tenant_id": tenant, "account_id": account_id})
@@ -485,7 +488,7 @@ class WhatsAppGatewayStore:
         tenant = p.scope.tenant_id
         with self.db.scoped(tenant) as conn:
             sa = self.social_account(conn, tenant, account_id, p)
-            self.manager(p, sa["brand_id"])
+            self.manager(p, sa)
         r = self.call("POST", "/v1/accounts/destinations", {"tenant_id": tenant, "account_id": account_id})
         return {"account_id": account_id, "items": [d for d in r["items"] if d.get("type") != "direct"]}
 
@@ -493,7 +496,7 @@ class WhatsAppGatewayStore:
         tenant = p.scope.tenant_id
         with self.db.scoped(tenant) as conn:
             sa = self.social_account(conn, tenant, account_id, p)
-            self.manager(p, sa["brand_id"])
+            self.manager(p, sa)
             self.ensure(conn, tenant, account_id, p.actor_id)
         gw_code = "REVOKED"
         try:

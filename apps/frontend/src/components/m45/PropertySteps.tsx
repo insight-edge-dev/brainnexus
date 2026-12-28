@@ -35,6 +35,7 @@ import { useSandbox } from "../../lib/use-sandbox";
 import { ActionError, ActionStatus, ReasonDialog, useAction, type Action } from "../m37/common";
 import { EmptyState, LoadingState, Notice, StatusBadge } from "../ui/primitives";
 import { AssignPerson } from "./AssignPerson";
+import { useAccountsTab } from "./accountsTab";
 import { Field, SaveRow, useErrors } from "./fields";
 
 interface StepProps {
@@ -57,9 +58,11 @@ export function PropertyBadge({ status }: { status: PropertyOut["status"] }) {
   return <StatusBadge value={s.tone} label={s.label} />;
 }
 
-export function PropertySteps({ mode, tid, propertyId, tenantParam, actorId, onChanged }: { mode: ApiMode; tid: string; propertyId: string; tenantParam: string | null; actorId: string | null; onChanged: () => void }) {
+export function PropertySteps({ mode, tid, propertyId, tenantParam, actorId, accessChanges = 0, onChanged }: { mode: ApiMode; tid: string; propertyId: string; tenantParam: string | null; actorId: string | null; accessChanges?: number; onChanged: () => void }) {
   const load = useCallback(() => Promise.all([launchApi.get(tid, propertyId), launchApi.dryRun(tid, propertyId)]).then(([p, d]) => ({ p, d })), [tid, propertyId]);
   const got = useSandbox<{ p: PropertyOut; d: PropertyDryRun }>(mode, load);
+  const { refresh } = got;
+  useEffect(() => { if (accessChanges) refresh(); }, [accessChanges, refresh]);
   const a = useAction();
   const [step, setStep] = useState<StepKey | null>(null);
   const heading = useId();
@@ -151,12 +154,12 @@ export function PropertySteps({ mode, tid, propertyId, tenantParam, actorId, onC
           ) : null}
           {at === "identity" ? <Identity key={sign(p.name, p.kind, p.presence, p.risk_class, p.identity)} {...props} /> : null}
           {at === "places" ? <Places key={sign(p.languages, p.regions)} {...props} /> : null}
-          {at === "destinations" ? <Destinations {...props} actorId={actorId} /> : null}
+          {at === "destinations" ? <Destinations {...props} /> : null}
           {at === "goals" ? <Goals key={sign(p.goals, p.rights)} {...props} mode={mode} /> : null}
           {at === "people" ? <Approvers key={sign(p.approvers)} {...props} mode={mode} /> : null}
-          {at === "accounts" ? <Accounts {...props} mode={mode} tenantParam={tenantParam} actorId={actorId} /> : null}
+          {at === "accounts" ? <Accounts {...props} mode={mode} tenantParam={tenantParam} /> : null}
           {at === "functions" ? <Switches key={sign(p.switches, p.status, p.switch_request)} {...props} /> : null}
-          {at === "start" ? <Start {...props} d={d} goTo={goTo} actorId={actorId} tenantParam={tenantParam} /> : null}
+          {at === "start" ? <Start {...props} d={d} goTo={goTo} tenantParam={tenantParam} /> : null}
           <ActionStatus a={a} testId="property" />
         </div>
       </div>
@@ -270,7 +273,7 @@ function Places({ p, a, save, can, kept }: StepProps) {
 // ---- 3 addresses -----------------------------------------------------------------------------------------------------
 const DEST_STATE = { proposed: ["pending", "Waits for approval"], approved: ["ok", "Approved"], refused: ["failed", "Refused"], withdrawn: ["idle", "Withdrawn"] } as const;
 
-function Destinations({ tid, p, a, act, actorId, kept }: StepProps & { actorId: string | null }) {
+function Destinations({ tid, p, a, act, kept }: StepProps) {
   const id = useId();
   const [v, setV] = useKept(kept, { url: "https://", label: "", purpose: "website" as keyof typeof PURPOSE });
   const url = v.url.trim();
@@ -290,7 +293,8 @@ function Destinations({ tid, p, a, act, actorId, kept }: StepProps & { actorId: 
             <tbody>
               {p.destinations.map((d) => (
                 <tr key={d.destination_id} data-testid="dest-row" data-state={d.state}>
-                  <td><div className="cell-title">{d.label}</div><div className="cell-sub" style={{ overflowWrap: "anywhere" }}>{d.url}</div></td>
+                  <td><div className="cell-title">{d.label}</div><div className="cell-sub" style={{ overflowWrap: "anywhere" }}>{d.url}</div>
+                    {["proposed", "approved"].includes(d.state) ? <div className="cell-sub" data-testid="dest-covers">{d.covers}</div> : null}</td>
                   <td>{PURPOSE[d.purpose]}</td>
                   <td>
                     <StatusBadge value={DEST_STATE[d.state][0]} label={DEST_STATE[d.state][1]} />
@@ -298,14 +302,14 @@ function Destinations({ tid, p, a, act, actorId, kept }: StepProps & { actorId: 
                   </td>
                   <td>
                     <div className="btn-row">
-                      {d.state === "proposed" && p.may.decide_destination && d.proposed_by !== actorId
+                      {d.may_decide
                         ? (["approve", "refuse"] as const).map((x) => (
                             <button key={x} type="button" className={`btn btn-sm ${x === "approve" ? "btn-success" : ""}`} data-testid={`dest-${x}`} disabled={a.busy} onClick={() => act(() => launchApi.decide(tid, p.property_id, d.destination_id, { decision: x, expected_version: d.version }), x === "approve" ? "The address is approved." : "The address is refused.")}>
                               {x === "approve" ? "Approve" : "Refuse"}
                             </button>
                           ))
                         : null}
-                      {d.state === "proposed" && d.proposed_by === actorId ? <span className="small muted">Another person decides.</span> : null}
+                      {d.why_not === "OWN_WORK" ? <span className="small muted" data-testid="dest-own">Another person decides.</span> : null}
                       {["proposed", "approved"].includes(d.state) && (p.may.propose_destination || p.may.decide_destination) ? (
                         <button type="button" className="btn btn-sm btn-ghost" data-testid="dest-withdraw" disabled={a.busy} onClick={() => act(() => launchApi.decide(tid, p.property_id, d.destination_id, { decision: "withdraw", expected_version: d.version }), "The address is off the list.")}>Take off the list</button>
                       ) : null}
@@ -439,8 +443,8 @@ function Approvers({ tid, p, a, save, can, mode, kept }: StepProps & { mode: Api
 // ---- 6 accounts --------------------------------------------------------------------------------------------------------
 const PROOF = { none: ["idle", "No permission named"], declared: ["pending", "Permission waits for confirmation"], verified: ["ok", "Permission confirmed"] } as const;
 
-function Accounts({ tid, p, a, act, can, mode, tenantParam, actorId }: StepProps & { mode: ApiMode; tenantParam: string | null; actorId: string | null }) {
-  const id = useId();
+function Accounts({ tid, p, a, act, can, mode, tenantParam }: StepProps & { mode: ApiMode; tenantParam: string | null }) {
+  const id = useId(), tab = useAccountsTab();
   const load = useCallback(() => accountsApi.list(tenantParam, { brand_id: p.brand_id, limit: 100 }), [tenantParam, p.brand_id]);
   const accounts = useSandbox<Pick<AccountList, "items">>(mode, load as () => Promise<Pick<AccountList, "items">>);
   const usable = (accounts.state.data?.items ?? []).filter((x) => x.status !== "archived");
@@ -474,12 +478,12 @@ function Accounts({ tid, p, a, act, can, mode, tenantParam, actorId }: StepProps
                       <div className="btn-row">
                         {r.evidence_state === "none" ? <button type="button" className="btn btn-sm" data-testid="proof-name" disabled={a.busy} onClick={() => { setProofOf(r.route_id); setProof(""); }}>Name the permission</button> : null}
                         {r.evidence_state === "declared" ? (
-                          <button type="button" className="btn btn-sm btn-success" data-testid="proof-confirm" disabled={a.busy || r.evidence_by === actorId || r.created_by === actorId || !r.account_connected} title={!r.account_connected ? "Connect the account first" : r.evidence_by === actorId || r.created_by === actorId ? "Another administrator confirms it" : undefined} onClick={() => act(() => launchApi.evidence(tid, p.property_id, r.route_id, { step: "verify", expected_version: r.version }), "The permission is confirmed.")}>I checked it: confirm</button>
+                          <button type="button" className="btn btn-sm btn-success" data-testid="proof-confirm" disabled={a.busy || !r.may_decide} title={r.why_not === "NOT_CONNECTED" ? "Connect the account first" : r.may_decide ? undefined : "Another administrator confirms it"} onClick={() => act(() => launchApi.evidence(tid, p.property_id, r.route_id, { step: "verify", expected_version: r.version }), "The permission is confirmed.")}>I checked it: confirm</button>
                         ) : null}
                         {r.evidence_state !== "none" ? <button type="button" className="btn btn-sm btn-ghost" data-testid="proof-reset" disabled={a.busy} onClick={() => act(() => launchApi.evidence(tid, p.property_id, r.route_id, { step: "reset", expected_version: r.version }), "The permission is taken back and this way is off.")}>Take back</button> : null}
                       </div>
                     ) : null}
-                    {r.evidence_state === "declared" && (r.evidence_by === actorId || r.created_by === actorId) ? <div className="cell-sub">Another administrator confirms it.</div> : can && r.evidence_state === "declared" && !r.account_connected ? <div className="cell-sub">It can be confirmed after the account is connected.</div> : null}
+                    {r.why_not === "OWN_WORK" ? <div className="cell-sub" data-testid="proof-own">Another administrator confirms it.</div> : r.why_not === "NOT_CONNECTED" ? <div className="cell-sub">It can be confirmed after the account is connected.</div> : null}
                     {proofOf === r.route_id ? (
                       <form className="stack" onSubmit={(e) => { e.preventDefault(); act(() => launchApi.evidence(tid, p.property_id, r.route_id, { step: "declare", reference: proof.trim(), expected_version: r.version }), "Noted. Another administrator confirms it."); setProofOf(null); }}>
                         <Field id={`${id}-pr`} label="Where is the permission kept?" hint="For example: contract folder, letter of 3 May. No password or key."><input id={`${id}-pr`} className="input" data-testid="proof-ref" value={proof} maxLength={300} onChange={(e) => setProof(e.target.value)} /></Field>
@@ -505,7 +509,7 @@ function Accounts({ tid, p, a, act, can, mode, tenantParam, actorId }: StepProps
         ) : !accounts.state.data ? (
           <LoadingState label="Loading the accounts…" rows={1} />
         ) : usable.length === 0 ? (
-          <p className="small muted" data-testid="route-no-accounts" style={{ margin: 0 }}>This brand has no free account. Add and connect one in the workspace under Connected accounts.</p>
+          <p className="small muted" data-testid="route-no-accounts" style={{ margin: 0 }}>This brand has no free account. Add and connect one in the workspace under {tab}.</p>
         ) : (
           <form className="btn-row" style={{ alignItems: "end" }} data-testid="route-form" onSubmit={(e) => { e.preventDefault(); if (!account || !what) return; const [action, format] = what.split("|"); act(() => launchApi.route(tid, p.property_id, { platform: account.platform, account_id: account.account_id, action: action as "publish", format, mode: "off" }), "Added. It is off until its permission is confirmed."); setWhat(""); }}>
             <Field id={`${id}-ac`} label="Account"><select id={`${id}-ac`} className="select" data-testid="route-account" value={accountId} onChange={(e) => { setAccountId(e.target.value); setWhat(""); }}><option value="">Choose</option>{usable.map((x) => <option key={x.account_id} value={x.account_id}>{x.display_name} ({x.platform})</option>)}</select></Field>
@@ -579,7 +583,7 @@ const MOVES: Record<Move, { label: string; title: string; text: string; done: st
   archive: { label: "Archive", title: "Archive this property?", text: "This cannot be undone. The property stays readable, its accounts become free.", done: "The property is archived.", tone: "danger" },
 };
 
-function Start({ tid, p, d, a, act, can, goTo, actorId, tenantParam }: StepProps & { d: PropertyDryRun; goTo: (k: StepKey) => void; actorId: string | null; tenantParam: string | null }) {
+function Start({ tid, p, d, a, act, can, goTo, tenantParam }: StepProps & { d: PropertyDryRun; goTo: (k: StepKey) => void; tenantParam: string | null }) {
   const id = useId();
   const [move, setMove] = useState<Move | null>(null);
   const [focus, setFocus] = useState(false);
@@ -638,7 +642,7 @@ function Start({ tid, p, d, a, act, can, goTo, actorId, tenantParam }: StepProps
       {!d.client_active ? <p className="small muted" style={{ margin: 0 }}>The client itself is not active yet. Work starts only after the platform administrator activates the client.</p> : null}
       {p.status === "requested" ? (
         <p data-testid="waiting" style={{ margin: 0 }}>
-          Asked by {who(p, p.requested_by)}{p.requested_at ? ` on ${formatUtc(p.requested_at)}` : ""}. {p.requested_by === actorId ? "Another administrator has to activate it." : p.may.activate ? "You can activate it." : "An administrator activates it."}
+          Asked by {who(p, p.requested_by)}{p.requested_at ? ` on ${formatUtc(p.requested_at)}` : ""}. {p.why_not === "OWN_WORK" ? "Another administrator has to activate it." : p.may.activate ? "You can activate it." : "An administrator activates it."}
         </p>
       ) : null}
       {moves.length ? (

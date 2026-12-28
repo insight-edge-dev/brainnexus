@@ -292,10 +292,10 @@ test("the start page offers a decision only to a person who may take it, and say
 test("the page of approvals offers a decision only where the server would take it, and says why not", async ({ page }) => {
   const who = page.getByTestId("approver-status"), row = page.getByTestId("approval-row").first(), approve = row.getByTestId("approve-button");
   const base = m41Gets("editor"), list = base.approvals as { items: Record<string, unknown>[] };
-  const answer = (may: boolean, why: string | null) => ({ ...base, approvals: { ...list, next_cursor: null, deciding: { may_decide: may, people: 2, roles: ["sandbox_approver", "financial_reviewer"] }, items: [{ ...list.items[0], why_not: why }] } });
-  const show = async (may: boolean, why: string | null) => {
+  const answer = (may: boolean, why: string | null, publish = why) => ({ ...base, approvals: { ...list, next_cursor: null, deciding: { may_decide: may, people: 2, roles: ["sandbox_approver", "financial_reviewer"] }, items: [{ ...list.items[0], group: "content", why_not: why, why_not_publish: publish }] } });
+  const show = async (may: boolean, why: string | null, publish = why) => {
     await page.unrouteAll({ behavior: "ignoreErrors" });
-    await installM37(page, answer(may, why));
+    await installM37(page, answer(may, why, publish));
     await page.goto("/approvals");
   };
   await show(false, "ROLE"); // the role names of the account play no part: all three have the same ones here
@@ -310,6 +310,10 @@ test("the page of approvals offers a decision only where the server would take i
   await expect(who).toContainText("Yes.");
   await expect(approve).toBeDisabled();
   await expect(row).toContainText("another approver decides about it");
+  await show(true, null, "NO_ACCOUNT"); // a rehearsal and a refusal stay open to them
+  await expect(row.getByTestId("approval-no-publish")).toContainText("signed in with an account of their own. Here you can approve it in the rehearsal or reject it.");
+  await expect(approve).toBeEnabled();
+  await expect(row.getByTestId("reject-button")).toBeEnabled();
 });
 
 test("a client reviews from the list; the mark of a test piece stands once; a planned piece names its time and zone", async ({ page }) => {
@@ -372,6 +376,7 @@ test("a client's own organization page has no second copy of the menu; an old li
   await expect(page.getByTestId("ws-own")).toContainText("Fixture Brand A");
   await expect(page.getByTestId("ws-own")).not.toContainText(/fx-client|pending owner/);
   await expect(page.getByTestId("ws-tab-analytics")).toHaveCount(0);
+  await expect(page.getByTestId("ws-tab-properties")).toHaveText("Properties"); // the own places are found without an address typed by hand
   await page.goto("/workspace?tab=media");
   await expect(page.getByTestId("ws-tab-media")).toHaveAttribute("aria-selected", "true");
 });

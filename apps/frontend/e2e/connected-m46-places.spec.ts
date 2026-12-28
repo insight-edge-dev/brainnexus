@@ -5,6 +5,7 @@
 import { expect, test } from "@playwright/test";
 import { usable } from "./fixtures/a11y";
 import { CTX_EDITOR, err, installM37 } from "./fixtures/m37-backend";
+import { m41Gets } from "./fixtures/m41-backend";
 import { m38Gets } from "./fixtures/m38-backend";
 
 const C = "clients/fx-client-a";
@@ -49,10 +50,27 @@ test("all 42 places are listed, and a place that is off says so", async ({ page 
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `places at ${width}`).toBeLessThanOrEqual(1);
+    expect(await box.getByTestId("places-table").evaluate((e) => { const wrap = e.closest(".table-wrap")!; return wrap.scrollWidth - wrap.clientWidth; }), `the map at ${width}`).toBeLessThanOrEqual(1);
+    for (const place of await box.locator('[data-property="fx-p1"] [data-testid=place]').all()) {
+      const at = (await place.locator(".badge").first().boundingBox())!;
+      expect(at.x >= 0 && at.x + at.width <= width, `a place at ${width}`).toBe(true);
+    }
     if (SHOTS) await box.screenshot({ path: `${SHOTS}/places-${width}.png` });
   }
   await usable(page, "all places at a glance");
 });
+
+for (const kind of ["editor", "viewer"] as const)
+  test(`a client's own page leads to its places (${kind})`, async ({ page }) => {
+    await installM37(page, { ...m41Gets(kind), [`${C}/launch`]: { ...LAUNCH, may_edit: false }, [`${C}/places`]: MAP });
+    await page.goto("/workspace");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Brand & account");
+    await page.getByTestId("ws-tab-properties").click();
+    await page.getByTestId("places").locator("> summary").click();
+    await expect(page.getByTestId("place")).toHaveCount(42);
+    await expect(page.getByTestId("add-property")).toHaveCount(0); // seeing them gives no right to change them
+    await expect(page.getByTestId("add-brand")).toHaveCount(0);
+  });
 
 test("a client without a property and a failed read are said plainly", async ({ page }) => {
   let fail = true;

@@ -95,6 +95,11 @@ def is_client_person(p: Principal) -> bool:
     return p.session_id is not None and p.scope.tenant_id != operator_tenant()
 
 
+def sees_supplier_costs(p: Principal) -> bool:
+    """What the suppliers cost is for the platform. Nobody signed in for a client sees it, also not its administrator."""
+    return is_platform_admin(p) or (bool(p.roles & ClientStore.INTERNAL_COST_ROLES) and not is_client(p) and not is_client_person(p))
+
+
 def require_platform_admin(p: Principal) -> None:
     if PLATFORM_ADMIN_ROLE not in p.roles:
         raise ClientError(403, "PLATFORM_ADMIN_REQUIRED", "only a platform administrator can do this")
@@ -758,14 +763,14 @@ class ClientStore:
 
         Automation numbers are the **reserved ceilings** of runs (estimates, never prices) and the actual cost the
         provider gateway recorded (mock runs record none: shown as ``None``, never 0). Supplier (provider) cost is
-        returned only to platform admins and internal cost roles; everyone else gets ``supplier_costs: None``."""
+        returned only to those who may see it (``sees_supplier_costs``); everyone else gets ``supplier_costs: None``."""
         from brain_nexus.core.access_grants import require_analyst  # Mission 45: it uses this module
 
         tid = target_tenant(p, tenant_id)
         require_analyst(p)
         if month is not None and not re.match(r"^20[0-9]{2}-(0[1-9]|1[0-2])$", month):
             raise ClientError(422, "VALIDATION_FAILED", "month must be YYYY-MM")
-        internal = is_platform_admin(p) or (bool(p.roles & self.INTERNAL_COST_ROLES) and not is_client(p))
+        internal = sees_supplier_costs(p)
         b = p.scope.brand_id
         args = {"t": tid, "m": f"{month}-01" if month else None, "b": b}
         win = ("created_at >= coalesce(CAST(:m AS date), date_trunc('month', now())::date) AND created_at <"
@@ -801,6 +806,9 @@ class ClientStore:
                     f" ELSE sum(cost_microcredits) END AS cost_microcredits FROM provider_requests WHERE tenant_id=:t"
                     f" AND {bf} AND {win} GROUP BY provider_id, operation ORDER BY provider_id, operation"),
                     args).mappings()]
+            else:  # what the gateway recorded for an automation is a supplier's cost as well
+                for x in (*by_brand, *by_account, *by_automation):
+                    x["actual_cost_microcredits"] = None
         reserved = sum(int(x["reserved_ceiling_microcredits"]) for x in by_brand)
         limit = int(ent[1]) if ent else None
         alerts = []

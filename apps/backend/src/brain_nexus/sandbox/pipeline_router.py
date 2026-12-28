@@ -21,7 +21,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from brain_nexus.agents.central_brain.standard_pipeline import pipeline_summary
-from brain_nexus.core.authz import Principal
+from brain_nexus.core.authz import Principal, property_in_scope
 from brain_nexus.core.client_read import client_scope
 from brain_nexus.sandbox import models as m
 from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
@@ -50,6 +50,12 @@ def build_pipeline_router(svc: SandboxService) -> APIRouter:
     def writer(p: Principal) -> None:
         if not (p.roles & WRITE_ROLES):
             raise SandboxError(403, "FORBIDDEN", "the W06 pipeline needs the publisher or brand_editor role")
+
+    def own(p: Principal, entry: dict[str, Any]) -> None:
+        """Mission 46: somebody limited to one property works only on its entries."""
+        if not property_in_scope(p, entry["property_id"]):
+            raise SandboxError(403, "SCOPE_DENIED", "this entry does not belong to your property: somebody who works for the whole brand"
+                                                    " looks after it")
 
     def decisions(p: Principal, b: str, ids: list[Any]) -> dict[str, str]:
         if not ids:
@@ -112,8 +118,10 @@ def build_pipeline_router(svc: SandboxService) -> APIRouter:
         p = svc.principal(authorization)
         writer(p)
         b = brand_of(p, body.brand_id)
-        if svc.brain.calendar.get_entry(p.scope.tenant_id, b, body.entry_id) is None:
+        entry = svc.brain.calendar.get_entry(p.scope.tenant_id, b, body.entry_id)
+        if entry is None:
             raise SandboxError(404, "NOT_FOUND", "calendar entry not found")  # another brand's entry included
+        own(p, entry)
 
         def run(key: str) -> dict[str, Any]:
             out = svc._brain_call(svc.brain.run_standard_pipeline, p, body.entry_id, key, corr(request))
@@ -137,6 +145,7 @@ def build_pipeline_router(svc: SandboxService) -> APIRouter:
         entry = svc.brain.calendar.get_entry(p.scope.tenant_id, b, entry_id or "")
         if entry is None:
             raise SandboxError(404, "NOT_FOUND", "calendar entry not found")
+        own(p, entry)
         if str(entry.get("content_execution_id") or "") != execution_id:
             raise SandboxError(409, "STALE_EXECUTION", "the entry's current content comes from another execution")
         if row["status"] != "AWAITING_APPROVAL" or entry["status"] != "APPROVED":

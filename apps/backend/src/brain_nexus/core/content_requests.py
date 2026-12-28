@@ -142,7 +142,7 @@ class ContentRequests:
             s = signal_piece.find(self.db, tid, r["brand_id"], ref) if ref else None
         except signal_piece.SignalRefused:
             return None  # its approval was taken back since
-        return {"make": s["make"], "expires_at": s["expires_at"], "in_force": s["expires_at"] > signal_piece.now_z()} if s else None
+        return {"make": s["make"], "expires_at": s["expires_at"], "in_force": s["expires_at"] > signal_piece.now_z() and s["code"] not in signal_piece.AI_MAY_NOT.values()} if s else None
 
     def view(self, p: Principal, request_id: str) -> dict[str, Any]:
         tid = p.scope.tenant_id
