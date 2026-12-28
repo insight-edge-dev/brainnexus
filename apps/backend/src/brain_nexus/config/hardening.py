@@ -130,7 +130,8 @@ def check(env: Mapping[str, str]) -> dict[str, Any]:
 
     # connecting YouTube channels (Mission 45, PROPOSED): a switch of its own; publishing stays off whatever it says
     connect = (env.get("BN_YOUTUBE_CONNECT_ENABLED") or "0").strip()
-    missing = [k for k in CONNECT_NEEDS if not _present(env, k)]
+    page = _present(env, "BN_WEB_KEYBOX_SECRET")  # the client is entered on the page Providers instead (Mission 47, PROPOSED ADR-0085)
+    missing = [k for k in CONNECT_NEEDS if not _present(env, k) and not (page and k.startswith("GOOGLE_CLIENT_"))]
     out["youtube_connect"] = {"enabled": connect == "1", "missing": missing}
     if connect not in ("0", "1"):
         refusals.append("BN_YOUTUBE_CONNECT_ENABLED must be 0 or 1")
@@ -139,6 +140,12 @@ def check(env: Mapping[str, str]) -> dict[str, Any]:
             refusals.append("BN_YOUTUBE_CONNECT_ENABLED=1 is only for a staging or production server")
         if missing:
             refusals.append("BN_YOUTUBE_CONNECT_ENABLED=1 needs " + ", ".join(missing))
+
+    # Mission 47: accounts of people at the sign-in service (core/sign_in_accounts.py)
+    people = _present(env, "BN_IDP_PEOPLE_URL")
+    out["people_accounts"] = {"enabled": people}
+    if people and len((env.get("BN_IDP_PEOPLE_SECRET") or "").strip()) < 32:
+        refusals.append("BN_IDP_PEOPLE_URL needs BN_IDP_PEOPLE_SECRET (32 or more characters)")
 
     if name in DEPLOYED and (env.get("BN_LOG_FORMAT") or "").strip().lower() == "text":
         warnings.append(f"{name} with BN_LOG_FORMAT=text: logs are not structured (JSON is the default)")

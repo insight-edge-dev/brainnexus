@@ -9,7 +9,7 @@
  * from apps/backend/src/brain_nexus/sandbox/access_router.py and core/team.py, and every field is optional here so
  * an absent one renders as "not reported".
  */
-import type { InvitationCreated, InvitationIn, InvitationList, InvitationOut, TeamMember } from "../contracts/generated";
+import type { InvitationCreated, InvitationIn, InvitationList, InvitationOut, SignInResult, TeamMember } from "../contracts/generated";
 import { intentKey, qs, registerErrorText, seg } from "./multiclient-client";
 import { sandboxGet, sandboxPost } from "./sandbox-client";
 
@@ -25,7 +25,7 @@ export const MEMBER_TRANSITIONS: Record<string, readonly ("active" | "suspended"
   removed: [],
 };
 /** core/team.py TEAM_ROLES (Mission 39 adds financial_reviewer). The backend refuses others (ROLE_NOT_ALLOWED). */
-export const INVITE_ROLES = ["tenant_admin", "brand_editor", "publisher", "sandbox_approver", "financial_reviewer", "billing_approver", "client_viewer"] as const;
+export const INVITE_ROLES = ["tenant_admin", "brand_editor", "publisher", "sandbox_reviewer", "sandbox_approver", "financial_reviewer", "billing_approver", "client_viewer"] as const;
 export const TTL_MIN_H = 1;
 export const TTL_MAX_H = 720;
 export const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
@@ -122,7 +122,7 @@ export const invitationsApi = {
 
 export const memberLifecycleApi = {
   transition: (tenantId: string, actorId: string, to: "active" | "suspended" | "removed", expectedVersion: number, reason: string) =>
-    sandboxPost<Partial<TeamMember> & { actor_id?: string }>(`clients/${seg(tenantId)}/team/${seg(actorId)}/lifecycle`, { to, expected_version: expectedVersion, reason }, intentKey("member-lifecycle")),
+    sandboxPost<Partial<TeamMember> & { actor_id?: string; sign_in?: SignInResult | null }>(`clients/${seg(tenantId)}/team/${seg(actorId)}/lifecycle`, { to, expected_version: expectedVersion, reason }, intentKey("member-lifecycle")),
   events: (tenantId: string, actorId: string) => sandboxGet<MemberEventList>(`clients/${seg(tenantId)}/team/${seg(actorId)}/events`),
 };
 

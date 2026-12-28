@@ -124,6 +124,7 @@ export interface AccountOut {
 export interface AccountStatusOut {
   "previous_status": string;
   "revoked_sessions": number;
+  "sign_in"?: SignInResult | null;
   "status": string;
   "tenant_id": string;
   "user_id": string;
@@ -8782,6 +8783,8 @@ export interface InvitationCreated {
   "kind": "internal" | "client";
   "replayed"?: boolean;
   "roles": string[];
+  /** what happened at the sign-in service, after a change */
+  "sign_in"?: SignInResult | null;
   "status": "pending" | "accepted" | "revoked" | "expired" | "locked";
   "subject_binding": string | null;
   "tenant_id": string;
@@ -8792,6 +8795,7 @@ export interface InvitationCreated {
 export interface InvitationIn {
   "account_ids"?: string[] | null;
   "actor_id": string;
+  "address_checked"?: boolean;
   "brand_id"?: string | null;
   "choose_access"?: boolean;
   "display_name": string;
@@ -8819,6 +8823,8 @@ export interface InvitationOut {
   "invitation_id": string;
   "kind": "internal" | "client";
   "roles": string[];
+  /** what happened at the sign-in service, after a change */
+  "sign_in"?: SignInResult | null;
   "status": "pending" | "accepted" | "revoked" | "expired" | "locked";
   "subject_binding": string | null;
   "tenant_id": string;
@@ -11205,6 +11211,7 @@ export interface MemberLifecycleOut {
   "display_name": string;
   "effects": MemberEffects;
   "roles": string[];
+  "sign_in"?: SignInResult | null;
   "status": "invited" | "active" | "suspended" | "removed" | "disabled";
   "status_reason"?: string | null;
   "updated_at": string;
@@ -11244,6 +11251,7 @@ export interface MembershipOut {
   "revoked_by": string | null;
   "revoked_sessions"?: number;
   "roles": string[];
+  "sign_in"?: SignInResult | null;
   "subject": string;
   "tenant_id": string;
   "user_id": string;
@@ -12952,6 +12960,22 @@ export interface PaymentAnswer {
 export interface PaymentEventOut {
   "acted": boolean;
   "outcome": string;
+}
+
+export interface PeopleActivityItem {
+  "action": string;
+  "at": UtcTimestamp;
+  "by": string | null;
+  "client": string | null;
+  "person": string | null;
+  "reason": string | null;
+  "roles": string[] | null;
+  "seq": number;
+}
+
+export interface PeopleActivityList {
+  "items": PeopleActivityItem[];
+  "total": number;
 }
 
 export interface PeopleOut {
@@ -16066,6 +16090,93 @@ export interface ProviderHoldOut {
   "since": UtcTimestamp;
 }
 
+export interface ProviderKeyCheck {
+  "at": UtcTimestamp;
+  "can": string[];
+  "code": string;
+  /** models of the confirmed price list that this key does not reach */
+  "missing_models": string[];
+  "ok": boolean;
+  "plan": string | null;
+}
+
+export interface ProviderKeyEvent {
+  "at": UtcTimestamp;
+  "by": string;
+  "destroyed": boolean;
+  "kind": "SET" | "REVOKE" | "USE_FILE";
+  "last4": string | null;
+  "reason": string;
+  "version": number | null;
+}
+
+export interface ProviderKeyField {
+  "hint": string;
+  "label": string;
+  "name": string;
+  "required": boolean;
+  "secret": boolean;
+}
+
+export interface ProviderKeyIn {
+  /** by the names of ``fields`` */
+  "values": Record<string, string>;
+}
+
+export interface ProviderKeyList {
+  /** false: this installation has no key box yet */
+  "can_store": boolean;
+  /** this server may connect accounts of a platform */
+  "connecting_on": boolean;
+  "items": ProviderKeyState[];
+  "not_yet": ProviderKeyNotYet[];
+  "worker_running": boolean;
+}
+
+export interface ProviderKeyNotYet {
+  "name": string;
+  "provider_id": string;
+  "text": string;
+}
+
+export interface ProviderKeyReason {
+  "reason": string;
+}
+
+export interface ProviderKeyState {
+  /** the platform's own app, with which accounts are connected; it counts at once */
+  "app": boolean;
+  "check": ProviderKeyCheck | null;
+  "fields": ProviderKeyField[];
+  /** as the worker saw its settings file; null: it did not say yet */
+  "file_has_key": boolean | null;
+  "history": ProviderKeyEvent[];
+  /** null: the key of the settings file, or none */
+  "in_use": ProviderKeyVersion | null;
+  "may_check": boolean;
+  "may_revoke": boolean;
+  "may_use_file": boolean;
+  "name": string;
+  "no_answer": boolean;
+  /** a check nobody answered yet */
+  "open_since": UtcTimestamp | null;
+  "provider_id": string;
+  "source": "page" | "file" | "closed";
+  "state": "works" | "not_checked" | "problem" | "no_key" | "closed";
+  /** a newer key that did not pass its check yet; the one before stays in use */
+  "waiting": ProviderKeyVersion | null;
+  "waiting_check": ProviderKeyCheck | null;
+}
+
+export interface ProviderKeyVersion {
+  "at": UtcTimestamp;
+  "by": string;
+  /** what is no secret: the project or the number of the app */
+  "label": string | null;
+  "last4": string | null;
+  "version": number;
+}
+
 export interface ProviderOption {
   "chosen": string | null;
   "in_use": string | null;
@@ -18491,6 +18602,19 @@ export interface RoleResources {
   "steps": number;
 }
 
+export interface RolesIn {
+  "expected_version": number;
+  "roles": string[];
+}
+
+export interface RolesOut {
+  "actor_id": string;
+  "revoked_sessions": number;
+  "roles": string[];
+  "sign_in": SignInResult | null;
+  "version": number;
+}
+
 export interface RolesUpdate {
   "roles": string[];
 }
@@ -19396,6 +19520,42 @@ export interface Shot {
   "start_s": number;
   "text_box_px": Record<string, number>;
   "visual": string;
+}
+
+export interface SignInAction {
+  "action": "repeat" | "renew";
+  "address_checked"?: boolean;
+  "spoke_with_person"?: boolean;
+}
+
+export interface SignInResult {
+  /** false: the application did its part, the sign-in service did not; it can be repeated */
+  "done": boolean;
+  /** only without an e-mail service, only here and only once */
+  "one_time_password": string | null;
+  "text": string;
+}
+
+export interface SignInService {
+  "mail": boolean;
+  /** false: this installation does not make accounts at the sign-in service */
+  "managed": boolean;
+  /** false: without an e-mail service the platform administrator does it */
+  "may_invite": boolean;
+  /** roles that can be given here */
+  "roles": string[];
+}
+
+export interface SignInState {
+  "account": "unknown" | "none" | "invited" | "waiting" | "ready" | "off" | "administrator";
+  /** the sign-in service gives exactly what the application says */
+  "fits": boolean;
+  "mail": boolean;
+  "managed": boolean;
+  "may_renew": boolean;
+  "may_repair": boolean;
+  "second_step": boolean | null;
+  "text": string;
 }
 
 export interface SignalApprove {
@@ -21796,6 +21956,23 @@ export interface TeamMember {
   "display_name": string;
   "include_new_brands": boolean;
   "roles": string[];
+  "status": "invited" | "active" | "suspended" | "removed" | "disabled";
+  "status_reason"?: string | null;
+  "updated_at": string;
+  "version": number;
+}
+
+export interface TeamMemberChanged {
+  "access_expires_at": string | null;
+  "access_mode": "all" | "selected";
+  "account_ids"?: string[] | null;
+  "actor_id": string;
+  "brand_id": string | null;
+  "created_at": string;
+  "display_name": string;
+  "include_new_brands": boolean;
+  "roles": string[];
+  "sign_in"?: SignInResult | null;
   "status": "invited" | "active" | "suspended" | "removed" | "disabled";
   "status_reason"?: string | null;
   "updated_at": string;

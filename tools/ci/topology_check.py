@@ -85,6 +85,10 @@ GUARDIAN_EGRESS = "guardian-egress"  # the way out of the core worker for its ch
 GUARDIAN_SWITCHES = ("BN_DESTINATION_CHECKS_ENABLED", "BN_ALERT_DELIVERY_ENABLED")
 # the switch for connecting a channel and the key for the stored grants: the API alone (compose.youtube-connect.yml)
 CONNECT_ONLY = ("BN_YOUTUBE_CONNECT_ENABLED", "BN_YOUTUBE_TOKEN_KEY")
+# the account with which the API manages people at the sign-in provider (compose.idp.yml)
+PEOPLE_ONLY, PEOPLE_PORT = ("BN_IDP_PEOPLE_URL", "BN_IDP_PEOPLE_SECRET"), "8443"
+# the halves that open what a Super Admin entered on the page Providers: each in one program (PROPOSED ADR-0085)
+KEYBOX_OWNER = {worker_main.KEYBOX: "worker-generation", worker_main.PUBLISHER_KEYBOX: "worker-publisher", worker_main.WEB_KEYBOX: "backend"}
 SECRET_NAME = re.compile(r"(PASSWORD|PASSWD|SECRET|TOKEN|PRIVATE_KEY|API_KEY|HMAC_KEY|_PWD)$")
 SECRET_NAME_OK = re.compile(r"(_FILE|_KEY_ID|_DIR|_REF)$")
 LOOPBACK = {"127.0.0.1", "::1", "localhost"}
@@ -296,12 +300,23 @@ def check_project(cfg: dict[str, Any], *, kind: str, mesh_addr: str | None = Non
             v.append("P15 idp has no fixed https host name that the proxy answers for on the edge network")
         if "sslmode=verify-full" not in str((idp.get("environment") or {}).get("KC_DB_URL")):
             v.append("P15 idp does not verify the certificate of its database")
+        # the way on which the API manages people (Mission 47, PROPOSED): over the proxy, on a port nobody can reach from outside
+        url = str(((services.get("backend") or {}).get("environment") or {}).get("BN_IDP_PEOPLE_URL") or "")
+        if url != f"{host}:{PEOPLE_PORT}":
+            v.append("P15 the API does not manage people over the inner https address of the proxy")
+        if any(str(p.get("target") if isinstance(p, dict) else str(p).rsplit(":", 1)[-1]).split("/")[0] == PEOPLE_PORT
+               for s in services.values() for p in s.get("ports") or []):
+            v.append(f"P15 port {PEOPLE_PORT}, which manages people, is published")
+    for name, svc in services.items():
+        if name not in ("backend", "idp") and (held := [k for k in PEOPLE_ONLY if k in (svc.get("environment") or {})]):
+            v.append(f"P15 {name} receives {held}, which only the API may hold")
     # P16 connecting YouTube channels: the API alone (Mission 45, PROPOSED)
     for name, svc in services.items():
         senv = svc.get("environment") or {}
         if name != "backend" and (
                 held := [k for k in CONNECT_ONLY if k in senv and (name, k) != ("worker-publisher", worker_main.VAULT_KEY)]):
             v.append(f"P16 {name} receives {held}, which only the API may hold")
+        v += [f"P16 {name} receives {k}, which only {own} may hold" for k, own in KEYBOX_OWNER.items() if k in senv and name != own]
     benv = (services.get("backend") or {}).get("environment") or {}
     if CONNECT_ONLY[0] in benv:
         if str(benv[CONNECT_ONLY[0]]) != ("1" if connect else "0"):
@@ -445,9 +460,12 @@ def generation_key_violations(files: list[Path], env_file: Path, profiles: list[
     accepts them. It orders nothing by that: the database asks for the approval of two people and for a budget."""
     text = (DEPLOY / "secrets" / "generation.env.example").read_text(encoding="utf-8")
     names = re.findall(r"^([A-Z][A-Z0-9_]+)=$", text, re.M)
-    v = [] if sorted(names) == sorted(worker_main.GENERATION_CREDENTIALS) else [f"P16 generation.env.example names {names}"]
+    v = [] if sorted(names) == sorted((*worker_main.GENERATION_CREDENTIALS, worker_main.KEYBOX)) else [f"P16 generation.env.example names {names}"]
     own, on = tmp / "BN_GENERATION_SECRETS_FILE.placeholder", tmp / "generation-on.env"
-    own.write_text("".join(f"{n}={'x' * 40}\n" for n in names), encoding="utf-8")
+    from brain_nexus.connectors import keybox
+
+    fake = {worker_main.KEYBOX: "11" * 32}
+    own.write_text("".join(f"{n}={fake.get(n, 'x' * 40)}\n" for n in names), encoding="utf-8")
     on.write_text(env_file.read_text(encoding="utf-8") + "BN_GENERATION_WORKER_ENABLED=1\nBN_GENERATION_REAL_ENABLED=1\n"
                   "BN_CLIENT_SPENDING_ENABLED=1\n", encoding="utf-8")
     try:
@@ -463,7 +481,7 @@ def generation_key_violations(files: list[Path], env_file: Path, profiles: list[
                 v.append(f"P16 {name} is switched to real calls together with the generation worker")
             continue
         v += [f"P16 {name} does not receive {n}" for n in names if n not in got]
-        refused = worker_main.guard("generation", env)
+        refused = worker_main.guard("generation", {**env, keybox.PUBLIC_ENV["generation"]: keybox.public_of(bytes.fromhex(fake[worker_main.KEYBOX])).hex()})
         if refused:
             v.append(f"P16 {name} refuses its own settings: {refused}")
     return v
@@ -586,9 +604,16 @@ def run_all() -> dict[str, Any]:
             # the sign-in provider (opt-in overlay, PROPOSED), on top of the full application host
             label = "app: compose + workers + proxy + db-tls + sign-in provider (opt-in)"
             ienv = render_env(TOPO / "idp.env.example", tmp)
-            ienv.write_text(env.read_text(encoding="utf-8") + ienv.read_text(encoding="utf-8"), encoding="utf-8")
+            keys = tmp / "BN_IDP_PEOPLE_SECRETS_FILE.placeholder"  # its one secret filled in (fake value)
+            keys.write_text(f"BN_IDP_PEOPLE_SECRET={'x' * 40}\n", encoding="utf-8")
+            ienv.write_text(env.read_text(encoding="utf-8") + ienv.read_text(encoding="utf-8")
+                            + f"BN_IDP_PEOPLE_SECRETS_FILE={keys.as_posix()}\n", encoding="utf-8")
             cfg = compose_config([base, workers, *mtls, proxy, dbtls, TOPO / "compose.idp.yml"], ienv, profiles)
-            found = check_project(cfg, kind="app", env_name=env_name)
+            # P6 looks for values written into the compose files; this one comes from its own file
+            found = [x for x in check_project(cfg, kind="app", env_name=env_name)
+                     if not (x.startswith("P6 ") and "secret-like BN_IDP_PEOPLE_SECRET " in x)]
+            if not (cfg["services"]["backend"].get("environment") or {}).get("BN_IDP_PEOPLE_SECRET"):
+                found.append("P15 the API does not receive the secret of its account that manages people")
             if "idp" not in cfg["services"]:
                 found.append("P15 idp is not in the rendered project")
             realm = [str(x.get("source")) for x in cfg["services"].get("idp", {}).get("volumes") or []

@@ -178,6 +178,24 @@ class InvitationStore:
                 "accept": {"start": "/sandbox/v1/invitations/accept/start",
                            "complete": "/sandbox/v1/invitations/accept/complete"}}
 
+    def replay(self, p: Principal, tenant_id: str, body: dict[str, Any], key: str | None) -> dict[str, Any] | None:
+        """The stored answer for a repeated request, or None."""
+        tid = target_tenant(p, tenant_id)
+        require_client_admin(p, tid)
+        if not key:
+            return None
+        with self.db.scoped(tid) as conn:
+            return self._replay(conn, tid, key, request_digest(body))
+
+    def may_invite(self, p: Principal, tenant_id: str, body: dict[str, Any]) -> str:
+        """The rules that need no other record, before anything outside the application is asked."""
+        tid = target_tenant(p, tenant_id)
+        require_client_admin(p, tid)
+        check_roles(body["roles"], body.get("brand_id"))
+        if body["actor_id"] == p.actor_id:
+            raise ClientError(403, "SELF_ESCALATION", "a member cannot invite itself")
+        return tid
+
     def create(self, p: Principal, tenant_id: str, body: dict[str, Any], *,
                idempotency_key: str | None = None) -> dict[str, Any]:
         tid = target_tenant(p, tenant_id)
