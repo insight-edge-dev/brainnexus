@@ -58,6 +58,7 @@ test("rules are written for one client and approved for exactly the version that
   await page.getByTestId("rule-reason").fill("read and compared");
   await usable(page, "approving rules");
   await page.getByTestId("rule-decide").click();
+  await expect(page.getByTestId("content-rule")).toHaveCount(1); // the list was read again
   await expect(page.getByTestId("content-rule")).toContainText("In force");
   expect(posts(log.calls, "platform/content-rules/00000000-0000-4000-8000-0000000000a1/decisions")[0].body).toEqual({ decision: "approved", policy_sha256: "b".repeat(64), person_name: "Petra Policy", person_role: "Editor", reason: "read and compared", days: null, qualification_stated: null, qualification_stated_by: null });
 });

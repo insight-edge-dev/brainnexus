@@ -97,6 +97,18 @@ def test_a_regulated_piece_waits_for_the_qualified_person_even_when_everything_e
     assert AG.why("REGULATED") in p["why"] and [k["id"] for k in p["checks"][2]["checks"] if k["state"] != "pass"] == ["no_regulated_claim"]
 
 
+def test_the_twelve_duties_show_what_was_really_done_and_only_to_the_platform(c):
+    d = c.get("/sandbox/v1/platform/ai-responsibilities", headers=W.h("padmin1")).json()
+    by = {x["key"]: x for x in d["items"]}
+    assert len(d["items"]) == 12 and d["counts_as_check"] is d["releases_count"] is False
+    for k in ("reviewer", "verifier", "compliance"):
+        assert by[k]["state"] == "works" and by[k]["done"] >= 3 and by[k]["simulated"] == by[k]["done"], by[k]
+    assert by["compliance"]["held"] >= 1 and d["disagreements"] >= 1  # the regulated piece
+    assert by["security"]["done"] == 0  # no version of the software was offered here
+    assert {x["state"] for x in d["items"]} <= {"works", "problem", "no_record"}
+    err(c.get("/sandbox/v1/platform/ai-responsibilities", headers=W.h(f"{BK}:admin1")), 403, "PLATFORM_ADMIN_REQUIRED")
+
+
 def test_a_client_sees_and_changes_nothing_of_another_client(c, db):
     rid = RUNS[BK]["detail"]["result"]["run_id"]
     err(c.get(f"{G.REVIEW}/pieces/{rid}", headers=W.h(f"{BT}-one:editor")), 404, "NOT_FOUND")
