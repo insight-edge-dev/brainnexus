@@ -605,6 +605,19 @@ test.describe("Approvals: independent sign-offs", () => {
     expect(posts(log.calls, path)[0].body).toEqual({ expected_content_version: 2, reason: "The release needs it" });
   });
 
+  test("somebody limited to one property reads why another person decides, and has no decision to press", async ({ page }) => {
+    const gets = m39Gets(CTX_APPROVER), list = gets.approvals as { items: object[] };
+    await installM37(page, { ...gets, approvals: { ...list, deciding: { may_decide: true, people: 2, roles: ["sandbox_approver", "financial_reviewer"] }, items: list.items.map((i, n) => (n ? i : { ...i, why_not: "OTHER_PROPERTY", why_not_publish: "OTHER_PROPERTY" })) } });
+    for (const [width, height] of [[1440, 900], [390, 844]] as const) {
+      await page.setViewportSize({ width, height });
+      await page.goto("/approvals");
+      const row = page.getByRole("row", { name: /Fixture pending draft/ });
+      await expect(row).toContainText("You work for one property, and this is not only about that property: somebody who works for the whole brand decides about it");
+      await expect(row.getByTestId("approve-button")).toBeDisabled();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+    }
+  });
+
   test("a first sign-off under a dual policy reads 'still pending', never 'Rejected'", async ({ page }) => {
     const gets = m39Gets(CTX_APPROVER), list = gets.approvals as { items: object[] };
     await installM37(page, { ...gets, approvals: { ...list, deciding: { may_decide: true, people: 2, roles: ["sandbox_approver", "financial_reviewer"] }, items: list.items.map((i, n) => (n ? i : { ...i, why_not: null })) } }, (c) =>
