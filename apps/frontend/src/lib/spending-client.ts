@@ -31,6 +31,10 @@ export const activationApi = {
 
 /** The day alone: "26 Mar 2027". */
 export const dayOf = (ts: string): string => formatUtc(ts).split(",")[0];
+/** An approval ends on a day, or it counts until somebody ends it or its amount is used up. */
+export const untilText = (ts: string | null | undefined): string => (ts ? `until ${dayOf(ts)}` : "with no end date");
+/** What was typed in "Ends after (days)": nothing is no end; `undefined` is not a number of days. */
+export const daysOf = (v: string): number | null | undefined => (v.trim() === "" ? null : /^[1-9]\d{0,3}$/.test(v.trim()) && Number(v) <= 3660 ? Number(v) : undefined);
 
 /** The exact amount: two places after the point as money is written, more only when there is more. */
 export function usdOf(micro: number | null | undefined): string {

@@ -153,6 +153,7 @@ def test_a_real_article_is_one_order_and_a_person_decides_about_exactly_its_word
     assert done["package"]["complete"] is True, (done["package"]["missing"], done["package"]["failing"])
     aid = done["waiting_for"]["approval_id"]
     with db.scoped(x.tn, x.b) as conn:
+        assert conn.execute(text("SELECT workflow_kind FROM client_paid_runs WHERE execution_id=:e"), {"e": v["run_id"]}).scalar() == "article"  # budgets see it
         s = conn.execute(text("SELECT result->'state'->'script' FROM brain_executions WHERE execution_id=:e"), {"e": v["run_id"]}).scalar()
         a = conn.execute(text("SELECT asset_sha256, decision, property_id FROM approvals WHERE approval_id=:a"), {"a": aid}).one()
         assert s["format"] == "article" and s["link"]["code"] == "WEBSITE" and "cta" not in s and FINANCE_DISCLAIMER in ps.text_of(s)
