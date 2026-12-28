@@ -11,7 +11,7 @@ Keeps  <folder of the form>/<env>/internal-secrets.env   made once with a secure
 
 Prints names only, never a value. A value in the form wins over a made one. Ends with 3 while a required value is missing.
 """
-import os, re, secrets, subprocess, sys
+import json, os, re, secrets, shutil, subprocess, sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
@@ -64,6 +64,39 @@ KEYS = ("OPENAI_API_KEY", "ELEVENLABS_API_KEY", "HEYGEN_API_KEY", "HEYGEN_WEBHOO
         "CLOUDINARY_CLOUD_NAME", "CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET")
 
 
+SWITCHES = ("BN_REAL_CONTENT_ENABLED", "BN_CLIENT_SPENDING_ENABLED", "BN_MANUAL_RELEASE_ENABLED", "BN_YOUTUBE_CONNECT_ENABLED")
+# For real AI content, neither of them secret: the price list that people compare with the pages of the providers, and which providers are used
+ACTIVATION = ("providers.json", "provider_gateway.json")
+MANIFEST = ("release-manifest.json", "release-manifest.json.sig")   # for publishing and for the checks of a release on production
+
+
+def activation(form, out, real):
+    """Takes the files of <folder of the form>/activation. The two files stay for every update; a manifest of another release is not installed."""
+    src, commit = form.parent / "activation", subprocess.run(["git", "-C", str(REPO), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+
+    def load(name):
+        try:
+            return json.loads((src / name).read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return None
+        except ValueError:
+            raise SystemExit(f"activation/{name} is not readable")
+    m = load("release-manifest.json")
+    fits = bool(m) and (m.get("source") or {}).get("commit") == commit
+    if m and not fits:
+        print("activation/release-manifest.json is of another release: not used")
+    if real:
+        if gone := [n for n in ACTIVATION if load(n) is None]:
+            raise SystemExit("BN_REAL_CONTENT_ENABLED=1 needs in " + str(src) + ": " + ", ".join(gone))
+    to = out / "generation"
+    shutil.rmtree(to, ignore_errors=True)
+    to.mkdir()
+    for n in (*(ACTIVATION if real else ()), *(MANIFEST if fits else ())):
+        if (src / n).is_file():
+            shutil.copyfile(src / n, to / n)
+    return fits, fits and (src / "release-manifest.json.sig").is_file()
+
+
 def take_keys(form, old):
     f, src = Path(form), Path(old)
     if not f.is_file() or not src.is_file():
@@ -102,11 +135,20 @@ def main(form):
     env = o.get("BN_DEPLOY_ENV", "")
     if env not in ("staging", "production"):
         raise SystemExit("BN_DEPLOY_ENV must be staging or production")
+    if bad := [k for k in SWITCHES if o.get(k, "0") not in ("0", "1")]:
+        raise SystemExit("must be 0 or 1: " + ", ".join(bad))
+    on = {k: o.get(k, "0") for k in SWITCHES}
+    if on["BN_YOUTUBE_CONNECT_ENABLED"] == "1" and (gone := [k for k in ("GOOGLE_PROJECT_ID", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET") if not o.get(k)]):
+        raise SystemExit("BN_YOUTUBE_CONNECT_ENABLED=1 needs " + ", ".join(gone))
+    if on["BN_REAL_CONTENT_ENABLED"] == "1" and not any(o.get(k) for k in ("OPENAI_API_KEY", "ELEVENLABS_API_KEY", "HEYGEN_API_KEY")):
+        raise SystemExit("BN_REAL_CONTENT_ENABLED=1 needs at least one of OPENAI_API_KEY, ELEVENLABS_API_KEY, HEYGEN_API_KEY")
     os.umask(0o077)
     staging, root = env == "staging", ov.parent / env
     out = root / "etc-brain-nexus"
     (out / "secrets").mkdir(parents=True, exist_ok=True)
     (out / "proxy").mkdir(exist_ok=True)
+
+    manifest, signature = activation(ov, out, on["BN_REAL_CONTENT_ENABLED"] == "1")
 
     # ---- internal secrets: once
     f = root / "internal-secrets.env"
@@ -157,6 +199,11 @@ def main(form):
         "BN_CADDY_IMAGE": "caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7",
         "BN_PUBLIC_HOST": host, "BN_ACME_EMAIL": v("BN_ACME_EMAIL"), "BN_AUTH_HOST": auth, "BN_PUBLIC_ORIGIN": f"https://{host}",
         "BN_BACKUP_METRICS_HOST_DIR": "/var/lib/node_exporter/textfile",
+        "BN_GENERATION_WORKER_ENABLED": on["BN_REAL_CONTENT_ENABLED"], "BN_GENERATION_REAL_ENABLED": on["BN_REAL_CONTENT_ENABLED"],
+        "BN_CLIENT_SPENDING_ENABLED": on["BN_CLIENT_SPENDING_ENABLED"], "BN_YOUTUBE_CONNECT_ENABLED": on["BN_YOUTUBE_CONNECT_ENABLED"],
+        **({"BN_RELEASE_MANIFEST": "/run/brain-nexus/release-manifest.json",
+            "BN_RELEASE_MANIFEST_FILE": "/etc/brain-nexus/generation/release-manifest.json"} if manifest else {}),
+        **({"BN_RELEASE_MANIFEST_SIG_FILE": "/etc/brain-nexus/generation/release-manifest.json.sig"} if signature else {}),
         "BN_IDP_SMTP_HOST": o.get("BN_IDP_SMTP_HOST", ""), "BN_IDP_SMTP_PORT": v("BN_IDP_SMTP_PORT", "587"),
         "BN_IDP_SMTP_FROM": quoted(o.get("BN_IDP_SMTP_FROM", ""))})
 
@@ -170,7 +217,7 @@ def main(form):
         **({"BN_TOMBSTONE_OFFHOST_BACKEND": "s3", "BN_TOMBSTONE_S3_ENDPOINT": led, "BN_TOMBSTONE_S3_BUCKET": v("BN_TOMBSTONE_S3_BUCKET"),
             "BN_TOMBSTONE_S3_REGION": v("BN_TOMBSTONE_S3_REGION")} if ledger else {"BN_TOMBSTONE_OFFHOST_BACKEND": "off"}), "BN_METRICS_ENABLED": "1",
         **given("GOOGLE_PROJECT_ID", "ELEVENLABS_VOICE_ID_EN", "ELEVENLABS_VOICE_ID_HI", "ELEVENLABS_MODEL_ID"),
-        "GOOGLE_REDIRECT_URI": f"https://{host}/oauth/youtube/callback", "BN_MANUAL_RELEASE_ENABLED": "0"})
+        "GOOGLE_REDIRECT_URI": f"https://{host}/oauth/youtube/callback", "BN_MANUAL_RELEASE_ENABLED": on["BN_MANUAL_RELEASE_ENABLED"]})
     app = fill(template("secrets/app.env.example"), {
         **{k: s[k] for k in ("BN_PROTO_APP_PASSWORD", "BN_PROTO_AUDIT_HMAC_KEY", "BN_MEDIA_ACCESS_SIGNING_KEY", "BN_METRICS_TOKEN", "BN_IDP_CLIENT_SECRET_VALUE")},
         "BN_PROTO_AUDIT_KEY_ID": audit_id, **given("HEYGEN_WEBHOOK_SECRET", "YOUTUBE_API_KEY"),
@@ -212,6 +259,7 @@ def main(form):
         print("no BN_IDP_SMTP_HOST: allowed, but there are no invitation links by e-mail and no password recovery by e-mail")
     if not ledger:
         print("no BN_TOMBSTONE_S3_ENDPOINT: allowed with staging rules, required in production")
+    print("switched on: " + (", ".join(k for k in SWITCHES if on[k] == "1") or "nothing: no real content, no spending, no publishing"))
     print("still missing: " + (", ".join(dict.fromkeys(missing)) or "nothing"))
     return 3 if missing else 0
 

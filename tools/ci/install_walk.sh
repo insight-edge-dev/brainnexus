@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # The first installation of a server, step by step as on the real one, on a throwaway Ubuntu 24.04 machine of GitHub.
-#   sudo tools/ci/install_walk.sh operate|recover      both install first; then daily operation, or backup and restore
+#   sudo tools/ci/install_walk.sh operate|recover|live   all install first; then daily operation, backup and restore, or opening real AI
+#                          content with two invented people and throwaway provider keys: nothing is ordered, no provider is reached
 # Differs from a real server only in: names in /etc/hosts, certificates of a throwaway authority, images made on the machine
 # (therefore staging rules), "another provider" is a folder.
 # Writes to /etc/brain-nexus: refused outside CI.
 set -euo pipefail
-PART="${1:?operate or recover}"
+PART="${1:?operate, recover or live}"
 [ "${GITHUB_ACTIONS:-}" = true ] && [ ! -e /etc/brain-nexus/deploy.env ] || { echo "only on a throwaway machine" >&2; exit 2; }
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"; H="$ROOT/infra/deploy/host"
 say() { echo "walk: $*"; }; fail() { echo "walk: FAILED: $*" >&2; exit 1; }
@@ -97,5 +98,108 @@ i backup; i migrate; move finish; i start; i health
 [ "$(person)" = "$sub" ] || fail "the Super Admin is another person now"; first "$sub" >/dev/null 2>&1 && fail "a second first administrator after the restore"
 docker run --rm -v brain-nexus-staging-generation-paid:/v --entrypoint python "brain-nexus-backend:$first_release" -c 'assert open("/v/paid-media/one").read() == "paid"' || fail "paid files"
 say "restored on the same server: healthy, same Super Admin, paid files there"
+fi
+if [ "$PART" = live ]; then
+a=$w/activation; install -d -m 0700 $a
+switch() { sed -i "s/^BN_REAL_CONTENT_ENABLED=.*/BN_REAL_CONTENT_ENABLED=$1/; s/^BN_CLIENT_SPENDING_ENABLED=.*/BN_CLIENT_SPENDING_ENABLED=$1/" $F; }
+switch 1; bash "$H/install.example.sh" files $F >/dev/null 2>$w/refused && fail "real content without any file"
+grep -q 'providers.json, provider_gateway.json' $w/refused || { cat $w/refused; fail "does not say which files are missing"; }
+# two files, once: a price list with one invented confirmed price, and which providers are used
+python3 - "$ROOT/apps/backend/config/providers.example.json" $a <<'LIST'
+import json, pathlib, sys
+d, a = json.loads(pathlib.Path(sys.argv[1]).read_text()), pathlib.Path(sys.argv[2])
+d["rates"].append({"provider_id": "openai", "model_id": "rehearsal", "version": "1", "unit": "1k_tokens", "input_microcredits_per_unit": 1000,
+                   "output_microcredits_per_unit": 2000, "source": "OWNER_VERIFIED"})
+(a / "providers.json").write_text(json.dumps(d))
+(a / "provider_gateway.json").write_text(json.dumps({"registry_decision_overrides": {p: "APPROVED" for p in ("openai", "elevenlabs", "heygen")}}))
+LIST
+# from here on no container reaches anybody outside: the worker will want to read the provider accounts, and there are none
+out="$(ip route show default | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -1)"; iptables -I DOCKER-USER -o "$out" -j REJECT
+files; i check; i start; i health
+one() { bn exec -T "$1" python -c "$2"; }
+for s in backend worker-core worker-media; do one $s '
+import os
+assert (os.environ.get("BN_PROVIDER_REAL_ENABLED") or "0") == "0"
+assert not [k for k in ("OPENAI_API_KEY", "ELEVENLABS_API_KEY", "HEYGEN_API_KEY") if os.environ.get(k)]' || fail "$s holds a key or the real switch"; done
+one worker-generation '
+import os
+e = os.environ
+assert e["BN_PROVIDER_REAL_ENABLED"] == "1" and all(e[k] for k in ("OPENAI_API_KEY", "ELEVENLABS_API_KEY", "HEYGEN_API_KEY"))
+assert e["BN_LIVE_PUBLISHING"] == "0" and e.get("BN_MANUAL_RELEASE_ENABLED") != "1"' || fail "the worker for real content"
+# what the page "Spending approvals" does, as two invented people of this machine
+desk='
+import sys
+from types import SimpleNamespace
+from brain_nexus.config.settings import load_settings
+from brain_nexus.core.authz import Principal
+from brain_nexus.core.clients import ClientError, operator_tenant
+from brain_nexus.core.contracts import Scope
+from brain_nexus.core.generation_activation import CHECKS, GenerationActivation
+from brain_nexus.infra.db import Database
+s = load_settings(); page = GenerationActivation(SimpleNamespace(db=Database(s.app_dsn()), settings=s))
+def who(actor, role): return Principal(actor_id=actor, roles=frozenset({role}), scope=Scope(tenant_id=operator_tenant(), brand_id=None, property_id=None), human=True)
+owner, reviewer = who("owner@bn.test", "platform_admin"), who("reviewer@bn.test", "financial_reviewer")
+def refused(code, fn, *a, **k):
+    try: fn(*a, **k)
+    except ClientError as e: assert e.code == code, e.code
+    else: raise AssertionError("not refused: " + code)
+def missing(): return {m["code"] for m in page.view(owner)["missing"]}
+def confirm(p, seq, name): return page.confirm(p, approval_seq=seq, checks=[c for c, _t in CHECKS], full_name=name, accept=True)
+'
+# asks each program the question that stands before every order, and that every provider of the list is allowed
+asked() { for s in backend worker-core worker-generation; do one $s '
+import os, sys
+from brain_nexus.config.generation_worker import this_is_the_worker
+from brain_nexus.config.settings import load_settings
+from brain_nexus.connectors import client_spend, provider_setup
+from brain_nexus.connectors.provider_gateway import ProviderGateway
+from brain_nexus.core.clients import operator_tenant
+from brain_nexus.infra.db import Database
+if os.environ["BN_PROVIDER_REAL_ENABLED"] == "1": this_is_the_worker()
+s = load_settings(); db = Database(s.app_dsn()); gw = provider_setup.configure_gateway(ProviderGateway(db, s))
+with db.scoped(operator_tenant()) as conn: shut = client_spend.closed(None, s, conn, gw.provider_config_sha256)
+assert str(shut) == "'"$1"'", shut
+assert not [p for p in client_spend.PROVIDERS if gw._decision(gw.registry.get(p)) != "APPROVED"]' || fail "$s: expected $1"; done; }
+asked ACTIVATION_MISSING; say "the worker runs, both switches are on, and nothing may be ordered: nobody opened it"
+one backend "$desk"'
+v = page.view(owner)
+page.approve(owner, openai_microcredits=20_000_000, elevenlabs_microcredits=20_000_000, heygen_microcredits=30_000_000, total_microcredits=60_000_000, days=30,
+             config_sha256=v["config_sha256"], full_name="Olga Owner", accept=True)
+assert missing() == {"ACTIVATION_NOT_CONFIRMED"}, missing()
+seq = page.view(owner)["waiting"]["seq"]
+refused("ACTIVATION_REVIEWER_REQUIRED", confirm, owner, seq, "Olga Owner")
+refused("ACTIVATION_SAME_PERSON", confirm, who("owner@bn.test", "financial_reviewer"), seq, "Rita Reviewer")
+refused("ACTIVATION_SAME_PERSON", confirm, reviewer, seq, "Olga  OWNER")' || fail "the owner's half"
+asked ACTIVATION_NOT_CONFIRMED; say "refused: the owner alone, also under another role or name"
+one backend "$desk"'
+v = confirm(reviewer, page.view(reviewer)["waiting"]["seq"], "Rita Reviewer")
+assert v["open"] and v["in_force"]["total_microcredits"] == 60_000_000 and not v["missing"], v["missing"]' || fail "the reviewer's half"
+asked None; say "both people: open in the API and in both workers. What is left: a budget that a person approves"
+git -C "$ROOT" -c user.name=ci -c user.email=ci@bn.test commit -q --allow-empty -m newer; images; files; i check; i backup; i migrate; i start; i health
+asked None; say "a newer release: still open, nobody signed again"
+for n in $(seq 40); do [ -s /etc/brain-nexus/generation/accounts/provider_accounts.json ] && break; sleep 5; done
+python3 - <<'READ' || { bn logs --tail 40 worker-generation; fail "the worker did not try to read the accounts"; }
+import json
+f = json.load(open("/etc/brain-nexus/generation/accounts/provider_accounts.json"))
+assert f["read_at"] and f["not_read"] and not f.get("elevenlabs") and not f.get("heygen"), f
+READ
+one backend 'from brain_nexus.media import provider_accounts as pa; assert pa.problems(pa.load(), ["elevenlabs", "heygen"])' || fail "an empty reading counts"
+say "the worker read the accounts by itself; with no provider in reach it says so, and that holds every voice and presenter"
+one worker-generation '
+import os
+p = "/var/lib/brainnexus/generation/paid-media"; os.makedirs(p, exist_ok=True)
+open(p + "/x", "w").close(); os.remove(p + "/x")' || fail "the worker cannot keep what is paid for"
+bash "$H/install.example.sh" read-accounts >$w/refused 2>&1 </dev/null && fail "read the accounts by hand without a person"; grep -q INTERACTIVE_TERMINAL_REQUIRED $w/refused || { cat $w/refused; fail "wrong refusal"; }
+one backend "$desk"'
+page.end(reviewer, reason="the rehearsal is over")
+assert missing() == {"ACTIVATION_ENDED"}, missing()' || fail "the end"
+asked ACTIVATION_ENDED; say "ended by one of the two: shut in every program at once"
+[ "$(ask "SELECT (SELECT count(*) FROM client_spend_approvals) + (SELECT count(*) FROM client_paid_runs) + (SELECT count(*) FROM provider_requests)")" = 0 ] || fail "something was approved or ordered"
+[ "$(ask "SELECT string_agg(kind, ' ' ORDER BY seq) FROM generation_activations")" = "OWNER_APPROVE REVIEW_CONFIRM END" ] || fail "the record of the two people"
+say "nothing was ordered, the record of both people stays"
+switch 0; files; i start; i health; [ -z "$(docker ps -aq --filter label=com.docker.compose.service=worker-generation)" ] || fail "the worker is still there"
+docker volume inspect brain-nexus-staging-generation-paid >/dev/null || fail "paid files are gone"
+one backend 'import os; assert (os.environ.get("BN_CLIENT_SPENDING_ENABLED") or "0") == "0"' || fail "still switched on"
+say "switched off again in the form: worker gone, paid files kept"
 fi
 say "ALL DONE: $PART"

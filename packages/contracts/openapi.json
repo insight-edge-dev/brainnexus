@@ -1018,6 +1018,216 @@
         "title": "ActionTest",
         "type": "object"
       },
+      "ActivationAmounts": {
+        "properties": {
+          "elevenlabs_microcredits": {
+            "title": "Elevenlabs Microcredits",
+            "type": "integer"
+          },
+          "heygen_microcredits": {
+            "title": "Heygen Microcredits",
+            "type": "integer"
+          },
+          "openai_microcredits": {
+            "title": "Openai Microcredits",
+            "type": "integer"
+          },
+          "total_microcredits": {
+            "title": "Total Microcredits",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "openai_microcredits",
+          "elevenlabs_microcredits",
+          "heygen_microcredits",
+          "total_microcredits"
+        ],
+        "title": "ActivationAmounts",
+        "type": "object"
+      },
+      "ActivationApprove": {
+        "additionalProperties": false,
+        "properties": {
+          "accept": {
+            "title": "Accept",
+            "type": "boolean"
+          },
+          "config_sha256": {
+            "description": "the price list that was shown",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Config Sha256",
+            "type": "string"
+          },
+          "days": {
+            "maximum": 92.0,
+            "minimum": 1.0,
+            "title": "Days",
+            "type": "integer"
+          },
+          "elevenlabs_microcredits": {
+            "maximum": 500000000.0,
+            "minimum": 0.0,
+            "title": "Elevenlabs Microcredits",
+            "type": "integer"
+          },
+          "full_name": {
+            "maxLength": 120,
+            "minLength": 3,
+            "title": "Full Name",
+            "type": "string"
+          },
+          "heygen_microcredits": {
+            "maximum": 500000000.0,
+            "minimum": 0.0,
+            "title": "Heygen Microcredits",
+            "type": "integer"
+          },
+          "openai_microcredits": {
+            "maximum": 500000000.0,
+            "minimum": 0.0,
+            "title": "Openai Microcredits",
+            "type": "integer"
+          },
+          "total_microcredits": {
+            "maximum": 1500000000.0,
+            "minimum": 1.0,
+            "title": "Total Microcredits",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "openai_microcredits",
+          "elevenlabs_microcredits",
+          "heygen_microcredits",
+          "total_microcredits",
+          "days",
+          "config_sha256",
+          "full_name",
+          "accept"
+        ],
+        "title": "ActivationApprove",
+        "type": "object"
+      },
+      "ActivationCheck": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "text"
+        ],
+        "title": "ActivationCheck",
+        "type": "object"
+      },
+      "ActivationConfirm": {
+        "additionalProperties": false,
+        "properties": {
+          "accept": {
+            "title": "Accept",
+            "type": "boolean"
+          },
+          "approval_seq": {
+            "minimum": 1.0,
+            "title": "Approval Seq",
+            "type": "integer"
+          },
+          "checks": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Checks",
+            "type": "array"
+          },
+          "full_name": {
+            "maxLength": 120,
+            "minLength": 3,
+            "title": "Full Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "approval_seq",
+          "checks",
+          "full_name",
+          "accept"
+        ],
+        "title": "ActivationConfirm",
+        "type": "object"
+      },
+      "ActivationEnd": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "maxLength": 300,
+            "minLength": 5,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "ActivationEnd",
+        "type": "object"
+      },
+      "ActivationEnded": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "title": "By",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "by",
+          "at",
+          "reason"
+        ],
+        "title": "ActivationEnded",
+        "type": "object"
+      },
+      "ActivationMost": {
+        "properties": {
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "provider_microcredits": {
+            "title": "Provider Microcredits",
+            "type": "integer"
+          },
+          "total_microcredits": {
+            "title": "Total Microcredits",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "provider_microcredits",
+          "total_microcredits",
+          "days"
+        ],
+        "title": "ActivationMost",
+        "type": "object"
+      },
       "ActivationPhaseIn": {
         "additionalProperties": false,
         "properties": {
@@ -1061,6 +1271,136 @@
           "phase"
         ],
         "title": "ActivationPhaseIn",
+        "type": "object"
+      },
+      "ActivationPrice": {
+        "properties": {
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "page": {
+            "title": "Page",
+            "type": "string"
+          },
+          "provider_id": {
+            "title": "Provider Id",
+            "type": "string"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          },
+          "usd_in": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Usd In"
+          },
+          "usd_out": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Usd Out"
+          }
+        },
+        "required": [
+          "provider_id",
+          "model",
+          "unit",
+          "usd_in",
+          "usd_out",
+          "page"
+        ],
+        "title": "ActivationPrice",
+        "type": "object"
+      },
+      "ActivationRecord": {
+        "properties": {
+          "approved_at": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+            "title": "Approved At",
+            "type": "string"
+          },
+          "approved_by": {
+            "title": "Approved By",
+            "type": "string"
+          },
+          "confirmed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed At"
+          },
+          "confirmed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed By"
+          },
+          "elevenlabs_microcredits": {
+            "title": "Elevenlabs Microcredits",
+            "type": "integer"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "heygen_microcredits": {
+            "title": "Heygen Microcredits",
+            "type": "integer"
+          },
+          "openai_microcredits": {
+            "title": "Openai Microcredits",
+            "type": "integer"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "total_microcredits": {
+            "title": "Total Microcredits",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "openai_microcredits",
+          "elevenlabs_microcredits",
+          "heygen_microcredits",
+          "total_microcredits",
+          "seq",
+          "expires_at",
+          "approved_by",
+          "approved_at",
+          "confirmed_by",
+          "confirmed_at"
+        ],
+        "title": "ActivationRecord",
         "type": "object"
       },
       "ActiveTime": {
@@ -45205,6 +45545,187 @@
         "title": "GateItemOut",
         "type": "object"
       },
+      "GenerationActivationOut": {
+        "properties": {
+          "accounts_fresh": {
+            "title": "Accounts Fresh",
+            "type": "boolean"
+          },
+          "accounts_read_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accounts Read At"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/ActivationCheck"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "config_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Config Sha256"
+          },
+          "ended": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActivationEnded"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "environment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Environment"
+          },
+          "in_force": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActivationRecord"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "may_approve": {
+            "title": "May Approve",
+            "type": "boolean"
+          },
+          "may_confirm": {
+            "title": "May Confirm",
+            "type": "boolean"
+          },
+          "may_end": {
+            "title": "May End",
+            "type": "boolean"
+          },
+          "missing": {
+            "items": {
+              "$ref": "#/components/schemas/SpendingMissing"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "most": {
+            "$ref": "#/components/schemas/ActivationMost"
+          },
+          "open": {
+            "title": "Open",
+            "type": "boolean"
+          },
+          "organization": {
+            "description": "the platform's own organization, into which the reviewer is invited",
+            "title": "Organization",
+            "type": "string"
+          },
+          "owner_statement": {
+            "title": "Owner Statement",
+            "type": "string"
+          },
+          "prices": {
+            "items": {
+              "$ref": "#/components/schemas/ActivationPrice"
+            },
+            "title": "Prices",
+            "type": "array"
+          },
+          "review_statement": {
+            "title": "Review Statement",
+            "type": "string"
+          },
+          "server": {
+            "description": "false on a development computer: there is nothing to open",
+            "title": "Server",
+            "type": "boolean"
+          },
+          "used": {
+            "$ref": "#/components/schemas/ActivationAmounts",
+            "description": "what this installation ever ordered; the limits count from there"
+          },
+          "waiting": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActivationRecord"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "approved, the reviewer has not confirmed it yet"
+          },
+          "why_not": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Why Not"
+          },
+          "you": {
+            "enum": [
+              "owner",
+              "reviewer"
+            ],
+            "title": "You",
+            "type": "string"
+          }
+        },
+        "required": [
+          "server",
+          "environment",
+          "organization",
+          "open",
+          "you",
+          "missing",
+          "in_force",
+          "waiting",
+          "ended",
+          "prices",
+          "config_sha256",
+          "used",
+          "most",
+          "owner_statement",
+          "review_statement",
+          "checks",
+          "may_approve",
+          "may_confirm",
+          "may_end",
+          "why_not",
+          "accounts_read_at",
+          "accounts_fresh"
+        ],
+        "title": "GenerationActivationOut",
+        "type": "object"
+      },
       "GenerationBody": {
         "additionalProperties": false,
         "properties": {
@@ -75285,13 +75806,24 @@
       },
       "OwnerLimits": {
         "properties": {
+          "by_provider": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "microcredits",
+            "propertyNames": {
+              "enum": [
+                "openai",
+                "elevenlabs",
+                "heygen"
+              ]
+            },
+            "title": "By Provider",
+            "type": "object"
+          },
           "note": {
             "title": "Note",
             "type": "string"
-          },
-          "provider_microcredits": {
-            "title": "Provider Microcredits",
-            "type": "integer"
           },
           "total_microcredits": {
             "title": "Total Microcredits",
@@ -75299,7 +75831,7 @@
           }
         },
         "required": [
-          "provider_microcredits",
+          "by_provider",
           "total_microcredits",
           "note"
         ],
@@ -196492,6 +197024,512 @@
           }
         },
         "summary": "Get Roles"
+      }
+    },
+    "/sandbox/v1/generation-activation": {
+      "get": {
+        "operationId": "view_sandbox_v1_generation_activation_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenerationActivationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "View",
+        "tags": [
+          "generation-activation"
+        ]
+      }
+    },
+    "/sandbox/v1/generation-activation/approve": {
+      "post": {
+        "operationId": "approve_sandbox_v1_generation_activation_approve_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActivationApprove"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenerationActivationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Approve",
+        "tags": [
+          "generation-activation"
+        ]
+      }
+    },
+    "/sandbox/v1/generation-activation/confirm": {
+      "post": {
+        "operationId": "confirm_sandbox_v1_generation_activation_confirm_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActivationConfirm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenerationActivationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Confirm",
+        "tags": [
+          "generation-activation"
+        ]
+      }
+    },
+    "/sandbox/v1/generation-activation/end": {
+      "post": {
+        "operationId": "end_sandbox_v1_generation_activation_end_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActivationEnd"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenerationActivationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "End",
+        "tags": [
+          "generation-activation"
+        ]
       }
     },
     "/sandbox/v1/guardian/alerts": {

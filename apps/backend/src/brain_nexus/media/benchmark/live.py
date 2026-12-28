@@ -335,7 +335,7 @@ def _check_requests(gw: Any, principal: Any, prepared: dict[str, PreparedSample]
             else:
                 miss("ACTIVATION_NOT_REQUIRED_BY_GATEWAY", "the gateway is not configured with the activation records "
                                                            "(no owner provider config): refused", prov)
-            lim = cs.limit_of(prov) if client else act.billing_limit(conn, t, prov) if a is None else dev.limit_of(a)
+            lim = cs.limit_of(conn, gw, prov) if client else act.billing_limit(conn, t, prov) if a is None else dev.limit_of(a)
             go = None if client else act.latest(conn, t, prov, "GO") if a is None else a
             limits_seen[prov] = {"billing": lim, "go": None if go is None else {
                 "max_requests": int(go["max_requests"]), "max_microcredits": int(go["max_microcredits"])}}

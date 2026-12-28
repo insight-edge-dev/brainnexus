@@ -800,14 +800,6 @@ def run(a: dict[str, Any], io: dict[str, Any]) -> int:
 
 
 # ---- the accounts (free reads, a person runs them) --------------------------------------------------------------------
-def _clients(cfg: dict[str, Any], environ: Any) -> tuple[Any, Any]:  # pragma: no cover - real network, human only
-    from brain_nexus.connectors.adapters.elevenlabs_adapter import ElevenLabsClient, elevenlabs_config_from
-    from brain_nexus.connectors.adapters.heygen_adapter import HeyGenClient, heygen_config_from
-
-    return (ElevenLabsClient(elevenlabs_config_from(cfg, environ=environ), environ=environ),
-            HeyGenClient(heygen_config_from(cfg), environ=environ))
-
-
 LOCAL_FILES = {"BN_PROVIDER_CONFIG": "providers.json", "BN_PROVIDER_ACCOUNTS": "provider_accounts.json",
                "BN_HEYGEN_CATALOG": "heygen_catalog.json", "BN_BENCHMARK_APPROVAL": "benchmark_approval.json"}
 
@@ -895,45 +887,24 @@ def planned_clips() -> list[tuple[str, int, str]]:
 def read_accounts(io: dict[str, Any], a: dict[str, Any] | None) -> int:
     import openai_activation as cli
 
-    from brain_nexus.connectors.provider_types import ProviderError
-    from brain_nexus.media import presenter_catalog as pc
-    from brain_nexus.media import provider_accounts as pa
-    from brain_nexus.media.presenter_recommend import recommend
+    from brain_nexus.media import account_reading as ar
 
     say = lambda *x: print(*x, file=io["stdout"], flush=True)  # noqa: E731
     if (why := cli.human_guard(io["stdin"], io["stdout"], io["environ"])) is not None:
         return cli._refused(why)
     used = effective_speech(a, io["environ"], io.get("settings"))
     say("\n".join(settings_lines(io.get("settings"), used)) + "\n")
-    cfg = _read(_providers(io["environ"])) or {}
-    cfg.setdefault("providers", {}).setdefault("heygen", {"enabled": False})
-    speech, video = io["clients"](cfg, io["environ"])
+    speech, video = io["clients"](ar.config(io["environ"]), io["environ"])
     if absent := [n for n, c in (("ELEVENLABS_API_KEY", speech), ("HEYGEN_API_KEY", video)) if not c.configured]:
         cli.emit({"event": "refused", "codes": ["CREDENTIAL_ABSENT"], "missing": absent, "network_calls": 0})
         return EXIT_REFUSED
-    avatars, note, more, old = [], "", None, 0
-    try:
-        looks, bad, more = video.read_avatar_looks(ownership="public", progress=lambda page, n: say(
-            f"  HeyGen stock avatars: {n:,} looks read ...") if page % 20 == 0 else None)
-        avatars, odd = pc.keep_valid("avatars", [vars(x) for x in looks])
-        if avatars:
-            old = pc.write_cache("avatars", avatars, scope="public", complete=not more).get("kept_from_earlier", 0)
-        note = (f"{len(avatars):,} stock looks read" + (f", {bad + odd} rows could not be used" if bad + odd else "")
-                + (", THE LIST IS NOT COMPLETE: HeyGen has more" if more else ", the whole list")
-                + (f"; the {old:,} others of the earlier list were kept" if old else ""))
-    except ProviderError as e:
-        note = f"the avatar list could not be read ({e.kind.value}); an earlier list stays as it is"
-    best = recommend(avatars, complete=not more)
-    image = next((x["preview_image_url"] for x in best["items"] if x["preview_image_url"]), None)
-    facts = pa.read(speech, video, voices={k: used[k][0] for k in ("en", "hi") if used[k][0]}, clips=planned_clips(), reference_image=image,
-                    sources={k: src for k, (_v, src) in used.items()}, model_id=used["model"][0])
-    pa.save(facts, pa.path_of(io["environ"]))
-    if (h := facts.heygen) is not None:
-        pc.write_cache("wallet", [{"billing_type": h.billing, "remaining_balance": h.balance, "currency": h.currency,
-                                   "plan": h.plan}], scope=None)
-    say("\n".join([*account_lines(facts), f"\nHeyGen avatars: {note}.", *presenter_lines(best)]))
+    done = ar.read_into_files(speech, video, io["environ"], voices={k: used[k][0] for k in ("en", "hi") if used[k][0]}, clips=planned_clips(),
+                              sources={k: src for k, (_v, src) in used.items()}, model_id=used["model"][0], progress=lambda page, n: say(
+                                  f"  HeyGen stock avatars: {n:,} looks read ...") if page % 20 == 0 else None)
+    facts, avatars = done.facts, done.looks
+    say("\n".join([*account_lines(facts), f"\nHeyGen avatars: {done.note}.", *presenter_lines(done.best)]))
     if avatars:
-        say(f"\nPictures to choose from (open in a browser): {write_previews(avatars, not more, preview_page(io['environ']))}")
+        say(f"\nPictures to choose from (open in a browser): {write_previews(avatars, done.complete, preview_page(io['environ']))}")
     try:
         take_in_lists(io, ((a or {}).get("people") or {}).get("owner", {}).get("actor_id") or "operator-cli", *io["db_factory"]())
         say("The presenters and voices can now be chosen in the Avatar & Voice Studio.")
@@ -1198,8 +1169,10 @@ def main(argv: list[str] | None = None, *, io: dict[str, Any] | None = None) -> 
         environ = (io or {}).get("environ", os.environ)
         io = {**(io or {}), "environ": environ,
               "settings": load_settings(environ, args.root.resolve() if args.root is not None else None)}
+    from brain_nexus.media.account_reading import clients
+
     io = {"stdin": sys.stdin, "stdout": sys.stdout, "environ": os.environ, "input_fn": input,
-          "db_factory": cli._db_and_settings, "clients": _clients, **(io or {})}
+          "db_factory": cli._db_and_settings, "clients": clients, **(io or {})}
     if args.presenters or args.previews:
         return show_presenters(io, page=args.previews)
     import activation_questions as ask
