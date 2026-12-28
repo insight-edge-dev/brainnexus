@@ -298,10 +298,12 @@ def test_the_hold_is_set_completely_or_not_at_all(settings, admin_engine, monkey
 
 def test_the_local_restore_holds_as_well_and_migrates_an_older_backup_first(settings, backup, monkeypatch, capsys):  # noqa: F811
     from brain_nexus.config import settings as config
+    from brain_nexus.tests.m44_support import drop_m44_rows
     from brain_nexus.tests.test_m40r_migration_0040 import _alembic
 
     backup.take()
     _, admin = backup.put_back()
+    drop_m44_rows(admin)  # the copy also holds what other files of the same run left
     monkeypatch.setitem(config.DB_FOR_ENV, "test", backup.settings.db)  # the migrations go to the copy, never to the database of the tests
     _alembic("downgrade", "0112_restore_holds-1")
     assert one(admin, "SELECT to_regclass('restore_holds')") is None

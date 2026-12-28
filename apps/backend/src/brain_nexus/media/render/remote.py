@@ -25,6 +25,8 @@ import contextvars
 import time
 from typing import Any
 
+from brain_nexus.media.store import StoreOfPieces
+
 _LOCAL: contextvars.ContextVar[bool] = contextvars.ContextVar("bn_media_local_only", default=False)
 _PROCESS_LOCAL = False
 _DB: Any = None
@@ -336,6 +338,9 @@ def run_job(ctx: Any, job_type: str, params: dict[str, Any], *, internal: dict[s
         raise mj.MediaJobUnavailable("no database is bound for media job records (API not initialised)")
     shared = _shared_store(ctx, db)
     local_store = ctx.store
+    inputs = local_store if isinstance(local_store, StoreOfPieces) else StoreOfPieces(local_store, db)
+    for sha in filter(None, input_shas or []):  # the media worker has no database to ask
+        inputs.ask(ctx.tenant_id, ctx.brand_id, sha)
     if input_shas and not _same_store(local_store, shared):
         _copy(local_store, shared, ctx.tenant_id, ctx.brand_id, list(input_shas))
     params = mj.validate_params(job_type, params)
