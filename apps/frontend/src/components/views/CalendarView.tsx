@@ -798,7 +798,7 @@ function WeekGrid({ days, config, rows, selected, onSelect }: {
                       key={e.entry_id}
                       type="button"
                       className={`btn btn-sm ${selected === e.entry_id ? "btn-primary" : "btn-ghost"}`}
-                      style={{ opacity: ACTIVE.has(e.status) ? 1 : 0.55 }}
+                      style={{ opacity: ACTIVE.has(e.status) || selected === e.entry_id ? 1 : 0.7 }}
                       onClick={() => onSelect(e.entry_id)}
                       data-testid="calendar-entry"
                       data-status={e.status}

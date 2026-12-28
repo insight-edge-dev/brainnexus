@@ -30,7 +30,7 @@ def who(tenant: str, *roles: str, brand: str | None = None) -> Principal:
 
 def run(e, pipeline: str, approval: str | None = None, media: list | None = None) -> dict:
     stages = [{"index": 14, "key": "video_composition", "name": "Video", "status": "PASS" if media else "BLOCKED", "reason": FAILED, "media": media or []}]
-    return {"e": e, "t": A, "b": A1, "k": f"m46-{e}", "h": "0" * 64, "w": f"m46-{e}", "st": "COMPLETED",
+    return {"e": e, "t": A, "b": A1, "k": f"m46-{e}", "h": "0" * 64, "w": f"m46-{e}", "st": "HELD",
             "o": json.dumps({"kind": "production_run_b9c", "pipeline": pipeline, "topic": "Leverage", "ai_mode": "real"}),
             "r": json.dumps({"run_status": "COMPLETED_WITH_HOLDS", "stages": stages, "state": {"title": "Leverage", "approval_id": approval}}),
             "at": NOW - timedelta(hours=5)}
@@ -68,7 +68,7 @@ def center(db, settings, admin_engine):
         keep(c, FILM, LATE, "video", 10)
         keep(c, COVER, LATE, "thumbnail", 9)
         keep(c, WORK, LATE, "video_joined", 10)       # a working file
-        keep(c, GONE, NONE, "video", 10, ends_in=-1)  # its time is over
+        keep(c, GONE, NONE, "video", 4320, ends_in=-1)  # its time is over
         keep(c, OTHER, OWN, "static", 5)              # that run has a file of its own, the one its approval is about
         keep(c, OTHER, LATE, "video", 1, brand=A2)    # another brand and another client name the same run
         keep(c, OTHER, LATE, "video", 1, tenant=B, brand=B1)
