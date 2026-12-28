@@ -6,6 +6,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from brain_nexus.core.client_words import not_made, sentence
+
 CLEAR = {  # what the code of a stage means, and what a person does
     "TOPIC_ALREADY_PLANNED": ("This topic is already in the brand's calendar, so nothing was made twice.", "start a piece with another topic"),
     "CATEGORY_NOT_ON_RECORD": ("No category is set for this brand, so nobody knows which rules count.",
@@ -57,7 +59,22 @@ def plain(status: str, reason: str, action: str | None) -> tuple[str, str | None
 
 
 def _say(text: Any) -> Any:
-    return clear(text, None)[0] if text else text
+    """A stored reason of the server in words, without the names of the services."""
+    return sentence(clear(text, None)[0]) if text else text
+
+
+def _coded(text: Any) -> Any:
+    """A field in which a person or the server may have written: only the server's own sentence, with its code, is put in words."""
+    return _say(text) if isinstance(text, str) and _LEAD.match(text) else text
+
+
+def _missing(x: Any) -> Any:
+    """The server's list of missing media stands in several places of a piece; everywhere it is one plain sentence."""
+    if isinstance(x, dict):
+        return {k: _missing(v) for k, v in x.items()}
+    if isinstance(x, (list, tuple)):
+        return [_missing(v) for v in x]
+    return not_made(x) if isinstance(x, str) else x
 
 
 def stages_for_client(stages: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -70,21 +87,31 @@ def stages_for_client(stages: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def for_client(item: dict[str, Any]) -> dict[str, Any]:
     """A piece as the people of the client read it: its stored reasons are the plain ones, everywhere."""
+    def said_of(status: str | None, text: Any) -> Any:  # what a person asked to be changed is that person's sentence
+        return sentence(text) if text and status != "revision_required" else text
+
     out = dict(item)
+    for told, status in (("reason_text", "status"), ("selected_reason_text", "selected_status")):
+        if told in out:
+            out[told] = said_of(out.get(status), out[told])
     for stored, said in (("status_reason", "reason_text"), ("selected_status_reason", "selected_reason_text"),
                          ("required_action", "next_step"), ("selected_required_action", "selected_next_step")):
         if stored in out:
             out[stored] = out[said]
     if "versions" in out:
-        out["versions"] = [{**v, "status_reason": v["reason_text"]} for v in out["versions"]]
-    return out
+        out["versions"] = [{**v, "status_reason": (t := said_of(v.get("status"), v["reason_text"])), "reason_text": t} for v in out["versions"]]
+    if isinstance(ap := out.get("approval"), dict) and "revoked_reason" in ap:
+        out["approval"] = {**ap, "revoked_reason": _coded(ap["revoked_reason"])}
+    if "timeline" in out:
+        out["timeline"] = [{**s, "events": [{**e, "detail": _coded(e["detail"])} for e in s["events"]]} if s.get("events") else s for s in out["timeline"]]
+    return _missing(out)
 
 
 def lifecycle_for_client(view: dict[str, Any]) -> dict[str, Any]:
     """Where a piece is, as the people of the client read it. A note that is no stored reason stays as it is."""
     said, nxt = plain(view["status"], view["reason"], view["required_action"])
-    return {**view, "reason": said, "required_action": nxt,
-            "phases": [{**ph, "note": _say(ph["note"]) if ph["note"] and _LEAD.match(ph["note"]) else ph["note"]} for ph in view["phases"]]}
+    return _missing({**view, "reason": said if view["status"] == "revision_required" else sentence(said), "required_action": nxt,
+                     "phases": [{**ph, "note": _coded(ph["note"])} for ph in view["phases"]]})
 
 
 __all__ = ["CLEAR", "NEARLY_PLANNED", "clear", "for_client", "lifecycle_for_client", "plain", "stages_for_client"]

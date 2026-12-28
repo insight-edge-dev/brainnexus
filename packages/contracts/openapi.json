@@ -4230,6 +4230,7 @@
               {
                 "enum": [
                   "ROLE",
+                  "OTHER_PROPERTY",
                   "OWN_WORK",
                   "TAKEN_OVER",
                   "SIGNED",
@@ -4249,6 +4250,7 @@
               {
                 "enum": [
                   "ROLE",
+                  "OTHER_PROPERTY",
                   "OWN_WORK",
                   "TAKEN_OVER",
                   "SIGNED",
@@ -21989,6 +21991,7 @@
               {
                 "enum": [
                   "ROLE",
+                  "OTHER_PROPERTY",
                   "OWN_WORK",
                   "TAKEN_OVER",
                   "SIGNED",
@@ -66777,7 +66780,6 @@
             "title": "Format"
           },
           "provider": {
-            "const": "cloudinary",
             "title": "Provider",
             "type": "string"
           },
@@ -66860,7 +66862,6 @@
             "type": "string"
           },
           "provider": {
-            "const": "cloudinary",
             "title": "Provider",
             "type": "string"
           },
@@ -69851,6 +69852,7 @@
               {
                 "enum": [
                   "ROLE",
+                  "OTHER_PROPERTY",
                   "OWN_WORK",
                   "TAKEN_OVER",
                   "SIGNED",
@@ -69870,6 +69872,7 @@
               {
                 "enum": [
                   "ROLE",
+                  "OTHER_PROPERTY",
                   "OWN_WORK",
                   "TAKEN_OVER",
                   "SIGNED",
