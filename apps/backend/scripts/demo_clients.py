@@ -195,7 +195,7 @@ def knowledge(who: dict[str, Api], admin: Api, cid: str, nodes: dict[str, str]) 
         if title in done:
             continue
         item = owner.post(f"{C}/{cid}/client-intelligence", {
-            "title": title, "content": content, "node_id": node, "source_label": "synthetic demo notes",
+            "title": title, "content": content, "node_id": node, "source_label": "synthetic demo notes", "ai_use": "allowed",
             "synthetic": True})
         who["manager"].post(f"{C}/{cid}/client-intelligence/{item['item_id']}/review",
                             {"decision": "approve", "note": "checked (synthetic demo)"})
@@ -211,7 +211,7 @@ def knowledge(who: dict[str, Api], admin: Api, cid: str, nodes: dict[str, str]) 
     if spec.get("source") and not owner.get(f"{C}/{cid}/knowledge-sources")["sources"]:
         owner.post(f"{C}/{cid}/knowledge-sources", {
             "node_id": node, "name": "Training notes feed (synthetic fixture)", "collector": "fixture",
-            "permission_basis": "own_property", "rate_limit_per_minute": 60, "fetch_interval_minutes": 1440})
+            "permission_basis": "own_property", "ai_use": "allowed", "ai_use_note": "synthetic demo text, written for this demo", "rate_limit_per_minute": 60, "fetch_interval_minutes": 1440})
 
 
 def automations(who: dict[str, Api], cid: str, first_in: int | None, paused: bool, at: int) -> list[str]:
