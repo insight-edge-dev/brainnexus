@@ -3,6 +3,7 @@ shared throwaway database already holds, so the tests do not depend on each othe
 
 from __future__ import annotations
 
+import json
 import secrets
 import uuid
 from types import SimpleNamespace
@@ -14,6 +15,7 @@ from brain_nexus.core.clients import operator_tenant
 from brain_nexus.core.human_session import AGENT_MARKERS
 from brain_nexus.media import client_spending as CS
 from brain_nexus.scenarios import inprocess
+from brain_nexus.tests.m45_paid import NAMES
 
 PAGE = "/sandbox/v1/spending-budgets"
 ADMIN = "Olga Owner"
@@ -22,10 +24,62 @@ ADMIN = "Olga Owner"
 def clear(admin_engine: Any) -> None:
     with admin_engine.begin() as c:  # what no code of the application can do
         c.execute(text("SET LOCAL session_replication_role = replica"))
-        for t in ("spending_budget_waits", "spending_budget_notices", "spending_budgets"):
+        for t in ("spending_budget_waits", "spending_budget_notices", "spending_budgets", "spending_stops", "provider_price_ceilings", "provider_price_lists"):
             c.execute(text(f"DELETE FROM {t}"))
         c.execute(text("DELETE FROM guardian_alert_events WHERE alert_id IN (SELECT alert_id FROM guardian_alerts WHERE source = 'budget')"))
         c.execute(text("DELETE FROM guardian_alerts WHERE source = 'budget'"))
+
+
+def fresh_codes(x: Any) -> None:
+    """The start codes of a client of ``paid``, again: the next client of that fixture clears them."""
+    x.codes.update({k: CS.new_code(x.svc.db, x.tn, f"{k}-{x.tn}", n)[0] for k, n in NAMES.items()})
+
+
+RATES = {"openai": ("words-1", "1k_tokens", 1500, 9000), "heygen": ("face-1", "second", 0, 100_000), "elevenlabs": ("voice-1", "character", 100, 0)}
+
+
+def price_file(monkeypatch: Any, folder: Any) -> Any:
+    """A price list of invented prices; call it again for another list. ``over``: provider=(model, unit, sent, made). Returns its digest."""
+    from brain_nexus.core.generation_activation import price_list
+
+    f = folder / "prices.json"
+    monkeypatch.setenv("BN_PROVIDER_CONFIG", str(f))
+
+    def write(source: str = "OWNER_VERIFIED", **over: tuple[str, str, int, int]) -> str:
+        f.write_text(json.dumps({"schema_version": 1, "providers": {}, "routes": [], "rates": [
+            {"provider_id": p, "model_id": m, "version": "2026-12", "unit": u, "input_microcredits_per_unit": a, "output_microcredits_per_unit": b, "source": source}
+            for p, (m, u, a, b) in {**RATES, **over}.items()]}), encoding="utf-8")
+        return str(price_list())
+
+    return write
+
+
+def prices_follow(admin_engine: Any, monkeypatch: Any) -> Any:
+    """Part 3 of the change of the specification in force, only in this throwaway database and only inside the ``with``. Before 0129 is joined the
+    question does not exist yet, so a stand-in answers it."""
+    from contextlib import contextmanager
+
+    from brain_nexus.core import amendments
+
+    @contextmanager
+    def stand_in() -> Any:
+        with admin_engine.begin() as c:
+            c.execute(text("CREATE FUNCTION amendment_accepted(p_part integer) RETURNS jsonb LANGUAGE sql AS $$ SELECT CASE WHEN p_part = 3 THEN '{}'::jsonb END $$"))
+        try:
+            with monkeypatch.context() as m:
+                m.setattr(amendments, "accepted", lambda _c, part: part == 3 or None)
+                yield
+        finally:
+            with admin_engine.begin() as c:
+                c.execute(text("DROP FUNCTION amendment_accepted(integer)"))
+
+    with admin_engine.begin() as c:
+        real = c.execute(text("SELECT to_regprocedure('amendment_accepted(integer)')")).scalar() is not None
+    if not real:
+        return stand_in()
+    from brain_nexus.tests.amendment_support import parts_in_force  # type: ignore[import-not-found,unused-ignore]
+
+    return parts_in_force(admin_engine, 3)
 
 
 def usd(micro: int) -> str:
@@ -56,15 +110,32 @@ def budgets_page(monkeypatch: Any, db: Any, settings: Any, **people: dict[str, A
 
     def find(scope: str = "global", period: str = "month", **target: Any) -> dict[str, Any] | None:
         return next((b for b in call("admin", "GET")["budgets"] if b["scope"] == scope and b["period"] == period and all(
-            b[{"brand_id": "client_brand_id"}.get(k, k)] == v for k, v in target.items())), None)
+            b[{"brand_id": "client_brand_id", "property_id": "client_property_id"}.get(k, k)] == v for k, v in target.items())), None)
 
     def put(scope: str = "global", most: int = 1_000_000, period: str = "month", status: int = 201, *, k: str = "admin", version: int | None = None,
             **kw: Any) -> Any:
-        target = {x: kw.pop(x) for x in ("provider_id", "client_id", "brand_id", "automation_id", "workflow_kind") if x in kw}
+        target = {x: kw.pop(x) for x in ("provider_id", "client_id", "brand_id", "property_id", "automation_id", "workflow_kind", "task_id") if x in kw}
         if version is None:
             version = (find(scope, period, **target) or {"version": 0})["version"]
         return call(k, "POST", "", {"scope": scope, **target, "period": period, "max_microcredits": most, "version": version, "reason": "a test budget",
                                     "full_name": ADMIN, "confirmation": usd(most), "code": code(), **kw}, status)
+
+    def stop(provider: str | None = None, k: str = "admin", status: int = 201) -> Any:
+        return call(k, "POST", "/stop", {"provider_id": provider, "reason": "a test stop"}, status)
+
+    def release(provider: str | None = None, status: int = 201, **kw: Any) -> Any:
+        return call("admin", "POST", "/release", {"provider_id": provider, "reason": "a test", "full_name": ADMIN, "confirmation": "release", "code": code(), **kw}, status)
+
+    def money(provider: str = "openai") -> dict[str, Any]:
+        return next(x for x in call("admin", "GET", "/providers")["providers"] if x["provider_id"] == provider)
+
+    def prices(provider: str = "openai", tolerance: int = 10, status: int = 201, *, most: dict[str, int] | None = None, factor: float = 1.0, **kw: Any) -> Any:
+        """The most for each price in use: ``factor`` times the price, or what ``most`` says for a model."""
+        now = money(provider)
+        lines = [{"model_id": x["model_id"], "name": x["name"], "most_microcredits": (most or {}).get(x["model_id"], int(x["microcredits"] * factor))}
+                 for x in now["prices"]]
+        return call("admin", "POST", f"/providers/{provider}/prices", {"lines": lines, "tolerance_percent": tolerance, "version": now["ceilings_version"],
+                    "reason": "a test", "full_name": ADMIN, "confirmation": now["name"], "code": code(), **kw}, status)
 
     def step(what: str, b: dict[str, Any], status: int = 201, *, k: str = "admin", **kw: Any) -> Any:
         body = {"reason": "a test"} if what == "pause" else {"reason": "a test", "full_name": ADMIN, "confirmation": what.upper(), "code": code()}
@@ -75,7 +146,7 @@ def budgets_page(monkeypatch: Any, db: Any, settings: Any, **people: dict[str, A
         s = next(x for x in t["providers"] if x["id"] == provider) if provider else t
         return sum(s[f"{x}_microcredits"] for x in ("spent", "reserved", "unclear", *(("held",) if held else ())))
 
-    return SimpleNamespace(call=call, put=put, step=step, find=find, used=used, http=http)
+    return SimpleNamespace(call=call, put=put, step=step, find=find, used=used, http=http, stop=stop, release=release, money=money, prices=prices, code=code)
 
 
 def order(engine: Any, tenant: str, brand: str, amount: int, provider: str = "openai") -> str:
@@ -87,4 +158,4 @@ def order(engine: Any, tenant: str, brand: str, amount: int, provider: str = "op
     return rid
 
 
-__all__ = ["ADMIN", "PAGE", "budgets_page", "clear", "order", "usd"]
+__all__ = ["ADMIN", "PAGE", "RATES", "budgets_page", "clear", "fresh_codes", "order", "price_file", "prices_follow", "usd"]

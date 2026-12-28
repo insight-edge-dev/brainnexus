@@ -108,7 +108,10 @@ POLICY_EXCEPTIONS = {
        for t in ("generation_activations", "release_decisions")},
     # Mission 47 (0128; PROPOSED ADR-0079): the budgets of the Super Admin count every real order of the installation. Owner-role only SELECTs used solely
     # inside SECURITY DEFINER functions: refusal codes for everybody; sums only for the platform's own organization; never rows.
-    **{(t, f"{t}_installation"): ("SELECT", "{" + OWNER_ROLE + "}", "app.development_total") for t in ("spend_reservations", "spend_ledger", "spending_budgets")},
+    **{(t, f"{t}_installation"): ("SELECT", "{" + OWNER_ROLE + "}", "app.development_total") for t in ("spend_reservations", "spend_ledger", "spending_budgets",
+                                                                                                                      "spending_stops", "provider_price_lists", "provider_price_ceilings")},
+    # the one row such a function writes: a price list of this installation that was not on record yet; no client, no person
+    ("provider_price_lists", "provider_price_lists_seen"): ("INSERT", "{" + OWNER_ROLE + "}", "app.development_total"),
 }
 # Mission 45 (0067): the one RESTRICTIVE policy. PostgreSQL ANDs it with the permissive ones, so it can only hide rows (brands
 # that are not open to a person), never show one of another client. Value: (cmd, roles, a fragment that must be in USING).

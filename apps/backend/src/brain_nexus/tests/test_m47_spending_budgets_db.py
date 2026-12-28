@@ -4,6 +4,7 @@ no key, no provider, no spend."""
 
 from __future__ import annotations
 
+import json
 import threading
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -14,7 +15,8 @@ from sqlalchemy.exc import DBAPIError
 
 from brain_nexus.core import spending_budgets as SB
 from brain_nexus.core.clients import claim, operator_tenant
-from brain_nexus.tests.m47_budgets import ADMIN, budgets_page, clear, order, usd
+from brain_nexus.tests.m47_budgets import ADMIN, budgets_page, clear, fresh_codes, order, price_file, usd
+from brain_nexus.tests.m44_support import drop_m44_rows
 from brain_nexus.tests.test_m41_le_benchmark_live_db import (  # noqa: F401 - fixtures
     _no_network, calls, fakes, live_gw, people, rows, scope)
 from brain_nexus.tests.test_m44_activate_benchmark import desk  # noqa: F401 - fixture
@@ -40,7 +42,7 @@ def targets(x, kind="static") -> dict[str, dict]:
 # ---- without a budget ------------------------------------------------------------------------------------------------------------------
 def test_not_set_is_said_and_changes_nothing(page, paid):  # noqa: F811
     v = page.call("admin", "GET")
-    assert v["not_set"] == ["Everything together", "OpenAI", "ElevenLabs", "HeyGen"] and v["budgets"] == [] and v["waiting"] == []
+    assert v["not_set"] == ["Everything together", "OpenAI", "ElevenLabs", "HeyGen", "Cloudinary"] and v["budgets"] == [] and v["waiting"] == []
     assert v["ceilings"] == {"openai_microcredits": 10_000_000, "elevenlabs_microcredits": 10_000_000, "heygen_microcredits": 10_000_000,
                              "total_microcredits": 40_000_000}
     x = paid("bns")
@@ -114,29 +116,29 @@ def test_the_second_of_two_people_is_told_and_nothing_passes_the_approved_limit(
     page.put(warn_percents=[100], status=422)
 
 
-def test_on_a_server_nothing_is_allowed_before_the_two_people_and_never_more_than_they_approved(page, monkeypatch, db, settings, admin_engine):
+def test_on_a_server_nothing_is_allowed_before_the_two_people_and_never_more_than_they_approved(page, monkeypatch, db, settings, admin_engine, tmp_path):
     from brain_nexus.tests.m45_paid import server_people
 
+    price_file(monkeypatch, tmp_path)()
+    drop_m44_rows(admin_engine)
     two = server_people(monkeypatch, db, settings)
     monkeypatch.setenv("BN_ENV", "staging")
-    try:
-        assert page.put(code=None, status=422)["error_code"] == "SPENDING_BUDGET_ABOVE_CEILING"
-        two.open(openai=30_000_000, total=60_000_000)
-        assert page.call("admin", "GET")["ceilings"]["openai_microcredits"] == 30_000_000
-        assert page.put("provider", 30_000_001, provider_id="openai", code=None, status=422)["error_code"] == "SPENDING_BUDGET_ABOVE_CEILING"
-        page.put("provider", 30_000_000, provider_id="openai", code=None)  # signed in: no code of a terminal
-        page.put(most=60_000_000, code=None)
-        two.end()
-        page.put(most=50_000_000, code=None)  # less is always possible
-        assert page.put(most=50_000_001, code=None, status=422)["error_code"] == "SPENDING_BUDGET_ABOVE_CEILING"
-    finally:
-        change(admin_engine, "DELETE FROM generation_activations")
+    assert page.put(code=None, status=422)["error_code"] == "SPENDING_BUDGET_ABOVE_CEILING"
+    two.open(openai=30_000_000, total=60_000_000)
+    assert page.call("admin", "GET")["ceilings"]["openai_microcredits"] == 30_000_000
+    assert page.put("provider", 30_000_001, provider_id="openai", code=None, status=422)["error_code"] == "SPENDING_BUDGET_ABOVE_CEILING"
+    page.put("provider", 30_000_000, provider_id="openai", code=None)  # signed in: no code of a terminal
+    page.put(most=60_000_000, code=None)
+    two.end()
+    page.put(most=50_000_000, code=None)  # less is always possible
+    assert page.put(most=50_000_001, code=None, status=422)["error_code"] == "SPENDING_BUDGET_ABOVE_CEILING"
+    drop_m44_rows(admin_engine)
 
 
 # ---- how much ------------------------------------------------------------------------------------------------------------------------------
 @pytest.mark.parametrize("period", SB.PERIODS)
 def test_every_scope_counts_to_the_last_microcredit(page, paid, period):  # noqa: F811
-    x = paid(f"bs{period[0]}")
+    other, x = paid(f"bo{period[0]}"), paid(f"bs{period[0]}")  # a new client of this fixture clears the approvals of the one before
     x.allow()
     body = x.piece()
     most = x.offer(body)["max_microcredits"]
@@ -158,7 +160,7 @@ def test_every_scope_counts_to_the_last_microcredit(page, paid, period):  # noqa
         page.step("remove", page.find(scope_, period, **target))
         assert x.offer(body)["possible"], scope_
     # another client, another brand of it, another kind and another provider are not touched
-    for scope_, target in (("client", {"client_id": paid("bot").tn}), ("workflow", {"workflow_kind": "longform"}), ("provider", {"provider_id": "heygen"})):
+    for scope_, target in (("client", {"client_id": other.tn}), ("workflow", {"workflow_kind": "longform"}), ("provider", {"provider_id": "heygen"})):
         page.put(scope_, 1, period, **target)
     assert x.offer(body)["possible"]
     assert not x.fake.calls
@@ -220,7 +222,8 @@ def test_an_open_run_orders_nothing_more_when_the_budget_ends(page, paid, how): 
     x.work(rid)
     v = x.get_run(rid)
     want = "LIMIT_CLIENT_USED_UP" if how == "lowered" else "LIMIT_CLIENT_PAUSED"
-    assert v["run_status"] == "COMPLETED_WITH_HOLDS" and v["ai"]["real_gate_refusals"][0]["code"] == want
+    assert v["run_status"] == "COMPLETED_WITH_HOLDS" and want in json.dumps(v), v["ai"]
+    assert how == "lowered" or v["ai"]["real_gate_refusals"][0]["code"] == want  # paused: nothing was even tried; lowered: each order is asked
     assert not x.fake.calls
 
 
@@ -255,6 +258,7 @@ def test_two_starts_of_two_clients_never_share_the_last_cent(page, paid, admin_e
     xs = [paid("bt1"), paid("bt2")]
     bodies = [x.piece() for x in xs]
     for x in xs:
+        fresh_codes(x)
         x.allow()
     most = xs[0].offer(bodies[0])["max_microcredits"]
     page.put(most=page.used(held=True) + most)
@@ -316,7 +320,7 @@ def test_the_history_names_who_when_the_old_and_the_new_amount_and_never_changes
     assert h[4]["before"] is None and h[0]["after"] is None and h[0]["before"]["paused"]
     first = page.call("admin", "GET", "/history?limit=2")
     assert [i["seq"] for i in page.call("admin", "GET", f"/history?limit=3&before={first['next_before']}")["items"]] == [i["seq"] for i in h[2:]]
-    assert rows(admin_engine, "SELECT count(*) FROM audit_events WHERE event_type LIKE 'spending_budget.%' AND tenant_id=:t", t=operator_tenant())[0][0] >= 5
+    assert rows(admin_engine, "SELECT count(*) FROM audit_log WHERE event->'envelope'->>'event_type' LIKE 'spending_budget.%' AND tenant_id=:t", t=operator_tenant())[0][0] >= 5
     for sql in ("UPDATE spending_budgets SET max_microcredits = 2", "DELETE FROM spending_budgets", "TRUNCATE spending_budgets CASCADE"):
         with pytest.raises(DBAPIError), admin_engine.begin() as c:
             c.execute(text(sql))

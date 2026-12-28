@@ -156,7 +156,7 @@ Built and closed until people decide (M45, PROPOSED ADR-0076 and ADR-0078). Who 
 
 | Kind of server | Needs |
 |---|---|
-| `staging` | the Super Admin's approval of the amounts and a second person's confirmation, in the application. It holds at most 92 days and through every normal update |
+| `staging` | the Super Admin's approval of the amounts and a second person's confirmation, in the application. It holds through every normal update, until somebody ends it or its price list changes, or to its end date if one was chosen |
 | `production` | the same, and one release on this installation that passed T19 and T47 |
 | both | the owner's judgement on the way out to the internet (Docker cannot limit it to the providers); an approved budget of the client; a person who confirms the exact highest cost of each piece, or a standing approval |
 

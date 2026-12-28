@@ -2,14 +2,14 @@
 
 /**
  * Mission 45 (PROPOSED ADR-0078, beyond RC4): two people open real AI content on a server. The Super Admin approves the most that may be
- * spent and an end date, a reviewer compares the prices with the pages of the providers and confirms, and either of them ends it at once.
+ * spent and, if wanted, an end date, a reviewer compares the prices with the pages of the providers and confirms, and either of them ends it at once.
  * The backend decides everything; nothing here orders anything. On a development computer this section does not exist.
  */
 import { useId, useState, type FormEvent } from "react";
 import type { ActivationRecord, GenerationActivationOut, InvitationCreated } from "../../contracts/generated";
 import { formatUtc } from "../../lib/format";
 import { EMAIL, invitationsApi } from "../../lib/onboarding-client";
-import { activationApi, dayOf, microOf, usdOf } from "../../lib/spending-client";
+import { activationApi, daysOf, microOf, untilText, usdOf } from "../../lib/spending-client";
 import { providerName } from "../../lib/studio-client";
 import { TokenOnce } from "../m39/TeamOnboarding";
 import { ActionStatus, ReasonDialog, useAction } from "../m37/common";
@@ -38,7 +38,7 @@ export function ServerActivation({ d, onChange }: { d: GenerationActivationOut; 
       <div className="card-body stack">
         {d.in_force ? (
           <p style={{ margin: 0 }} data-testid="activation-in-force">
-            Until {dayOf(d.in_force.expires_at)}, at most: {amountsOf(d.in_force)}. Approved by {d.in_force.approved_by}, confirmed by {d.in_force.confirmed_by}.
+            Open {untilText(d.in_force.expires_at)}, at most: {amountsOf(d.in_force)}. Approved by {d.in_force.approved_by}, confirmed by {d.in_force.confirmed_by}.
           </p>
         ) : null}
         {d.missing.length ? <MissingList items={d.missing} testId="activation-missing" /> : null}
@@ -53,7 +53,7 @@ export function ServerActivation({ d, onChange }: { d: GenerationActivationOut; 
         {d.waiting ? (
           <div className="notice" data-testid="activation-waiting">
             <div>
-              <strong>Waiting for the reviewer.</strong> {d.waiting.approved_by} approved on {formatUtc(d.waiting.approved_at)}: {amountsOf(d.waiting)}, until {dayOf(d.waiting.expires_at)}.
+              <strong>Waiting for the reviewer.</strong> {d.waiting.approved_by} approved on {formatUtc(d.waiting.approved_at)}: {amountsOf(d.waiting)}, {untilText(d.waiting.expires_at)}.
             </div>
           </div>
         ) : null}
@@ -111,21 +111,21 @@ function Statement({ text, checked, onChange, testId }: { text: string; checked:
 function OwnerForm({ d, onDone }: { d: GenerationActivationOut; onDone: () => void }) {
   const id = useId();
   const [open, setOpen] = useState(false);
-  const [f, setF] = useState({ openai: "", elevenlabs: "", heygen: "", total: "", days: "90", name: "", accept: false });
+  const [f, setF] = useState({ openai: "", elevenlabs: "", heygen: "", total: "", days: "", name: "", accept: false });
   const a = useAction();
   const set = (x: Partial<typeof f>) => setF((o) => ({ ...o, ...x }));
   const each = PROVIDERS.map((p) => (f[p].trim() === "" || f[p].trim() === "0" ? 0 : microOf(f[p])));
   const total = microOf(f.total);
-  const days = /^\d{1,2}$/.test(f.days) ? Number(f.days) : 0;
+  const days = daysOf(f.days);
   const known = each.every((m) => m !== null) && total !== null;
   const most = Math.max(...each.map((m) => m ?? 0));
   const wrong = !known ? null : most > d.most.provider_microcredits || total > d.most.total_microcredits ? `At most ${usdOf(d.most.provider_microcredits)} for one provider and ${usdOf(d.most.total_microcredits)} for all together.` : most > total ? "One provider cannot have more than all together." : most < 1 ? "Give an amount for at least one provider." : null;
-  const ready = known && !wrong && days >= 1 && days <= d.most.days && f.name.trim().includes(" ") && f.accept && !!d.config_sha256;
+  const ready = known && !wrong && days !== undefined && f.name.trim().includes(" ") && f.accept && !!d.config_sha256;
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!ready || total === null || !d.config_sha256) return;
     const ok = await a.run(async () => {
-      await activationApi.approve({ openai_microcredits: each[0] ?? 0, elevenlabs_microcredits: each[1] ?? 0, heygen_microcredits: each[2] ?? 0, total_microcredits: total, days, config_sha256: d.config_sha256!, full_name: f.name.trim(), accept: true });
+      await activationApi.approve({ openai_microcredits: each[0] ?? 0, elevenlabs_microcredits: each[1] ?? 0, heygen_microcredits: each[2] ?? 0, total_microcredits: total, days: days ?? null, config_sha256: d.config_sha256!, full_name: f.name.trim(), accept: true });
       onDone();
       return "Recorded in your name. Now the reviewer has to confirm it.";
     });
@@ -145,7 +145,7 @@ function OwnerForm({ d, onDone }: { d: GenerationActivationOut; onDone: () => vo
           <div className="field" key={p}><label htmlFor={`${id}-${p}`}>{providerName(p)}, at most (USD)</label><input id={`${id}-${p}`} className="input" inputMode="decimal" value={f[p]} placeholder="0" onChange={(e) => set({ [p]: e.target.value })} data-testid={`activation-${p}`} /></div>
         ))}
         <div className="field"><label htmlFor={`${id}-t`}>All together, at most (USD)</label><input id={`${id}-t`} className="input" inputMode="decimal" required value={f.total} onChange={(e) => set({ total: e.target.value })} data-testid="activation-total" /></div>
-        <div className="field"><label htmlFor={`${id}-d`}>Ends after (days, at most {d.most.days})</label><input id={`${id}-d`} className="input" type="number" min={1} max={d.most.days} required value={f.days} onChange={(e) => set({ days: e.target.value })} data-testid="activation-days" /></div>
+        <div className="field"><label htmlFor={`${id}-d`}>Ends after (days; empty: no end)</label><input id={`${id}-d`} className="input" type="number" min={1} max={d.most.days} value={f.days} onChange={(e) => set({ days: e.target.value })} data-testid="activation-days" /></div>
         <div className="field"><label htmlFor={`${id}-n`}>Your first and last name</label><input id={`${id}-n`} className="input" autoComplete="name" required maxLength={120} value={f.name} onChange={(e) => set({ name: e.target.value })} data-testid="activation-name" /></div>
       </div>
       <Statement text={d.owner_statement} checked={f.accept} onChange={(accept) => set({ accept })} testId="activation-accept" />

@@ -2,7 +2,7 @@
 beyond RC4; sandbox, pre-T00).
 
 * **Budgets** (``allow``, ``end``): the Super Admin or the client's billing approver allows a client, or one brand of it, so
-  much from one provider in each day, week or month, for at most 92 days. Every record is kept and audited.
+  much from one provider in each day, week or month, with or without an end date. Every record is kept and audited.
 * **Standing approvals** (``allow`` with an automation): one automation, one total, an end date. Without one an automation
   only simulates.
 * **Offer and start** (``offer``, ``start``): what a piece may cost at most and what is missing, before anybody confirms. The
@@ -29,6 +29,7 @@ from sqlalchemy import Connection, text
 
 from brain_nexus.connectors import activation_b91 as act
 from brain_nexus.connectors import client_spend as cs
+from brain_nexus.core import provider_prices
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import (
     CLIENT_ADMIN_ROLE,
@@ -195,8 +196,9 @@ class ClientSpending:
             "b": r["brand_id"], "p": r["provider_id"], "d": r["period"],
             "s": r["seq"] if r["automation_id"] else None}).one()
         used = int(spent) + int(reserved) + int(unclear) + int(held)
-        state = "ended" if r["kind"] == "END" else "expired" if r["expires_at"] <= now else \
-            "prices_changed" if r["config_sha256"] != config else "used_up" if used >= r["max_microcredits"] else "in_force"
+        claim(conn, self.settings, config)
+        state = "ended" if r["kind"] == "END" else "expired" if r["expires_at"] is not None and r["expires_at"] <= now else \
+            "prices_changed" if r["config_sha256"] != config and not provider_prices.accepted(conn, r["provider_id"], config, r["config_sha256"]) else "used_up" if used >= r["max_microcredits"] else "in_force"
         return {**{k: row(r)[k] for k in ("seq", "brand_id", "provider_id", "automation_id", "period", "max_microcredits",
                                           "per_run_max_microcredits", "human_name", "human_role", "reason", "expires_at",
                                           "created_at")},
@@ -206,7 +208,7 @@ class ClientSpending:
 
     def allow(self, p: Principal, tenant_id: str | None, *, brand_id: str | None, provider_id: str | None = None,
               automation_id: str | None = None, period: str, max_microcredits: int, per_run_max_microcredits: int,
-              days: int, full_name: str, reason: str, code: str | None) -> dict[str, Any]:
+              days: int | None = None, full_name: str, reason: str, code: str | None) -> dict[str, Any]:
         """A budget (``provider_id``) or a standing approval (``automation_id``); it replaces the one in force for the same
         scope. What was spent in the period keeps counting."""
         t, b = self._scope(p, tenant_id, brand_id)
@@ -221,8 +223,8 @@ class ClientSpending:
         if not 0 < per_run_max_microcredits <= max_microcredits <= cap:
             raise ClientError(422, "CLIENT_LIMIT_INVALID", f"the amount for one piece is at most the whole amount, and that is at "
                                                            f"most USD {usd(cap)}: the owner's limit")
-        if not 1 <= days <= cs.MAX_DAYS:
-            raise ClientError(422, "VALIDATION_FAILED", f"an approval ends after 1 to {cs.MAX_DAYS} days")
+        if days is not None and not 1 <= days <= cs.MAX_DAYS:
+            raise ClientError(422, "VALIDATION_FAILED", f"an approval ends after 1 to {cs.MAX_DAYS} days, or has no end")
         if not act.valid_full_name(full_name):
             raise ClientError(422, "FULL_NAME_REQUIRED", "give your first and last name")
         attestation = self._person(p, code, full_name)
@@ -235,7 +237,7 @@ class ClientSpending:
             self._automation(t, str(b), automation_id)
         return self._record(p, t, b, role, "APPROVE", provider_id, automation_id, full_name, reason, period=period,
                             most=max_microcredits, run=per_run_max_microcredits, config=gw.provider_config_sha256, how=attestation,
-                            until=datetime.now(timezone.utc) + timedelta(days=days) - timedelta(minutes=1))
+                            until=None if days is None else datetime.now(timezone.utc) + timedelta(days=days, minutes=-1))
 
     def _open(self, gw: Any, tenant: str) -> dict[str, int]:
         """The ceilings of this installation; refused where nothing may be spent."""
@@ -484,7 +486,7 @@ class ClientSpending:
         with self.db.scoped(t, b) as conn:
             if (no := cs.closed(None, self.settings, conn, gw.provider_config_sha256)) is not None:
                 codes.insert(0, no)
-            codes += [c for c in cs.run_problems(conn, self.settings, planned, gw.provider_config_sha256, automation, body.pipeline)
+            codes += [c for c in cs.run_problems(conn, self.settings, planned, gw.provider_config_sha256, automation, body.pipeline, body.property_id)
                       if c not in codes]
         if not HO.generation_ready():
             codes.append("GENERATION_WORKER_REQUIRED")

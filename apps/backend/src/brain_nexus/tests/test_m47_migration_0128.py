@@ -14,7 +14,7 @@ from brain_nexus.tests.test_m45_migration_0125 import _walls
 
 REV, PARENT = "0128_spending_budgets", "0125_generation_activation"
 OURS = "SELECT proname FROM pg_proc WHERE proname LIKE 'spending_%'"
-TABLES = ("spending_budgets", "spending_budget_notices", "spending_budget_waits")
+TABLES = ("spending_budgets", "spending_budget_notices", "spending_budget_waits", "spending_stops", "provider_price_lists", "provider_price_ceilings")
 
 
 def _money(engine) -> dict[str, str]:
@@ -41,10 +41,11 @@ def test_down_and_up_again_gives_back_exactly_the_rules_of_before(settings, admi
         assert _walls(admin_engine) == want and not any("spending_" in x for x in down.values())
         with admin_engine.connect() as c:
             assert not c.execute(text(OURS)).all() and not [t for t in TABLES if c.execute(text("SELECT to_regclass(:t)"), {"t": t}).scalar()]
-            assert not c.execute(text("SELECT 1 FROM pg_attribute WHERE attrelid = 'client_paid_runs'::regclass AND attname = 'workflow_kind' AND NOT attisdropped")
+            assert not c.execute(text("SELECT 1 FROM pg_attribute WHERE attrelid = 'client_paid_runs'::regclass AND attname IN ('workflow_kind', 'for_property') AND NOT attisdropped")
                                  ).all()
         changed = {k.partition("(")[0] for k in set(up) | set(down) if up.get(k) != down.get(k)}
-        assert changed == {"client_spend_run_problems", "client_spend_open_run", "client_spend_problems", "client_spend_book"}
+        assert changed == {"client_spend_run_problems", "client_spend_open_run", "client_spend_problems", "client_spend_book",
+                           "client_spend_budget", "client_spend_standing", "generation_activation_now"}
         _alembic("upgrade", REV)
         assert _money(admin_engine) == up and _policies(admin_engine) >= {x for x in rules if x[0].startswith("spend")}
         _alembic("downgrade", PARENT)

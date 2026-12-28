@@ -2,13 +2,14 @@
 
 /**
  * /platform/budgets (Mission 47, PROPOSED ADR-0079, beyond RC4; sandbox, pre-T00): the Super Admin sees what real AI content costs, sets limits
- * for everything together, a provider, a client, a brand, an automation or a kind of content, and reads every decision. Every amount and state on
+ * for everything together, a provider, a client, a brand, a channel, an automation, a kind of content or one piece, stops everything at once, sees what
+ * each provider costs (./ProviderMoney), and reads every decision. Every amount and state on
  * this page is the backend's; the database decides about each order.
  */
 import Link from "next/link";
 import { useCallback, useId, useState, type FormEvent } from "react";
-import type { SpendingBudget, SpendingBudgetSet, SpendingBudgetsOut, SpendingDecision, SpendingPastPeriods, SpendingPeriodTotals } from "../../contracts/generated";
-import { BUDGET_STATE, BUDGETS_ERROR_TEXT, budgetsApi, CHANGE, EACH, GROUPS, isMore, lastDay, percentsOf, renewalText, reservedOf, SCOPES, THIS, valuesText, type Period, type Scope } from "../../lib/budgets-client";
+import type { SpendingBudget, SpendingBudgetSet, SpendingBudgetsOut, SpendingDecision, SpendingPastPeriods, SpendingPeriodTotals, SpendingStopSet } from "../../contracts/generated";
+import { BUDGET_STATE, BUDGETS_ERROR_TEXT, budgetsApi, CHANGE, EACH, GROUPS, isMore, lastDay, OTHER_CHANGE, percentsOf, renewalText, reservedOf, SCOPES, THIS, valuesText, type Period, type Scope, type SumPeriod } from "../../lib/budgets-client";
 import { formatUtc } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
 import { registerErrorText } from "../../lib/multiclient-client";
@@ -16,8 +17,8 @@ import { microOf, SPENDING_ERROR_TEXT, usdOf } from "../../lib/spending-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ActionStatus, ConnectedOnly, ReasonDialog, useAction } from "../m37/common";
 import { SectionGate } from "../m41/common";
-import { CodeField } from "../m45/parts";
 import { EmptyState, KpiCard, Notice, PageHeader } from "../ui/primitives";
+import { proven, ProviderMoney, Proven, type Proof } from "./ProviderMoney";
 
 registerErrorText({ ...SPENDING_ERROR_TEXT, ...BUDGETS_ERROR_TEXT });
 
@@ -36,7 +37,7 @@ export function BudgetsView({ mode }: { mode: ApiMode }) {
   return <Connected mode={mode} />;
 }
 
-type Step = { what: "pause" | "continue" | "remove"; b: SpendingBudget };
+type Step = { what: "pause" | "continue" | "remove"; b: SpendingBudget } | { what: "stop" | "release"; provider: string | null; name: string };
 
 function Connected({ mode }: { mode: ApiMode }) {
   const data = useSandbox<SpendingBudgetsOut>(mode, budgetsApi.get);
@@ -52,8 +53,9 @@ function Connected({ mode }: { mode: ApiMode }) {
         {(d) => (
           <>
             <Notice tone="info">
-              A budget only limits. The approved limit of this installation stays above it: {d.options.providers.map((p) => `${p.name} ${usdOf(d.ceilings[`${p.id}_microcredits` as keyof typeof d.ceilings])}`).join(", ")}, all together {usdOf(d.ceilings.total_microcredits)}, counted from the first order on.
+              A budget only limits. The approved limit of this installation stays above it: {d.options.providers.filter((p) => `${p.id}_microcredits` in d.ceilings).map((p) => `${p.name} ${usdOf(d.ceilings[`${p.id}_microcredits` as keyof typeof d.ceilings])}`).join(", ")}, all together {usdOf(d.ceilings.total_microcredits)}, counted from the first order on.
             </Notice>
+            <Stops d={d} onStep={(s) => (a.reset(), setStep(s))} />
             {d.not_set.length ? (
               <div className="notice warn" data-testid="budgets-not-set"><div><strong>Not set: {d.not_set.join(", ")}.</strong> There only the approved limit of this installation and each client&apos;s own spending approval count.</div></div>
             ) : null}
@@ -85,6 +87,7 @@ function Connected({ mode }: { mode: ApiMode }) {
                 </section>
               );
             })}
+            <ProviderMoney mode={mode} changes={changes} d={d} onChanged={changed} onStop={(what, provider, name) => (a.reset(), setStep({ what, provider, name }))} />
             <History key={changes} mode={mode} />
             {step ? <StepDialog d={d} step={step} a={a} onDone={() => (setStep(null), changed())} onClose={() => setStep(null)} /> : null}
           </>
@@ -94,9 +97,26 @@ function Connected({ mode }: { mode: ApiMode }) {
   );
 }
 
+// ---- the emergency stop --------------------------------------------------------------------------------------------------------------------
+function Stops({ d, onStep }: { d: SpendingBudgetsOut; onStep: (s: Step) => void }) {
+  return (
+    <div className="stack" data-testid="budgets-stops">
+      {d.stops.map((s) => (
+        <div key={s.provider_id ?? "all"} className="notice bad" role="status" data-testid="budgets-stopped"><div>
+          <strong>Emergency stop: {s.name}.</strong> Nothing is ordered{s.provider_id ? " from this provider" : ""}. {s.by}, {formatUtc(s.at)}: {s.reason}<br />
+          <button type="button" className="btn btn-sm" style={{ marginTop: 6 }} onClick={() => onStep({ what: "release", provider: s.provider_id, name: s.name })} aria-label={`End the stop: ${s.name}`} data-testid="budgets-release">End the stop</button>
+        </div></div>
+      ))}
+      {d.stops.some((s) => s.provider_id === null) ? null : (
+        <span className="btn-row"><button type="button" className="btn btn-danger" onClick={() => onStep({ what: "stop", provider: null, name: "everything" })} data-testid="budgets-stop">Emergency stop</button><span className="small muted">Stops every new paid order at once.</span></span>
+      )}
+    </div>
+  );
+}
+
 // ---- what is spent, reserved and left ---------------------------------------------------------------------------------------------------
 function Overview({ d }: { d: SpendingBudgetsOut }) {
-  const [period, setPeriod] = useState<Period>("month");
+  const [period, setPeriod] = useState<SumPeriod>("month");
   const t = d.totals.find((x) => x.period === period)!;
   const all = d.budgets.find((b) => b.scope === "global" && b.period === period);
   return (
@@ -145,7 +165,7 @@ function Sums({ caption, rows, left, testId }: { caption: string; rows: Spending
 }
 
 // ---- one budget ---------------------------------------------------------------------------------------------------------------------------
-function BudgetRow({ b, onEdit, onStep }: { b: SpendingBudget; onEdit: () => void; onStep: (what: Step["what"]) => void }) {
+function BudgetRow({ b, onEdit, onStep }: { b: SpendingBudget; onEdit: () => void; onStep: (what: "pause" | "continue" | "remove") => void }) {
   const [past, setPast] = useState<SpendingPastPeriods | null>(null);
   const a = useAction();
   const name = `${b.label}, ${EACH[b.period]}`;
@@ -160,14 +180,14 @@ function BudgetRow({ b, onEdit, onStep }: { b: SpendingBudget; onEdit: () => voi
       <progress max={b.max_microcredits} value={Math.min(taken, b.max_microcredits)} aria-label={`${name}: taken`} style={{ width: "100%" }} />
       <p style={{ margin: 0 }}><strong>{usdOf(b.left_microcredits)} left</strong> of {usdOf(b.max_microcredits)}. {usdOf(b.spent_microcredits)} spent, {usdOf(reservedOf(b))} reserved.</p>
       <p className="small muted" style={{ margin: 0 }}>
-        {b.per_piece_max_microcredits ? `At most ${usdOf(b.per_piece_max_microcredits)} for one piece. ` : ""}{b.warn_percents.length ? `Warnings at ${b.warn_percents.join(", ")} %. ` : "No warnings. "}{renewalText(b)} Last decision: {b.human_name}, {formatUtc(b.created_at)}: {b.reason}
+        {b.per_piece_max_microcredits ? `At most ${usdOf(b.per_piece_max_microcredits)} for one piece. ` : ""}{b.per_video_max_microcredits ? `At most ${usdOf(b.per_video_max_microcredits)} for one video. ` : ""}{b.per_run_max_microcredits ? `At most ${usdOf(b.per_run_max_microcredits)} for one automatic run. ` : ""}{b.warn_percents.length ? `Warnings at ${b.warn_percents.join(", ")} %. ` : "No warnings. "}{renewalText(b)} Last decision: {b.human_name}, {formatUtc(b.created_at)}: {b.reason}
       </p>
       <span className="btn-row">
         <button type="button" className="btn btn-sm" onClick={onEdit} aria-label={`Change: ${name}`} data-testid="budget-edit">Change</button>
         {b.paused ? <button type="button" className="btn btn-sm" onClick={() => onStep("continue")} aria-label={`Continue: ${name}`} data-testid="budget-continue">Continue</button>
           : <button type="button" className="btn btn-sm" onClick={() => onStep("pause")} aria-label={`Pause: ${name}`} data-testid="budget-pause">Pause</button>}
         <button type="button" className="btn btn-sm" onClick={() => onStep("remove")} aria-label={`Remove the limit: ${name}`} data-testid="budget-remove">Remove</button>
-        <button type="button" className="btn btn-sm" aria-expanded={!!past} disabled={a.busy} aria-label={`Earlier periods: ${name}`} onClick={() => void (past ? setPast(null) : a.run(async () => setPast(await budgetsApi.periods(b.seq))))} data-testid="budget-periods">Earlier periods</button>
+        {b.period === "custom" || b.period === "once" ? null : <button type="button" className="btn btn-sm" aria-expanded={!!past} disabled={a.busy} aria-label={`Earlier periods: ${name}`} onClick={() => void (past ? setPast(null) : a.run(async () => setPast(await budgetsApi.periods(b.seq))))} data-testid="budget-periods">Earlier periods</button>}
       </span>
       <ActionStatus a={a} testId="budget-periods" />
       {past ? (
@@ -183,44 +203,34 @@ const TEXT: Record<Step["what"], { title: string; label: string; word: string | 
   pause: { title: "Pause spending", label: "Pause now", word: null, said: "Paused. Nothing new is ordered in it.", text: "It works at once. An order that was already sent is still finished and billed. Only a person ends the pause, a new period does not." },
   continue: { title: "Continue spending", label: "Continue in my name", word: "CONTINUE", said: "It goes on.", text: "Orders are possible again up to the amount of this budget." },
   remove: { title: "Remove this limit", label: "Remove in my name", word: "REMOVE", said: "The limit is removed.", text: "After that only your other budgets, the client's own spending approval and the approved limit of this installation count." },
+  stop: { title: "Emergency stop", label: "Stop now", word: null, said: "Stopped. Nothing new is ordered.", text: "It works at once. An order that was already sent is still finished and billed. Only a person ends the stop." },
+  release: { title: "End the emergency stop", label: "End it in my name", word: "RELEASE", said: "The stop is over.", text: "Orders are possible again inside your budgets. What waited for it goes on by itself." },
 };
 
 function StepDialog({ d, step, a, onDone, onClose }: { d: SpendingBudgetsOut; step: Step; a: ReturnType<typeof useAction>; onDone: () => void; onClose: () => void }) {
   const t = TEXT[step.what];
-  const [w, setW] = useState({ name: "", typed: "", code: "" });
-  const ready = !t.word || (w.name.trim().includes(" ") && w.typed.trim().toUpperCase() === t.word && (!d.code_needed || w.code.trim().length >= 12));
+  const [w, setW] = useState<Proof>({ name: "", typed: "", code: "" });
+  const ready = !t.word || (w.typed.trim().toUpperCase() === t.word && proven(d, w));
   const go = async (reason: string) => {
     const proof = { reason, full_name: w.name.trim(), confirmation: w.typed.trim(), ...(d.code_needed ? { code: w.code.trim() } : {}) };
     const ok = await a.run(async () => {
-      if (step.what === "pause") await budgetsApi.pause(step.b.seq, { reason });
+      if (!("b" in step)) await (step.what === "stop" ? budgetsApi.stop({ reason, ...forProvider(step.provider) }) : budgetsApi.release({ ...proof, ...forProvider(step.provider) }));
+      else if (step.what === "pause") await budgetsApi.pause(step.b.seq, { reason });
       else await budgetsApi[step.what === "continue" ? "resume" : "remove"](step.b.seq, proof);
       return t.said;
     });
     if (ok) onDone();
   };
   return (
-    <ReasonDialog title={`${t.title}: ${step.b.label}, ${EACH[step.b.period]}`} confirmLabel={t.label} tone={step.what === "continue" ? "primary" : "danger"} busy={a.busy} confirmDisabled={!ready} onConfirm={(r) => void go(r)} onCancel={onClose} reasonLabel="Reason (kept in the history)" testId="budget-step">
+    <ReasonDialog title={`${t.title}: ${"b" in step ? `${step.b.label}, ${EACH[step.b.period]}` : step.name}`} confirmLabel={t.label} tone={step.what === "continue" || step.what === "release" ? "primary" : "danger"} busy={a.busy} confirmDisabled={!ready} onConfirm={(r) => void go(r)} onCancel={onClose} reasonLabel="Reason (kept in the history)" testId="budget-step">
       <p style={{ margin: 0 }}>{t.text}</p>
-      {t.word ? <Person d={d} w={w} set={setW} ask={`Type ${t.word} to confirm`} /> : null}
+      {t.word ? <Proven d={d} w={w} set={setW} ask={`Type ${t.word} to confirm`} /> : null}
       <ActionStatus a={a} testId="budget-step" />
     </ReasonDialog>
   );
 }
 
-type Proof = { name: string; typed: string; code: string };
-/** Who lets more money out: the name, what is typed again, and on a development computer the code of the own terminal. */
-function Person({ d, w, set, ask }: { d: SpendingBudgetsOut; w: Proof; set: (w: Proof) => void; ask: string }) {
-  const id = useId();
-  return (
-    <>
-      <div className="form-grid">
-        <div className="field"><label htmlFor={`${id}-n`}>Your first and last name</label><input id={`${id}-n`} className="input" autoComplete="name" maxLength={120} value={w.name} onChange={(e) => set({ ...w, name: e.target.value })} data-testid="budget-name" /></div>
-        <div className="field"><label htmlFor={`${id}-t`}>{ask}</label><input id={`${id}-t`} className="input" autoComplete="off" maxLength={60} value={w.typed} onChange={(e) => set({ ...w, typed: e.target.value })} data-testid="budget-typed" /></div>
-      </div>
-      {d.code_needed && d.command ? <CodeField command={d.command} name={w.name} value={w.code} onChange={(code) => set({ ...w, code })} testId="budget-code" /> : null}
-    </>
-  );
-}
+const forProvider = (provider: string | null) => (provider ? { provider_id: provider as NonNullable<SpendingStopSet["provider_id"]> } : {});
 
 // ---- setting an amount --------------------------------------------------------------------------------------------------------------------
 const plain = (micro: number | null | undefined) => (micro ? usdOf(micro).replace("USD ", "") : "");
@@ -228,33 +238,39 @@ const plain = (micro: number | null | undefined) => (micro ? usdOf(micro).replac
 function BudgetForm({ d, old, a, onDone, onClose }: { d: SpendingBudgetsOut; old: SpendingBudget | null; a: ReturnType<typeof useAction>; onDone: () => void; onClose: () => void }) {
   const id = useId();
   const [f, setF] = useState({
-    scope: (old?.scope ?? "global") as Scope, provider: old?.provider_id ?? "openai", client: old?.client_id ?? "", brand: old?.client_brand_id ?? "", automation: old?.automation_id ?? "", kind: old?.workflow_kind ?? "shorts",
-    period: (old?.period ?? "month") as Period, most: plain(old?.max_microcredits), piece: plain(old?.per_piece_max_microcredits), warn: old ? old.warn_percents.join(", ") : "50, 80", ends: old ? (lastDay(old) ?? "") : "", reason: "",
+    scope: (old?.scope ?? "global") as Scope, provider: old?.provider_id ?? "openai", client: old?.client_id ?? "", brand: old?.client_brand_id ?? "", property: old?.client_property_id ?? "", automation: old?.automation_id ?? "", task: old?.task_id ?? "", kind: old?.workflow_kind ?? "shorts",
+    period: (old?.period ?? "month") as Period, most: plain(old?.max_microcredits), piece: plain(old?.per_piece_max_microcredits), video: plain(old?.per_video_max_microcredits), run: plain(old?.per_run_max_microcredits), starts: old?.starts_at?.slice(0, 10) ?? "", warn: old ? old.warn_percents.join(", ") : "50, 80", ends: old ? (lastDay(old) ?? "") : "", reason: "",
   });
   const [w, setW] = useState<Proof>({ name: "", typed: "", code: "" });
   const set = (x: Partial<typeof f>) => setF((o) => ({ ...o, ...x }));
   const client = d.options.clients.find((c) => c.client_id === f.client);
   const brand = client?.brands.find((b) => b.brand_id === f.brand);
-  const needs = { client: ["client", "brand", "automation"].includes(f.scope), brand: ["brand", "automation"].includes(f.scope), automation: f.scope === "automation" };
+  const inBrand = ["property", "automation", "task"].includes(f.scope);
+  const needs = { client: inBrand || f.scope === "client" || f.scope === "brand", brand: inBrand || f.scope === "brand", property: f.scope === "property", automation: f.scope === "automation", task: f.scope === "task" };
+  const period: Period = needs.task ? "once" : f.period;
+  const custom = period === "custom";
   const target: Partial<SpendingBudgetSet> = f.scope === "provider" ? { provider_id: f.provider as SpendingBudgetSet["provider_id"] } : f.scope === "workflow" ? { workflow_kind: f.kind as SpendingBudgetSet["workflow_kind"] }
-    : { ...(needs.client ? { client_id: f.client } : {}), ...(needs.brand ? { brand_id: f.brand } : {}), ...(needs.automation ? { automation_id: f.automation } : {}) };
-  const chosen = (!needs.client || !!client) && (!needs.brand || !!brand) && (!needs.automation || !!f.automation);
-  const live = d.budgets.find((b) => b.scope === f.scope && b.period === f.period && (b.provider_id ?? undefined) === target.provider_id && (b.workflow_kind ?? undefined) === target.workflow_kind
-    && (b.client_id ?? undefined) === target.client_id && (b.client_brand_id ?? undefined) === target.brand_id && (b.automation_id ?? undefined) === target.automation_id);
+    : { ...(needs.client ? { client_id: f.client } : {}), ...(needs.brand ? { brand_id: f.brand } : {}), ...(needs.property ? { property_id: f.property } : {}), ...(needs.automation ? { automation_id: f.automation } : {}), ...(needs.task ? { task_id: f.task } : {}) };
+  const chosen = (!needs.client || !!client) && (!needs.brand || !!brand) && (!needs.property || !!f.property) && (!needs.automation || !!f.automation) && (!needs.task || !!f.task) && (!custom || (!!f.starts && !!f.ends && f.starts <= f.ends));
+  const live = d.budgets.find((b) => b.scope === f.scope && b.period === period && (b.provider_id ?? undefined) === target.provider_id && (b.workflow_kind ?? undefined) === target.workflow_kind
+    && (b.client_id ?? undefined) === target.client_id && (b.client_brand_id ?? undefined) === target.brand_id && (b.client_property_id ?? undefined) === target.property_id
+    && (b.automation_id ?? undefined) === target.automation_id && (b.task_id ?? undefined) === target.task_id);
   const most = microOf(f.most);
-  const piece = f.piece.trim() ? microOf(f.piece) : null;
+  const parts = [["piece", "one piece"], ["video", "one video"], ["run", "one automatic run"]] as const;
+  const [piece, video, run] = parts.map(([k]) => (f[k].trim() ? microOf(f[k]) : null)) as [number | null, number | null, number | null];
   const warn = percentsOf(f.warn);
-  const cap = f.scope === "provider" ? d.ceilings[`${f.provider}_microcredits` as keyof typeof d.ceilings] : d.ceilings.total_microcredits;
-  const more = most !== null && isMore(live, { most, piece, ends: f.ends || null });
+  const cap = f.scope === "provider" ? (d.ceilings[`${f.provider}_microcredits` as keyof typeof d.ceilings] ?? d.ceilings.total_microcredits) : d.ceilings.total_microcredits;
+  const more = most !== null && isMore(live, { most, piece, video, run, starts: custom ? f.starts : null, ends: f.ends || null });
   const wrong = most !== null && most > cap && most > (live?.max_microcredits ?? 0) ? (cap ? `At most ${usdOf(cap)}: the approved limit of this installation.` : "Nobody has opened real AI content on this server yet, so there is nothing to allow.")
-    : f.piece.trim() && piece === null ? "The amount for one piece is not an amount." : most !== null && piece !== null && piece > most ? "One piece cannot cost more than the whole amount." : warn === null ? "Warnings are up to five whole numbers from 1 to 99, for example 50, 80." : null;
-  const ready = chosen && most !== null && !wrong && f.reason.trim().length >= 3 && (!more || (d.may_raise && w.name.trim().includes(" ") && microOf(w.typed) === most && (!d.code_needed || w.code.trim().length >= 12)));
+    : (parts.flatMap(([k, of], i) => { const v = [piece, video, run][i] ?? null; return f[k].trim() && v === null ? [`The amount for ${of} is not an amount.`] : most !== null && v !== null && v > most ? [`${of.charAt(0).toUpperCase()}${of.slice(1)} cannot cost more than the whole amount.`] : []; })[0])
+      ?? (custom && f.starts && f.ends && f.starts > f.ends ? "The last day is before the first one." : warn === null ? "Warnings are up to five whole numbers from 1 to 99, for example 50, 80." : null);
+  const ready = chosen && most !== null && !wrong && f.reason.trim().length >= 3 && (!more || (d.may_raise && microOf(w.typed) === most && proven(d, w)));
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!ready || most === null || warn === null) return;
     const ok = await a.run(async () => {
       await budgetsApi.set({
-        scope: f.scope, ...target, period: f.period, max_microcredits: most, ...(piece !== null ? { per_piece_max_microcredits: piece } : {}), warn_percents: warn, ...(f.ends ? { ends_on: f.ends } : {}), version: live?.version ?? 0, reason: f.reason.trim(),
+        scope: f.scope, ...target, period, max_microcredits: most, ...(piece !== null ? { per_piece_max_microcredits: piece } : {}), ...(video !== null ? { per_video_max_microcredits: video } : {}), ...(run !== null ? { per_run_max_microcredits: run } : {}), warn_percents: warn, ...(custom ? { starts_on: f.starts } : {}), ...(f.ends && !needs.task ? { ends_on: f.ends } : {}), version: live?.version ?? 0, reason: f.reason.trim(),
         ...(more ? { full_name: w.name.trim(), confirmation: w.typed.trim().replace(",", "."), ...(d.code_needed ? { code: w.code.trim() } : {}) } : {}),
       });
       return more ? "The budget is recorded in your name." : "The budget is changed.";
@@ -264,8 +280,11 @@ function BudgetForm({ d, old, a, onDone, onClose }: { d: SpendingBudgetsOut; old
   const pick = (key: string, label: string, value: string, onChange: (v: string) => void, options: ReadonlyArray<readonly [string, string]>, choose = false) => (
     <div className="field"><label htmlFor={`${id}-${key}`}>{label}</label><select id={`${id}-${key}`} className="select" value={value} disabled={!!old} onChange={(e) => onChange(e.target.value)} data-testid={`budget-${key}`}>{choose ? <option value="">Choose</option> : null}{options.map(([v, n]) => <option key={v} value={v}>{n}</option>)}</select></div>
   );
-  const type = (key: "most" | "piece" | "warn" | "reason", label: string, hint?: string) => (
-    <div className="field"><label htmlFor={`${id}-${key}`}>{label}</label><input id={`${id}-${key}`} className="input" inputMode={key === "most" || key === "piece" ? "decimal" : undefined} maxLength={key === "reason" ? 300 : 40} value={f[key]} aria-describedby={hint ? `${id}-${key}-h` : undefined} onChange={(e) => set({ [key]: e.target.value })} data-testid={`budget-${key}`} />{hint ? <span id={`${id}-${key}-h`} className="field-hint">{hint}</span> : null}</div>
+  const type = (key: "most" | "piece" | "video" | "run" | "warn" | "reason", label: string, hint?: string) => (
+    <div className="field"><label htmlFor={`${id}-${key}`}>{label}</label><input id={`${id}-${key}`} className="input" inputMode={["most", "piece", "video", "run"].includes(key) ? "decimal" : undefined} maxLength={key === "reason" ? 300 : 40} value={f[key]} aria-describedby={hint ? `${id}-${key}-h` : undefined} onChange={(e) => set({ [key]: e.target.value })} data-testid={`budget-${key}`} />{hint ? <span id={`${id}-${key}-h`} className="field-hint">{hint}</span> : null}</div>
+  );
+  const day = (key: "starts" | "ends", label: string, hint?: string) => (
+    <div className="field"><label htmlFor={`${id}-${key}`}>{label}</label><input id={`${id}-${key}`} className="input" type="date" value={f[key]} aria-describedby={hint ? `${id}-${key}-h` : undefined} onChange={(e) => set({ [key]: e.target.value })} data-testid={`budget-${key}`} />{hint ? <span id={`${id}-${key}-h`} className="field-hint">{hint}</span> : null}</div>
   );
   return (
     <form className="card" onSubmit={(e) => void submit(e)} aria-labelledby={`${id}-h`} data-testid="budget-form">
@@ -275,19 +294,24 @@ function BudgetForm({ d, old, a, onDone, onClose }: { d: SpendingBudgetsOut; old
           {pick("scope", "For", f.scope, (v) => set({ scope: v as Scope }), SCOPE_IDS.map((s) => [s, SCOPES[s]]))}
           {f.scope === "provider" ? pick("provider", "Provider", f.provider, (v) => set({ provider: v }), d.options.providers.map((p) => [p.id, p.name])) : null}
           {f.scope === "workflow" ? pick("kind", "Kind of content", f.kind, (v) => set({ kind: v }), d.options.workflows.map((p) => [p.id, p.name])) : null}
-          {needs.client ? pick("client", "Client", f.client, (v) => set({ client: v, brand: "", automation: "" }), d.options.clients.map((c) => [c.client_id, c.name]), true) : null}
-          {needs.brand ? pick("brand", "Brand", f.brand, (v) => set({ brand: v, automation: "" }), (client?.brands ?? []).map((b) => [b.brand_id, b.name]), true) : null}
+          {needs.client ? pick("client", "Client", f.client, (v) => set({ client: v, brand: "", property: "", automation: "", task: "" }), d.options.clients.map((c) => [c.client_id, c.name]), true) : null}
+          {needs.brand ? pick("brand", "Brand", f.brand, (v) => set({ brand: v, property: "", automation: "", task: "" }), (client?.brands ?? []).map((b) => [b.brand_id, b.name]), true) : null}
+          {needs.property ? pick("property", "Channel or page", f.property, (v) => set({ property: v }), (brand?.properties ?? []).map((x) => [x.property_id, x.name]), true) : null}
+          {needs.task ? pick("task", "Piece being made", f.task, (v) => set({ task: v }), (brand?.pieces ?? []).map((x) => [x.task_id, x.name]), true) : null}
           {needs.automation ? pick("automation", "Automation", f.automation, (v) => set({ automation: v }), (brand?.automations ?? []).map((x) => [x.automation_id, x.name]), true) : null}
-          {pick("period", "Counted", f.period, (v) => set({ period: v as Period }), PERIODS.map((p) => [p, EACH[p]]))}
+          {needs.task ? null : pick("period", "Counted", f.period, (v) => set({ period: v as Period }), [...PERIODS, "custom" as const].map((p) => [p, EACH[p]]))}
+          {custom ? day("starts", "First day") : null}
           {type("most", "At most in this time (USD)")}
           {type("piece", "At most for one piece (USD)", "Empty: no own limit for one piece.")}
+          {needs.task ? null : type("video", "At most for one video (USD)", "Empty: no own limit for a video.")}
+          {needs.task ? null : type("run", "At most for one automatic run (USD)", "Empty: no own limit for a run of an automation.")}
           {type("warn", "Warnings at (%)", "Once for each in a period, for example 50, 80. Empty: none.")}
-          <div className="field"><label htmlFor={`${id}-e`}>Last day (optional)</label><input id={`${id}-e`} className="input" type="date" value={f.ends} aria-describedby={`${id}-e-h`} onChange={(e) => set({ ends: e.target.value })} data-testid="budget-ends" /><span id={`${id}-e-h`} className="field-hint">Empty: it begins again by itself with each new period. With a day: after it nothing is ordered in it until somebody sets it again.</span></div>
+          {needs.task ? null : custom ? day("ends", "Last day") : day("ends", "Last day (optional)", "Empty: it begins again by itself with each new period. With a day: after it nothing is ordered in it until somebody sets it again.")}
           {type("reason", "Reason")}
         </div>
         {live && !old ? <Notice tone="info">There is already a budget for this: {usdOf(live.max_microcredits)} {EACH[live.period]}. It is replaced; what was spent keeps counting.</Notice> : null}
         {more && !d.may_raise ? <Notice tone="warn">This lets more money out than now, and this program may not do that.</Notice> : null}
-        {more && d.may_raise ? <Person d={d} w={w} set={setW} ask="Type the amount again (USD)" /> : null}
+        {more && d.may_raise ? <Proven d={d} w={w} set={setW} ask="Type the amount again (USD)" /> : null}
         {wrong ? <Notice tone="warn">{wrong}</Notice> : null}
         <span className="btn-row">
           <button type="submit" className="btn btn-primary" disabled={!ready || a.busy} data-testid="budget-submit">{a.busy ? "Recording…" : more ? `Allow ${most !== null ? usdOf(most) : "this"} in my name` : "Save"}</button>
@@ -302,6 +326,7 @@ function BudgetForm({ d, old, a, onDone, onClose }: { d: SpendingBudgetsOut; old
 function History({ mode }: { mode: ApiMode }) {
   const load = useCallback(() => budgetsApi.history(), []);
   const first = useSandbox(mode, load);
+  const other = useSandbox(mode, budgetsApi.decisions);
   const [older, setOlder] = useState<{ items: SpendingDecision[]; next: number | null } | null>(null);
   const a = useAction();
   return (
@@ -332,6 +357,14 @@ function History({ mode }: { mode: ApiMode }) {
               </>
             );
           }}
+        </SectionGate>
+        <SectionGate state={other.state} retry={other.retry} what="Stops and prices" testId="budgets-decisions-state" rows={1}>
+          {(o) => (o.items.length ? (
+            <div data-testid="budgets-decisions">
+              <h3 style={{ margin: 0 }}>Emergency stops and prices</h3>
+              <ol style={{ margin: 0, paddingLeft: "1.1rem" }}>{o.items.map((x, i) => <li key={i}><strong>{OTHER_CHANGE[x.change]}: {x.name}</strong>{x.change === "prices_set" ? ` (tolerance ${x.tolerance_percent} %)` : ""}<br /><span className="small muted">{x.human_name}, {formatUtc(x.created_at)}: {x.reason}</span></li>)}</ol>
+            </div>
+          ) : null)}
         </SectionGate>
       </div>
     </section>

@@ -33,7 +33,7 @@ class ActivationApprove(_In):
     elevenlabs_microcredits: int = Field(ge=0, le=MAX_PROVIDER)
     heygen_microcredits: int = Field(ge=0, le=MAX_PROVIDER)
     total_microcredits: int = Field(ge=1, le=MAX_TOTAL)
-    days: int = Field(ge=1, le=MAX_DAYS)
+    days: int | None = Field(default=None, ge=1, le=MAX_DAYS, description="absent: it has no end")
     config_sha256: str = Field(pattern=r"^[0-9a-f]{64}$", description="the price list that was shown")
     full_name: str = Field(min_length=3, max_length=120)
     accept: bool
@@ -59,7 +59,7 @@ class ActivationAmounts(BaseModel):
 
 class ActivationRecord(ActivationAmounts):
     seq: int
-    expires_at: AnswerTimestamp
+    expires_at: AnswerTimestamp | None
     approved_by: str
     approved_at: AnswerTimestamp
     confirmed_by: str | None

@@ -544,13 +544,13 @@ class ProviderGateway:
         return self._refuse(p, request, codes[0], kind, "; ".join(details), conn, mode=dev.MODE, codes=codes,
                             estimate_microcredits=estimate)
 
-    @staticmethod
-    def _over_budget(conn: Connection, provider_id: str, amount: int) -> tuple[str, str] | None:
+    def _over_budget(self, conn: Connection, provider_id: str, amount: int) -> tuple[str, str] | None:
         """Mission 47: the budgets of the Super Admin count for tests and evaluation as well. Asked before the account row is locked; the
         database refuses the reservation in any case (0128)."""
         from brain_nexus.connectors import client_spend as cs
         from brain_nexus.core.spending_budgets import order_problems
 
+        cs.asks(conn, self)
         no = order_problems(conn, provider_id, amount)
         return (no[0], cs.details(no)) if no else None
 

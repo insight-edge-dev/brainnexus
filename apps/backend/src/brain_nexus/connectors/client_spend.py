@@ -34,7 +34,7 @@ PURPOSE = "client_production"
 SWITCH = "BN_CLIENT_SPENDING_ENABLED"
 PROVIDERS = ("openai", "elevenlabs", "heygen")
 PERIODS = ("day", "week", "month")
-MAX_DAYS = 92
+MAX_DAYS = 3660  # an end date is a choice (PROPOSED ADR-0079); this is only the longest one a form takes
 DEVELOPMENT_TOTAL = 40_000_000  # held by the database (0061, 0062)
 APPROVER = "the Super Admin or the client's billing approver, on the page Spending approvals"
 OWNER = "the owner of this installation"
@@ -44,9 +44,12 @@ MONEY = frozenset({"CLIENT_BUDGET_USED_UP", "CLIENT_RUN_ABOVE_BUDGET", "CLIENT_R
 BUDGETS = "the Super Admin, on the page Budgets"
 # the budgets of the Super Admin (Mission 47, migration 0128): LIMIT_<what it is for>_<why>
 _LIMITED = {"GLOBAL": "all real content together", "PROVIDER": "this provider", "CLIENT": "this client", "BRAND": "this brand",
-            "AUTOMATION": "this automation", "WORKFLOW": "this kind of piece"}
+            "PROPERTY": "this channel or page of the brand", "AUTOMATION": "this automation", "WORKFLOW": "this kind of piece",
+            "TASK": "this piece"}
 _LIMIT_WHY = {"PAUSED": "spending for {0} is paused", "EXPIRED": "the end date of the budget for {0} has passed",
-              "USED_UP": "the budget for {0} has not enough left in this period", "PIECE": "one piece can cost more than the budget for {0} allows"}
+              "USED_UP": "the budget for {0} has not enough left in this period", "PIECE": "one piece can cost more than the budget for {0} allows",
+              "VIDEO": "one video can cost more than the budget for {0} allows",
+              "RUN": "one automatic run can cost more than the budget for {0} allows"}
 # code -> (what is missing, in plain words; who can give it)
 TEXTS: dict[str, tuple[str, str]] = {
     "CLIENT_SPENDING_OFF": ("real AI content for clients is switched off on this installation", OWNER),
@@ -98,9 +101,14 @@ TEXTS: dict[str, tuple[str, str]] = {
     "OWNER_PROVIDER_LIMIT": ("the owner's limit for this provider would be passed", OWNER),
     "OWNER_TOTAL_LIMIT": ("the owner's limit for all providers together would be passed", OWNER),
     **{f"LIMIT_{k}_{w}": (say.format(of), BUDGETS) for k, of in _LIMITED.items() for w, say in _LIMIT_WHY.items()},
+    "LIMIT_GLOBAL_STOPPED": ("all paid orders are stopped (emergency stop)", BUDGETS),
+    "LIMIT_PROVIDER_STOPPED": ("orders from this provider are stopped (emergency stop)", BUDGETS),
+    "LIMIT_PRICE_ABOVE": ("a price of this provider is higher than the most that was approved for it", BUDGETS),
+    "LIMIT_PRICE_UNKNOWN": ("a price of this provider is new and nobody has approved the most for it", BUDGETS),
+    "LIMIT_PRICE_COST": ("an order of this provider cost more than expected; somebody has to look at it", BUDGETS),
 }
 MONEY = MONEY | {k for k in TEXTS if k.startswith("LIMIT_")}
-NAMES = {"openai": "OpenAI", "elevenlabs": "ElevenLabs", "heygen": "HeyGen"}
+NAMES = {"openai": "OpenAI", "elevenlabs": "ElevenLabs", "heygen": "HeyGen", "cloudinary": "Cloudinary"}
 
 
 def problem(code: str) -> dict[str, Any]:
@@ -182,11 +190,21 @@ def order_problems(conn: Connection, gateway: Any, principal: Any, provider_id: 
     run = paid_run(conn, gateway.paid_run)
     if run is None:
         return ["CLIENT_RUN_NOT_APPROVED"]
+    asks(conn, gateway)
     out = list(conn.execute(text("SELECT client_spend_problems(:e, :p, :a, :c)"), {
         "e": run["execution_id"], "p": provider_id, "a": amount, "c": gateway.provider_config_sha256}).scalar_one())
     if act.norm_name(principal.actor_id) != act.norm_name(run["started_by"]) or not principal.human:
         out.append("CLIENT_RUN_NOT_STARTED_BY")
     return out
+
+
+def asks(conn: Connection, gateway: Any) -> None:
+    """Tell the database who asks and with which prices, before it decides about an order of this gateway."""
+    from brain_nexus.core import generation_activation as ga
+    from brain_nexus.core import provider_prices
+
+    ga.claim(conn, gateway.settings, gateway.provider_config_sha256)
+    provider_prices.seen(conn, gateway.provider_config_sha256)
 
 
 def development_lock(conn: Connection) -> None:
@@ -196,9 +214,7 @@ def development_lock(conn: Connection) -> None:
 
 def book(conn: Connection, gateway: Any, reservation_id: uuid.UUID) -> str | None:
     """Enter a reservation into the client's ledger; the database checks every limit once more. ``None`` = booked."""
-    from brain_nexus.core import generation_activation as ga
-
-    ga.claim(conn, gateway.settings, gateway.provider_config_sha256)
+    asks(conn, gateway)
     return conn.execute(text("SELECT client_spend_book(:e, :r, :c)"), {
         "e": uuid.UUID(gateway.paid_run), "r": reservation_id, "c": gateway.provider_config_sha256}).scalar_one()
 
@@ -207,21 +223,24 @@ def ended(conn: Connection, gateway: Any, provider_id: str) -> str | None:
     """Asked before every attempt: may this already reserved order still be sent?"""
     if (why := closed(gateway._env(), gateway.settings, conn, gateway.provider_config_sha256)) is not None:
         return why
+    asks(conn, gateway)
     return next(iter(conn.execute(text("SELECT client_spend_problems(:e, :p, 0, :c)"), {
         "e": uuid.UUID(gateway.paid_run), "p": provider_id, "c": gateway.provider_config_sha256}).scalar_one()), None)
 
 
 # ---- runs ----------------------------------------------------------------------------------------------------------------------
 def run_problems(conn: Connection, settings: Any, planned: Mapping[str, int], config_sha256: str | None, automation_id: str | None = None,
-                 kind: str | None = None) -> list[str]:
-    """``kind``: the kind of piece (``pipeline``), for a budget of that kind."""
+                 kind: str | None = None, property_id: str | None = None) -> list[str]:
+    """``kind``: the kind of piece (``pipeline``), for a budget of that kind; ``property_id``: the property it is made for."""
     import json
 
     from brain_nexus.core import generation_activation as ga
+    from brain_nexus.core import provider_prices
 
     ga.claim(conn, settings, config_sha256)
-    return list(conn.execute(text("SELECT client_spend_run_problems(:a, CAST(:p AS jsonb), :c, :k)"), {
-        "a": automation_id, "p": json.dumps(dict(planned)), "c": config_sha256, "k": kind}).scalar_one())
+    provider_prices.seen(conn, config_sha256)
+    return list(conn.execute(text("SELECT client_spend_run_problems(:a, CAST(:p AS jsonb), :c, :k, :r)"), {
+        "a": automation_id, "p": json.dumps(dict(planned)), "c": config_sha256, "k": kind, "r": property_id}).scalar_one())
 
 
 def open_run(conn: Connection, settings: Any, run_id: str, *, actor_id: str, attestation: str, planned: Mapping[str, int],
@@ -230,8 +249,10 @@ def open_run(conn: Connection, settings: Any, run_id: str, *, actor_id: str, att
     import json
 
     from brain_nexus.core import generation_activation as ga
+    from brain_nexus.core import provider_prices
 
     ga.claim(conn, settings, config_sha256)
+    provider_prices.seen(conn, config_sha256)
     return list(conn.execute(text("SELECT client_spend_open_run(:e, :w, :t, :a, CAST(:p AS jsonb), :c)"), {
         "e": uuid.UUID(str(run_id)), "w": actor_id, "t": attestation, "a": automation_id, "p": json.dumps(dict(planned)),
         "c": config_sha256}).scalar_one())
@@ -246,7 +267,7 @@ def end_run(db: Any, tenant_id: str, brand_id: str, run_id: str) -> None:
 def in_force(conn: Connection, tenant_id: str) -> bool:
     """Has a named person allowed this client's money, and does it still count? (What is left of it is asked at each order.)"""
     return bool(conn.execute(text(
-        "SELECT bool_or(kind = 'APPROVE' AND expires_at > now()) FROM (SELECT DISTINCT ON (coalesce(brand_id, ''), provider_id,"
+        "SELECT bool_or(kind = 'APPROVE' AND (expires_at IS NULL OR expires_at > now())) FROM (SELECT DISTINCT ON (coalesce(brand_id, ''), provider_id,"
         " automation_id) kind, expires_at FROM client_spend_approvals WHERE tenant_id=:t ORDER BY coalesce(brand_id, ''),"
         " provider_id, automation_id, seq DESC) x"), {"t": tenant_id}).scalar())
 
@@ -255,6 +276,6 @@ def details(codes: Sequence[str]) -> str:
     return "; ".join(problem(c)["detail"] for c in codes)
 
 
-__all__ = ["MAX_DAYS", "MODE", "MONEY", "PERIODS", "PROVIDERS", "PURPOSE", "SWITCH", "TEXTS", "book", "ceilings", "closed", "deployed",
+__all__ = ["MAX_DAYS", "MODE", "MONEY", "PERIODS", "PROVIDERS", "PURPOSE", "SWITCH", "TEXTS", "asks", "book", "ceilings", "closed", "deployed",
            "details", "development_lock", "end_run", "ended", "for_run", "in_force", "limit_of", "open_run", "order_problems", "paid_run",
            "problem", "run_problems"]

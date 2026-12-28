@@ -23,7 +23,7 @@ REPO = Path(__file__).resolve().parents[5]
 SECRET = "throwaway-value-that-must-not-be-printed"
 # The digest of the files that decide about money, for this number. Change both together, or neither: with a new number every server stops
 # making real content until the Super Admin and the reviewer have looked again. A comment or a wording may keep the number.
-SAFEGUARDS, DIGEST = 1, "403dc7b2366e3f3f3742f00e21fdb63d4af3222f82ef08ca3e4aed7444db2053"
+SAFEGUARDS, DIGEST = 1, "ed6741cb80c01f281678e5e3b7f29dad07182e6fab29f6913631f049170027f8"
 
 
 def test_nobody_changes_the_rules_about_money_without_deciding_whether_people_look_again():

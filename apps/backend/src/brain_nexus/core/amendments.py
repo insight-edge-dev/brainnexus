@@ -5,11 +5,13 @@ specification as it is. No environment variable and no setting changes it.
 
 from __future__ import annotations
 
+from typing import Any
+
 from sqlalchemy import Connection
 
 
-def accepted(conn: Connection, part: int) -> str | None:  # noqa: ARG001 - the questions of the other lanes are asked with both
-    """The accepted option of this part, or ``None``. Asked on the server at the moment of the action."""
+def accepted(conn: Connection, part: int) -> Any | None:  # noqa: ARG001 - the questions of the other lanes are asked with both
+    """The acceptance of this part, or ``None``. In the database the same question is ``amendment_accepted(part) IS NOT NULL``. Asked on the server at the moment of the action."""
     return None
 
 

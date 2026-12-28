@@ -12,7 +12,7 @@ import { contentHref } from "../../lib/content-client";
 import { formatUtc } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
 import { registerErrorText } from "../../lib/multiclient-client";
-import { activationApi, microOf, modeOf, PERIOD, REVIEWER_ROLES, SPENDING_ERROR_TEXT, spendingApi, STATE, usdOf, usedText } from "../../lib/spending-client";
+import { activationApi, daysOf, microOf, modeOf, PERIOD, REVIEWER_ROLES, SPENDING_ERROR_TEXT, spendingApi, STATE, usdOf, usedText } from "../../lib/spending-client";
 import { providerName } from "../../lib/studio-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ActionStatus, ConnectedOnly, ReasonDialog, RoleNote, ScopeBar, ScopeOnNotFound, useAction, useWorkspaceScope, type WorkspaceScope } from "../m37/common";
@@ -185,7 +185,7 @@ function Approvals({ items, what, mayEnd, onEnd, testId }: { items: SpendingAppr
               <>
                 <span>{usdOf(x.max_microcredits)} {PERIOD[x.period ?? "total"]}, one piece at most {usdOf(x.per_run_max_microcredits)}. <strong data-testid={`${testId}-left`}>{usdOf(x.left_microcredits)} left</strong></span>
                 <span className="small muted">{usedText(x)}</span>
-                <span className="small muted">Allowed by {x.human_name} on {formatUtc(x.created_at)}{x.expires_at ? `, ends ${formatUtc(x.expires_at)}` : ""}: {x.reason}</span>
+                <span className="small muted">Allowed by {x.human_name} on {formatUtc(x.created_at)}{x.expires_at ? `, ends ${formatUtc(x.expires_at)}` : ", no end date"}: {x.reason}</span>
               </>
             )}
           </div>
@@ -202,21 +202,21 @@ type Provider = (typeof PROVIDER_IDS)[number];
 function AllowForm({ d, scope, kind, onDone }: { d: ClientSpendingOut; scope: WorkspaceScope; kind: "budget" | "standing"; onDone: () => void }) {
   const id = useId();
   const standing = kind === "standing";
-  const [f, setF] = useState({ provider: "openai" as Provider, automation: "", brand: "", period: "month" as "day" | "week" | "month", most: "", piece: "", days: "30", name: "", reason: "", code: "" });
+  const [f, setF] = useState({ provider: "openai" as Provider, automation: "", brand: "", period: "month" as "day" | "week" | "month", most: "", piece: "", days: "", name: "", reason: "", code: "" });
   const [open, setOpen] = useState(false);
   const a = useAction();
   const set = (x: Partial<typeof f>) => setF((o) => ({ ...o, ...x }));
   const most = microOf(f.most);
   const piece = microOf(f.piece);
   const cap = (standing ? d.owner_limits?.total_microcredits : d.owner_limits?.by_provider[f.provider]) ?? 0;
-  const days = /^\d{1,2}$/.test(f.days) ? Number(f.days) : 0;
+  const days = daysOf(f.days);
   const wrong = most !== null && most > cap ? `At most ${usdOf(cap)}: the owner's limit.` : most !== null && piece !== null && piece > most ? "One piece cannot cost more than the whole amount." : null;
   const brand = standing ? f.brand || scope.brandId || "" : f.brand;
-  const ready = most !== null && piece !== null && !wrong && days >= 1 && days <= 92 && f.name.trim().includes(" ") && f.reason.trim().length >= 3 && (!d.code_needed || f.code.trim().length >= 12) && (!standing || (!!f.automation && !!brand));
+  const ready = most !== null && piece !== null && !wrong && days !== undefined && f.name.trim().includes(" ") && f.reason.trim().length >= 3 && (!d.code_needed || f.code.trim().length >= 12) && (!standing || (!!f.automation && !!brand));
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!ready || most === null || piece === null) return;
-    const same = { max_microcredits: most, per_run_max_microcredits: piece, days, full_name: f.name.trim(), reason: f.reason.trim(), ...(d.code_needed ? { code: f.code.trim() } : {}), ...(scope.tenantParam ? { tenant_id: scope.tenantParam } : {}) };
+    const same = { max_microcredits: most, per_run_max_microcredits: piece, days: days ?? null, full_name: f.name.trim(), reason: f.reason.trim(), ...(d.code_needed ? { code: f.code.trim() } : {}), ...(scope.tenantParam ? { tenant_id: scope.tenantParam } : {}) };
     const ok = await a.run(async () => {
       if (standing) await spendingApi.standing({ ...same, automation_id: f.automation, brand_id: brand });
       else await spendingApi.budget({ ...same, provider_id: f.provider, period: f.period, ...(brand ? { brand_id: brand } : {}) });
@@ -238,7 +238,7 @@ function AllowForm({ d, scope, kind, onDone }: { d: ClientSpendingOut; scope: Wo
         {standing ? null : <div className="field"><label htmlFor={`${id}-d`}>Counted</label><select id={`${id}-d`} className="select" value={f.period} onChange={(e) => set({ period: e.target.value as typeof f.period })} data-testid="budget-period"><option value="day">each day</option><option value="week">each week</option><option value="month">each month</option></select></div>}
         <div className="field"><label htmlFor={`${id}-m`}>{standing ? "At most in total (USD)" : "At most in this time (USD)"}</label><input id={`${id}-m`} className="input" inputMode="decimal" required value={f.most} onChange={(e) => set({ most: e.target.value })} data-testid={`${kind}-most`} /></div>
         <div className="field"><label htmlFor={`${id}-r`}>At most for one piece (USD)</label><input id={`${id}-r`} className="input" inputMode="decimal" required value={f.piece} onChange={(e) => set({ piece: e.target.value })} data-testid={`${kind}-piece`} /></div>
-        <div className="field"><label htmlFor={`${id}-t`}>Ends after (days, at most 92)</label><input id={`${id}-t`} className="input" type="number" min={1} max={92} required value={f.days} onChange={(e) => set({ days: e.target.value })} data-testid={`${kind}-days`} /></div>
+        <div className="field"><label htmlFor={`${id}-t`}>Ends after (days; empty: no end)</label><input id={`${id}-t`} className="input" type="number" min={1} max={3660} value={f.days} onChange={(e) => set({ days: e.target.value })} data-testid={`${kind}-days`} /></div>
         <div className="field"><label htmlFor={`${id}-n`}>Your first and last name</label><input id={`${id}-n`} className="input" autoComplete="name" required maxLength={120} value={f.name} onChange={(e) => set({ name: e.target.value })} data-testid={`${kind}-name`} /></div>
         <div className="field"><label htmlFor={`${id}-y`}>Reason</label><input id={`${id}-y`} className="input" required minLength={3} maxLength={300} value={f.reason} onChange={(e) => set({ reason: e.target.value })} data-testid={`${kind}-reason`} /></div>
       </div>
