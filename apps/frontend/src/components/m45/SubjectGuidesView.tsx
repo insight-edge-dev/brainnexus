@@ -19,7 +19,7 @@ import { ActionStatus, useAction } from "../m37/common";
 import { Kv, SectionGate } from "../m41/common";
 import { StateTag } from "../ui/kit";
 import { EmptyState, Notice } from "../ui/primitives";
-import { KnowledgePage, type Area, type KnowledgePlace } from "./knowledge-place";
+import { KnowledgePage, OnlyReads, type Area, type KnowledgePlace } from "./knowledge-place";
 
 export function SubjectGuidesView({ mode, area }: { mode: ApiMode; area: Area }) {
   return (
@@ -214,7 +214,7 @@ function Guides({ mode, area, place, proposal, onStored }: { mode: ApiMode; area
                       </div>
                     )
                   ) : (
-                    <Notice>{d.may_change.brand_id ? "You can write the guides of your own brand. Choose it above." : "You can read the guides. Writing them is for the administrator of the client and the editor of a brand."}</Notice>
+                    <OnlyReads mode={mode}>{d.may_change.brand_id ? "You can write the guides of your own brand. Choose it above." : "You can read the guides. Writing them is for the administrator of the client and the editor of a brand."}</OnlyReads>
                   )}
                 </>
               )}

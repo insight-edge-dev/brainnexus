@@ -7,8 +7,8 @@ import { ldKey } from "../../lib/category-intel";
 import { formatUtc } from "../../lib/format";
 import { EMPTY_PLAN, MONTHS, PLAN_KIND, PLAN_STATE, WORD_INTENT, WORD_PLACE, planSays, planningApi, planningBody, planningErrors, type PlanKind, type PlanningForm, type WordIntent, type WordPlace } from "../../lib/planning";
 import { useSandbox } from "../../lib/use-sandbox";
-import { FormErrors } from "../forms/shared";
-import { ReasonDialog, useAction } from "../m37/common";
+import { FormErrors, usePropertyLimit, WHOLE_BRAND } from "../forms/shared";
+import { ReasonDialog, RoleNote, useAction } from "../m37/common";
 import { LdStatus, ToneBadge } from "../m41ld/common";
 import { EmptyState } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
@@ -30,12 +30,14 @@ export function PlanningEntries({ tenant, brand }: { tenant: string | null; bran
   const [all, setAll] = useState(false);
   const [ask, setAsk] = useState<{ e: PlanningEntry; what: Decision } | null>(null);
   const of = { tenant_id: tenant, brand_id: brand };
+  const limit = usePropertyLimit("connected-sandbox", WHOLE_BRAND);
   if (list.state.error?.status === 403) return null; // the planning of the team; a client has no use for this part
-  const d = list.state.data;
+  const d = list.state.data && limit ? { ...list.state.data, can_write: false, can_approve: false } : list.state.data;
   const items = d?.items ?? [];
   const current = items.filter((e) => e.state === "waiting" || e.state === "approved");
   const shown = all ? items : current.slice(0, SHOWN);
   const blocked = d && !d.can_write ? "Writing an entry needs an editor or a publisher." : undefined;
+  const why = limit ?? blocked;
   return (
     <section className="card" aria-labelledby={`${id}-h`} data-testid="planning">
       <div className="card-head">
@@ -43,11 +45,12 @@ export function PlanningEntries({ tenant, brand }: { tenant: string | null; bran
           <h2 id={`${id}-h`}>Events, search words and seasons</h2>
           <p>What the choice of subjects may count on. Each entry names its source, and a second person approves it before anything uses it.</p>
         </div>
-        <button type="button" className="btn btn-sm" aria-expanded={open} disabled={!d?.can_write} title={blocked} onClick={() => setOpen((v) => !v)} data-testid="planning-new">
+        <button type="button" className="btn btn-sm" aria-expanded={open} disabled={!d?.can_write} title={why} onClick={() => setOpen((v) => !v)} data-testid="planning-new">
           {open ? "Close" : "Add an entry"}
         </button>
       </div>
       <div className="card-body stack">
+        <RoleNote reason={limit} testId="planning-limit" />
         <LdStatus a={a} testId="planning" />
         {blocked ? <p className="small muted" style={{ margin: 0 }}>{blocked}</p> : null}
         {open ? (

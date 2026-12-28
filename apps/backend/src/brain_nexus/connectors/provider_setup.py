@@ -40,6 +40,11 @@ def provider_config_path(environ: Mapping[str, str] | None = None) -> Path:
     return _resolve_path(env.get(PROVIDER_CONFIG_ENV) or DEFAULT_PROVIDER_CONFIG)
 
 
+def paid_files_dir(env: Mapping[str, str] | None = None) -> Path:
+    """Where the files lie that suppliers answered with and were paid for (``PaidFileStore``): beside the provider configuration."""
+    return provider_config_path(env).parent / "paid-media"
+
+
 def in_force(gw):
     """``gw``, or a new one when a person changed the prices or models since it was made (Mission 45): a program that runs for weeks would
     otherwise refuse every order as "prices changed", also after the budget was approved again. A file that cannot be read changes
@@ -96,7 +101,7 @@ def configure_gateway(gw, environ: Mapping[str, str] | None = None, *, audio_sou
     gw.route_resolver = resolver
     from brain_nexus.connectors.adapters.mock_media import PaidFileStore
 
-    files = gw.paid_files = PaidFileStore(cfg.parent / "paid-media")  # D-56: on disk before anything else happens to it
+    files = gw.paid_files = PaidFileStore(paid_files_dir(env))  # D-56: on disk before anything else happens to it
     if "openai" in real_providers:
         from brain_nexus.connectors.adapters.openai_adapter import OpenAIAdapter, adapter_config_from
 

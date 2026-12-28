@@ -6755,6 +6755,17 @@ export interface FamilyMember {
   "workflow_id": string | null;
 }
 
+export interface FeedApproval {
+  "url": string;
+}
+
+export interface FeedState {
+  "approved_at"?: UtcTimestamp | null;
+  "may_approve": boolean;
+  "sentence": string;
+  "state": "ready" | "waiting" | "off" | "no_record" | "host_not_listed" | "no_address";
+}
+
 export interface FeedbackAverage {
   /** false: too few people to conclude anything */
   "enough": boolean;
@@ -10523,7 +10534,7 @@ export interface MediaStorageObject {
   "delivery_type": "authenticated" | "private";
   "etag"?: string | null;
   "format"?: string | null;
-  "provider": "cloudinary";
+  "provider": string;
   "public_id": string;
   "resource_type": "image" | "video" | "raw";
   "synthetic": boolean;
@@ -10537,7 +10548,7 @@ export interface MediaStorageUsage {
   "deliveries": number;
   "derived_operations"?: number | null;
   "price": "PENDING_OWNER";
-  "provider": "cloudinary";
+  "provider": string;
   "purges": number;
   "stored_bytes"?: number | null;
   "stored_objects": number;
@@ -11253,6 +11264,55 @@ export interface Observation {
   "value": number;
   "window_end_at": string;
   "window_start_at": string;
+}
+
+export interface ObservationFigure {
+  "label": string;
+  "platform": string;
+  "value": number;
+}
+
+export interface ObservationPiece {
+  "approved_at": string | null;
+  "content_id": string;
+  "results": ObservationFigure[];
+  "state": "approved" | "in_work" | "refused" | "taken_back";
+  "title": string;
+  "why": string | null;
+}
+
+export interface ObservationResult {
+  "begun": boolean;
+  "confirmed_at": string | null;
+  "first_step_minutes": number | null;
+  "how": "entered" | "taken_over" | "found";
+  "piece_minutes": number | null;
+  "pieces": ObservationPiece[];
+  "practice": boolean;
+  "ref": string;
+  "seen_by": string[];
+  "topic": string;
+  "why_no_piece": string | null;
+}
+
+export interface ObservationResultList {
+  "brand_id": string;
+  "items": ObservationResult[];
+  "limited": boolean;
+  "more": number;
+  "pieces_not_recorded": number;
+  "sources": ObservationSource[];
+}
+
+export interface ObservationSource {
+  "approved": number;
+  "practice": boolean;
+  "read_after_minutes": number | null;
+  "read_every_minutes": number | null;
+  "source": string;
+  "usual_piece_minutes": number | null;
+  "usual_step_minutes": number | null;
+  "with_piece": number;
 }
 
 export interface OfferProvider {
@@ -18827,6 +18887,7 @@ export interface SourceOut {
   "config"?: Record<string, unknown> | null;
   "created_at": UtcTimestamp;
   "error_count"?: number | null;
+  "feed"?: FeedState | null;
   "fetch_interval_minutes"?: number | null;
   "freshness": string;
   "last_collected_at"?: UtcTimestamp | null;

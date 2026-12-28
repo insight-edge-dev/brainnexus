@@ -42805,6 +42805,66 @@
         "title": "FamilyMember",
         "type": "object"
       },
+      "FeedApproval": {
+        "properties": {
+          "url": {
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "FeedApproval",
+        "type": "object"
+      },
+      "FeedState": {
+        "description": "Mission 46: whether the feed of a source is read, and what is missing.",
+        "properties": {
+          "approved_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved At"
+          },
+          "may_approve": {
+            "title": "May Approve",
+            "type": "boolean"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "ready",
+              "waiting",
+              "off",
+              "no_record",
+              "host_not_listed",
+              "no_address"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "sentence",
+          "may_approve"
+        ],
+        "title": "FeedState",
+        "type": "object"
+      },
       "FeedbackAverage": {
         "additionalProperties": false,
         "properties": {
@@ -66800,7 +66860,6 @@
             "title": "Format"
           },
           "provider": {
-            "const": "cloudinary",
             "title": "Provider",
             "type": "string"
           },
@@ -66883,7 +66942,6 @@
             "type": "string"
           },
           "provider": {
-            "const": "cloudinary",
             "title": "Provider",
             "type": "string"
           },
@@ -71544,6 +71602,314 @@
           "synthetic"
         ],
         "title": "Observation",
+        "type": "object"
+      },
+      "ObservationFigure": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "label",
+          "value",
+          "platform"
+        ],
+        "title": "ObservationFigure",
+        "type": "object"
+      },
+      "ObservationPiece": {
+        "properties": {
+          "approved_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved At"
+          },
+          "content_id": {
+            "title": "Content Id",
+            "type": "string"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/ObservationFigure"
+            },
+            "title": "Results",
+            "type": "array"
+          },
+          "state": {
+            "enum": [
+              "approved",
+              "in_work",
+              "refused",
+              "taken_back"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "why": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Why"
+          }
+        },
+        "required": [
+          "content_id",
+          "title",
+          "state",
+          "approved_at",
+          "results",
+          "why"
+        ],
+        "title": "ObservationPiece",
+        "type": "object"
+      },
+      "ObservationResult": {
+        "description": "What became of one observation. A time that was not measured is null, never zero.",
+        "properties": {
+          "begun": {
+            "title": "Begun",
+            "type": "boolean"
+          },
+          "confirmed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed At"
+          },
+          "first_step_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Step Minutes"
+          },
+          "how": {
+            "enum": [
+              "entered",
+              "taken_over",
+              "found"
+            ],
+            "title": "How",
+            "type": "string"
+          },
+          "piece_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Piece Minutes"
+          },
+          "pieces": {
+            "items": {
+              "$ref": "#/components/schemas/ObservationPiece"
+            },
+            "title": "Pieces",
+            "type": "array"
+          },
+          "practice": {
+            "title": "Practice",
+            "type": "boolean"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "seen_by": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Seen By",
+            "type": "array"
+          },
+          "topic": {
+            "title": "Topic",
+            "type": "string"
+          },
+          "why_no_piece": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Why No Piece"
+          }
+        },
+        "required": [
+          "how",
+          "ref",
+          "topic",
+          "seen_by",
+          "practice",
+          "confirmed_at",
+          "begun",
+          "first_step_minutes",
+          "piece_minutes",
+          "why_no_piece",
+          "pieces"
+        ],
+        "title": "ObservationResult",
+        "type": "object"
+      },
+      "ObservationResultList": {
+        "properties": {
+          "brand_id": {
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ObservationResult"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limited": {
+            "title": "Limited",
+            "type": "boolean"
+          },
+          "more": {
+            "title": "More",
+            "type": "integer"
+          },
+          "pieces_not_recorded": {
+            "title": "Pieces Not Recorded",
+            "type": "integer"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/ObservationSource"
+            },
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "required": [
+          "brand_id",
+          "limited",
+          "items",
+          "more",
+          "sources",
+          "pieces_not_recorded"
+        ],
+        "title": "ObservationResultList",
+        "type": "object"
+      },
+      "ObservationSource": {
+        "description": "The approved observations of one source. One that several sources saw counts for each of them.",
+        "properties": {
+          "approved": {
+            "title": "Approved",
+            "type": "integer"
+          },
+          "practice": {
+            "title": "Practice",
+            "type": "boolean"
+          },
+          "read_after_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Read After Minutes"
+          },
+          "read_every_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Read Every Minutes"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "usual_piece_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Usual Piece Minutes"
+          },
+          "usual_step_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Usual Step Minutes"
+          },
+          "with_piece": {
+            "title": "With Piece",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "source",
+          "practice",
+          "approved",
+          "with_piece",
+          "usual_step_minutes",
+          "usual_piece_minutes",
+          "read_every_minutes",
+          "read_after_minutes"
+        ],
+        "title": "ObservationSource",
         "type": "object"
       },
       "OfferProvider": {
@@ -118601,6 +118967,16 @@
               }
             ],
             "title": "Error Count"
+          },
+          "feed": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeedState"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "fetch_interval_minutes": {
             "anyOf": [
@@ -206317,6 +206693,141 @@
         "summary": "Collect Source"
       }
     },
+    "/sandbox/v1/intelligence/sources/{source_id}/feed-approval": {
+      "post": {
+        "description": "Mission 46: a second person approves the address of a feed. Until then, and after the address changed, it is not read.",
+        "operationId": "approve_feed_sandbox_v1_intelligence_sources__source_id__feed_approval_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "source_id",
+            "required": true,
+            "schema": {
+              "title": "Source Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "title": "Brand Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Platform administrators only: read this client (GET only, audited). Needs brand_id.",
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Platform administrators only: read this client (GET only, audited). Needs brand_id.",
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedApproval"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation error"
+          }
+        },
+        "summary": "Approve Feed"
+      }
+    },
     "/sandbox/v1/intelligence/sources/{source_id}/revoke": {
       "post": {
         "description": "Revoke a source everywhere: items, raw evidence, trend signals, promoted knowledge, schedule.",
@@ -212996,7 +213507,7 @@
     },
     "/sandbox/v1/media/generations/test-mode/stop": {
       "post": {
-        "description": "Any signed-in member of the client's team may stop. Starting again is the owner's typed decision.",
+        "description": "Any signed-in member of the client's team may stop, except somebody limited to one property. Starting again is the owner's typed decision.",
         "operationId": "stop_test_sandbox_v1_media_generations_test_mode_stop_post",
         "parameters": [
           {
@@ -249902,6 +250413,89 @@
           }
         },
         "summary": "History"
+      }
+    },
+    "/sandbox/v1/research/observations": {
+      "get": {
+        "description": "What became of each approved observation: the time to the first request or brief, the time to the approved piece, and what\nthe pieces achieved, with a count per source.",
+        "operationId": "observations_sandbox_v1_research_observations_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
+            }
+          },
+          {
+            "description": "Platform administrators only: read this client (GET only, audited). Needs brand_id.",
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Platform administrators only: read this client (GET only, audited). Needs brand_id.",
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObservationResultList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Observations"
       }
     },
     "/sandbox/v1/research/runs": {

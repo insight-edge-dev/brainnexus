@@ -299,3 +299,13 @@ test.describe("Intelligence Hub", () => {
     expect(log.calls.filter((c) => c.method !== "GET")).toEqual([]);
   });
 });
+
+test("somebody of one property reads the sources; their timetable and their end are for the whole brand (Mission 46)", async ({ page }) => {
+  await open(page, { ...CTX_EDITOR, limited_to_property: "fx-prop-a" });
+  await expect(page.getByTestId("intelligence-rule")).toContainText("This belongs to the whole brand.");
+  await expect(page.getByTestId("run-analysis")).toBeEnabled();
+  for (const id of ["reconcile-schedules", "apply-retention"]) await expect(page.getByTestId(id), id).toBeDisabled();
+  await page.getByTestId("tab-sources").click();
+  for (const id of ["register-source-submit", "bulk-submit", "revoke"]) await expect(page.getByTestId(id).first(), id).toBeDisabled();
+  await expect(page.getByTestId("sources-panel")).toContainText("This belongs to the whole brand.");
+});
