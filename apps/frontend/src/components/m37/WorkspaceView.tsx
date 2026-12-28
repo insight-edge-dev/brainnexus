@@ -1080,7 +1080,7 @@ function IngestForm({ brandId, onDone }: { brandId: string; onDone: () => void }
           setTitle("");
           setContent("");
           onDone();
-          return `${r.chunk_ids.length} chunk(s) ingested (${r.duplicates} duplicate(s)); state ${r.approval_state} until an independent reviewer decides.`;
+          return `${r.chunk_ids.length} chunk(s) ingested (${r.duplicates} duplicate(s)); ${r.approval_state === "APPROVED" ? "counts at once, because an editor of the brand added it" : "counts as soon as another person approved it"}.`;
         });
       }}
     >
