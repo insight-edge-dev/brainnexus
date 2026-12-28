@@ -112,7 +112,8 @@ selected; the default is the application's own engine. Figures in it come only f
 **On a server** (built in M47, never tried with the real service from a server). `install.sh` is the installer of
 [DEPLOYMENT_HANDOVER.md](../DEPLOYMENT_HANDOVER.md):
 
-1. Write the three keys into section 7 of the form and `BN_CLOUDINARY_ENABLED=1` into section 6. Then `install.sh files`, `check`, `start`.
+1. `BN_CLOUDINARY_ENABLED=1` in section 6 of the form, then `install.sh files`, `check`, `start`. The three keys: a Super Admin enters them on
+   **Guardian, Providers** (section 8a), or they stand in section 7 of the form, all three or none.
 2. **Once:** the Super Admin opens **Platform, Media Storage** and presses "Connect": the number of uploads, the space, the largest file and the
    reason. The person states that the plan of this account costs nothing extra; a plan that can charge is not supported. It counts until somebody
    stops it. The same page shows what is used, sets new limits and stops new uploads.
@@ -175,9 +176,9 @@ Every provider file starts as "rights not decided". An approver who did not crea
 3. The configuration check reports each provider's credential as present and real execution as `disabled`.
 4. A production run in the normal (not real) mode finishes; its files are marked as synthetic.
 
-## 8a. Keys in the application (OpenAI, ElevenLabs, HeyGen, Google)
+## 8a. Keys in the application (OpenAI, ElevenLabs, HeyGen, Google, Cloudinary)
 
-PROPOSED ADR-0085. On a server a Super Admin manages these three keys on **Guardian, Providers, Keys**; the form is not needed for it.
+PROPOSED ADR-0085. On a server a Super Admin manages these keys on **Guardian, Providers, Keys**; the form is not needed for it.
 
 | On the page | What happens |
 |---|---|
@@ -194,7 +195,11 @@ PROPOSED ADR-0085. On a server a Super Admin manages these three keys on **Guard
 - **Google and YouTube**: project ID, client ID, client secret and API key of the platform's own app, on the same card. They are used at once, without
   a restart. With `BN_YOUTUBE_CONNECT_ENABLED=1` Google is asked first and a refused pair is not stored; otherwise the page says that nobody checked it.
   Another client: channels that were connected with the one before are connected again. The channels themselves are on the page YouTube.
-- Not yet: Meta (accounts of it cannot be connected yet), Cloudinary (its key stays in the settings file), WhatsApp and market data (nothing here uses a key). A development
+- **Cloudinary**: cloud name, API key and API secret, on the same card, sealed for the web backend and the generation worker. They are used at once.
+  With `BN_CLOUDINARY_ENABLED=1` Cloudinary is asked first (one free `GET /ping`) and refused keys are not stored. A new key of the same account
+  changes nothing else; another cloud name is another account and is connected once more under Platform, Media Storage. Withdrawn: new files stay on
+  this server, which has every file anyway; the data of a client with files at Cloudinary cannot be deleted until keys are there again.
+- Not yet: Meta (accounts of it cannot be connected yet), WhatsApp and market data (nothing here uses a key). A development
   computer keeps using its `.env`.
 
 ## 9. Real generation on a server

@@ -231,16 +231,30 @@ class CloudinaryCredentials:
             raise CloudinaryNotConfigured("Cloudinary credentials are malformed (" + ", ".join(CRED_ENV) + ")")
         self._cloud, self._key, self._secret = SecretStr(cloud_name), SecretStr(api_key), SecretStr(api_secret)
 
+    @staticmethod
+    def given(env: Mapping[str, str]) -> dict[str, str]:
+        """The three values that count now. On a server what a Super Admin entered on the page Providers goes before the settings file
+        (PROPOSED ADR-0085); read at every use, so another key counts without a restart."""
+        if on_server(env):
+            from brain_nexus.connectors import app_secrets
+
+            return app_secrets.values(PROVIDER_ID, CRED_ENV, env)
+        return {n: (env.get(n) or "").strip() for n in CRED_ENV}
+
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> CloudinaryCredentials:
-        missing = [n for n in CRED_ENV if not (env.get(n) or "").strip()]
+        return cls.of(cls.given(env))
+
+    @classmethod
+    def of(cls, given: Mapping[str, str]) -> CloudinaryCredentials:
+        missing = [n for n in CRED_ENV if not given[n]]
         if missing:
             raise CloudinaryNotConfigured(f"Cloudinary credentials missing: {missing}")  # names only, never values
-        return cls(*(env[n].strip() for n in CRED_ENV))
+        return cls(*(given[n] for n in CRED_ENV))
 
-    @staticmethod
-    def presence(env: Mapping[str, str]) -> dict[str, bool]:
-        return {n: bool((env.get(n) or "").strip()) for n in CRED_ENV}
+    @classmethod
+    def presence(cls, env: Mapping[str, str]) -> dict[str, bool]:
+        return {n: bool(v) for n, v in cls.given(env).items()}
 
     def __repr__(self) -> str:
         return "CloudinaryCredentials(<redacted>)"
@@ -1336,8 +1350,9 @@ class CloudinaryAssetStore(CloudinaryIndexView):
 
 def admin_ping(creds: CloudinaryCredentials, *, transport: httpx.BaseTransport | None = None,
                timeout_s: float = 15.0) -> dict[str, Any]:
-    """docs (ping): ONE ``GET /ping`` on the Admin API (Basic auth; free, read-only, rate-limited). Only the
-    interactive human ``./dev.sh cloudinary check`` calls it (never a test with a real transport, never an agent).
+    """docs (ping): ONE ``GET /ping`` on the Admin API (Basic auth; free, read-only, rate-limited). Only a person
+    calls it: ``./dev.sh cloudinary check``, or a Super Admin on the page Providers of a server (``core.provider_keys``);
+    never a test with a real transport, never an agent.
     Returns the status and the documented rate-limit headers; never a credential or a URL."""
     t = transport if transport is not None else _shared_transport()
     require_real_execution(t)
@@ -1393,9 +1408,9 @@ def store_from_env(env: Mapping[str, str], *, db: Any = None, local_root: str | 
     root = index_root_from(env, local_root)
     settings = settings_from(env)
     # a worker of a server without the keys works with the server's own disk and uploads nothing (compose.cloudinary.yml)
-    if index_only or (on_server(env) and not any(CloudinaryCredentials.presence(env).values())):
+    if index_only or (not any((given := CloudinaryCredentials.given(env)).values()) and on_server(env)):
         return CloudinaryIndexView(root, settings)
-    creds = CloudinaryCredentials.from_env(env)
+    creds = CloudinaryCredentials.of(given)
     if db is not None:
         from brain_nexus.media.cloudinary_ops import DbGovernor
 

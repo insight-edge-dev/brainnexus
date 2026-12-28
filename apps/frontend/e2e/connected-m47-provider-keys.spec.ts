@@ -13,10 +13,10 @@ const KEY = "invented-key-of-this-test-9f3a";
 const V = (version: number, last4: string, label: string | null = null) => ({ version, last4, label, by: "fx-admin", at: T });
 const CHECK = (o: object = {}) => ({ ok: true, code: "OK", at: T, can: ["texts", "pictures"], plan: null, missing_models: [], ...o });
 const FIELD = (name: string, label: string, o: object = {}) => ({ name, label, secret: true, required: true, hint: "", ...o });
-const ITEM = (o: object = {}) => ({ provider_id: "openai", name: "OpenAI", app: false, fields: [FIELD("OPENAI_API_KEY", "Key")], source: "file", state: "not_checked", file_has_key: true, in_use: null, check: null, waiting: null, waiting_check: null, open_since: null, no_answer: false, may_check: true, may_revoke: true, may_use_file: false, history: [], ...o });
-const GOOGLE = (o: object = {}) => ITEM({ provider_id: "google", name: "Google and YouTube", app: true, state: "no_key", file_has_key: false, may_check: false, fields: [
+const ITEM = (o: object = {}) => ({ provider_id: "openai", name: "OpenAI", app: false, what: "key", can_ask: true, fields: [FIELD("OPENAI_API_KEY", "Key")], source: "file", state: "not_checked", file_has_key: true, in_use: null, check: null, waiting: null, waiting_check: null, open_since: null, no_answer: false, may_check: true, may_revoke: true, may_use_file: false, history: [], ...o });
+const GOOGLE = (o: object = {}) => ITEM({ provider_id: "google", name: "Google and YouTube", app: true, what: "app", state: "no_key", file_has_key: false, may_check: false, fields: [
   FIELD("GOOGLE_PROJECT_ID", "Project ID", { secret: false }), FIELD("GOOGLE_CLIENT_ID", "Client ID", { secret: false }), FIELD("GOOGLE_CLIENT_SECRET", "Client secret"), FIELD("YOUTUBE_API_KEY", "API key", { required: false })], ...o });
-const LIST = (items: object[], o: object = {}) => ({ can_store: true, worker_running: true, connecting_on: true, items, not_yet: [{ provider_id: "whatsapp", name: "WhatsApp", text: "There is no integration that uses a key yet." }], ...o });
+const LIST = (items: object[], o: object = {}) => ({ can_store: true, worker_running: true, items, not_yet: [{ provider_id: "whatsapp", name: "WhatsApp", text: "There is no integration that uses a key yet." }], ...o });
 const IN_USE = ITEM({ source: "page", state: "works", in_use: V(1, "1a2b"), check: CHECK({ missing_models: ["fixture-model"] }), may_use_file: true });
 
 async function open(page: Page, first: object, on: Record<string, () => object> = {}) {
@@ -73,8 +73,8 @@ test("a withdrawn key says that nothing is ordered; the file counts again only a
 });
 
 test("the platform's own app at Google has its own form, counts at once and says when nobody checked it", async ({ page }) => {
-  const stored = GOOGLE({ source: "page", state: "not_checked", in_use: V(1, "9f3a", "fixture-project"), may_check: true, may_use_file: true });
-  const x = await open(page, LIST([GOOGLE()], { connecting_on: false }), { google: () => LIST([stored], { connecting_on: false }) });
+  const stored = GOOGLE({ can_ask: false, source: "page", state: "not_checked", in_use: V(1, "9f3a", "fixture-project"), may_use_file: true });
+  const x = await open(page, LIST([GOOGLE({ can_ask: false })]), { google: () => LIST([stored]) });
   const row = page.getByTestId("provider-key");
   await expect(row.getByTestId("app-off")).toContainText("Connecting accounts is switched off on this server.");
   await row.getByTestId("key-set").click();
@@ -91,6 +91,35 @@ test("the platform's own app at Google has its own form, counts at once and says
   await expect(row.getByTestId("state")).toHaveText("Not checked");
   expect(posts(x.log.calls, "provider-keys/google").map((c) => c.body)).toEqual([{ values: { GOOGLE_PROJECT_ID: "fixture-project", GOOGLE_CLIENT_ID: "fixture-client", GOOGLE_CLIENT_SECRET: KEY } }]);
   expect(await page.content()).not.toContain(KEY);
+});
+
+test("the account at Cloudinary is entered as a whole, asked first and says what withdrawing means", async ({ page }) => {
+  const CLOUD = (o: object = {}) => ITEM({ provider_id: "cloudinary", name: "Cloudinary", app: true, what: "keys", state: "no_key", file_has_key: false, may_check: false, may_revoke: false, fields: [
+    FIELD("CLOUDINARY_CLOUD_NAME", "Cloud name", { secret: false }), FIELD("CLOUDINARY_API_KEY", "API key", { secret: false, hint: "Digits only" }), FIELD("CLOUDINARY_API_SECRET", "API secret")], ...o });
+  const stored = CLOUD({ source: "page", state: "works", in_use: V(1, "9f3a", "fixture-cloud"), check: CHECK({ can: [] }), may_check: true, may_revoke: true, may_use_file: true });
+  const gone = CLOUD({ source: "closed", state: "closed", may_use_file: true });
+  const x = await open(page, LIST([CLOUD()]), { cloudinary: () => LIST([stored]), "cloudinary/revoke": () => LIST([gone]) });
+  const row = page.getByTestId("provider-key");
+  await expect(row.getByTestId("key-now")).toHaveText("No keys here and none in the settings file of the server.");
+  await expect(row.getByTestId("app-off")).toHaveCount(0);
+  await expect(row.getByTestId("key-set")).toHaveText("Enter the keys…");
+  await row.getByTestId("key-set").click();
+  await expect(page.getByTestId("key-dialog")).toContainText("Cloudinary is asked first whether it knows the account; that costs nothing.");
+  await page.getByTestId("key-value-CLOUDINARY_CLOUD_NAME").fill("fixture-cloud");
+  await page.getByTestId("key-value-CLOUDINARY_API_KEY").fill("000000000000000");
+  await expect(page.getByTestId("key-save")).toBeDisabled();
+  await expect(page.getByTestId("key-value-CLOUDINARY_API_SECRET")).toHaveAttribute("type", "password");
+  await page.getByTestId("key-value-CLOUDINARY_API_SECRET").fill(KEY);
+  await page.getByTestId("key-save").click();
+  await expect(row.getByTestId("key-now")).toContainText("Keys of the account fixture-cloud, secret ending in 9f3a");
+  await expect(row.getByTestId("state")).toHaveText("Works");
+  expect(posts(x.log.calls, "provider-keys/cloudinary").map((c) => c.body)).toEqual([{ values: { CLOUDINARY_CLOUD_NAME: "fixture-cloud", CLOUDINARY_API_KEY: "000000000000000", CLOUDINARY_API_SECRET: KEY } }]);
+  expect(await page.content()).not.toContain(KEY);
+  await row.getByTestId("key-revoke").click();
+  await expect(page.getByTestId("key-revoke-dialog")).toContainText("this server has every one of them too");
+  await page.getByTestId("key-revoke-dialog-reason").fill("Fixture reason");
+  await page.getByTestId("key-revoke-dialog-submit").click();
+  await expect(row.getByTestId("key-now")).toContainText("Nothing more is stored at Cloudinary");
 });
 
 test("nothing pretends: no box, no worker, no answer and providers that are not supported yet", async ({ page }) => {

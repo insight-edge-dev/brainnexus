@@ -147,6 +147,40 @@ a = dict(where=K.installation(load_settings()), receiver="generation", provider=
 '
 shut=$(one backend "$box"'print(K.seal(K.public_half(os.environ, "generation"), {"api_key": "invented"}, **a).hex())' | tail -1)
 one worker-generation "$box"'assert K.unseal(K.secret_half(os.environ, "generation"), bytes.fromhex("'"$shut"'"), **a) == {"api_key": "invented"}' || fail "the box for provider keys"
+# the page Providers for what the backend reads itself: an invented Super Admin enters an app at Google and an account at Cloudinary. Connecting and
+# storing there are switched off, so nobody is asked; each program then opens what is sealed for it, and nothing else
+for s in worker-core worker-media worker-generation; do one $s 'import os; assert not os.environ.get("BN_WEB_KEYBOX_SECRET")' || fail "$s holds the box of the backend"; done
+entered='
+import os
+from types import SimpleNamespace
+from brain_nexus.config.settings import load_settings
+from brain_nexus.connectors import app_secrets as A
+from brain_nexus.core.authz import Principal
+from brain_nexus.core.clients import operator_tenant
+from brain_nexus.core.contracts import Scope
+from brain_nexus.core.provider_keys import ProviderKeys
+from brain_nexus.infra.db import Database
+from brain_nexus.media.cloudinary_store import CloudinaryCredentials
+from brain_nexus.publishing.youtube.config import load_youtube_config
+s = load_settings(); db = Database(s.app_dsn()); page = ProviderKeys(SimpleNamespace(db=db, settings=s))
+owner = Principal(actor_id="owner@bn.test", roles=frozenset({"platform_admin"}), scope=Scope(tenant_id=operator_tenant(), brand_id=None, property_id=None), human=True)
+word = "invented-" * 3
+google = dict(GOOGLE_PROJECT_ID="walk-project", GOOGLE_CLIENT_ID="123456789012-inventedclient.apps.googleusercontent.com", GOOGLE_CLIENT_SECRET=word + "g")
+cloud = dict(CLOUDINARY_CLOUD_NAME="walk-cloud", CLOUDINARY_API_KEY="0" * 15, CLOUDINARY_API_SECRET=word + "c")
+def media(): return CloudinaryCredentials.given({**os.environ, "BN_CLOUDINARY_ENABLED": "1"})
+def app(): c = load_youtube_config(); return dict(GOOGLE_PROJECT_ID=c.project_id, GOOGLE_CLIENT_ID=c.secret("GOOGLE_CLIENT_ID"), GOOGLE_CLIENT_SECRET=c.secret("GOOGLE_CLIENT_SECRET"))
+def reads(who): r = A.AppSecrets(db, s, who, os.environ); A.install(r); return r
+'
+one backend "$entered"'
+for name, values in (("google", google), ("cloudinary", cloud)):
+    v = page.put(owner, name, values)
+    i = next(x for x in v["items"] if x["provider_id"] == name)
+    assert v["can_store"] and (i["source"], i["state"], i["can_ask"]) == ("page", "not_checked", False) and word not in str(v), name' || fail "an app and an account entered on the page"
+opened() { one backend "$entered"'reads("web"); assert app() == google and media() == cloud' || fail "the backend does not open what was entered ($1)"
+  one worker-generation "$entered"'r = reads("generation"); assert media() == cloud and r.current("google") == {}' || fail "the generation worker: the account, not the app ($1)"; }
+opened "new process, no restart"
+[ "$(ask "SELECT count(*) FROM provider_credentials WHERE sealed::text LIKE '%invented%'")" = 0 ] || fail "stored in clear text"
+say "an app and an account entered on the page: opened by the programs they are sealed for, stored sealed, nobody was asked"
 # what the page "Spending approvals" does, as two invented people of this machine
 desk='
 import sys
@@ -198,6 +232,13 @@ assert v["open"] and v["in_force"]["total_microcredits"] == 60_000_000 and not v
 asked None; say "both people: open in the API and in both workers. What is left: a budget that a person approves"
 git -C "$ROOT" -c user.name=ci -c user.email=ci@bn.test commit -q --allow-empty -m newer; images; files; i check; i backup; i migrate; i start; i health
 asked None; say "a newer release: still open, nobody signed again"
+opened "after an update"
+one backend "$entered"'
+page.revoke(owner, "google", "the rehearsal is over"); page.revoke(owner, "cloudinary", "the rehearsal is over"); reads("web")
+assert not any(media().values()) and not any(app().values()), "the file must not take its place"
+page.use_file(owner, "cloudinary", "the rehearsal is over"); assert media()["CLOUDINARY_CLOUD_NAME"] == (os.environ.get("CLOUDINARY_CLOUD_NAME") or "")' || fail "withdrawing on the page"
+[ "$(ask "SELECT count(*) FROM provider_credentials WHERE sealed <> '{}'")" = 0 ] || fail "what was withdrawn is still stored"
+say "opened after the update too; withdrawn: gone in every program, destroyed in the database"
 for n in $(seq 40); do [ -s /etc/brain-nexus/generation/accounts/provider_accounts.json ] && break; sleep 5; done
 python3 - <<'READ' || { bn logs --tail 40 worker-generation; fail "the worker did not try to read the accounts"; }
 import json

@@ -103,7 +103,8 @@ def here() -> tuple[bool, str | None]:
 
     if not cs.on_server():
         return False, None
-    return True, cs.account_tag(cs.CloudinaryCredentials.from_env(os.environ)) if any(cs.CloudinaryCredentials.presence(os.environ).values()) else None
+    given = cs.CloudinaryCredentials.given(os.environ)
+    return True, cs.account_tag(cs.CloudinaryCredentials.of(given)) if any(given.values()) else None
 
 
 def view(db: Any, p: Principal) -> dict[str, Any]:
@@ -118,7 +119,8 @@ def connect(db: Any, settings: Any, p: Principal, *, uploads: int, total_gb: flo
     require_platform_admin(p)
     on, account = here()
     if not on or account is None:
-        raise ClientError(409, "STORE_SWITCHED_OFF", "the media store is switched off on this server, or its keys are missing; whoever runs the server sets both in the form")
+        raise ClientError(409, "STORE_SWITCHED_OFF", "the media store is switched off on this server; whoever runs the server sets that in the form" if not on else
+                          "the keys of the media store are missing; a Super Admin enters them on the page Guardian, Providers")
     activate(db, settings, account=account, uploads=uploads, total_gb=total_gb, file_mb=file_mb, days=None, no_extra_cost=no_extra_cost, person_name=p.actor_id[:120],
              reason=reason, actor_id=p.actor_id, attestation="SIGNED_IN")
     return view(db, p)

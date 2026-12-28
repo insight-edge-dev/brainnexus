@@ -408,7 +408,7 @@ $I files /root/brain-nexus-setup/server.env && sudo bn up -d --force-recreate --
 | Spending | no client has a budget | the Super Admin, for each client and provider, in the dashboard (same guide, section 6) |
 | Publishing | `BN_LIVE_PUBLISHING` is refused everywhere; no live upload to YouTube exists | the gates above, then **T51** one single post. [Publishing guide](handover/PUBLISHING_ACTIVATION_GUIDE.md) |
 | Connecting YouTube channels | built, switched off | a security review, then `BN_YOUTUBE_CONNECT_ENABLED=1` in the form |
-| Cloudinary | the server keeps media on its own disk | the three keys and `BN_CLOUDINARY_ENABLED=1` in the form, `install.sh files`, `check`, `start`, then once the Super Admin connects it on the page "Media Storage" (or one person at the terminal: `install.sh cloudinary`). Works with and without real AI content: [Cloudinary](handover/PROVIDER_CONFIGURATION_GUIDE.md#cloudinary-private-media-storage) |
+| Cloudinary | the server keeps media on its own disk | `BN_CLOUDINARY_ENABLED=1` in the form, the three keys there or on the page Guardian, Providers, `install.sh files`, `check`, `start`, then once the Super Admin connects it on the page "Media Storage" (or one person at the terminal: `install.sh cloudinary`). Works with and without real AI content: [Cloudinary](handover/PROVIDER_CONFIGURATION_GUIDE.md#cloudinary-private-media-storage) |
 | Alerts to people | need a way out and a receiver | `topology/compose.guardian-egress.yml`; monitoring: [docs/operations/MONITORING.md](docs/operations/MONITORING.md) |
 | The media image outside the project | the H.264 licence question (**D-9**) is not decided | the owner, with legal advice |
 

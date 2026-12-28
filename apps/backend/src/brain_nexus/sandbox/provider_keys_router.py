@@ -2,7 +2,7 @@
 The rules are in ``core.provider_keys``; the database holds them (migration 0132).
 
 * ``GET  ""``                   which key counts for each provider, its last check, what it can do; at most its last four characters
-* ``POST /{provider}``          a new key, or the platform app at Google: sealed for the programs that need it, in use after a free check
+* ``POST /{provider}``          a new key, the platform app at Google or the account at Cloudinary: sealed for the programs that need it, in use after a free check
 * ``POST /{provider}/check``    ask the worker for a free check
 * ``POST /{provider}/revoke``   nothing is ordered with this provider until a person sets a key or chooses the file
 * ``POST /{provider}/use-file`` the key of the server's settings file counts again
@@ -73,7 +73,9 @@ class ProviderKeyField(BaseModel):
 class ProviderKeyState(BaseModel):
     provider_id: str
     name: str
-    app: bool = Field(description="the platform's own app, with which accounts are connected; it counts at once")
+    app: bool = Field(description="the platform's own app or account, which the API reads itself; it counts at once")
+    what: Literal["key", "app", "keys"] = Field(description="what a person calls it")
+    can_ask: bool = Field(description="false: this server may not speak to the provider now, so what is entered stays unchecked")
     fields: list[ProviderKeyField]
     source: Literal["page", "file", "closed"]
     state: Literal["works", "not_checked", "problem", "no_key", "closed"]
@@ -99,7 +101,6 @@ class ProviderKeyNotYet(BaseModel):
 class ProviderKeyList(BaseModel):
     can_store: bool = Field(description="false: this installation has no key box yet")
     worker_running: bool
-    connecting_on: bool = Field(description="this server may connect accounts of a platform")
     items: list[ProviderKeyState]
     not_yet: list[ProviderKeyNotYet]
 

@@ -110,7 +110,12 @@ def _server(args: argparse.Namespace, io: dict[str, Any], env: Any, out: Any) ->
                                                                             attestation="TTY_TYPED_PHRASE")}, out)
         return EXIT_OK
     on = cs.on_server(env)
-    account = cs.account_tag(cs.CloudinaryCredentials.from_env(env)) if any(cs.CloudinaryCredentials.presence(env).values()) else None
+    if on:  # what a Super Admin entered on the page Providers counts here too (PROPOSED ADR-0085)
+        from brain_nexus.connectors import app_secrets
+
+        app_secrets.install(app_secrets.AppSecrets(*io["db_factory"](), "web", env))
+    given = cs.CloudinaryCredentials.given(env)
+    account = cs.account_tag(cs.CloudinaryCredentials.of(given)) if any(given.values()) else None
     if args.cmd == "server-status":
         db, _ = io["db_factory"]()
         st = sa.status(db, account)
@@ -119,7 +124,8 @@ def _server(args: argparse.Namespace, io: dict[str, Any], env: Any, out: Any) ->
         return EXIT_OK if ready else EXIT_REFUSED
     if not on or account is None:
         return _refused(["CLOUDINARY_SWITCHED_OFF" if not on else "CREDENTIALS_MISSING"], out,
-                        reasons=["set BN_CLOUDINARY_ENABLED=1 and the three Cloudinary keys in the form of the server, then make the files again"])
+                        reasons=["set BN_CLOUDINARY_ENABLED=1 in the form of the server, then make the files again" if not on else
+                                 "a Super Admin enters the three Cloudinary keys in the application (Guardian, Providers), or they go into the form of the server"])
     name = _ask(io, "Your full name", args.name)
     uploads = _ask(io, "How many uploads at most until the end date", args.uploads, "5000")
     gb = _ask(io, "How much space at most, in GB", args.gb, "20")

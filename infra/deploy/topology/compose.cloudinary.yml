@@ -7,6 +7,7 @@
 #
 # What it changes, and nothing else (rule P14 of tools/ci/topology_check.py):
 #   - the API gets the three Cloudinary keys from their own file (BN_MEDIA_SECRETS_FILE, secrets/media.env.example). It has a way out already;
+#     the file may be without values: then a Super Admin enters the keys in the application (Guardian, Providers; PROPOSED ADR-0085);
 #   - both workers learn that the store is in use, and get NO key and NO way out: what they make goes to the disk, and the API sends it.
 #     The publisher worker is not named here: it gets nothing;
 #   - it sends nothing until ONE named person opened the store at the terminal (install.example.sh cloudinary), with limits and an end date.
