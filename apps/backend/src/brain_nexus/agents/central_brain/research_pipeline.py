@@ -61,6 +61,8 @@ def seen_from_rows(rows: list[dict[str, Any]], workflow: str) -> dict[str, list[
             continue
         key, idk = ("records", "record_id") if workflow == "W02" else ("signals", "signal_id")
         rows_in = a.get(key) or []
+        if workflow == "W03" and r.get("result"):  # held back for want of an answer about AI: it may be entered again with the answer
+            rows_in = [x for x in rows_in if research_history.no_ai(r, [str(x["source_id"])]) is None]
         out[str(r["execution_id"])] = [x[idk] for x in rows_in] + ([k for x in rows_in for k in announcement_keys(x)] if workflow == "W03" else [])
     return out
 

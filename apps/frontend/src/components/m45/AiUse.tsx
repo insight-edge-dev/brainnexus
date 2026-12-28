@@ -1,6 +1,7 @@
 "use client";
 
 /** May AI read this source? The question in every form that adds one, the list of what waits for an answer, and the answer (Mission 45). */
+import Link from "next/link";
 import { useCallback, useId, useState } from "react";
 import type { AiUseOverview, AiUseSource } from "../../contracts/generated";
 import { ldKey } from "../../lib/category-intel";
@@ -13,6 +14,17 @@ import { SectionGate } from "../m41/common";
 import { DataTable, StateTag } from "../ui/kit";
 import { Notice } from "../ui/primitives";
 import { Segments } from "../ui/surface";
+
+/** What was left out only because nobody has answered yet, with the way to the answer. */
+export function AiWaits({ n, testId }: { n: number; testId: string }) {
+  if (!n) return null;
+  return (
+    <p className="small" data-testid={testId} style={{ margin: 0 }}>
+      {n === 1 ? "1 source of market research was" : `${n} sources of market research were`} left out because nobody has said whether AI may read {n === 1 ? "it" : "them"}.{" "}
+      <Link href="/intelligence/sources#ai-use-h">May AI read it?</Link>
+    </p>
+  );
+}
 
 /** In a form that adds a source. Leaving it open is possible: then AI does not read it. */
 export function AiUseField({ value, onChange, disabled }: { value: AiUseAnswer; onChange: (v: AiUseAnswer) => void; disabled?: boolean }) {
@@ -95,6 +107,12 @@ export function AiUseList({ mode, owner, brands, onChanged }: { mode: ApiMode; o
         <div>
           <h2 id="ai-use-h">May AI read it?</h2>
           <p>AI reads a source only after a person said so. People see everything here either way.</p>
+          {owner === null ? null : (
+            <p className="small muted" data-testid="ai-use-own">
+              A no here does not reach a brand&apos;s own entries: AI reads them without this question. They are changed or withdrawn in the{" "}
+              <Link href="/workspace?tab=knowledge">Knowledge base</Link> of the brand.
+            </p>
+          )}
         </div>
         <Segments label="Which sources" value={state} options={[...STATES]} onChange={(s) => (setState(s), setChosen([]), setLast(null))} testId="ai-use-state" />
       </div>

@@ -184,6 +184,21 @@ test("a question that asks for something personal is refused in words, and nothi
   expect(posts(log.calls, "content/posts/question")[1].body).toEqual({ brand_id: "fx-brand-a", platform: "youtube", question: "Which topic next?", answers: ["Size", "Spreads"], purpose: "Topics of January.", ends_on: null, multiple: false, language: "en" });
 });
 
+test("an empty page says what the news of a day needs, with the way to it for who may write", async ({ page }) => {
+  const none = view({ pieces: [], news: [] });
+  await installM37(page, m41Gets("editor", { ...NONE, "content/posts": none }));
+  await page.goto("/content/posts");
+  const why = page.getByTestId("own-empty-news");
+  await expect(why).toContainText("The news of a day needs news of that day");
+  await expect(why.getByRole("link", { name: "Research" })).toHaveAttribute("href", "/research");
+  await expect(why.getByRole("link", { name: "Approvals" })).toHaveAttribute("href", "/approvals");
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await installM37(page, m41Gets("viewer", { ...NONE, "content/posts": { ...none, can_change: false, why_not: "Client viewer accounts are read-only." } }));
+  await page.goto("/content/posts");
+  await expect(page.getByTestId("own-empty-news")).toContainText("The news of a day needs news of that day");
+  await expect(page.getByTestId("own-empty-news").getByRole("link")).toHaveCount(0);
+});
+
 test("who may only read sees no button and the reason", async ({ page }) => {
   await installM37(page, m41Gets("viewer", { "content/posts/broadcasts": live({ plans: [plan({ why_not_prepared: "Client viewer accounts are read-only." })], can_change: false, can_check: false, why_not: "Client viewer accounts are read-only." }), "content/posts": view({ can_change: false, why_not: "Client viewer accounts are read-only.", posts: [post()] }) }));
   await page.goto("/content/posts");

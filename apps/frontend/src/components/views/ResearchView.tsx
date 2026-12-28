@@ -8,6 +8,7 @@
  * and synthetic fixture are admitted. Real connectors are disabled with entitlement UNKNOWN_PENDING_OWNER and there is
  * no control to enable them; nothing here approves, fetches, dispatches or publishes.
  */
+import Link from "next/link";
 import { useCallback, useState, type ReactNode } from "react";
 import type { ApiMode } from "../../lib/mode";
 import type { BrandList, ResearchConnectorList, ResearchRunList, ResearchRunResult } from "../../contracts/generated";
@@ -201,7 +202,16 @@ function BackfillReport({ report }: { report: Record<string, unknown> }) {
             <span key="st" data-testid="source-status" data-state={txt(s.status)}>
               {humanize(txt(s.status))} <Syn v={s.synthetic} />
             </span>,
-            `${txt(s.reason)}${s.route_to ? " (has to be entered by hand)" : ""}`,
+            <span key="why" data-testid="source-why">
+              {txt(s.reason)}
+              {s.route_to ? " (has to be entered by hand)" : ""}
+              {s.code === "AI_USE_NOT_RECORDED" ? (
+                <>
+                  . <a href="#research-entry-h">Enter it again</a> and answer &quot;May AI read it?&quot; there. What is read again and again is answered under{" "}
+                  <Link href="/intelligence/sources#ai-use-h">Knowledge Sources</Link>.
+                </>
+              ) : null}
+            </span>,
           ])}
         />
         <h3>Time covered</h3>

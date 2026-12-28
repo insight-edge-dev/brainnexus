@@ -24,11 +24,12 @@ SEEN, LATER, NOW = "2026-12-18T00:00:00.000Z", "2099-01-01T00:00:00.000Z", "2026
 NEWS = "The town market opens a new hall for bakers on Monday."
 
 
-def run(kind="news_event", topic="A new market hall", claim=NEWS, *, synthetic=False, expires=LATER, verified=True) -> dict:
+def run(kind="news_event", topic="A new market hall", claim=NEWS, *, synthetic=False, expires=LATER, verified=True, ai_use="allowed") -> dict:
     x = {"signal_id": "s:1", "source_id": "town-page", "kind": kind, "topic": topic, "claim": claim, "observed_at": SEEN, "expires_at": expires,
          "synthetic": synthetic, "evidence": [{"evidence_ref": "e", "source_id": "local-paper", "stance": "supports"}]}
     o = {"signal_id": "s:1", "topic": topic, "expires_at": expires, "synthetic": synthetic, "score": 0.9, "source_refs": []}
-    return {"execution_id": "3f2b1c00-0000-4000-8000-000000000001", "result": {"candidates": [x], "opportunities": [o] if verified else []}}
+    places = [{"source_id": p, "synthetic": synthetic, "ai_use": ai_use} for p in ("town-page", "local-paper")]
+    return {"execution_id": "3f2b1c00-0000-4000-8000-000000000001", "result": {"sources": places, "candidates": [x], "opportunities": [o] if verified else []}}
 
 
 def test_only_what_two_places_confirmed_becomes_a_piece():
@@ -40,7 +41,8 @@ def test_only_what_two_places_confirmed_becomes_a_piece():
 
 @pytest.mark.parametrize("made,code", [
     (run(synthetic=True), "SIGNAL_PRACTICE"), (run("search_spike"), "SIGNAL_NO_PIECE"), (run(claim="BUY EURUSD @ 1.0850"), "SIGNAL_TRADE_CALL"),
-    (run("community_question", claim="Asked by meera@example.com"), "SIGNAL_PERSONAL"), (run(expires=NOW), "SIGNAL_RAN_OUT")])
+    (run("community_question", claim="Asked by meera@example.com"), "SIGNAL_PERSONAL"), (run(expires=NOW), "SIGNAL_RAN_OUT"),
+    (run(ai_use=None), "SIGNAL_NO_AI_ANSWER"), (run(ai_use="unknown"), "SIGNAL_NO_AI_ANSWER"), (run(ai_use="refused"), "SIGNAL_AI_REFUSED")])
 def test_practice_calls_to_trade_personal_details_and_old_news_never_do(made, code):
     with pytest.raises(SP.SignalRefused) as e:
         SP.usable(SP.of_run(made)[0], NOW)
@@ -75,11 +77,11 @@ def notice(c, cid: str, sid: str, kind: str, topic: str, claim: str, *, approve:
 
 
 def seen(c, cid: str) -> dict:
-    return A.ok(c.get(f"{R.RES}/history", headers=W.h(f"{cid}-one:editor"), params={"brand_id": f"{cid}-one"}))
+    return A.ok(c.get(f"{R.RES}/history", headers=L.WORLDS[cid].h(f"{cid}-one:editor"), params={"brand_id": f"{cid}-one"}))
 
 
 def ask(c, cid: str, run_id: str, sid: str, who: str = "-one:editor", **body):
-    return c.post(f"{API}/content/requests/from-signal", headers=W.h(f"{cid}{who}", idem=True), json={
+    return c.post(f"{API}/content/requests/from-signal", headers=L.WORLDS[cid].h(f"{cid}{who}", idem=True), json={
         "brand_id": f"{cid}-one", "run_id": run_id, "signal_id": sid, **body})
 
 
@@ -94,7 +96,7 @@ def take_back(engine, which: str, x: str) -> None:
 
 
 def accept(c, cid: str, rid: str, **body):
-    return c.post(f"{API}/content/requests/{rid}/accept", headers=W.h(f"{cid}-one:editor", idem=True), json=body)
+    return c.post(f"{API}/content/requests/{rid}/accept", headers=L.WORLDS[cid].h(f"{cid}-one:editor", idem=True), json=body)
 
 
 def test_approved_news_becomes_a_text_update_that_reports_exactly_it(c, db):

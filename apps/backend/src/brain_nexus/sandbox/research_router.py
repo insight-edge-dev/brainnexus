@@ -113,6 +113,11 @@ class SignalPiece(BaseModel):
     content_id: str | None
 
 
+class HistoryHeld(BaseModel):
+    source_id: str
+    ai_use: Literal["unknown", "refused"]
+
+
 class ResearchHistory(BaseModel):
     brand_id: str
     approved_runs: int
@@ -120,6 +125,7 @@ class ResearchHistory(BaseModel):
     signals: list[HistorySignal]
     pieces: list[SignalPiece]
     can_ask: bool  # may this person send a request for a piece
+    held_back: list[HistoryHeld] = []  # places of approved entries that do not count, because AI may not read them or nobody said that it may
 
 
 class SubjectEngine(BaseModel):

@@ -77,9 +77,12 @@ def load_consents_safe(provider_id: str, consents: dict[str, video_tasks.AvatarC
 
 def consents_for(db: Any, tenant_id: str, brand_id: str, provider_id: str,
                  consents: dict[str, video_tasks.AvatarConsent] | None = None) -> dict[str, video_tasks.AvatarConsent]:
-    """What the caller names; otherwise what stands for this brand, withdrawals counted (``studio_library.in_force``)."""
-    if consents is not None or provider_id == "mock" or db is None:
+    """What the caller names; otherwise what stands for this brand, withdrawals counted (``studio_library.in_force``). Without the
+    records nobody can say whether a consent still stands, so none does."""
+    if consents is not None or provider_id == "mock":
         return load_consents_safe(provider_id, consents)
+    if db is None:
+        return {}
     from brain_nexus.media.studio_library import in_force
 
     return in_force(db, tenant_id, brand_id)[0]

@@ -57,7 +57,7 @@ def voice(tmp_path, monkeypatch):
 
 
 def test_the_narration_of_a_film(db, tmp_path, voice, withdraw):
-    def reason() -> str:
+    def reason(db=db) -> str:
         ctx = P.RenderContext(store=LocalAssetStore(tmp_path / "s"), tenant_id=T1, brand_id=B1, as_of=date.today().isoformat() + "T00:00:00Z", db=db,
                               correlation_id="corr-withdrawn")  # no gateway: nothing can be sent
         out = production.prepare_voiceover(ctx, segments=[subtitles.ScriptSegment(text="Diversification spreads risk.")], workflow_id="W09",
@@ -67,6 +67,8 @@ def test_the_narration_of_a_film(db, tmp_path, voice, withdraw):
     assert reason() == "no gateway bound to this render"  # it was prepared: the consent stands
     withdraw(B1, VOICE)
     assert reason().startswith("VOICE_CONSENT_MISSING") and "withdrawn" in reason()
+    # a preview without the records does not take the registry for an answer, and says that nobody was asked
+    assert reason(None).startswith("VOICE_CONSENT_NOT_CHECKED") and "placeholder" in reason(None)
 
 
 def test_the_plan_of_an_order(db, voice, withdraw):
@@ -141,3 +143,4 @@ def test_another_brand_keeps_its_own_consent(client, db, monkeypatch, withdraw):
         assert "look_abc" not in in_force_in(conn, T1, B)[0] and "look_abc" in in_force_in(conn, T1, B1)[0]
         assert conn.execute(text("SELECT current_setting('app.brand_id', true)")).scalar() == ""
     assert "look_abc" in pv.consents_for(db, T1, B1, "heygen") and pv.consents_for(db, T1, B, "mock") == {}
+    assert pv.consents_for(None, T1, B1, "heygen") == {}  # nobody can be asked: the registry alone is no answer

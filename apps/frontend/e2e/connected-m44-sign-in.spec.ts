@@ -37,6 +37,9 @@ test("the platform administrator has a button, and /session offers a sign-in too
   await expect(page.getByTestId("session")).toHaveAttribute("data-state", "SIGNED_OUT");
   await page.getByLabel("Client to sign in to").fill("acme");
   await expect(page.getByTestId("auth-sign-in")).toBeEnabled();
+  await page.getByTestId("auth-sign-in-platform").click(); // also before anybody is signed in
+  await expect(page).toHaveURL(/^https:\/\/idp\.example\//);
+  expect(posts.at(-1)?.body).toMatchObject({ tenant_id: "platform-operator", brand_id: null });
   await page.goto("/sign-in");
   await page.getByTestId("sign-in-platform").click();
   await expect(page).toHaveURL(/^https:\/\/idp\.example\//);
@@ -55,9 +58,12 @@ test("a person of single brands chooses one of their own after the sign-in", asy
   const choose = page.getByTestId("choose-brand");
   await expect(choose).toContainText("the sign-in needs the brand");
   await expect(page.getByTestId("auth-callback")).not.toContainText("no access");
-  await choose.getByRole("link", { name: "Acme Tea" }).click();
-  await expect(page).toHaveURL(/\/sign-in\?client=acme&brand=acme-tea&next=%2Fcontent$/);
-  await expect.poll(() => posts.at(-1)?.body).toMatchObject({ tenant_id: "acme", brand_id: "acme-tea" });
+  await expect(choose).toContainText("may ask you once more");
+  await choose.getByRole("button", { name: "Acme Tea" }).click();
+  await expect(page).toHaveURL(/^https:\/\/idp\.example\//); // straight on, without a page in between
+  expect(posts.at(-1)).toMatchObject({ path: "auth/login", body: { tenant_id: "acme", brand_id: "acme-tea" } });
+  await page.goto("/sign-in");
+  expect(await page.evaluate(() => window.sessionStorage.getItem("bn.after-sign-in"))).toBe("/content"); // the page asked for at first
 });
 
 test("an invited person accepts: the token leaves the address bar, and the callback hands it over once", async ({ page }) => {

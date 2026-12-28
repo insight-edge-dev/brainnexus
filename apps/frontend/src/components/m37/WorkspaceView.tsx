@@ -61,6 +61,7 @@ import { ConnectionsTab } from "../m39/ConnectionsTab";
 import { PublishingTab } from "../m39/PublishingTab";
 import { YouTubeAnalyticsPanel } from "../m39/YouTubeAnalyticsPanel";
 import { LaunchBoard } from "../m45/LaunchBoard";
+import { useAccountsTab } from "../m45/accountsTab";
 import { PropertyField, PropertyOfAccount, useBrandProperties, type BrandProperties } from "../m46/AccountProperty";
 import { ActionError, ActionStatus, ChooseClient, ConnectedOnly, Pager, ReasonDialog, RoleNote, ScopeBar, useAction, useWorkspaceScope, type Action, type WorkspaceScope } from "./common";
 
@@ -107,10 +108,10 @@ const TABS = [
 ] as const;
 type Tab = (typeof TABS)[number][0];
 /** The sections of a client's own page. The others stand in its menu: Performance, Content, Knowledge and Updates. */
-const OWN_TABS: Partial<Record<Tab, string>> = { overview: "Account", brand: "Brand", connections: "Channels", accounts: "Accounts for publishing", team: "Team", notifications: "Notifications", publishing: "Publishing history", audit: "Changes", billing: "Use and credits" };
+const OWN_TABS: Partial<Record<Tab, string>> = { overview: "Account", brand: "Brand", properties: "Properties", connections: "Channels", accounts: "Accounts for publishing", knowledge: "Brand knowledge", team: "Team", notifications: "Notifications", publishing: "Publishing history", audit: "Changes", billing: "Use and credits" };
 
 /** A read-only account is refused there by the server, so it is not offered them. */
-const TEAM_TABS = new Set<Tab>(["accounts", "connections", "publishing"]);
+const TEAM_TABS = new Set<Tab>(["accounts", "connections", "publishing", "knowledge"]);
 
 /**
  * The tab named by ?tab=. Mission 42: read from the router, not window.location: during an in-app navigation the first
@@ -463,6 +464,7 @@ function Accounts({ mode, scope, brandId, openProperties }: { mode: ApiMode; sco
   const properties = useBrandProperties(mode, scope.tenantId, brandId, openProperties);
   const [transition, setTransition] = useState<{ a: AccountRow; to: string } | null>(null);
   const ids = { p: useId(), s: useId(), q: useId() };
+  const tab = useAccountsTab();
   const tp = scope.tenantParam;
   const load = useCallback(() => accountsApi.list(tp, { brand_id: brandId, platform, status, q, limit: 25, offset }), [tp, brandId, platform, status, q, offset]);
   const list = useSandbox(mode, load);
@@ -473,7 +475,7 @@ function Accounts({ mode, scope, brandId, openProperties }: { mode: ApiMode; sco
     <div className="stack">
       <section className="card" aria-labelledby="acc-h" data-testid="ws-accounts">
         <div className="card-head">
-          <h2 id="acc-h">Connected accounts</h2>
+          <h2 id="acc-h">{tab}</h2>
         </div>
         <div className="toolbar">
           <div className="field">
@@ -896,22 +898,22 @@ function Knowledge({ mode, scope, brandId }: { mode: ApiMode; scope: WorkspaceSc
         {(d) => (
           <>
             <section className="grid grid-kpi">
-              <KpiCard testId="kb-chunks" label="Document chunks" icon="file" value={countText(d.chunks_total)} />
-              <KpiCard testId="kb-pending" label="Awaiting independent review" icon="approvals" tone="amber" value={countText(d.pending_review)} />
-              <KpiCard testId="kb-items" label="Trusted items" icon="brand" value={countText(d.items.filter((i) => (i.state ?? "in_use") === "in_use").length)} />
+              <KpiCard testId="kb-chunks" label="Parts of documents" icon="file" value={countText(d.chunks_total)} />
+              <KpiCard testId="kb-pending" label="Waiting for another person" icon="approvals" tone="amber" value={countText(d.pending_review)} />
+              <KpiCard testId="kb-items" label="Entries in use" icon="brand" value={countText(d.items.filter((i) => (i.state ?? "in_use") === "in_use").length)} />
             </section>
             <section className="card" aria-labelledby="kb-q-h">
               <div className="card-head">
-                <h2 id="kb-q-h">Review queue and chunks</h2>
+                <h2 id="kb-q-h">Parts of documents</h2>
               </div>
               {d.chunks.length === 0 ? (
-                <EmptyState title="No documents ingested" testId="kb-empty" />
+                <EmptyState title="No document yet" testId="kb-empty" />
               ) : (
                 <div className="table-wrap">
                   <table className="data-table" data-testid="kb-chunks-table">
                     <thead>
                       <tr>
-                        <th scope="col">Chunk</th>
+                        <th scope="col">Text</th>
                         <th scope="col">Source</th>
                         <th scope="col">State</th>
                         <th scope="col">
@@ -928,7 +930,7 @@ function Knowledge({ mode, scope, brandId }: { mode: ApiMode; scope: WorkspaceSc
                             <td>
                               <div className="small">{reported(c.preview)}</div>
                               <div className="cell-sub">
-                                <code>{shortId(c.chunk_id)}</code> · {reported(c.domain)} · by {reported(c.actor_id)}
+                                {reported(c.domain)} · by {reported(c.actor_id)}
                               </div>
                             </td>
                             <td className="small" data-label="Source">
@@ -937,19 +939,19 @@ function Knowledge({ mode, scope, brandId }: { mode: ApiMode; scope: WorkspaceSc
                             <td data-label="State">
                               <div>
                                 {c.approval_state ? <StatusBadge value={c.approval_state} /> : "not reported"}
-                                {c.review_decision ? <div className="cell-sub">review: {c.review_decision}</div> : null}
+                                {c.review_decision ? <div className="cell-sub">{humanize(c.review_decision)}</div> : null}
                               </div>
                             </td>
                             <td>
                               {pending ? (
                                 <div className="btn-row">
-                                  <button type="button" className="btn btn-sm btn-success" data-testid="kb-approve" disabled={!c.may_decide || a.busy} title={self ? "You ingested this chunk: an independent reviewer must decide." : undefined} onClick={() => setReviewing({ c, decision: "APPROVED" })}>
+                                  <button type="button" className="btn btn-sm btn-success" data-testid="kb-approve" disabled={!c.may_decide || a.busy} title={self ? "You added this text: another person must decide." : undefined} onClick={() => setReviewing({ c, decision: "APPROVED" })}>
                                     Approve
                                   </button>
                                   <button type="button" className="btn btn-sm btn-danger" data-testid="kb-reject" disabled={!c.may_decide || a.busy} onClick={() => setReviewing({ c, decision: "REJECTED" })}>
                                     Reject
                                   </button>
-                                  {self ? <span className="small muted" data-testid="kb-self">Your upload: independent review required</span> : null}
+                                  {self ? <span className="small muted" data-testid="kb-self">You added it: another person decides</span> : null}
                                 </div>
                               ) : null}
                             </td>
@@ -1008,7 +1010,7 @@ function Knowledge({ mode, scope, brandId }: { mode: ApiMode; scope: WorkspaceSc
       </SectionState>
       {reviewing ? (
         <ReasonDialog
-          title={`${reviewing.decision === "APPROVED" ? "Approve" : "Reject"} this knowledge chunk?`}
+          title={`${reviewing.decision === "APPROVED" ? "Approve" : "Reject"} this text?`}
           confirmLabel={reviewing.decision === "APPROVED" ? "Approve" : "Reject"}
           tone={reviewing.decision === "APPROVED" ? "success" : "danger"}
           reasonLabel="Review note"
@@ -1019,7 +1021,7 @@ function Knowledge({ mode, scope, brandId }: { mode: ApiMode; scope: WorkspaceSc
             void a
               .run(async () => {
                 const r = await knowledgeApi.review(reviewing.c.chunk_id, { brand_id: brandId, decision: reviewing.decision, note });
-                return `Chunk ${shortId(r.chunk_id)} ${r.decision.toLowerCase()}.`;
+                return r.decision === "APPROVED" ? "Approved. New content may rest on it." : "Rejected. No content uses it.";
               })
               .then(() => {
                 setReviewing(null);
@@ -1027,7 +1029,7 @@ function Knowledge({ mode, scope, brandId }: { mode: ApiMode; scope: WorkspaceSc
               })
           }
         >
-          <p>Only approved chunks may support a claim. The system refuses a review by the chunk&apos;s own author.</p>
+          <p>Only an approved text may support a statement. Nobody decides about a text they added.</p>
         </ReasonDialog>
       ) : null}
       {item?.act === "withdraw" ? (
@@ -1097,11 +1099,11 @@ function IngestForm({ brandId, onDone }: { brandId: string; onDone: () => void }
           setTitle("");
           setContent("");
           onDone();
-          return `${r.chunk_ids.length} chunk(s) ingested (${r.duplicates} duplicate(s)); ${r.approval_state === "APPROVED" ? "counts at once, because an editor of the brand added it" : "counts as soon as another person approved it"}.`;
+          return `Stored in ${r.chunk_ids.length} part(s)${r.duplicates ? `, ${r.duplicates} known already` : ""}; ${r.approval_state === "APPROVED" ? "counts at once, because an editor of the brand added it" : "counts as soon as another person approved it"}.`;
         });
       }}
     >
-      <h2 id={`${id}-h`}>Ingest a document</h2>
+      <h2 id={`${id}-h`}>Add a document</h2>
       <div className="field">
         <label htmlFor={`${id}-t`}>Title</label>
         <input id={`${id}-t`} className="input" data-testid="kb-title" value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} />
@@ -1135,7 +1137,7 @@ function IngestForm({ brandId, onDone }: { brandId: string; onDone: () => void }
       ) : null}
       <div>
         <button type="submit" className="btn btn-primary" data-testid="kb-ingest-submit" disabled={a.busy || errs.length > 0}>
-          Ingest document
+          Add document
         </button>
       </div>
       <ActionStatus a={a} testId="kb-ingest" />

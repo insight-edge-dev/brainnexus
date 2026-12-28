@@ -27831,6 +27831,12 @@
             "title": "Market",
             "type": "array"
           },
+          "market_waiting": {
+            "default": 0,
+            "description": "sources of market research left out because nobody has said whether AI may read them",
+            "title": "Market Waiting",
+            "type": "integer"
+          },
           "missing": {
             "items": {
               "type": "string"
@@ -49041,6 +49047,28 @@
           "results"
         ],
         "title": "HelpedBy",
+        "type": "object"
+      },
+      "HistoryHeld": {
+        "properties": {
+          "ai_use": {
+            "enum": [
+              "unknown",
+              "refused"
+            ],
+            "title": "Ai Use",
+            "type": "string"
+          },
+          "source_id": {
+            "title": "Source Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_id",
+          "ai_use"
+        ],
+        "title": "HistoryHeld",
         "type": "object"
       },
       "HistoryPoint": {
@@ -92860,6 +92888,12 @@
             "title": "Limits",
             "type": "string"
           },
+          "market_waiting": {
+            "default": 0,
+            "description": "sources of market research left out because nobody has said whether AI may read them",
+            "title": "Market Waiting",
+            "type": "integer"
+          },
           "missing": {
             "items": {
               "type": "string"
@@ -106292,6 +106326,14 @@
           "can_ask": {
             "title": "Can Ask",
             "type": "boolean"
+          },
+          "held_back": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/HistoryHeld"
+            },
+            "title": "Held Back",
+            "type": "array"
           },
           "pieces": {
             "items": {
@@ -250496,7 +250538,7 @@
         "operationId": "create_sandbox_v1_security_credential_events_post",
         "parameters": [
           {
-            "description": "Platform administrators only: read this client (GET only, audited). Needs brand_id.",
+            "description": "Platform administrators only: record it for this client. The brand is the one of the body.",
             "in": "query",
             "name": "tenant_id",
             "required": false,
@@ -250511,8 +250553,25 @@
                   "type": "null"
                 }
               ],
-              "description": "Platform administrators only: read this client (GET only, audited). Needs brand_id.",
+              "description": "Platform administrators only: record it for this client. The brand is the one of the body.",
               "title": "Tenant Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
             }
           },
           {

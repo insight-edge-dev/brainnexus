@@ -162,8 +162,8 @@ def _elevenlabs_voiceover(ctx: RenderContext, *, segments: list[subtitles.Script
     said = direction or voice_direction.direction(ctx.db, ctx.tenant_id, ctx.brand_id, language, sel) if ctx.db is not None \
         else direction or voice_direction.Direction()
     db = ctx.db if ctx.db is not None else getattr(ctx.gateway, "db", None)
-    if db is None:  # nothing can be ordered without a gateway; the preview knows the registry only
-        consents = voice_tasks.load_consents_safe()
+    if db is None:  # a preview without the records: nobody can say whether a consent still stands, so none does
+        consents = {}
     else:
         from brain_nexus.media.studio_library import in_force
 
@@ -192,6 +192,10 @@ def _elevenlabs_voiceover(ctx: RenderContext, *, segments: list[subtitles.Script
             preps = [voice_tasks.PreparedTask(task_id=tid, status="HELD", reason="PRONUNCIATIONS_TOO_LONG: the respelled text "
                                               "does not fit into one request")]
         prep = preps[0]  # chunk text <= the segment limit: exactly one request (or one HELD task)
+        if db is None and (prep.reason or "").startswith("VOICE_CONSENT_MISSING"):
+            prep = voice_tasks.PreparedTask(task_id=prep.task_id, status="HELD", reason="VOICE_CONSENT_NOT_CHECKED: this preview has no "
+                                            "access to the records, so nobody asked whether the consent for this voice still stands; the "
+                                            "sound is a placeholder")
         if ctx.gateway is None or ctx.principal is None:
             reqs.append({"operation": "speech", "task_id": prep.task_id, "prepared": prep.status,
                          "decision": "NOT_SENT" if prep.request is not None else "HOLD",

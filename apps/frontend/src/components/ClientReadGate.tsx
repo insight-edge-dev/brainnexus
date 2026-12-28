@@ -68,7 +68,7 @@ function Chosen({ pathname, asked, children }: { pathname: string; asked: Client
       <ScopeBar scope={scope} testId="client-read-bar" clientOnly={ownBrand} />
       {asked ? (
         <p className="small muted" style={{ margin: "0.35rem 0 0" }}>
-          Read-only: only the client&apos;s own team changes these records.
+          {pathname === "/security" ? "Read-only, except for the record of a change of an access key." : "Read-only: only the client's own team changes these records."}
         </p>
       ) : null}
     </div>
@@ -103,7 +103,7 @@ function Chosen({ pathname, asked, children }: { pathname: string; asked: Client
           This page shows one brand at a time. Your choice stays while you go from page to page.
         </EmptyState>
       )}
-      {loading ? null : <PlatformStart />}
+      {loading || pathname === "/security" ? null : <PlatformStart />}
     </PageBarProvider>
   );
 }
@@ -115,10 +115,10 @@ export function OwnRecordsOnly({ children }: { children: ReactNode }) {
 
 /** What the platform's own people start, and only for a brand of the platform's own organization (Mission 45). */
 const STARTS: Record<string, string> = {
-  "/continuity": "A continuity check is started",
-  "/lifecycle": "A check of what runs out is started",
-  "/security": "A change of an access key is recorded",
-  "/benchmark": "A simulated comparison is started",
+  "/continuity": "A continuity check is started only for a brand of the platform's own organization.",
+  "/lifecycle": "A check of what runs out is started only for a brand of the platform's own organization.",
+  "/security": "For the key of a client's connection, choose the client above. This is about the platform's own organization.",
+  "/benchmark": "A simulated comparison is started only for a brand of the platform's own organization.",
 };
 
 /**
@@ -142,10 +142,9 @@ function OwnStart({ what, tenant, admin, roles, here, children }: { what: string
   const pathname = usePathname() ?? "";
   const load = useCallback(() => clientsApi.get(tenant), [tenant]);
   const { state } = useSandbox<ClientOut>("connected-sandbox", load);
-  const only = `${what} only for a brand of the platform's own organization.`;
   const note = (state_: string, body: ReactNode) => (
     <div data-testid="platform-start" data-state={state_}>
-      <Notice tone="info">{only} {body}</Notice>
+      <Notice tone="info">{what} {body}</Notice>
     </div>
   );
   if (state.status === "error") return note("unknown", <>Its brands could not be loaded: {state.error?.message}</>);

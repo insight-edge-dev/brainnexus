@@ -137,6 +137,8 @@ test("may AI read it: what nobody decided is listed, one answer holds for severa
   const log = await open(page, "/intelligence/sources");
   const answers = () => posts(log.calls, "clients/fx-client-a/library/ai-use").map((c) => c.body);
   await expect(page.getByTestId("ai-use-waiting")).toContainText("For 2 sources nobody has said whether AI may read it. Until then AI does not read it");
+  await expect(page.getByTestId("ai-use-own")).toContainText("does not reach a brand's own entries");
+  await expect(page.getByTestId("ai-use-own").getByRole("link", { name: "Knowledge base" })).toHaveAttribute("href", "/workspace?tab=knowledge");
   await expect(page.getByTestId("ai-use-allow")).toBeDisabled();
   await page.getByTestId("ai-use-all").click();
   await expect(page.getByTestId("ai-use-allow")).toBeDisabled(); // an answer without a reason is no answer

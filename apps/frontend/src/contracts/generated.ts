@@ -4331,6 +4331,8 @@ export interface ContextPassport {
   "language_guide"?: PassportGuide | null;
   "learning": PassportLearning[];
   "market": PassportSignal[];
+  /** sources of market research left out because nobody has said whether AI may read them */
+  "market_waiting"?: number;
   "missing": string[];
   "own": PassportOwn[];
   /** approved events, seasons and search words that fit the subject of the task */
@@ -7749,6 +7751,11 @@ export interface HelpedBy {
   "journey": string;
   "name": string;
   "results": number;
+}
+
+export interface HistoryHeld {
+  "ai_use": "unknown" | "refused";
+  "source_id": string;
 }
 
 export interface HistoryPoint {
@@ -14719,6 +14726,8 @@ export interface PromptTest {
   "checks": PromptCheck[];
   "knowledge": PromptTestEntry[];
   "limits": string;
+  /** sources of market research left out because nobody has said whether AI may read them */
+  "market_waiting"?: number;
   "missing": string[];
   "model_asked": false;
   /** the model each task would ask at the time of the test; none was asked */
@@ -16847,6 +16856,7 @@ export interface ResearchHistory {
   "approved_runs": number;
   "brand_id": string;
   "can_ask": boolean;
+  "held_back"?: HistoryHeld[];
   "pieces": SignalPiece[];
   "series": HistorySeries[];
   "signals": HistorySignal[];

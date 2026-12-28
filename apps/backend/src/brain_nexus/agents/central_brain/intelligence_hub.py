@@ -47,6 +47,22 @@ _PLATFORM = {"youtube_channel": "youtube", "whatsapp_channel": "whatsapp", "soci
              "news_api": "news", "regulatory_filing": "regulator", "financial_data": "market_data"}
 
 
+def waiting_sources(db: Database, tenant_id: str, brand_id: str | None) -> int:
+    """How many places of this brand's research are left out only because nobody has said whether AI may read them (TR15-01)."""
+    if not brand_id:
+        return 0
+    with db.scoped(tenant_id, brand_id) as conn:
+        return int(conn.execute(text(
+            f"SELECT count(DISTINCT coalesce(i.source_id, i.item_id)) {_JOIN}WHERE i.tenant_id=:t AND i.brand_id=:b AND i.revoked_at IS NULL"
+            " AND i.processing_status NOT IN ('quarantined', 'archived') AND (s.status IS NULL OR s.status <> 'revoked')"
+            " AND CASE WHEN i.source_id IS NULL THEN i.ai_use ELSE s.ai_use END = 'unknown'"), {"t": tenant_id, "b": brand_id}).scalar_one())
+
+
+def left_out(n: int) -> str:
+    return (f"{n} {'source' if n == 1 else 'sources'} of market research {'is' if n == 1 else 'are'} left out because nobody has said whether AI may read"
+            f" {'it' if n == 1 else 'them'}; answer \"May AI read it?\" under Knowledge Sources")
+
+
 def _screened(*parts: Any) -> bool:
     """True when retrieved text reads like an instruction (same screens as ingest and the context engine)."""
     from brain_nexus.agents.central_brain.context import _instruction_like
@@ -293,7 +309,9 @@ __all__ = [
     "competitor_mentions",
     "creative_brief_inputs",
     "evidence_for_topic",
+    "left_out",
     "market_research_item",
     "research_context_for_brand",
     "research_reference_sample",
+    "waiting_sources",
 ]

@@ -65,6 +65,7 @@ export function PropertySteps({ mode, tid, propertyId, tenantParam, actorId, acc
   useEffect(() => { if (accessChanges) refresh(); }, [accessChanges, refresh]);
   const a = useAction();
   const [step, setStep] = useState<StepKey | null>(null);
+  const [saved, setSaved] = useState<PropertyOut | null>(null); // the answer to the last change, until it is read again
   const heading = useId();
   const data = got.state.data;
   if (got.state.status === "error" && !data)
@@ -77,7 +78,9 @@ export function PropertySteps({ mode, tid, propertyId, tenantParam, actorId, acc
       </div>
     );
   if (!data || data.p.property_id !== propertyId) return <LoadingState label="Loading the property…" rows={3} />;
-  const { p, d } = data;
+  const { d } = data;
+  // The next step opens before the record is read again; without this it would be saved on top of the version before.
+  const p = saved?.property_id === propertyId && saved.version > data.p.version ? saved : data.p;
   const keep = (k: StepKey) => `${actorId ?? ""}:${p.property_id}:${k}`;
   const missing = d.checks.filter((c) => !c.ok);
   const at = step ?? nextStep(missing.map((c) => c.key));
@@ -89,7 +92,7 @@ export function PropertySteps({ mode, tid, propertyId, tenantParam, actorId, acc
   const act: StepProps["act"] = (fn, done, then) =>
     void a
       .run(async () => {
-        await fn();
+        setSaved(await fn());
         return done;
       })
       .then((ok) => {

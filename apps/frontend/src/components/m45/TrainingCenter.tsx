@@ -16,9 +16,13 @@ import { ConnectedOnly, Pager, ScopeBar, useWorkspaceScope } from "../m37/common
 import { SectionGate } from "../m41/common";
 import { NoBrandInScope, ToneBadge } from "../m41ld/common";
 import type { IconName } from "../ui/Icon";
+import { useShellStatus } from "../shell/ShellStatus";
 import { FilterRow, FilterSelect } from "../ui/kit";
 import { EmptyState, KpiCard, Notice, PageHeader } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
+
+/** Somebody signed in for a client: the pages of the installation are closed for them, so nothing leads there. */
+const useOwn = () => useShellStatus().portal.data?.portal === "client";
 
 const NOT = "not reported";
 const when = (at: string | null) => (at ? formatUtc(at) : NOT);
@@ -63,6 +67,7 @@ function Figure({ href, label, value, note, icon, tone, id }: { href: string; la
 }
 
 function Overview({ mode, brand, tenant }: { mode: ApiMode; brand: string; tenant: string | null }) {
+  const own = useOwn();
   const load = useCallback(() => trainingCenterApi.overview(brand, tenant), [brand, tenant]);
   const s = useSandbox<TrainingCenter>(mode, load);
   return (
@@ -99,14 +104,14 @@ function Overview({ mode, brand, tenant }: { mode: ApiMode; brand: string; tenan
                   <dl className="kv" data-testid="center-known">
                     <Known href="/workspace/niches" label="Shared knowledge of its subjects" value={n(d.known.category, "entry", "entries")} />
                     <Known href="/intelligence/library" label="Knowledge of the client" value={d.client_knowledge_allowed ? n(d.known.client, "entry", "entries") : "not allowed for this brand"} />
-                    <Known href="/memory" label="Memory of the brand" value={`${n(d.known.brand, "entry", "entries")}${d.memory_waiting ? `, ${d.memory_waiting} waiting for a review` : ""}`} />
+                    <Known href="/memory" label="Memory of the brand" value={<>{n(d.known.brand, "entry", "entries")}{d.memory_waiting ? <>, <Link href="/workspace?tab=knowledge" data-testid="center-memory-waiting">{d.memory_waiting} waiting for a review</Link></> : null}</>} />
                     <Known href="/intelligence" label="Competitors and trends" value={n(d.known.market, "entry", "entries")} />
                     <Known href="/creative/references" label="Approved references" value={`${d.references.approved}${d.references.waiting ? `, ${d.references.waiting} waiting for a decision` : ""}`} />
                     <Known href="/workspace?tab=brand" label="How the brand speaks" value={d.known.voice ? "written down" : "not written down yet"} />
                     <Known href="/calendar" label="Approved events, search words and seasons" value={n(d.known.plans, "entry", "entries")} />
                     <Known href="/policy" label="Own rules" value={n(d.known.rules, "version", "versions")} />
                     <Known href="/analytics" label="Measured pieces" value={String(d.known.results)} />
-                    {d.instruction_drafts !== null ? <Known href="/prompts" label="Drafts of instructions" value={`${d.instruction_drafts} open`} /> : null}
+                    {d.instruction_drafts !== null ? <Known href={own ? null : "/prompts"} label="Drafts of instructions" value={`${d.instruction_drafts} open${own ? ", kept by the platform's team" : ""}`} /> : null}
                   </dl>
                 </div>
               </section>
@@ -148,11 +153,11 @@ function Overview({ mode, brand, tenant }: { mode: ApiMode; brand: string; tenan
   );
 }
 
-function Known({ href, label, value }: { href: string; label: string; value: string }) {
+function Known({ href, label, value }: { href: string | null; label: string; value: ReactNode }) {
   return (
     <>
       <dt>
-        <Link href={href}>{label}</Link>
+        {href ? <Link href={href}>{label}</Link> : label}
       </dt>
       <dd>{value}</dd>
     </>
@@ -168,6 +173,7 @@ export function AllFeedbackView({ mode }: { mode: ApiMode }) {
 }
 
 function Feedback({ mode, brand, tenant }: { mode: ApiMode; brand: string; tenant: string | null }) {
+  const own = useOwn();
   const [f, setF] = useState({ about: "", state: "", offset: 0 });
   const load = useCallback(() => trainingCenterApi.feedback({ brand_id: brand, tenant_id: tenant, ...f }), [brand, tenant, f]);
   const s = useSandbox<AllFeedback>(mode, load);
@@ -183,7 +189,7 @@ function Feedback({ mode, brand, tenant }: { mode: ApiMode; brand: string; tenan
             <section className="card">
               <ul className="list" data-testid="feedback-list">
                 {d.items.map((x) => {
-                  const to = ledHref(x.led_to, d.team, tenant);
+                  const to = ledHref(x.led_to, d.team, tenant, own);
                   const led = LED_TEXT[x.led_to.state];
                   return (
                     <li key={x.id} className="list-row" data-testid="feedback-row" data-about={x.about} data-led={x.led_to.state} style={{ alignItems: "start" }}>

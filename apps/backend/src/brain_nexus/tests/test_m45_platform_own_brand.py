@@ -81,7 +81,7 @@ def test_the_platforms_people_start_it_for_their_own_brand_and_another_one_appro
     assert row["approval_decision"] == "GO"
 
 
-@pytest.mark.parametrize("path", sorted([*STARTS, "benchmark/runs"]))
+@pytest.mark.parametrize("path", ["benchmark/runs", "continuity/checks", "lifecycle/checks"])  # W23: test_m45_credential_for_client.py
 def test_a_client_is_only_read_and_its_people_do_not_reach_the_platforms_brand(api, path):
     body = {"brand_id": CB, **(STARTS.get(path) or {"stage": "smoke", "mode": "mock"})}
     for who in ("admin", "publisher"):  # naming the client opens nothing

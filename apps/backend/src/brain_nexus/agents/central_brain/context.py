@@ -261,12 +261,15 @@ class ContextEngine:
                                  ref_ids=tuple(str(h["item_id"]) for h in history)))
         # Mission 40 recovery PA: the brand's Intelligence Hub research sample (untrusted data, rights from the
         # source's permission basis) when it has any; a brand without research keeps exactly the MISSING item.
-        from brain_nexus.agents.central_brain.intelligence_hub import market_research_item
+        from brain_nexus.agents.central_brain.intelligence_hub import market_research_item, waiting_sources
 
         research, screened = market_research_item(self.db, scope.tenant_id, scope.brand_id)
         dropped.extend(f"research:{i}" for i in screened)
         items.append(research or ContextItem(key="market_research", status=ContextStatus.MISSING, value=None,
                                              source="none:no_authorized_research_source", trust=Trust.SYSTEM))
+        if waiting := waiting_sources(self.db, scope.tenant_id, scope.brand_id):
+            items.append(ContextItem(key="market_research_waiting", status=ContextStatus.AVAILABLE, value=waiting,
+                                     source="db:research_sources (no answer whether AI may read them)", trust=Trust.SYSTEM))
         items.append(ContextItem(key="execution_constraints", status=ContextStatus.AVAILABLE,
                                  value={**limits, "format_limit_chars": SANDBOX_FORMAT_LIMITS.get(obj.platform, 1000),
                                         "live_publishing": False, "real_spend_cap": 0},

@@ -149,6 +149,7 @@ class ContextPassport(BaseModel):
     own: list[PassportOwn]
     missing: list[str]
     market: list[PassportSignal]
+    market_waiting: int = Field(default=0, description="sources of market research left out because nobody has said whether AI may read them")
     voice_version: str | None = None
     language_guide: PassportGuide | None = Field(default=None, description="the guide for the language and region that this step read")
     rules_version: int | None = None
@@ -278,6 +279,7 @@ class PromptTest(BaseModel):
     added: list[str]
     knowledge: list[PromptTestEntry]
     missing: list[str]
+    market_waiting: int = Field(default=0, description="sources of market research left out because nobody has said whether AI may read them")
     checks: list[PromptCheck]
     passed: bool
     changes_something: bool

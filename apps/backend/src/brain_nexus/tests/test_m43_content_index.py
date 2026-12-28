@@ -227,3 +227,59 @@ def test_a_regeneration_is_a_version_and_not_a_second_item(center, many, admin_e
     got = center.list(p, q="Original item")
     assert [(i["content_id"], i["versions_count"]) for i in got["items"]] == [(f"pr-{one['e']}", 2)]
     assert got["total"] == 1
+
+
+HOLD = "tenant-m43-hold-"
+
+
+@pytest.fixture
+def clients(center, admin_engine):
+    """``clients(names, held)``: clients with that many failed runs each, older than anything else here, their times in turn."""
+    def make(names: list[str], held: int, stages: list | None = None) -> list[dict]:
+        rows = [{**run(HOLD + x, f"brand-m43-hold-{x}", n, status="FAILED", stages=stages), "at": T0 - timedelta(days=900) + timedelta(minutes=n, seconds=i)}
+                for i, x in enumerate(names) for n in range(held)]
+        with admin_engine.begin() as c:
+            c.execute(text("INSERT INTO tenants (tenant_id, name) VALUES (:t, :n)"), [{"t": HOLD + x, "n": f"Client {x}"} for x in names])
+            c.execute(text("INSERT INTO brands VALUES (:b, :t, 'Hold')"), [{"b": f"brand-m43-hold-{x}", "t": HOLD + x} for x in names])
+            if rows:
+                c.execute(RUN, rows)
+        return rows
+
+    yield make
+    with admin_engine.begin() as c:
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        for t in ("content_index", "content_index_dirty", "brain_executions", "brands", "tenants"):
+            c.execute(text(f"DELETE FROM {t} WHERE tenant_id LIKE :t"), {"t": HOLD + "%"})
+
+
+def test_what_is_on_hold_with_all_clients_reads_only_the_pieces_it_lists(center, many, clients, db, settings, monkeypatch):
+    """Mission 45: the platform administrator's list. A client with nothing on hold costs one short transaction, and the pieces
+    behind the end of the list are counted but not opened."""
+    from brain_nexus.core import work_holds
+
+    p, opened, asked = who(operator_tenant(), role="platform_admin"), [], []
+    rows = clients([f"{i:02d}" for i in range(5)], 8)
+    monkeypatch.setattr(work_holds, "LIMIT", 30)
+    standing = ContentCenter.standing
+    monkeypatch.setattr(ContentCenter, "standing", lambda self, p, tid, ids, **k: opened.extend(ids) or standing(self, p, tid, ids, **k))
+    work_holds.holds(db, settings, p)  # brings the index of every client up to date
+    opened.clear()
+    got = work_holds.holds(db, settings, p)
+    oldest = [f"pr-{r['e']}" for r in sorted(rows, key=lambda r: r["at"])[:30]]
+    assert [x["content_id"] for x in got["items"]] == oldest and sorted(opened) == sorted(oldest)
+    assert got["total"] >= 40 and got["complete"] is False  # it says that there are more
+    assert {x["client_name"] for x in got["items"]} == {f"Client {i:02d}" for i in range(5)}
+
+    def questions() -> int:
+        asked.clear()
+        note = lambda _c, _cur, sql, *_a: asked.append(sql)  # noqa: E731
+        event.listen(db.engine, "before_cursor_execute", note)
+        try:
+            assert [x["content_id"] for x in work_holds.holds(db, settings, p)["items"]] == oldest
+        finally:
+            event.remove(db.engine, "before_cursor_execute", note)
+        return len(asked)
+
+    before = questions()
+    clients([f"empty-{i}" for i in range(10)], 0)
+    assert questions() - before <= 3 * 10  # the scope, what changed, what is on hold

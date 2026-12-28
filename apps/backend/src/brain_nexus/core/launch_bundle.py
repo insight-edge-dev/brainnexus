@@ -225,6 +225,8 @@ def judged(view: dict[str, Any]) -> list[str]:
 # ---- open abilities -----------------------------------------------------------------------------------------------------
 WHY = {"DISABLED_BY_SCOPE": "the platform is not in use", "BLOCKED_BY_POLICY": "it comes with or after a publication, which is switched off",
        "PROPOSED_ONLY": "it waits for a decision about its place and is switched off", "NO_PATH": "nothing in this workflow leads to it"}
+# The YouTube script of W06 brings its hook and its description with it, and the run stops before they are used
+NO_PROFILE, WAITS_FOR_PROFILE = "it waits for the owner's approved picture profile of YouTube", {("C020", "W06"), ("C026", "W06")}
 
 
 def open_abilities(registry: Any, listed: Path | None) -> tuple[dict[str, Any], list[str]]:
@@ -232,13 +234,14 @@ def open_abilities(registry: Any, listed: Path | None) -> tuple[dict[str, Any], 
     open work does not call finished. A program alone is not enough: a step, a format or an address has to lead to it
     (``execution_audit``). ``built``: the program is there and tested for this workflow, only the way to it is switched off."""
     from brain_nexus.agents.central_brain.execution_audit import triples
+    from brain_nexus.agents.central_brain.w06_youtube import APPROVED_YOUTUBE_CREATIVE_PROFILES
 
     gaps = []
     for (r, c, w), (group, detail) in triples(registry).items():
         impl = registry.implementation(r, c, w)
         ready = impl is not None and bool(impl.tests) and registry.executable_pair(r, c)
         if group != "EXECUTABLE" or not ready:
-            why = WHY.get(group) or ("no program for this workflow" if impl is None else "no test" if not impl.tests else "switched off")
+            why = NO_PROFILE if (c, w) in WAITS_FOR_PROFILE and not APPROVED_YOUTUBE_CREATIVE_PROFILES else WHY.get(group) or ("no program for this workflow" if impl is None else "no test" if not impl.tests else "switched off")
             gaps.append({"workflow": w, "role": r, "ability": c, "priority": registry.capabilities[c].priority, "why": why, "detail": detail, "built": ready})
     out: dict[str, Any] = {"workflows": len(registry.workflows), "needed": len(registry.mappings), "can_be_used": len(registry.mappings) - len(gaps),
                            "cannot_run": gaps, "reasons": dict(Counter(g["why"] for g in gaps).most_common()), "not_finished": None}

@@ -126,5 +126,7 @@ test("without an account both cards name the tab where one is added, as this per
     await expect(page.getByTestId("yt-empty")).toContainText(`under ${tab} first`);
     await expect(page.getByTestId("ch-profile-empty")).toContainText(`under ${tab} first`);
     await expect(page.getByTestId("ws-tab-accounts")).toHaveText(tab); // the tab itself is there
+    await page.getByTestId("ws-tab-accounts").click();
+    await expect(page.getByTestId("ws-accounts").locator("h2").first()).toHaveText(tab); // and its heading says the same
   }
 });

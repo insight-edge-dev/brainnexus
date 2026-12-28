@@ -6,7 +6,7 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 import { MOCK_CONTINUITY_RUNS } from "../src/mock/guardian";
-import { MOCK_SECURITY_CONTROLS } from "../src/mock/workflows";
+import { MOCK_SECURITY_CONTROLS, MOCK_SECURITY_EVENTS } from "../src/mock/workflows";
 import { CTX_ADMIN, client, installM37, posts, summary, type Handler } from "./fixtures/m37-backend";
 import { m41Gets, portalMe } from "./fixtures/m41-backend";
 
@@ -42,6 +42,8 @@ function team(who: Who, own: boolean, reading = false): Record<string, unknown> 
     "benchmark/runs": EMPTY,
   };
 }
+/** An access key can be recorded for a client too, so /security names no missing brand and shows its form while a client is read. */
+const STARTS = PATHS.filter((p) => p !== "/security");
 const note = (page: Page) => page.getByTestId("platform-start");
 async function sizes(page: Page) {
   for (const [width, height] of [[1440, 900], [390, 844]] as const) {
@@ -51,7 +53,7 @@ async function sizes(page: Page) {
   }
 }
 
-for (const path of PATHS) {
+for (const path of STARTS) {
   test(`${path}: without a brand of its own the page says so and leads to where the administrator adds one`, async ({ page }) => {
     const log = await installM37(page, team("admin", false));
     await page.goto(path); // no client chosen
@@ -66,7 +68,9 @@ for (const path of PATHS) {
     await expect(note(page).getByRole("link")).toHaveAttribute("href", `/platform/clients/${OWN}`);
     expect(log.calls.filter((c) => c.method !== "GET" && /^(continuity|lifecycle|security|benchmark)\//.test(c.path))).toEqual([]);
   });
+}
 
+for (const path of PATHS) {
   test(`${path}: with a brand but without the role the page names the role, and a client can still be chosen`, async ({ page }) => {
     await installM37(page, team("admin", true));
     await page.goto(path);
@@ -89,6 +93,7 @@ for (const path of PATHS) {
       await expect(page.getByTestId(FORM[path])).toBeVisible();
     }
     await expect(note(page)).toHaveCount(0);
+    if (path === "/security") return;
     await installM37(page, team("both", true));
     await page.goto(`${path}?tenant=fx-client-a&brand=fx-brand-b`);
     await expect(note(page)).toHaveAttribute("data-state", "elsewhere");
@@ -121,4 +126,32 @@ test("a check started from the page is about the platform's own brand and names 
   expect(sent).toHaveLength(1);
   expect(sent[0].body).toMatchObject({ brand_id: BRAND, from_records: true });
   expect(sent[0].search).toBe("");
+});
+
+test("an administrator records the change of a key for the client they read, and both limits are said", async ({ page }) => {
+  const done = { ...MOCK_SECURITY_EVENTS.items[0], approval_id: "fx-approval-w23", approval_decision: "PENDING", status: "AWAITING_APPROVAL" };
+  const start: Handler = (c) => (c.method === "POST" && c.path === "security/credential-events" ? { status: 202, body: done } : undefined);
+  const log = await installM37(page, team("admin", false, true), start);
+  await page.goto("/security"); // no client chosen: the chooser, no word about a brand of the platform
+  await expect(page.getByTestId("client-read-choose")).toBeVisible();
+  await expect(note(page)).toHaveCount(0);
+  await page.goto("/security?tenant=fx-client-a&brand=fx-brand-b");
+  await expect(page.getByTestId("client-read")).toContainText("Read-only, except for the record of a change of an access key.");
+  const limits = page.getByTestId("w23-limits");
+  for (const [width, height] of [[1440, 900], [390, 844]] as const) {
+    await page.setViewportSize({ width, height });
+    await expect(limits).toContainText("This record changes no key");
+    await expect(limits).toContainText("a planned channel of the brand, not the account that is really connected");
+    await expect(limits).toContainText("Somebody of the client who approves decides about it, never the person who recorded it.");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  }
+  await page.getByTestId("w23-connector").fill("fx-brand-b-youtube-1");
+  await page.getByTestId("w23-grantee").fill("A27");
+  await page.getByTestId("w23-description").fill("The key of this channel was renewed");
+  await page.getByTestId("w23-submit").click();
+  await expect(page.getByTestId("w23-result")).toBeVisible();
+  const sent = posts(log.calls, "security/credential-events");
+  expect(sent).toHaveLength(1);
+  expect(sent[0].body).toMatchObject({ brand_id: "fx-brand-b", connector_id: "fx-brand-b-youtube-1" });
+  expect(new URLSearchParams(sent[0].search).get("tenant_id")).toBe("fx-client-a");
 });

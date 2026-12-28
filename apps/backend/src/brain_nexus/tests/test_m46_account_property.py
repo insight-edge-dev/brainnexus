@@ -1,6 +1,7 @@
 """Mission 46: the property an account belongs to. The publishing gate refuses an account without one, so a person chooses it: one of the
 same brand that is in use. Not while a publication waits that was approved for the present one, and not while another property still
-works through the account. API over a throwaway DB; everything is synthetic."""
+works through the account. Somebody limited to one property changes only accounts of that one, whatever the change is; an account without
+a property is for people of the whole brand, except for giving it its first one. API over a throwaway DB; everything is synthetic."""
 
 from __future__ import annotations
 
@@ -11,17 +12,19 @@ import uuid
 import pytest
 from sqlalchemy import text
 
+from brain_nexus.publishing.platforms.oauth import state_hash
 from brain_nexus.scenarios import inprocess
 
 A, B = "m46ap", "m46aq"
 ONE, TWO = f"{A}-one", f"{A}-two"
 MAIN = f"{ONE}-main"
-TOK = {k: secrets.token_urlsafe(32) for k in ("padmin", "admin", "author", "page", "other")}
+TOK = {k: secrets.token_urlsafe(32) for k in ("padmin", "admin", "author", "page", "boss", "other")}
 TABLE = {
     TOK["padmin"]: {"actor_id": "m46ap-padmin", "roles": ["platform_admin"], "tenant_id": "platform-operator", "human": True},
     TOK["admin"]: {"actor_id": "m46ap-admin", "roles": ["tenant_admin"], "tenant_id": A, "human": True},
     TOK["author"]: {"actor_id": "m46ap-author", "roles": ["brand_editor"], "tenant_id": A, "brand_id": ONE, "human": True},
     TOK["page"]: {"actor_id": "m46ap-page", "roles": ["publisher"], "tenant_id": A, "brand_id": ONE, "property_id": MAIN, "human": True},
+    TOK["boss"]: {"actor_id": "m46ap-boss", "roles": ["tenant_admin"], "tenant_id": A, "brand_id": ONE, "property_id": MAIN, "human": True},
     TOK["other"]: {"actor_id": "m46aq-admin", "roles": ["tenant_admin"], "tenant_id": B, "human": True}}
 
 
@@ -35,7 +38,7 @@ def ok(r, code=200):
 
 
 def no(r, status: int, code: str):
-    assert (r.status_code, r.json()["error_code"]) == (status, code), r.text[:700]
+    assert (r.status_code, r.json().get("error_code")) == (status, code), r.text[:700]
     return r.json()
 
 
@@ -44,7 +47,7 @@ def c(db, settings):
     with inprocess.build_client(settings, db, TABLE) as client:
         for cid, brands in ((A, (ONE, TWO)), (B, (f"{B}-one",))):
             cr = ok(client.post("/sandbox/v1/platform/clients", headers=H("padmin"), json={
-                "tenant_id": cid, "display_name": f"{cid} (synthetic)", "max_brands": 4, "brands": [{"brand_id": b, "name": b} for b in brands]}), 201)
+                "tenant_id": cid, "display_name": f"{cid} (synthetic)", "max_brands": 4, "max_accounts": 200, "brands": [{"brand_id": b, "name": b} for b in brands]}), 201)
             ok(client.post(f"/sandbox/v1/platform/clients/{cid}/status", headers=H("padmin"),
                            json={"status": "active", "reason": "onboarded", "expected_version": cr["version"]}))
         yield client
@@ -158,3 +161,128 @@ def test_the_history_says_from_which_property_to_which(c, second, admin_engine):
         rows = x.execute(text("SELECT event->'detail' FROM audit_log WHERE tenant_id=:t AND event->'envelope'->>'task_id'=:a ORDER BY chain_index DESC LIMIT 1"),
                          {"t": A, "a": a["account_id"]}).scalars().all()
     assert (rows[0]["property_from"], rows[0]["property_to"]) == (MAIN, second)
+
+
+# ---- every other write on an account --------------------------------------------------------------------------
+S = "/sandbox/v1"
+
+
+def now(c, a: dict) -> dict:
+    return ok(c.get(f"{S}/accounts/{a['account_id']}", headers=H("admin")))
+
+
+def not_theirs(c, second, platform="youtube") -> list[dict]:
+    """One account of another property and one that belongs to none."""
+    return [ok(add(c, platform=platform, property_id=second), 201), ok(add(c, platform=platform), 201)]
+
+
+def theirs(c, platform="youtube") -> dict:
+    return ok(add(c, platform=platform, property_id=MAIN), 201)
+
+
+def rename(c, a: dict, who: str, **kw):
+    return c.patch(f"{S}/accounts/{a['account_id']}", headers=H(who), json={"expected_version": now(c, a)["version"], "display_name": "Another name", **kw})
+
+
+def step(c, a: dict, who: str, to: str):
+    return c.post(f"{S}/accounts/{a['account_id']}/status", headers=H(who), json={"expected_version": now(c, a)["version"], "status": to, "reason": "synthetic test"})
+
+
+@pytest.mark.parametrize("who", ["page", "boss"])
+def test_name_and_status_only_of_an_account_of_the_own_property(c, second, who):
+    for a in not_theirs(c, second):
+        before = now(c, a)
+        no(rename(c, a, who), 403, "SCOPE_DENIED")
+        for to in ("disabled", "archived"):
+            no(step(c, a, who, to), 403, "SCOPE_DENIED")
+        assert now(c, a) == before
+        assert ok(rename(c, a, "admin"))["display_name"] == "Another name"  # who works for the whole brand may
+        ok(step(c, a, "admin", "disabled"))
+    a = theirs(c)
+    assert ok(rename(c, a, who))["display_name"] == "Another name"
+    ok(step(c, a, who, "disabled"))
+    assert ok(step(c, a, who, "archived"))["status"] == "archived"
+
+
+def test_the_first_property_is_given_alone(c):
+    a = ok(add(c), 201)
+    no(rename(c, a, "page", property_id=MAIN), 403, "SCOPE_DENIED")  # nothing else is changed with it
+    assert ok(give(c, a, MAIN, who="page"))["property_id"] == MAIN
+    ok(rename(c, a, "page"))
+
+
+def test_a_new_account_belongs_to_the_own_property(c, second):
+    no(add(c, who="page"), 403, "SCOPE_DENIED")
+    no(add(c, who="page", property_id=second), 403, "SCOPE_DENIED")
+    assert ok(add(c, who="page", property_id=MAIN), 201)["property_id"] == MAIN
+
+
+def refused(r) -> bool:
+    return (r.status_code, r.json().get("error_code")) == (403, "SCOPE_DENIED")
+
+
+def test_a_youtube_connection_is_made_renewed_and_ended_only_for_the_own_property(c, second):
+    def calls(a: dict) -> dict[str, bool]:
+        at = f"{S}/youtube/accounts/{a['account_id']}"
+        return {"start": refused(c.post(f"{at}/oauth/start", headers=H("page"), json={})),
+                "refresh": refused(c.post(f"{at}/refresh", headers=H("page"))),
+                "revoke": refused(c.post(f"{at}/revoke", headers=H("page"), json={"reason": "synthetic test"}))}
+
+    for a in not_theirs(c, second):
+        assert calls(a) == {"start": True, "refresh": True, "revoke": True}
+    assert calls(theirs(c)) == {"start": False, "refresh": False, "revoke": False}
+
+
+def test_a_connection_begun_is_not_finished_when_the_account_went_to_another_property(c, second, admin_engine):
+    a, state = theirs(c), f"m46-{uuid.uuid4().hex}"
+    with admin_engine.begin() as x:
+        x.execute(text("INSERT INTO youtube_oauth_sessions (session_id, tenant_id, brand_id, account_id, purpose, state_sha256, code_verifier, code_challenge,"
+                       " redirect_uri, scopes, created_by, expires_at) VALUES (:i, :t, :b, :a, 'connect', :h, :v, :ch, 'http://localhost/callback',"
+                       " ARRAY['synthetic'], 'm46ap-page', now() + interval '5 minutes')"),
+                  {"i": uuid.uuid4(), "t": A, "b": ONE, "a": a["account_id"], "h": state_hash(state), "v": "v" * 43, "ch": "c" * 43})
+    ok(give(c, a, second))
+    no(c.post(f"{S}/youtube/oauth/callback", headers=H("page"), json={"state": state, "code": "synthetic-code"}), 403, "SCOPE_DENIED")
+    with admin_engine.connect() as x:
+        assert x.execute(text("SELECT count(*) FROM youtube_connections WHERE account_id=:a"), {"a": a["account_id"]}).scalar() == 0
+
+
+def test_whatsapp_settings_stop_and_connection_only_for_the_own_property(c, second):
+    def calls(a: dict) -> dict[str, bool]:
+        at, h, why = f"{S}/whatsapp/accounts/{a['account_id']}", H("boss"), {"reason": "synthetic test"}
+        return {"settings": refused(c.put(f"{at}/settings", headers=h, json={"mode": "manual", **why})),
+                "stop": refused(c.post(f"{S}/whatsapp/kill-switch", headers=h, json={"scope": "account", "account_id": a["account_id"], "engaged": False, **why})),
+                "clear": refused(c.post(f"{at}/enforcement/clear", headers=h, json=why)),
+                "release": refused(c.post(f"{at}/lease/release", headers=h)),
+                "qr": refused(c.post(f"{at}/qr", headers=h)),
+                "revoke": refused(c.post(f"{at}/revoke", headers=h, json=why))}
+
+    for a in not_theirs(c, second, "whatsapp"):
+        assert calls(a) == dict.fromkeys(("settings", "stop", "clear", "release", "qr", "revoke"), True)
+    assert not any(calls(theirs(c, "whatsapp")).values())
+
+
+def test_the_profile_of_a_channel_only_of_the_own_property(c, second):
+    words = {"expected_version": 0, "description": "Short lessons for beginners.", "links": [], "platform_identity": None,
+             "looks_after": "one", "recovery_owner": "two", "recovery_second": "three"}
+
+    def calls(a: dict) -> dict[str, bool]:
+        at = f"{S}/accounts/{a['account_id']}/profile"
+        said = ok(c.get(at, headers=H("page")))["actions"]["write"]
+        assert said["allowed"] is (said["reason"] is None)
+        return {"offered": not said["allowed"], "write": refused(c.post(at, headers=H("page"), json=words)),
+                "decide": refused(c.post(f"{at}/decision", headers=H("boss"), json={"version": 1, "approve": True, "note": None}))}
+
+    for a in not_theirs(c, second):
+        assert calls(a) == {"offered": True, "write": True, "decide": True}
+    assert calls(theirs(c)) == {"offered": False, "write": False, "decide": False}
+
+
+def test_targets_and_limits_only_of_the_own_property(c, second):
+    def limit(a: dict, who: str):
+        return c.put(f"{S}/publishing/format-settings/{a['account_id']}/short_video", headers=H(who),
+                     json={"level": "main", "weekly_target": 2, "per_day": 1, "reason": "synthetic test", "expected_version": 0})
+
+    for a in not_theirs(c, second):
+        no(limit(a, "page"), 403, "SCOPE_DENIED")
+        assert ok(limit(a, "admin"))["version"] == 1  # nothing was written before
+    assert ok(limit(theirs(c), "page"))["version"] == 1

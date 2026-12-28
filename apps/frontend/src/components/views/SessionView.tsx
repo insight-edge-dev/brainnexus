@@ -119,7 +119,7 @@ function SignedIn({ r }: { r: SessionResult }) {
   );
 }
 
-function AuthPanel({ offline, tenantId, brandId }: { offline: boolean; tenantId: string | null; brandId: string | null }) {
+function AuthPanel({ offline, operator, tenantId, brandId }: { offline: boolean; operator: string; tenantId: string | null; brandId: string | null }) {
   const status = useConsoleResource<Optional<AuthStatus>>(offline ? "offline-demo" : "connected-sandbox", authApi.status, STATUS_SAMPLE);
   const session = useConsoleResource<SessionResult>(offline ? "offline-demo" : "connected-sandbox", authApi.session, SESSION_SAMPLE);
   const [busy, setBusy] = useState(false);
@@ -146,9 +146,9 @@ function AuthPanel({ offline, tenantId, brandId }: { offline: boolean; tenantId:
   const loginAvailable = !offline && !!st?.available && st.data.login_available === true;
   const signedIn = session.state.data?.state === "SIGNED_IN";
   // Mission 41 lane I: the Super Admin portal needs a tenant-wide sign-in to the platform operator tenant. The id is
-  // the backend's (GET /sandbox/v1/portal/me operator_tenant_id); the backend still decides the membership and roles.
-  const operatorTenant = shell.portal.status === "ok" ? shell.portal.data?.operator_tenant_id || null : null;
-  const platformLoginAvailable = !offline && !!st?.available && st.data.login_available === true && !!operatorTenant;
+  // the backend's (GET /sandbox/v1/portal/me operator_tenant_id) and, before anybody is signed in, the one of this
+  // installation, as on /sign-in; the backend still decides the membership and roles.
+  const operatorTenant = (shell.portal.status === "ok" && shell.portal.data?.operator_tenant_id) || operator;
   async function signIn(scope?: { tenant: string; brand: string | null }) {
     const tenant = scope ? scope.tenant : client.trim();
     if (!tenant) return;
@@ -256,11 +256,11 @@ function AuthPanel({ offline, tenantId, brandId }: { offline: boolean; tenantId:
           <button
             type="button"
             className="btn"
-            disabled={busy || !platformLoginAvailable || signedIn}
-            onClick={() => operatorTenant && signIn({ tenant: operatorTenant, brand: null })}
+            disabled={busy || !loginAvailable || signedIn}
+            onClick={() => signIn({ tenant: operatorTenant, brand: null })}
             data-testid="auth-sign-in-platform"
-            data-tenant={operatorTenant ?? ""}
-            title={platformLoginAvailable ? `Tenant-wide sign-in to the platform operator tenant ${operatorTenant}` : IDP_PENDING_TEXT}
+            data-tenant={operatorTenant}
+            title={loginAvailable ? `Tenant-wide sign-in to the platform operator tenant ${operatorTenant}` : IDP_PENDING_TEXT}
           >
             <Icon name="lock" size={14} /> Sign in to the Super Admin workspace
           </button>
@@ -294,7 +294,7 @@ function Header() {
   );
 }
 
-export function SessionView({ mode }: { mode: ApiMode }) {
+export function SessionView({ mode, operator }: { mode: ApiMode; operator: string }) {
   const offline = mode === "offline-demo";
   const ctx = useConsoleResource<ContextResponse>(mode, sandboxApi.context, MOCK_CONTEXT);
   if (ctx.state.status === "error" && ctx.state.error?.status === 401) {
@@ -305,7 +305,7 @@ export function SessionView({ mode }: { mode: ApiMode }) {
           <Notice tone="info">
             You are not signed in. <a href="/sign-in">Go to the sign-in page</a>.
           </Notice>
-          <AuthPanel offline={offline} tenantId={null} brandId={null} />
+          <AuthPanel offline={offline} operator={operator} tenantId={null} brandId={null} />
         </div>
       </>
     );
@@ -375,7 +375,7 @@ export function SessionView({ mode }: { mode: ApiMode }) {
                   )}
                 </div>
               </section>
-              <AuthPanel offline={offline} tenantId={c.scopes[0]?.tenant_id ?? null} brandId={c.scopes[0]?.brand_id ?? null} />
+              <AuthPanel offline={offline} operator={operator} tenantId={c.scopes[0]?.tenant_id ?? null} brandId={c.scopes[0]?.brand_id ?? null} />
             </div>
           </>
         );

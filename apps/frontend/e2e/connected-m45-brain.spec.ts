@@ -27,7 +27,7 @@ const AGENTS: AgentKnowledgeList = {
 const PASSPORT: ContextPassport = {
   context_id: "fx-ctx-1", role_id: "A14", role_name: "Topic scout", task: "Topic ideas", workflow: "Weekly plan", read_at: T, recorded_at: T, sha256: "d".repeat(64), prompt_sha256: "e".repeat(64),
   instruction: "topic ideas", instruction_version: "A14/C018@r2", answered_by: "written_rules", search: "words", voice_version: "f".repeat(64), rules_version: 2,
-  allowed_by: { grants: 1, niches: ["Food › Bread"] }, learning: [{ ref: "learning:brand:fx:v1", version: 1, synthetic: true }], market: [], results: [], own: [], missing: ["Results of earlier pieces"],
+  allowed_by: { grants: 1, niches: ["Food › Bread"] }, learning: [{ ref: "learning:brand:fx:v1", version: 1, synthetic: true }], market: [], market_waiting: 2, results: [], own: [], missing: ["Results of earlier pieces"],
   examples: { sha256: "c".repeat(64), use: "rules", same_wording: true, good: "Handed well", bad: "Handed badly" },
   entries: [
     { ref: "client:1", level: "client", title: "Our hydration notes", node_path: "Food › Bread", version: 2, age_days: 3, approved: true, synthetic: true, use: "named", why: "the words fit", now: "withdrawn", now_text: "Withdrawn since", freshness: "fresh", expires_at: null, trust: null },
@@ -317,6 +317,15 @@ test.describe("How the work runs", () => {
     await expect(card.getByTestId("engine-row").first()).toContainText("Too few reviewed pieces to compare");
     await expect(card.getByTestId("engine-row").last()).toContainText("practice, nothing charged");
     await expect(card.getByRole("link", { name: "Choose the engines" })).toHaveCount(0); // only the platform chooses
+    for (const width of [1440, 1024]) { // the name of an engine is not broken inside the word
+      await page.setViewportSize({ width, height: 900 });
+      const lines = await card.getByTestId("engine-row").first().locator("th").evaluate((th) => {
+        const word = document.createRange();
+        word.selectNodeContents(th.firstChild as Node);
+        return { text: word.toString(), lines: new Set([...word.getClientRects()].map((r) => Math.round(r.top))).size };
+      });
+      expect(lines, String(width)).toEqual({ text: "ElevenLabs", lines: 1 });
+    }
   });
 
   test("a cheaper engine is only asked for, and another person decides", async ({ page }) => {
@@ -428,6 +437,17 @@ test.describe("Approved figures and signals", () => {
     await expect(card.getByTestId("history-signal-row").last()).toContainText("it ran out");
     await page.setViewportSize({ width: 390, height: 844 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+  });
+
+  test("approved entries AI may not read are named with the way to the answer", async ({ page }) => {
+    await open(page, "/research", CTX_EDITOR, { ...base, "research/history": { ...HISTORY, series: [], signals: [], held_back: [{ source_id: "town-paper", ai_use: "unknown" }, { source_id: "old-shop", ai_use: "refused" }] } });
+    const held = page.getByTestId("history-held");
+    await expect(held).toContainText("Approved entries from town-paper do not count: nobody recorded that AI may read them.");
+    await expect(held).toContainText("Entries from old-shop do not count, because AI may not read them.");
+    await expect(held.getByRole("link", { name: "Enter them again" })).toHaveAttribute("href", "#research-entry-h");
+    await expect(held.getByRole("link", { name: "May AI read it?" })).toHaveAttribute("href", "/intelligence/sources#ai-use-h");
+    await expect(page.getByTestId("history-empty")).toHaveCount(0);
+    await usable(page, "/research");
   });
 
   const piece = (over: Partial<SignalPiece>): SignalPiece => ({
@@ -608,6 +628,8 @@ test.describe("What an agent was given for one piece", () => {
     await expect(named).toContainText("Withdrawn since");
     await expect(card).toContainText("the written rules (no model was asked)");
     await expect(card.getByTestId("passport-missing")).toContainText("Results of earlier pieces");
+    await expect(card.getByTestId("passport-waiting")).toContainText("2 sources of market research were left out because nobody has said whether AI may read them.");
+    await expect(card.getByTestId("passport-waiting").getByRole("link")).toHaveAttribute("href", "/intelligence/sources#ai-use-h");
   });
 
   test("the record says how the examples of the role were used, and the team says how it worked in this run", async ({ page }) => {

@@ -145,7 +145,8 @@ def test_open_abilities_come_from_the_registry_and_the_list(tmp_path):
     works = {k for k, v in triples(reg).items() if v[0] == "EXECUTABLE"}
     gone = {(g["role"], g["ability"], g["workflow"]): g for g in o["cannot_run"]}
     assert o["can_be_used"] == len(works) and not works & set(gone) and len(works) + len(gone) == o["needed"] == 504
-    assert sum(o["reasons"].values()) == len(gone) and set(o["reasons"]) == set(L.WHY.values())
+    assert sum(o["reasons"].values()) == len(gone) and set(o["reasons"]) == {*L.WHY.values(), L.NO_PROFILE}
+    assert {(g["ability"], g["workflow"]) for g in o["cannot_run"] if g["why"] == L.NO_PROFILE} == L.WAITS_FOR_PROFILE
     # a program that only a switched-off proposal reaches is built, and still nobody can use it
     described = gone[("A15", "C057", "W08")]
     assert described["built"] and described["why"] == L.WHY["PROPOSED_ONLY"] and not gone[("A15", "C057", "W10")]["built"]

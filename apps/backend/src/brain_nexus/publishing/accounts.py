@@ -16,6 +16,8 @@ Authorized administrators add any number of accounts under a brand without code 
 * Property: one of the same brand that is not archived. It is never chosen by the system. It cannot change while a publication
   of the account still waits (that one was approved for the property it was planned for), nor while another property posts
   through the account.
+* Somebody limited to one property adds and changes only accounts of that property. An account without one is for people of the whole
+  brand, except for giving it its first property, and nothing else with it.
 * Every change is optimistic (``expected_version``) and audited in the client's chain in the same transaction.
 """
 
@@ -32,7 +34,7 @@ from sqlalchemy.exc import IntegrityError
 
 from brain_nexus.config.settings import Settings
 from brain_nexus.core import audit, limit_refusals
-from brain_nexus.core.authz import Principal, is_client
+from brain_nexus.core.authz import NOT_YOUR_PROPERTY, Principal, is_client, property_in_scope
 from brain_nexus.core.clients import ClientError, _json, is_platform_admin, row, target_tenant
 from brain_nexus.core.commercial import subscriptions
 from brain_nexus.core.contracts import EventStatus
@@ -115,8 +117,8 @@ class AccountStore:
     @staticmethod
     def _property(conn: Connection, p: Principal, tenant: str, brand: str, pid: str | None) -> None:
         """An account belongs to a property of its own brand that is in use and open to this person, or to none."""
-        if p.scope.property_id not in (None, pid):
-            raise ClientError(403, "SCOPE_DENIED", "property is outside the authenticated scope")
+        if not property_in_scope(p, pid):
+            raise ClientError(403, "SCOPE_DENIED", "you work for one property: the account has to belong to that one")
         if pid is None:
             return
         status = conn.execute(text("SELECT status FROM properties WHERE property_id=:p AND brand_id=:b AND tenant_id=:t"),
@@ -226,8 +228,7 @@ class AccountStore:
                                 {"t": tid}).scalar_one()
             if lim is not None and have >= lim:
                 raise ClientError(422, "LIMIT_EXCEEDED", "account limit reached", {"max_accounts": lim})
-            if body.get("property_id"):
-                self._property(conn, p, tid, brand, body["property_id"])
+            self._property(conn, p, tid, brand, body.get("property_id") or None)
             try:
                 with conn.begin_nested():
                     conn.execute(text(
@@ -268,11 +269,12 @@ class AccountStore:
                 raise ClientError(409, "VERSION_CONFLICT", "account changed since it was read",
                                   {"version": cur["version"]})
             changes = {k: body[k] for k in EDITABLE if k in body and body[k] != cur[k]}
+            first = cur["property_id"] is None and set(changes) == {"property_id"}  # its first property, and nothing else with it
+            if not first and not property_in_scope(p, cur["property_id"]):
+                raise ClientError(403, "SCOPE_DENIED", NOT_YOUR_PROPERTY)
             if "credential_ref" in changes and cur["status"] == "connected_synthetic":
                 raise ClientError(409, "RECONNECT_REQUIRED", "disable the account before changing its credential")
             if "property_id" in changes:
-                if p.scope.property_id is not None and cur["property_id"] not in (None, p.scope.property_id):  # the present one is theirs too
-                    raise ClientError(403, "SCOPE_DENIED", "the account belongs to a property outside the authenticated scope")
                 self._property(conn, p, tid, cur["brand_id"], changes["property_id"])
                 self._may_move(conn, tid, account_id, changes["property_id"])
             sets = []
@@ -303,6 +305,8 @@ class AccountStore:
             if cur is None or (p.accounts is not None and account_id not in p.accounts):  # Mission 39 lane H
                 raise ClientError(404, "NOT_FOUND", "account not found")
             _authorize(p, tid, cur["brand_id"])
+            if not property_in_scope(p, cur["property_id"]):
+                raise ClientError(403, "SCOPE_DENIED", NOT_YOUR_PROPERTY)
             if cur["version"] != expected_version:
                 raise ClientError(409, "VERSION_CONFLICT", "account changed since it was read",
                                   {"version": cur["version"]})

@@ -22,6 +22,7 @@ test.describe("Automation Studio: settings and accounts", () => {
     await expect(page.getByTestId("settings-summary-instructions")).toHaveText("not set");
     await expect(page.getByTestId("settings-providers")).toContainText("simulated: paid work is switched off");
     await page.getByTestId("settings-edit").click();
+    await expect(page.getByTestId("settings-providers").getByRole("link", { name: "provider selection" })).toHaveAttribute("href", "/platform/provider-selection");
     await page.getByTestId("settings-instructions").fill("Explain one savings idea in plain words.");
     await expect(page.getByTestId("settings-language").locator("option")).toHaveText(["The language of the brand", "English", "Hindi"]); // a wrong one cannot be typed
     await page.getByTestId("settings-topic").fill("ab");

@@ -32,6 +32,7 @@ from typing import Any, Literal
 from pydantic import Field
 
 from brain_nexus.agents.central_brain.contracts import ResultStatus
+from brain_nexus.agents.central_brain.intelligence_hub import left_out
 from brain_nexus.agents.central_brain.registry import Implementation
 from brain_nexus.agents.central_brain.skill_base import HandlerResult, SkillModel, StepRuntime
 
@@ -98,6 +99,7 @@ class CompetitorStudyInput(SkillModel):
     topics: tuple[str, ...] = Field(min_length=1, max_length=40)
     references: tuple[ReferenceIn, ...] | None  # None: no permitted reference source is authorized for this run
     owned_inventory: tuple[str, ...] | None  # titles of the brand's own content; None: no inventory available
+    waiting_sources: int = Field(default=0, ge=0)  # sources left out because nobody has said whether AI may read them
 
 
 class CoverageRow(SkillModel):
@@ -150,17 +152,18 @@ def competitor_reference_study(rt: StepRuntime, inp: CompetitorStudyInput) -> Ha
     rt.use_tool("coverage classifier")
     metric = Metric(name="identified original gaps addressed", status="UNAVAILABLE",
                     reason="needs published placements (live publishing OFF); never a fabricated zero")
+    waits = (Finding(code="SOURCES_WAIT_FOR_ANSWER", detail=left_out(inp.waiting_sources)),) if inp.waiting_sources else ()
     if inp.references is None:
         req = {"workflow": "W04", "kind": "permitted manual observation",
                "reason": "no permitted public reference retrieval source is authorized (entitlement unknown; "
                          "connector disabled)"}
         out = {"availability": "UNAVAILABLE", "coverage_map": (), "gap_hypotheses": (), "excluded": (),
                "stale_reference_ids": (), "manual_observation_request": req, "metrics": (metric,),
-               "findings": (Finding(code="REFERENCES_UNAVAILABLE", detail=req["reason"]),)}
+               "findings": (Finding(code="REFERENCES_UNAVAILABLE", detail=req["reason"]), *waits)}
         return HandlerResult(ResultStatus.HELD, CompetitorStudyOutput(**out, sha256=_seal(
             {k: v for k, v in out.items() if k != "metrics"})),
             ("no permitted reference sample: nothing is inferred; manual observation requested",))
-    findings: list[Finding] = []
+    findings: list[Finding] = [*waits]
     excluded: list[ExcludedReference] = []
     stale: list[str] = []
     kept: list[ReferenceIn] = []

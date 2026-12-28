@@ -9,6 +9,9 @@ person makes a piece of it:
 * a question people ask becomes a piece that answers it. The question is no proof of anything: every statement still needs
   approved knowledge. Nobody who asked is named: an entry with a mail address, a phone or a card number is refused.
 
+AI reads what a piece is made from. So a person must have said that it may, for every place the observation rests on (TR15-01); an
+entry from before that question is not used until it is entered again with the answer.
+
 Nothing here approves, orders or publishes. Practice entries and calls to buy or sell never become a piece.
 """
 
@@ -22,7 +25,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 
 from brain_nexus.agents.central_brain import wording
-from brain_nexus.agents.central_brain.research_history import approved_runs
+from brain_nexus.agents.central_brain.research_history import approved_runs, no_ai, places_of
 from brain_nexus.agents.central_brain.trade_calls import is_trade_call
 
 Make = Literal["update", "answer"]
@@ -30,12 +33,15 @@ MAKES: dict[str, Make] = {"news_event": "update", "scheduled_release": "update",
 KEY = "signal:"  # the key of a content request that came from an observation: signal:<run>:<signal>:<how often>
 ENDED = "SIGNAL_RAN_OUT"
 TAKEN_BACK, NOT_APPROVED = "NEWS_TAKEN_BACK", "NEWS_NOT_APPROVED"  # why a finished piece may not go out
+AI_MAY_NOT = {"unknown": "SIGNAL_NO_AI_ANSWER", "refused": "SIGNAL_AI_REFUSED"}
 _NO = {
     "SIGNAL_NOT_FOUND": "This observation was not found among the approved ones of the brand.",
     "SIGNAL_PRACTICE": "This is a practice entry. Nothing is made of it.",
     "SIGNAL_NO_PIECE": "This observation only helps to choose the next subject. No piece is made of it directly.",
     "SIGNAL_TRADE_CALL": "This is a call to buy or sell. Nothing is made of it.",
     "SIGNAL_PERSONAL": "This entry names a person's mail address, phone or card number. Enter the question again without it.",
+    "SIGNAL_NO_AI_ANSWER": "Nobody recorded that AI may read where this was seen, so nothing is made of it. Enter it again with that answer and have it approved.",
+    "SIGNAL_AI_REFUSED": "AI may not read a place where this was seen, so nothing is made of it.",
 }
 
 
@@ -76,14 +82,14 @@ def of_run(run: dict[str, Any]) -> list[dict[str, Any]]:
         c = seen.get(o.get("signal_id"))
         if c is None:
             continue
-        places = {str(r.get("source_id")) for r in o.get("source_refs") or [] if r.get("source_id")} | {str(c["source_id"])} | {
-            str(e.get("source_id")) for e in c.get("evidence") or [] if e.get("stance") == "supports" and e.get("source_id")}
+        places, practice = places_of(o, c), bool(o.get("synthetic") or c.get("synthetic"))
+        held = no_ai(run, places)
         make = MAKES.get(str(c.get("kind")))
         why = ("SIGNAL_TRADE_CALL" if is_trade_call(c["topic"], c.get("claim")) else "SIGNAL_NO_PIECE" if make is None else
-               "SIGNAL_PRACTICE" if o.get("synthetic") or c.get("synthetic") else "SIGNAL_PERSONAL" if _personal(c["topic"], c["claim"]) else None)
+               "SIGNAL_PRACTICE" if practice else "SIGNAL_PERSONAL" if _personal(c["topic"], c["claim"]) else AI_MAY_NOT.get(held or ""))
         out.append({"run_id": str(run["execution_id"]), "signal_id": str(o["signal_id"]), "kind": str(c["kind"]), "make": make,
                     "topic": str(c["topic"]), "claim": str(c["claim"]), "seen_by": sorted(places), "observed_at": c["observed_at"],
-                    "expires_at": o["expires_at"], "practice": bool(o.get("synthetic") or c.get("synthetic")), "code": why})
+                    "expires_at": o["expires_at"], "practice": practice, "code": why})
     return out
 
 
@@ -211,5 +217,5 @@ def offers(db: Any, tenant: str, runs: list[dict[str, Any]], now: str) -> list[d
             for s in found.values()][:50]
 
 
-__all__ = ["ENDED", "KEY", "NOT_APPROVED", "TAKEN_BACK", "SignalRef", "SignalRefused", "brief", "ended", "fact", "find", "for_run", "item_ref", "key", "language",
+__all__ = ["AI_MAY_NOT", "ENDED", "KEY", "NOT_APPROVED", "TAKEN_BACK", "SignalRef", "SignalRefused", "brief", "ended", "fact", "find", "for_run", "item_ref", "key", "language",
            "now_z", "of_key", "of_run", "offers", "reference", "requests", "unapproved", "usable"]

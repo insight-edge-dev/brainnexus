@@ -20,6 +20,7 @@ from typing import Any, Literal
 from sqlalchemy import text
 
 from brain_nexus.agents.central_brain.contracts import BrainModel
+from brain_nexus.agents.central_brain.research_history import no_ai, places_of
 
 Family = Literal["demand", "audience", "compounding", "conversion"]
 Decision = Literal["act", "prepare", "observe"]
@@ -130,12 +131,16 @@ def view(rows: list[dict[str, Any]], market: list[dict[str, Any]], now: str) -> 
     items: dict[tuple[str, str], dict[str, Any]] = {}
     for r in rows:
         res, plan = r["result"] or {}, r["spec_workflow_id"] == "W05"
+        noted = {} if plan else {c.get("signal_id"): c for c in res.get("candidates") or []}
         for o in (*(res.get("opportunities") or []), *(res.get("observed") or [])):
             if o.get("confidence") is None or not o.get("engine") or (o.get("expires_at") or now) < now:
                 continue  # stored before an opportunity said this about itself, or it ran out
+            c, decision, gates = noted.get(o.get("signal_id")), o["decision"], o["gates"]
+            if c is not None and no_ai(r, places_of(o, c)) is not None:
+                decision, gates = "observe", [*gates, {"name": "rights", "outcome": "failed", "why": "AI may not read where this was seen, or nobody said that it may."}]
             items.setdefault((o["engine"], o["topic"].strip().lower()), {
                 "topic": o["topic"], "engine": o["engine"], "engine_name": BY_KEY[o["engine"]].name, "confidence": o["confidence"],
-                "decision": o["decision"], "gates": o["gates"], "found_by": "plan" if plan else "observation", "run_id": str(r["execution_id"]),
+                "decision": decision, "gates": gates, "found_by": "plan" if plan else "observation", "run_id": str(r["execution_id"]),
                 "expires_at": o.get("expires_at"), "practice": bool(o.get("synthetic"))})
     for o in market:
         items.setdefault((o["engine"], o["label"].strip().lower()), {

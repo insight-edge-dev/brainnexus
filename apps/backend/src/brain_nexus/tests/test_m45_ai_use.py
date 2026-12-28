@@ -11,6 +11,7 @@ import pytest
 from sqlalchemy import text
 
 from brain_nexus.agents.central_brain import intelligence_hub as hub
+from brain_nexus.agents.central_brain import role_context
 from brain_nexus.core import ai_use
 from brain_nexus.core.clients import ClientError
 from brain_nexus.memory import semantic
@@ -185,17 +186,22 @@ def test_research_reaches_brain_only_from_a_source_ai_may_read(c, db, settings, 
         return {r["item_id"] for r in rows}, any("WALDFUNKE" in t["title"] for t in trends)
 
     assert told() == (set(), False)
+    waits = lambda: (hub.waiting_sources(db, A, ONE), hub.waiting_sources(db, A, TWO), hub.waiting_sources(db, B, f"{B}-one"))  # noqa: E731
+    assert waits() == (2, 0, 0)  # the source and what stands alone; nobody else's
+    ctx = role_context.gather(db, settings, A, ONE, "A06", "rolls called WALDFUNKE")
+    assert ctx["market_waiting"] == 2 and not [m for m in ctx["market"] if m["kind"] == "research"]
     _err(c.post(f"{IH}/items/{item}/promote", headers=ed, params=at), 409, "AI_USE_NOT_ALLOWED")
     held = _held(c)
     assert (held[src["source_id"]]["kind"], held[src["source_id"]]["texts"], held[alone]["kind"]) == ("research_source", 1, "research_item") and item not in held
     assert src["source_id"] in _held(c, f"{ONE}:editor")
     _ok(_decide(c, held[src["source_id"]], "allowed", f"{ONE}:editor"))
-    assert told() == ({item}, True)
+    assert told() == ({item}, True) and waits() == (1, 0, 0)
     chunk = _ok(c.post(f"{IH}/items/{item}/promote", headers=ed, params=at))["knowledge_chunk_id"]
     p = principal(actor=f"{A}-reader", roles=("brand_editor",), tenant=A, brand=ONE, prop=None, human=True)
     kept = lambda: chunk in {str(r["chunk_id"]) for r in MemoryIntelligence(db, settings).search(p, ONE, "rolls called WALDFUNKE")}  # noqa: E731
     assert kept()
     _ok(_decide(c, held[src["source_id"]], "refused"))
+    assert waits() == (1, 0, 0)  # a no is an answer: it is not named as waiting
     assert told() == (set(), False) and not kept()  # what was taken over into the brand's knowledge stops with its source
 
 

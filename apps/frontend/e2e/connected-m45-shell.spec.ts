@@ -376,6 +376,7 @@ test("a client's own organization page has no second copy of the menu; an old li
   await expect(page.getByTestId("ws-own")).toContainText("Fixture Brand A");
   await expect(page.getByTestId("ws-own")).not.toContainText(/fx-client|pending owner/);
   await expect(page.getByTestId("ws-tab-analytics")).toHaveCount(0);
+  await expect(page.getByTestId("ws-tab-properties")).toHaveText("Properties"); // the own places are found without an address typed by hand
   await page.goto("/workspace?tab=media");
   await expect(page.getByTestId("ws-tab-media")).toHaveAttribute("aria-selected", "true");
 });

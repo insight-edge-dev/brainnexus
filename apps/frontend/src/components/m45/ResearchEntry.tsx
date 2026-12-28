@@ -219,7 +219,7 @@ export function ResearchEntry({ mode, brand, onDone }: { mode: ApiMode; brand: s
   };
   return (
     <section className="card card-pad stack" data-testid="research-entry" aria-label="Enter figures or observed demand" data-as-of={formatUtc(new Date(now).toISOString())}>
-      <h2 style={{ margin: 0 }}>Enter what you know</h2>
+      <h2 id="research-entry-h" style={{ margin: 0 }}>Enter what you know</h2>
       <Segments<Tab> label="What to enter" value={tab} options={[{ id: "figures", label: "Figures" }, { id: "demand", label: "Observed demand" }]} onChange={setTab} testId="entry-tab" />
       <p className="small muted" style={{ margin: 0 }}>{text[tab]}</p>
       {/* both stay mounted, so changing the tab loses nothing that was typed */}

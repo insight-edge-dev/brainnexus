@@ -19,6 +19,7 @@ from brain_nexus.app import create_app
 from brain_nexus.core.authz import DevTokenAuthenticator
 from brain_nexus.publishing.calendar import clashes
 from brain_nexus.publishing.engine.service import EngineError
+from brain_nexus.publishing.platforms.limits import RetryPolicy
 from brain_nexus.tests import test_m39_wa_api as WA
 from brain_nexus.tests import test_m44_manual_release as R
 from brain_nexus.tests import test_m44_youtube_from_approved as Y
@@ -307,20 +308,82 @@ def test_a_date_that_passed_without_a_worker_is_not_made_up(yt, admin_engine, mo
     assert again["state"] == "PUBLISHED" and yt["mock"].inserted == sent + 1, again
 
 
+def test_a_next_try_that_passed_without_a_worker_is_not_made_up(yt, admin_engine, monkeypatch):  # noqa: F811
+    """A job without a date is sent at once and the platform is busy. No worker runs at the time of the next try; back 16 minutes
+    after it nothing is asked of the platform until a person starts the job again."""
+    from temporalio.worker import Worker
+
+    from brain_nexus.workflows.publication import PublicationActivities, PublicationInput, PublicationWorkflow
+    from brain_nexus.workflows.worker import connect
+
+    account = Y.channel(yt, admin_engine, connect=True)
+    aid, s, video = Y.made(yt, admin_engine, kind="SANDBOX_SYNTHETIC")
+    body = {**Y.DECIDED, "format": "short_video", "title": s["title"], "description": Y.description(s, []), "media_sha256": video,
+            "privacy_status": "private"}
+    eng, mock = yt["s"].engine, yt["mock"]
+    job = eng.submit(who("publisher"), idempotency_key=f"k-{uuid.uuid4()}", account_id=account, fmt="short_video", content=body,
+                     asset_sha256=Y.approved_sha(admin_engine, aid), approval_id=aid)[1]["job_id"]
+    acts, queue, sent = PublicationActivities(yt["s"]), f"proto-m45cal-{uuid.uuid4().hex[:10]}", mock.inserted
+    real, asked = mock._upload_init, []
+
+    def busy(*a):
+        asked.append(1)
+        return mock._err(429, "rateLimitExceeded")
+
+    monkeypatch.setattr(mock, "_upload_init", busy)
+    monkeypatch.setattr(eng, "retry", RetryPolicy(base_seconds=5))
+
+    async def run():
+        client = await connect()
+
+        async def start(n: int):
+            return await client.start_workflow(PublicationWorkflow.run, PublicationInput(T1, B, job, reconcile_backoff_s=1),
+                                               id=f"m45retry-{job}-{n}", task_queue=queue, execution_timeout=timedelta(seconds=180))
+
+        with ThreadPoolExecutor(max_workers=2) as ex:
+            def worker():
+                return Worker(client, task_queue=queue, workflows=[PublicationWorkflow], activity_executor=ex,
+                              activities=[acts.publication_attempt, acts.publication_reconcile])
+
+            async with worker():
+                first = await start(1)
+                for _ in range(200):
+                    tried = await asyncio.to_thread(eng.get, who("publisher"), job)
+                    if tried["state"] == "FAILED_RETRYABLE":
+                        break
+                    await asyncio.sleep(0.1)
+            n, at = len(asked), datetime.fromisoformat(tried["next_attempt_at"].replace("Z", "+00:00"))
+            monkeypatch.setattr(mock, "_upload_init", real)
+            await asyncio.sleep(max(0.0, (at - datetime.now(timezone.utc)).total_seconds()) + 1)
+            monkeypatch.setattr(eng, "clock", lambda: datetime.now(timezone.utc) + timedelta(minutes=16))
+            async with worker():
+                held = await first.result()
+                between = (len(asked), mock.inserted)
+                monkeypatch.setattr(eng, "clock", lambda: datetime.now(timezone.utc))
+                return tried, n, held, between, await (await start(2)).result()
+
+    tried, n, held, between, again = asyncio.run(run())
+    assert (tried["state"], tried["last_code"], tried["attempts"]) == ("FAILED_RETRYABLE", "RATE_LIMITED", 1), tried
+    assert (held["state"], held["code"]) == ("HELD", "DATE_PASSED") and between == (n, sent), held
+    assert again["state"] == "PUBLISHED" and mock.inserted == sent + 1, again
+
+
 def test_a_next_try_is_held_only_when_its_own_time_is_long_over():
     from brain_nexus.workflows.publication import PublicationActivities, PublicationStep
 
     now = datetime.now(timezone.utc)
     ago = lambda m: (now - timedelta(minutes=m)).isoformat()  # noqa: E731
-    step = PublicationStep(T1, B, "j", waited=True)
 
-    def late(not_before, next_try):
+    def late(not_before, next_try, started=ago(600)):
+        step = PublicationStep(T1, B, "j", started_at=started)
         eng = SimpleNamespace(clock=lambda: now, get=lambda p, j: {"not_before": not_before, "next_attempt_at": next_try},
                               preflight_hold=lambda p, j, code, detail: code)
         return PublicationActivities._too_late(eng, None, step)
 
     assert late(ago(60), ago(1)) is None and late(ago(14), None) is None and late(ago(1), ago(60)) is None  # moved since
-    assert late(ago(60), ago(16)) == late(ago(16), None) == "DATE_PASSED"
+    assert late(ago(60), ago(16)) == late(ago(16), None) == late(None, ago(16)) == "DATE_PASSED"
+    assert late(None, None) is None and late(ago(601), None) is None  # to go at once: no time of its own passed
+    assert late(ago(60), ago(30), started=ago(1)) is None  # a person started it again after both
 
 
 def test_quiet_hours_are_saved_checked_and_named_for_a_planned_time(http):

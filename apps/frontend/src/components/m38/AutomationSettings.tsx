@@ -31,6 +31,7 @@ import {
 import { humanize } from "../../lib/format";
 import { choiceName } from "../../lib/provider-selection-client";
 import { roleBlock, ROLE_REQUIREMENTS } from "../../lib/roles";
+import { useClientAudience } from "../../lib/use-audience";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ActionStatus, RoleNote, type Action, type WorkspaceScope } from "../m37/common";
 
@@ -132,6 +133,7 @@ export function SettingsFields({
   testIdPrefix?: string;
 }) {
   const id = useId();
+  const client = useClientAudience(); // the page of the providers is closed for a client: the words stay, without a link
   const p = testIdPrefix;
   const pp = s.provider_preferences ?? {};
   const ar = s.approval_requirements ?? {};
@@ -273,7 +275,7 @@ export function SettingsFields({
         </div>
         <p className="small muted">
           Which provider and voice each client, brand, language and content type uses is set in{" "}
-          <Link href="/platform/provider-selection">provider selection</Link> (platform administrators).
+          {client ? "provider selection" : <Link href="/platform/provider-selection">provider selection</Link>} (platform administrators).
         </p>
         <p className="small" data-testid={`${p}-provider-effective`} data-real={prefersReal(pp) ? "true" : "false"}>
           <span className="badge badge-hold">simulated: paid work is switched off</span>{" "}

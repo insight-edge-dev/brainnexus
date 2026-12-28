@@ -565,7 +565,7 @@ test("the client signs in, orders, sees the result and says what they think", as
     await atProvider(cara, "cara");
     await expect(cara.getByTestId("choose-brand")).toContainText(BAKERY);
     await expect(cara.getByTestId("choose-brand")).not.toContainText(CAFE);
-    await cara.getByTestId("choose-brand").getByRole("link", { name: BAKERY }).click();
+    await cara.getByTestId("choose-brand").getByRole("button", { name: BAKERY }).click();
     await atProvider(cara, "cara");
     await cara.waitForURL((u) => u.pathname === "/");
     await expect(cara.locator("body")).toContainText(BAKERY);

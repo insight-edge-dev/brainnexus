@@ -73,6 +73,28 @@ const gets = (ctx: unknown = CTX_EDITOR) => ({ ...m38Gets(ctx), "work/assignment
 const next = (page: Page) => page.getByTestId("step-save").click();
 
 test.describe("launching a client", () => {
+  test("whoever is faster than the reading of the record saves the next step all the same", async ({ page }) => {
+    const w = world([property("fx-p1")]);
+    const log = await installM37(page, gets(), w.answer);
+    await page.goto("/onboarding");
+    await page.getByTestId("p-description").fill("Plain help with a first budget");
+    await page.getByTestId("p-audience").fill("People with their first job");
+    let go = () => {};
+    const held = new Promise<void>((r) => (go = r));
+    await page.route("**/properties/fx-p1", async (r) => {
+      if (r.request().method() === "GET") await held;
+      await r.fallback();
+    });
+    await next(page);
+    await page.getByTestId("language-en").check();
+    await page.getByTestId("region-IN").check();
+    await next(page);
+    await expect(page.getByTestId("panel-destinations")).toBeVisible();
+    expect(posts(log.calls, `${C}/properties/fx-p1`, "PATCH").map((c) => (c.body as { expected_version: number }).expected_version)).toEqual([1, 2]);
+    go();
+    await expect(page.getByTestId("readiness")).toContainText("2 of 6 points ready");
+  });
+
   test("a new property from its name to the request for activation", async ({ page }) => {
     const w = world([]);
     const log = await installM37(page, gets(), w.answer);

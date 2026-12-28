@@ -37,6 +37,7 @@ import type {
   YouTubeReadinessView,
   YouTubeSnapshotList,
   YouTubeSnapshotView,
+  WebsiteContractView,
 } from "../contracts/generated";
 import { intentKey, qs, registerErrorText, seg } from "./multiclient-client";
 import { sandboxGet, sandboxPost, sandboxPut } from "./sandbox-client";
@@ -184,6 +185,7 @@ export const YT_METRIC_LABEL: Record<string, string> = {
 
 export const publishingApi = {
   capabilities: () => sandboxGet<PublishingCapabilityList>("publishing/capabilities"),
+  websiteContract: () => sandboxGet<WebsiteContractView>("publishing/website-contract"),
   jobs: (p: { brand_id?: string | null; account_id?: string | null; state?: string | null; limit?: number }) =>
     sandboxGet<PublicationJobList>(`publishing/jobs${qs({ brand_id: p.brand_id, account_id: p.account_id, state: p.state, limit: p.limit ?? 100 })}`),
   job: (id: string) => sandboxGet<PublicationJobView>(`publishing/jobs/${seg(id)}`),
