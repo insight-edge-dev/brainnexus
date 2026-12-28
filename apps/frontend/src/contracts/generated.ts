@@ -167,11 +167,80 @@ export interface ActionTest {
   "text": string;
 }
 
+export interface ActivationAmounts {
+  "elevenlabs_microcredits": number;
+  "heygen_microcredits": number;
+  "openai_microcredits": number;
+  "total_microcredits": number;
+}
+
+export interface ActivationApprove {
+  "accept": boolean;
+  /** the price list that was shown */
+  "config_sha256": string;
+  "days": number;
+  "elevenlabs_microcredits": number;
+  "full_name": string;
+  "heygen_microcredits": number;
+  "openai_microcredits": number;
+  "total_microcredits": number;
+}
+
+export interface ActivationCheck {
+  "id": string;
+  "text": string;
+}
+
+export interface ActivationConfirm {
+  "accept": boolean;
+  "approval_seq": number;
+  "checks": string[];
+  "full_name": string;
+}
+
+export interface ActivationEnd {
+  "reason": string;
+}
+
+export interface ActivationEnded {
+  "at": UtcTimestamp;
+  "by": string;
+  "reason": string;
+}
+
+export interface ActivationMost {
+  "days": number;
+  "provider_microcredits": number;
+  "total_microcredits": number;
+}
+
 export interface ActivationPhaseIn {
   "experimental"?: boolean;
   "feature": string;
   "owner"?: string | null;
   "phase": "P0" | "P1" | "P2" | "P3";
+}
+
+export interface ActivationPrice {
+  "model": string;
+  "page": string;
+  "provider_id": string;
+  "unit": string;
+  "usd_in": string | null;
+  "usd_out": string | null;
+}
+
+export interface ActivationRecord {
+  "approved_at": UtcTimestamp;
+  "approved_by": string;
+  "confirmed_at": UtcTimestamp | null;
+  "confirmed_by": string | null;
+  "elevenlabs_microcredits": number;
+  "expires_at": UtcTimestamp;
+  "heygen_microcredits": number;
+  "openai_microcredits": number;
+  "seq": number;
+  "total_microcredits": number;
 }
 
 export interface ActiveTime {
@@ -2408,6 +2477,32 @@ export interface ChannelNow {
   "made": number;
   "platform": "youtube" | "instagram" | "x" | "whatsapp" | "telegram" | "google";
   "stuck": number;
+}
+
+export interface ChannelPolicy {
+  "account_id": string;
+  "account_name": string;
+  "brand_category": string | null;
+  "brand_id": string;
+  "category_names": Record<string, string>;
+  /** how much may go out on one day, as set in the content calendar */
+  "limits": FormatLimit[];
+  "min_gap_minutes": number | null;
+  "open_corrections": number;
+  "platform": string;
+  "quiet_from": string | null;
+  "quiet_to": string | null;
+  "reason": string | null;
+  "rules": PolicyRules;
+  "set_at": string | null;
+  "set_by": string | null;
+  "state": "none" | "active" | "paused";
+  "timezone": string;
+  "version": number;
+}
+
+export interface ChannelPolicyList {
+  "items": ChannelPolicy[];
 }
 
 export interface ChannelProfileOut {
@@ -7040,6 +7135,12 @@ export interface FormatDay {
   "released": number;
 }
 
+export interface FormatLimit {
+  "format": string;
+  "per_day": number | null;
+  "weekly_target": number | null;
+}
+
 export interface FormatSettingBody {
   "expected_version": number;
   "level": "main" | "regular" | "occasional";
@@ -7166,6 +7267,35 @@ export interface GateItem {
 export interface GateItemOut {
   "code": string;
   "detail": string;
+}
+
+export interface GenerationActivationOut {
+  "accounts_fresh": boolean;
+  "accounts_read_at": UtcTimestamp | null;
+  "checks": ActivationCheck[];
+  "config_sha256": string | null;
+  "ended": ActivationEnded | null;
+  "environment": string | null;
+  "in_force": ActivationRecord | null;
+  "may_approve": boolean;
+  "may_confirm": boolean;
+  "may_end": boolean;
+  "missing": SpendingMissing[];
+  "most": ActivationMost;
+  "open": boolean;
+  /** the platform's own organization, into which the reviewer is invited */
+  "organization": string;
+  "owner_statement": string;
+  "prices": ActivationPrice[];
+  "review_statement": string;
+  /** false on a development computer: there is nothing to open */
+  "server": boolean;
+  /** what this installation ever ordered; the limits count from there */
+  "used": ActivationAmounts;
+  /** approved, the reviewer has not confirmed it yet */
+  "waiting": ActivationRecord | null;
+  "why_not": string | null;
+  "you": "owner" | "reviewer";
 }
 
 export interface GenerationBody {
@@ -7709,6 +7839,25 @@ export interface HandBackIn {
   /** what the person saw */
   "note": string;
   "outcome": "go_on" | "stop";
+}
+
+export interface HandOverBody {
+  "account_id": string;
+  "approval_id": string;
+}
+
+export interface HandOverList {
+  "items": HandOverPiece[];
+}
+
+export interface HandOverPiece {
+  "account_id": string;
+  "account_name": string;
+  "approval_id": string;
+  "planned": string | null;
+  "ready": boolean;
+  "title": string;
+  "why": string | null;
 }
 
 export interface HandedBack {
@@ -11871,8 +12020,9 @@ export interface OwnerDecisionRecord {
 }
 
 export interface OwnerLimits {
+  /** microcredits */
+  "by_provider": Record<string, number>;
   "note": string;
-  "provider_microcredits": number;
   "total_microcredits": number;
 }
 
@@ -13563,6 +13713,25 @@ export interface Playlists {
   "videos": PlaylistVideo[];
 }
 
+export interface PolicyBody {
+  "categories"?: string[] | null;
+  /** 1 is Monday, 7 is Sunday */
+  "days"?: number[] | null;
+  "expected_version": number;
+  /** on the clock of the channel */
+  "from_time"?: string | null;
+  "languages"?: ("en" | "hi")[] | null;
+  /** how long after its approval a piece may still go out */
+  "max_age_days"?: number | null;
+  "max_attempts"?: number;
+  /** the lowest score for publication of the quality check */
+  "min_score"?: number | null;
+  /** only while an approved logo of the brand may be used */
+  "needs_logo"?: boolean;
+  "reason": string;
+  "to_time"?: string | null;
+}
+
 export interface PolicyChangeCreate {
   "brand_id": string;
   "kind": "platform_rule" | "license_expiry" | "jurisdiction" | "manual_review";
@@ -13632,6 +13801,23 @@ export interface PolicyRuleOut {
   "rule": string;
   "rule_id": string;
   "value": string | null;
+}
+
+export interface PolicyRules {
+  "categories"?: string[] | null;
+  /** 1 is Monday, 7 is Sunday */
+  "days"?: number[] | null;
+  /** on the clock of the channel */
+  "from_time"?: string | null;
+  "languages"?: ("en" | "hi")[] | null;
+  /** how long after its approval a piece may still go out */
+  "max_age_days"?: number | null;
+  "max_attempts"?: number;
+  /** the lowest score for publication of the quality check */
+  "min_score"?: number | null;
+  /** only while an approved logo of the brand may be used */
+  "needs_logo"?: boolean;
+  "to_time"?: string | null;
 }
 
 export interface PolicyState {
@@ -16558,7 +16744,7 @@ export interface ReleaseObservationIn {
 export interface ReleasePlaceBody {
   "asset_sha256": string;
   "content_sha256": string;
-  "reason": string;
+  "reason"?: string;
 }
 
 export interface ReleaseReason {
@@ -16576,8 +16762,9 @@ export interface ReleaseReasonIn {
 
 export interface ReleaseReceiptBody {
   "asset_sha256": string;
-  "note": string;
-  "observed_at": UtcTimestamp;
+  "note"?: string;
+  /** when the person saw the post; none: now */
+  "observed_at"?: UtcTimestamp | null;
   "placement_url": string;
   "visibility"?: "private" | "unlisted" | "public" | null;
 }
@@ -16626,7 +16813,7 @@ export interface ReleaseRecordList {
 }
 
 export interface ReleaseRequestBody {
-  /** by hand: the link of the channel. The application uses the connected one */
+  /** by hand, the first time: the link of the channel. Later the last one counts */
   "channel_url"?: string;
   "reason": string;
   "way"?: "by_hand" | "application";
@@ -16635,8 +16822,8 @@ export interface ReleaseRequestBody {
 export interface ReleaseSignBody {
   "asset_sha256": string;
   "content_sha256": string;
-  "evidence_ref": string;
-  "evidence_sha256": string;
+  "evidence_ref"?: string | null;
+  "evidence_sha256"?: string | null;
   "reason": string;
 }
 
@@ -16664,6 +16851,8 @@ export interface ReleaseView {
   "account_id": string;
   "approval_id": string;
   "asset_sha256": string;
+  /** the standing permission a hand-over rests on */
+  "authorization_id"?: string | null;
   "brand_id": string;
   "channel_url": string;
   "content_sha256": string;
@@ -21460,11 +21649,13 @@ export interface UnknownResults {
 export interface UploadPermissionBody {
   /** only what this automation makes; none: every ordinary piece of the channel and format */
   "automation_id"?: string | null;
-  "evidence_ref": string;
-  "evidence_sha256": string;
-  "expires_at": UtcTimestamp;
-  "format": "short_video" | "long_video";
-  "in_all": number;
+  /** the person read the sentence of the page (``statement``) and confirms it */
+  "confirmed": boolean;
+  /** none: until a person ends it */
+  "expires_at"?: UtcTimestamp | null;
+  "format": "short_video" | "long_video" | "channel_update";
+  /** none: no limit in all, only the one per day */
+  "in_all"?: number | null;
   "per_day": number;
   "reason": string;
   "visibility": "private" | "unlisted" | "public";
@@ -21480,10 +21671,10 @@ export interface UploadPermissionView {
   "end_reason": string | null;
   "ended_at": string | null;
   "ended_by": string | null;
-  "expires_at": string;
+  "expires_at": string | null;
   "format": string;
   "given_by": string;
-  "in_all": number;
+  "in_all": number | null;
   "per_day": number;
   "reason": string;
   "state": "active" | "used_up" | "over" | "ended";
@@ -21518,9 +21709,16 @@ export interface UploadsView {
   /** the main category of the brand now; a standing permission is given for it */
   "category": string | null;
   "missing": StillMissing[];
+  "platform": "youtube" | "whatsapp";
+  /** 0: this channel has no publishing policy yet */
+  "policy_version": number;
   "stage": "closed" | "trial" | "open";
+  /** what a person confirms who gives a standing permission for this channel */
+  "statement": string;
   "switched_on": boolean;
   "uploads": ApplicationUpload[];
+  /** part 4 of the amendment is in force: ordinary pieces need no approval each */
+  "without_a_person": boolean;
 }
 
 export interface UrlCheckIn {

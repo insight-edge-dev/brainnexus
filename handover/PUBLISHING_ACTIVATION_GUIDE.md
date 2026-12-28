@@ -13,7 +13,9 @@ at that moment. The rules are **PROPOSED** (ADR-0083) until the owner accepts th
 | Plan, approve, schedule; packages; receipts and history | **works** | – |
 | YouTube: connect a channel | built, off | `BN_YOUTUBE_CONNECT_ENABLED=1` after a security review (step 2) |
 | YouTube: the application uploads, at the planned time, with receipt and recovery | built, off | `BN_YOUTUBE_PUBLISH_ENABLED=1` **and** everything in sections 3 to 5 |
+| Rules and emergency stop of each channel | works; without rules nothing goes out by itself | section 6 |
 | YouTube: ordinary videos on a standing permission | built, **answers no until the AI review is joined** | section 6 |
+| WhatsApp: finished updates handed over without a GO for each | built, off, same answer | sections 6 and 9 |
 | YouTube: figures of a connected channel | built, off | the same switch as uploads |
 | YouTube: one private upload by hand | built, off | `BN_MANUAL_RELEASE_ENABLED=1` (section 9) |
 | WhatsApp Channel, posted by hand with a recorded release | built, off | `BN_MANUAL_RELEASE_ENABLED=1` (section 9). It needs nothing of YouTube |
@@ -125,33 +127,40 @@ is missing; it never uploads.
 | **T51** the upload | the publisher worker, at the planned time | nobody presses anything |
 | Look at the video in YouTube Studio, write down what was seen, record the trial as passed | page **Releases** | the person of T19 |
 
-- Each of T19, T47, review and GO names a signed record and its checksum. Made-up or test records are refused.
+- T19 and T47 name a signed record and its checksum on the page Releases; made-up or test records are refused. For the review and the GO of a video the application writes the record itself.
 - The records count for **one build and one place**. A new signed release needs T19, T47, a new trial and one new private first upload.
-- One trial at a time in the whole installation, and one open release at a time. An open release for a planned video also makes a WhatsApp release wait.
+- One trial at a time in the whole installation, and one open release at a time. An open release for a planned video also makes a WhatsApp release or hand-over wait.
 - A release is asked for at most 68 hours before the planned time. The GO lasts until 4 hours after it. If file, words, channel, visibility or time change, it needs a new GO.
 - The two release roles need two-step sign-in and must be named in `BN_AUTH_ADMIN_ASSIGNABLE_ROLES` before an administrator can give them.
 - Until the trial is recorded as passed, the second upload of the place waits, whatever was released.
 
 After that, each further video needs its own request, review and GO, or section 6. The next channel or brand starts at the top of this table.
 
-## 6. Ordinary videos on a standing permission
+## 6. Rules of a channel, and ordinary pieces on a standing permission
 
-Workspace, Connections, the channel, **"Give a standing permission"**. A person with the role `release_human` gives it. It names:
+Workspace, Connections, **"What may go out on each channel"**. Two forms, each saved once:
 
-- the channel, short or long videos, and optionally one automation;
-- the main category of the brand at that moment;
-- the visibility, how many on one day (1 to 20) and in all (1 to 500), and an end at most 92 days ahead;
-- the reason, and the signed record with its checksum.
+**1. The rules** (`release_human`): languages, categories, days and hours on the clock of the channel, lowest score of the quality check, approved logo, days a piece stays
+usable, number of tries. How many go out on one day, the shortest gap and the quiet hours stay in the content calendar. A change is a new version; old ones are kept. The
+rules are checked right before each upload and each hand-over, also when the piece has a GO. **"Stop this channel now"** holds everything at once; any person with a release role
+can press it. Saving the rules opens the channel again.
 
-It is never changed. Everybody with a release role can **end it at once** ("End it now"), also while the switch is off.
+**2. The standing permission** (`release_human`, after the first real post of the channel): short or long videos, or the updates of a WhatsApp Channel; visibility; how many on
+one day (1 to 20); a reason; and one confirmation. A number in all, an end date and a single automation are possible, not needed: without them it counts until a person ends it.
+It holds for the main category the brand has at that moment. No file or checksum is typed; the application writes the record. It is never changed, only ended ("End it now").
 
-A video goes out on it only if **all** of this is true at the moment of sending: the trial is passed; it was planned for a time after the permission was given and is at most
-4 hours late; channel, format, visibility and category fit; the number is not used up; the person who gave the permission did not make, plan or automate it; the piece has its
-approval for publication and its rights; and **the AI review has passed exactly this file, and its result is still current**. Regulated content, paid promotion, content for children, an
-undeclared answer or an unclear risk always need a GO of their own.
+A video goes out on it only if **all** of this is true at the moment of sending: the first upload is passed; it was planned for a time after the permission was given and is at most
+4 hours late; channel, format, visibility, category and rules fit; the number is not used up; the person who gave the permission did not make, plan or automate it; its rights are
+cleared; and **the AI review has passed exactly this file, and its result is still current**. Regulated content, paid promotion, content for children, an undeclared answer
+or an unclear risk always need a GO of their own.
 
-**Today the AI review always answers no**, so nothing goes out on a standing permission yet. The place for it is `publishing/routine_verdict.py`. A person still approves each piece
-for publication; replacing that by the AI review is a decision that is not made here.
+**What still answers no today**, in `publishing/routine_verdict.py`:
+
+| Question | Answer now | Effect |
+|---|---|---|
+| Has the AI review passed this version? | no, until it is joined | nothing goes out on a standing permission |
+| Is part 4 of the amendment in force? | no | a person approves each piece for publication. With yes, an ordinary piece is planned and sent without that |
+| May a regulated piece go to the countries of this channel? | no | the application uploads none |
 
 ## 7. How an upload behaves
 
@@ -176,6 +185,7 @@ Analytics page, the comparison of pieces and what became of an observation, mark
 |---|---|
 | one video | take back its release, or cancel the job. Once sending began this works only while nothing can exist on YouTube |
 | all videos on a standing permission | "End it now" at the channel |
+| everything on one channel | "Stop this channel now", also for what has a GO |
 | YouTube, a brand or everything | the emergency stop; or open an incident: uploads of that place are held until it is closed |
 | the whole function | `BN_YOUTUBE_PUBLISH_ENABLED=0` in the form, then `$I files …`: the publisher worker is stopped and removed |
 | the grant of a channel | Connections, or the Google account of its owner |
@@ -199,7 +209,14 @@ its link `https://whatsapp.com/channel/…`. No password, key or connection is s
 - Steps 3, 4 and 5 need three different people, none of whom made the content. The two release roles need two-step sign-in and must be named
   in `BN_AUTH_ADMIN_ASSIGNABLE_ROLES` before an administrator can give them.
 - One release at a time in the whole installation. A posted file is never released again for that channel.
+- The link of the channel is typed only the first time. The receipt is the link of the post; no time or note is needed.
 - If the person is not sure whether the post went out, they look in the channel first and then record "posted" or "not posted".
+
+### After the first post: take over and post
+
+With the rules and a standing permission of section 6, steps 2 to 5 become one. In Workspace, Publishing, **"Ready to post on WhatsApp"** lists the finished updates and says why
+another one waits. The publisher presses "Take it over", gets the words and files, posts them on the phone, and gives the link: "I posted it". The person who posts is not the one who
+gave the permission or made the update. One at a time. `GET` and `POST /publishing/hand-overs`.
 
 ### The same way for YouTube (private upload by hand)
 
@@ -230,7 +247,7 @@ It also needs a real, approved piece ([REAL_CONTENT_ACTIVATION.md](REAL_CONTENT_
 
 ## 11. Tested, and not tested
 
-Tests in `apps/backend/src/brain_nexus/tests/`: `test_m47_application_uploads.py` (the rules of a server, with a stand-in for Google: every single missing gate, trial, standing
+Tests in `apps/backend/src/brain_nexus/tests/`: `test_m47_routine_publishing.py` (rules of a channel, pieces without a person, hand-over), `test_m47_application_uploads.py` (the rules of a server, with a stand-in for Google: every single missing gate, trial, standing
 permission, unclear end, another client), `test_m47_publish_topology.py`, `test_m47_migration_0127.py`; before that `test_m44_manual_release.py`, `test_m45_youtube_release.py`,
 `test_m45_youtube_connect.py`, `test_m39_yt_api.py`, `test_m44_youtube_wire.py`, `test_m44_publisher.py`.
 

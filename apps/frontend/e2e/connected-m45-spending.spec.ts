@@ -22,7 +22,7 @@ const budget = (over: Partial<SpendingApproval> = {}): SpendingApproval => ({
 });
 const overview = (over: Partial<ClientSpendingOut> = {}): ClientSpendingOut => ({
   tenant_id: "fx-client-a", open: true, closed_because: null, may_approve: true, code_needed: true, command: COMMAND, budgets: [], standing: [], runs: [], automations: [],
-  owner_limits: { provider_microcredits: 10_000_000, total_microcredits: 40_000_000, note: "Nothing on this page raises them." }, ...over,
+  owner_limits: { by_provider: { openai: 10_000_000, elevenlabs: 10_000_000, heygen: 10_000_000 }, total_microcredits: 40_000_000, note: "Nothing on this page raises them." }, ...over,
 });
 const offer = (over: Partial<PaidOffer> = {}): PaidOffer => ({
   possible: true, missing: [], format: "faceless_short", max_microcredits: 778_000, max_usd: "0.7780", by_provider: [{ provider_id: "openai", max_microcredits: 650_000, max_usd: "0.6500" }, { provider_id: "elevenlabs", max_microcredits: 128_000, max_usd: "0.1280" }],

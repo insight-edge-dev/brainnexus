@@ -800,8 +800,9 @@ class ClientStore:
             by_brand, by_account, by_automation = grouped("brand_id"), grouped("account_id"), grouped(
                 "automation_id")
             from brain_nexus.connectors import client_spend
+            from brain_nexus.core.generation_activation import price_list
 
-            allowed = client_spend.closed(None, self.settings) is None and client_spend.in_force(conn, tid)
+            allowed = client_spend.closed(None, self.settings, conn, price_list()) is None and client_spend.in_force(conn, tid)
             wallets = [row(r) for r in conn.execute(text(
                 f"SELECT brand_id, granted_microcredits, available_microcredits, reserved_microcredits,"
                 f" consumed_microcredits FROM credit_wallets WHERE tenant_id=:t AND brand_id IS NOT NULL AND {bf} ORDER BY brand_id"),

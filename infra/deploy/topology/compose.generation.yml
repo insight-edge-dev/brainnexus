@@ -1,13 +1,12 @@
 # BRAIN NEXUS worker for real AI content: OVERLAY after compose.workers.yml. PREPARED, NOT DEPLOYED, OFF BY DEFAULT.
-# PROPOSED ADR-0076 (extends PROPOSED ADR-0073). Production HOLD (T19 -> T47 -> T50 -> T51). This file authorizes nothing.
+# PROPOSED ADR-0076 and ADR-0078 (extend PROPOSED ADR-0073). This file authorizes nothing.
 #
 #   docker compose -f infra/deploy/compose.yml -f infra/deploy/topology/compose.workers.yml \
 #     -f infra/deploy/topology/compose.generation.yml --env-file /etc/brain-nexus/deploy.env config --quiet
 #
 # What keeps it off, each by itself: this overlay is in no default command; the service has the profile `generation`; the
-# switches below are 0; worker_main refuses to start without a gate record that people signed (BN_GENERATION_GATE_FILE,
-# config/generation_gate.py), and no signer is registered in the code; without an approved budget of the client every order is
-# refused by the database.
+# switches below are 0; until two people opened real AI content on the page "Spending approvals" (the Super Admin and a reviewer,
+# core/generation_activation.py) the database refuses every order; and then every client still needs an approved budget.
 #
 # worker-generation polls proto-generation (GenerationRunWorkflow only). It alone holds the three provider keys
 # (BN_GENERATION_SECRETS_FILE, a file no other service loads; the existing keys). It has a way out in a network of its own.
@@ -22,15 +21,14 @@
 # run over. Both keep BN_PROVIDER_REAL_ENABLED=0.
 x-client-spending: &client-spending
   BN_CLIENT_SPENDING_ENABLED: ${BN_CLIENT_SPENDING_ENABLED:-0}
-  BN_GENERATION_GATE_FILE: /run/brain-nexus/generation/gate.json
   BN_PROVIDER_CONFIG: /var/lib/brainnexus/generation/providers.json
   # which providers a person approved, with their time limits (no secret). Without it every order is PROVIDER_NOT_APPROVED
   BN_PROVIDER_GATEWAY_CONFIG: /run/brain-nexus/generation/provider_gateway.json
-  # what a person read of the accounts at most 7 days ago (install.example.sh read-accounts). A folder: the files are replaced
+  # plan, voices, presenters and balance, read at most 7 days ago: by worker-generation once a day while real content is open, or by a
+  # person (install.example.sh read-accounts). A folder: the files are replaced. Only that worker may write into it
   BN_PROVIDER_ACCOUNTS: /run/brain-nexus/accounts/provider_accounts.json
   BN_HEYGEN_CATALOG: /run/brain-nexus/accounts/heygen_catalog.json
 x-client-spending-files:
-  - &gate ${BN_GENERATION_GATE_FILE:?the signed gate record (no secret)}:/run/brain-nexus/generation/gate.json:ro
   - &gateway ${BN_PROVIDER_GATEWAY_CONFIG_FILE:?which providers are approved (no secret)}:/run/brain-nexus/generation/provider_gateway.json:ro
   - &accounts ${BN_PROVIDER_ACCOUNTS_DIR:-/etc/brain-nexus/generation/accounts}:/run/brain-nexus/accounts:ro
   - &config ${BN_PROVIDER_CONFIG_FILE:?owner-verified models and prices (no secret)}:/var/lib/brainnexus/generation/providers.json:ro
@@ -40,13 +38,12 @@ services:
     environment: *client-spending
     volumes:  # the deletion of a client also removes the files that its orders were answered with
       - generation-paid:/var/lib/brainnexus/generation
-      - *gate
       - *gateway
       - *accounts
       - *config
   worker-core:
     environment: *client-spending
-    volumes: [*gate, *gateway, *accounts, *config]
+    volumes: [*gateway, *accounts, *config]
   worker-generation:
     profiles: ["generation"]
     # the media image: speech and clips are measured with FFmpeg before the next order depends on them
@@ -111,9 +108,8 @@ services:
       # what a provider answered with is on this volume before anything else happens to it: back it up with the media
       - generation-paid:/var/lib/brainnexus/generation
       - *config
-      - *gate
       - *gateway
-      - *accounts
+      - ${BN_PROVIDER_ACCOUNTS_DIR:-/etc/brain-nexus/generation/accounts}:/run/brain-nexus/accounts
       - ${BN_RELEASE_MANIFEST_FILE:-/dev/null}:/run/brain-nexus/release-manifest.json:ro
       - media:/var/lib/brainnexus/media
       - production-runs:/var/lib/brainnexus/production-runs

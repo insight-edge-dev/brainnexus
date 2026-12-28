@@ -7,12 +7,12 @@
  */
 import Link from "next/link";
 import { useCallback, useId, useState, type FormEvent } from "react";
-import type { ClientSpendingOut, SpendingApproval } from "../../contracts/generated";
+import type { ClientSpendingOut, GenerationActivationOut, SpendingApproval } from "../../contracts/generated";
 import { contentHref } from "../../lib/content-client";
 import { formatUtc } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
 import { registerErrorText } from "../../lib/multiclient-client";
-import { microOf, modeOf, PERIOD, SPENDING_ERROR_TEXT, spendingApi, STATE, usdOf, usedText } from "../../lib/spending-client";
+import { activationApi, microOf, modeOf, PERIOD, REVIEWER_ROLES, SPENDING_ERROR_TEXT, spendingApi, STATE, usdOf, usedText } from "../../lib/spending-client";
 import { providerName } from "../../lib/studio-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ActionStatus, ConnectedOnly, ReasonDialog, RoleNote, ScopeBar, ScopeOnNotFound, useAction, useWorkspaceScope, type WorkspaceScope } from "../m37/common";
@@ -21,6 +21,7 @@ import { ScopeRequired } from "../ScopeRequired";
 import { EmptyState, LoadingState, Notice, PageHeader } from "../ui/primitives";
 import { AfterRestore } from "./AfterRestore";
 import { CodeField, MissingList } from "./parts";
+import { ServerActivation } from "./ServerActivation";
 import "../avatar-studio/studio.css";
 
 registerErrorText(SPENDING_ERROR_TEXT);
@@ -42,9 +43,23 @@ function Connected({ mode }: { mode: ApiMode }) {
   const scope = useWorkspaceScope(mode);
   const known = scope.settled && (!!scope.client.state.data || !!scope.client.state.error);
   const viewer = !scope.admin && !!scope.roles?.includes("client_viewer");
+  // the Super Admin and the reviewer of a server; the backend decides whether this account is one of them
+  const decides = scope.admin || !!scope.roles?.some((r) => REVIEWER_ROLES.includes(r));
+  const loadServer = useCallback(() => (decides ? activationApi.get().catch((e: unknown) => (scope.admin ? Promise.reject(e) : null)) : Promise.resolve(null)), [decides, scope.admin]);
+  const server = useSandbox<GenerationActivationOut | null>(mode, loadServer);
+  const here = server.state.data?.server ? server.state.data : null;
+  if (server.state.data?.you === "reviewer")
+    return (
+      <div className="stack" data-testid="spending">
+        <Header />
+        {here ? <ServerActivation d={here} onChange={server.refresh} /> : <EmptyState icon="spend" title="Nothing to review here" testId="activation-none">Real AI content is opened by two people on a server only. This is a development computer.</EmptyState>}
+      </div>
+    );
   return (
     <div className="stack" data-testid="spending">
       <Header />
+      {scope.admin && server.state.error ? <SectionGate state={server.state} retry={server.retry} what="Real AI content on this server" testId="activation-error">{() => null}</SectionGate> : null}
+      {here ? <ServerActivation d={here} onChange={server.refresh} /> : null}
       {scope.ctx.state.error ? <SectionGate state={scope.ctx.state} retry={scope.ctx.retry} what="Your account" testId="spending-account">{() => null}</SectionGate> : null}
       {!known && !scope.ctx.state.error ? <LoadingState label="Loading the spending approvals…" rows={3} /> : null}
       {known && scope.admin && !scope.tenantParam ? <ScopeRequired missing="client" /> : null}
@@ -138,7 +153,7 @@ function Spending({ mode, scope }: { mode: ApiMode; scope: WorkspaceScope }) {
           </section>
           {d.owner_limits ? (
             <p className="small muted" data-testid="owner-limits">
-              Upper limits of the owner: {usdOf(d.owner_limits.provider_microcredits)} for each provider and {usdOf(d.owner_limits.total_microcredits)} for all together. {d.owner_limits.note}
+              Upper limits of the owner: {PROVIDER_IDS.map((p) => `${providerName(p)} ${usdOf(d.owner_limits!.by_provider[p] ?? 0)}`).join(", ")}, all together {usdOf(d.owner_limits.total_microcredits)}. {d.owner_limits.note}
             </p>
           ) : null}
           </>
@@ -179,7 +194,8 @@ function Approvals({ items, what, mayEnd, onEnd, testId }: { items: SpendingAppr
   );
 }
 
-type Provider = "openai" | "elevenlabs" | "heygen";
+const PROVIDER_IDS = ["openai", "elevenlabs", "heygen"] as const;
+type Provider = (typeof PROVIDER_IDS)[number];
 
 function AllowForm({ d, scope, kind, onDone }: { d: ClientSpendingOut; scope: WorkspaceScope; kind: "budget" | "standing"; onDone: () => void }) {
   const id = useId();
@@ -190,7 +206,7 @@ function AllowForm({ d, scope, kind, onDone }: { d: ClientSpendingOut; scope: Wo
   const set = (x: Partial<typeof f>) => setF((o) => ({ ...o, ...x }));
   const most = microOf(f.most);
   const piece = microOf(f.piece);
-  const cap = (standing ? d.owner_limits?.total_microcredits : d.owner_limits?.provider_microcredits) ?? 0;
+  const cap = (standing ? d.owner_limits?.total_microcredits : d.owner_limits?.by_provider[f.provider]) ?? 0;
   const days = /^\d{1,2}$/.test(f.days) ? Number(f.days) : 0;
   const wrong = most !== null && most > cap ? `At most ${usdOf(cap)}: the owner's limit.` : most !== null && piece !== null && piece > most ? "One piece cannot cost more than the whole amount." : null;
   const brand = standing ? f.brand || scope.brandId || "" : f.brand;
@@ -214,7 +230,7 @@ function AllowForm({ d, scope, kind, onDone }: { d: ClientSpendingOut; scope: Wo
         {standing ? (
           <div className="field"><label htmlFor={`${id}-a`}>Automation</label><select id={`${id}-a`} className="select" required value={f.automation} onChange={(e) => set({ automation: e.target.value })} data-testid="standing-automation"><option value="">Choose</option>{d.automations.map((x) => (<option key={x.automation_id} value={x.automation_id}>{x.name}</option>))}</select></div>
         ) : (
-          <div className="field"><label htmlFor={`${id}-p`}>Provider</label><select id={`${id}-p`} className="select" value={f.provider} onChange={(e) => set({ provider: e.target.value as Provider })} data-testid="budget-provider">{(["openai", "elevenlabs", "heygen"] as const).map((x) => (<option key={x} value={x}>{providerName(x)}</option>))}</select></div>
+          <div className="field"><label htmlFor={`${id}-p`}>Provider</label><select id={`${id}-p`} className="select" value={f.provider} onChange={(e) => set({ provider: e.target.value as Provider })} data-testid="budget-provider">{PROVIDER_IDS.map((x) => (<option key={x} value={x}>{providerName(x)}</option>))}</select></div>
         )}
         <div className="field"><label htmlFor={`${id}-b`}>Brand</label><select id={`${id}-b`} className="select" value={brand} onChange={(e) => set({ brand: e.target.value })} data-testid={`${kind}-brand`}>{standing ? null : <option value="">Every brand</option>}{scope.brands.map((b) => (<option key={b.brand_id} value={b.brand_id}>{b.name}</option>))}</select></div>
         {standing ? null : <div className="field"><label htmlFor={`${id}-d`}>Counted</label><select id={`${id}-d`} className="select" value={f.period} onChange={(e) => set({ period: e.target.value as typeof f.period })} data-testid="budget-period"><option value="day">each day</option><option value="week">each week</option><option value="month">each month</option></select></div>}

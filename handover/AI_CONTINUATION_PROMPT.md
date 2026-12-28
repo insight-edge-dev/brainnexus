@@ -16,7 +16,8 @@ agents. Next.js website, FastAPI backend, PostgreSQL 16 with pgvector, Temporal,
 State you must not misreport:
 - It ran on one development computer only. It has never been installed on a server.
 - Production is on HOLD. On a server, sign-in, clients, dashboards, planning and simulated runs are expected to work. Real AI generation
-  and publishing do not work there: signed gates and code are both missing. No setting changes that.
+  stays closed until two people open it in the application (handover/REAL_CONTENT_ACTIVATION.md); no real order was made from a server yet. Publishing does not
+  work there: signed gates and code are both missing.
 - No full compliance with the specification is claimed, and no independent person has reviewed the system.
 
 First read, in this order:

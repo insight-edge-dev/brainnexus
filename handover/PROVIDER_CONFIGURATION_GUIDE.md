@@ -152,13 +152,13 @@ Every provider file starts as "rights not decided". An approver who did not crea
 
 ## 9. Real generation on a server
 
-Built and closed until people decide (M45, PROPOSED ADR-0076). Who signs what, with every command: [REAL_CONTENT_ACTIVATION.md](REAL_CONTENT_ACTIVATION.md).
+Built and closed until people decide (M45, PROPOSED ADR-0076 and ADR-0078). Who does what, step by step: [REAL_CONTENT_ACTIVATION.md](REAL_CONTENT_ACTIVATION.md).
 
 | Kind of server | Needs |
 |---|---|
-| `staging` | an independent security review, ADR-0076 accepted, two registered keys, a record signed by the owner and the independent reviewer for exactly this release |
-| `production` | the same, a third signature (`release_human`) and the signed evidence of T19, T47 and T50 |
-| both | the owner's judgement and the reviewer's on the way out to the internet (Docker cannot limit it to the providers); an approved budget; another person who starts the piece |
+| `staging` | the Super Admin's approval of the amounts and a second person's confirmation, in the application. It holds at most 92 days and through every normal update |
+| `production` | the same, and one release on this installation that passed T19 and T47 |
+| both | the owner's judgement on the way out to the internet (Docker cannot limit it to the providers); an approved budget of the client; a person who confirms the exact highest cost of each piece, or a standing approval |
 
 The older activation of section 4 is not used for this.
 

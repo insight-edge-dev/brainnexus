@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The first installation of a server, step by step as on the real one, on a throwaway Ubuntu 24.04 machine of GitHub.
 #   sudo tools/ci/install_walk.sh operate|recover|live   all install first; then daily operation, backup and restore, or opening real AI
-#                          content with keys of invented people and throwaway provider keys: nothing is ordered, no provider is asked
+#                          content with two invented people and throwaway provider keys: nothing is ordered, no provider is reached
 # Differs from a real server only in: names in /etc/hosts, certificates of a throwaway authority, images made on the machine
 # (therefore staging rules), "another provider" is a folder.
 # Writes to /etc/brain-nexus: refused outside CI.
@@ -36,23 +36,6 @@ files; sum="$(sha256sum <$w/staging/internal-secrets.env)"; files
 sed 's/^BN_DEPLOY_ENV=.*/BN_DEPLOY_ENV=production/' $F >$w/p.env; bash "$H/install.example.sh" files $w/p.env >/dev/null 2>&1 && fail "changed the kind of a server"
 mkdir -p /srv/other-provider; printf '[offsite]\ntype = alias\nremote = /srv/other-provider\n' >/etc/brain-nexus/rclone.conf; chmod 0600 /etc/brain-nexus/rclone.conf
 bash "$H/install.example.sh" check >/dev/null 2>$w/refused && fail "went on without images"; grep -q 'first install.sh build' $w/refused || { cat $w/refused; fail "does not say what is missing"; }
-if [ "$PART" = live ]; then
-  # What people do by a reviewed change (public keys, ADR-0076 accepted) happens here in a throwaway commit of this machine only
-  apt-get -qq install -y python3-venv >/dev/null; python3 -m venv /root/v && /root/v/bin/pip -q install pydantic cryptography; install -d -m 0700 $w/people $w/activation
-  for r in account_owner independent_reviewer; do openssl genpkey -algorithm ed25519 -out $w/people/$r.pem 2>/dev/null; openssl pkey -in $w/people/$r.pem -pubout -out $w/people/$r.pub; done
-  python3 - "$ROOT" $w/people <<'REGISTER'
-import json, pathlib, sys
-root, people = map(pathlib.Path, sys.argv[1:])
-f = root / "apps/backend/src/brain_nexus/config/generation_gate_signers.json"; d = json.loads(f.read_text())
-d["signers"] = [{"key_id": f"k-{r}", "role": r, "person_ref": p, "revoked_at": None, "public_key_pem": (people / f"{r}.pub").read_text()}
-                for r, p in (("account_owner", "P1"), ("independent_reviewer", "P2"))]
-f.write_text(json.dumps(d))
-f = root / "DECISIONS.md"; s = f.read_text(encoding="utf-8")
-row = next(x for x in s.splitlines() if x.startswith("| ADR-0076 |"))
-f.write_text(s.replace(row, row.replace("| PROPOSED (nothing is switched on;", "| ACCEPTED (rehearsal on a throwaway machine;")), encoding="utf-8")
-REGISTER
-  git -C "$ROOT" -c user.name=ci -c user.email=ci@bn.test commit -q -am "rehearsal: invented signers"; files
-fi
 i build
 first_release="$(git -C "$ROOT" rev-parse --short=12 HEAD)"
 images() { local n; for n in backend media frontend; do docker tag "brain-nexus-$n:$first_release" "brain-nexus-$n:$(git -C "$ROOT" rev-parse --short=12 HEAD)"; done; }
@@ -117,17 +100,22 @@ docker run --rm -v brain-nexus-staging-generation-paid:/v --entrypoint python "b
 say "restored on the same server: healthy, same Super Admin, paid files there"
 fi
 if [ "$PART" = live ]; then
-a=$w/activation; tool() { /root/v/bin/python "$ROOT/tools/release/$1" "${@:2}"; }
-sign() { tool generation_gate.py sign $a/gate.json --key $w/people/$1.pem --key-id k-$1 --role $1; }
+a=$w/activation; install -d -m 0700 $a
 switch() { sed -i "s/^BN_REAL_CONTENT_ENABLED=.*/BN_REAL_CONTENT_ENABLED=$1/; s/^BN_CLIENT_SPENDING_ENABLED=.*/BN_CLIENT_SPENDING_ENABLED=$1/" $F; }
-refused() { grep -q "$1" $w/refused || { cat $w/refused; fail "wrong refusal, expected: $1"; }; }
-switch 1; bash "$H/install.example.sh" files $F >/dev/null 2>$w/refused && fail "real content without any file"; refused gate.json
-tool manifest.py build --out $a; cp "$ROOT/apps/backend/config/providers.example.json" $a/providers.json
-echo '{"registry_decision_overrides": {"openai": "APPROVED", "elevenlabs": "APPROVED", "heygen": "APPROVED"}}' >$a/provider_gateway.json
-tool generation_gate.py new --environment staging --manifest $a/release-manifest.json --out $a/gate.json; sign account_owner; files
-bash "$H/install.example.sh" check >/dev/null 2>$w/refused && fail "one signature opened it"; refused 'GATE_SIGNATURE_MISSING: independent_reviewer'
-say "refused: no file, and one signature only"
-sign independent_reviewer; tool generation_gate.py verify $a/gate.json --environment staging --manifest $a/release-manifest.json; files; i check; i start; i health
+switch 1; bash "$H/install.example.sh" files $F >/dev/null 2>$w/refused && fail "real content without any file"
+grep -q 'providers.json, provider_gateway.json' $w/refused || { cat $w/refused; fail "does not say which files are missing"; }
+# two files, once: a price list with one invented confirmed price, and which providers are used
+python3 - "$ROOT/apps/backend/config/providers.example.json" $a <<'LIST'
+import json, pathlib, sys
+d, a = json.loads(pathlib.Path(sys.argv[1]).read_text()), pathlib.Path(sys.argv[2])
+d["rates"].append({"provider_id": "openai", "model_id": "rehearsal", "version": "1", "unit": "1k_tokens", "input_microcredits_per_unit": 1000,
+                   "output_microcredits_per_unit": 2000, "source": "OWNER_VERIFIED"})
+(a / "providers.json").write_text(json.dumps(d))
+(a / "provider_gateway.json").write_text(json.dumps({"registry_decision_overrides": {p: "APPROVED" for p in ("openai", "elevenlabs", "heygen")}}))
+LIST
+# from here on no container reaches anybody outside: the worker will want to read the provider accounts, and there are none
+out="$(ip route show default | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -1)"; iptables -I DOCKER-USER -o "$out" -j REJECT
+files; i check; i start; i health
 one() { bn exec -T "$1" python -c "$2"; }
 for s in backend worker-core worker-media; do one $s '
 import os
@@ -138,33 +126,80 @@ import os
 e = os.environ
 assert e["BN_PROVIDER_REAL_ENABLED"] == "1" and all(e[k] for k in ("OPENAI_API_KEY", "ELEVENLABS_API_KEY", "HEYGEN_API_KEY"))
 assert e["BN_LIVE_PUBLISHING"] == "0" and e.get("BN_MANUAL_RELEASE_ENABLED") != "1"' || fail "the worker for real content"
-for s in backend worker-core worker-generation; do one $s '
-import os
-from brain_nexus.config import generation_gate
+# what the page "Spending approvals" does, as two invented people of this machine
+desk='
+import sys
+from types import SimpleNamespace
+from brain_nexus.config.settings import load_settings
+from brain_nexus.core.authz import Principal
+from brain_nexus.core.clients import ClientError, operator_tenant
+from brain_nexus.core.contracts import Scope
+from brain_nexus.core.generation_activation import CHECKS, GenerationActivation
+from brain_nexus.infra.db import Database
+s = load_settings(); page = GenerationActivation(SimpleNamespace(db=Database(s.app_dsn()), settings=s))
+def who(actor, role): return Principal(actor_id=actor, roles=frozenset({role}), scope=Scope(tenant_id=operator_tenant(), brand_id=None, property_id=None), human=True)
+owner, reviewer = who("owner@bn.test", "platform_admin"), who("reviewer@bn.test", "financial_reviewer")
+def refused(code, fn, *a, **k):
+    try: fn(*a, **k)
+    except ClientError as e: assert e.code == code, e.code
+    else: raise AssertionError("not refused: " + code)
+def missing(): return {m["code"] for m in page.view(owner)["missing"]}
+def confirm(p, seq, name): return page.confirm(p, approval_seq=seq, checks=[c for c, _t in CHECKS], full_name=name, accept=True)
+'
+# asks each program the question that stands before every order, and that every provider of the list is allowed
+asked() { for s in backend worker-core worker-generation; do one $s '
+import os, sys
+from brain_nexus.config.generation_worker import this_is_the_worker
 from brain_nexus.config.settings import load_settings
 from brain_nexus.connectors import client_spend, provider_setup
 from brain_nexus.connectors.provider_gateway import ProviderGateway
+from brain_nexus.core.clients import operator_tenant
 from brain_nexus.infra.db import Database
-if os.environ["BN_PROVIDER_REAL_ENABLED"] == "1": generation_gate.this_is_the_worker()
-s = load_settings(); shut = client_spend.closed(None, s)
-assert shut is None, (shut, generation_gate.problems())
-gw = provider_setup.configure_gateway(ProviderGateway(Database(s.app_dsn()), s))
-bad = [p for p in client_spend.PROVIDERS if gw._decision(gw.registry.get(p)) != "APPROVED"]
-assert not bad, bad' || fail "$s: something still keeps real content shut"; done
-say "the signed record opens it in the API and both workers. What is left: a budget that a person approves"
+if os.environ["BN_PROVIDER_REAL_ENABLED"] == "1": this_is_the_worker()
+s = load_settings(); db = Database(s.app_dsn()); gw = provider_setup.configure_gateway(ProviderGateway(db, s))
+with db.scoped(operator_tenant()) as conn: shut = client_spend.closed(None, s, conn, gw.provider_config_sha256)
+assert str(shut) == "'"$1"'", shut
+assert not [p for p in client_spend.PROVIDERS if gw._decision(gw.registry.get(p)) != "APPROVED"]' || fail "$s: expected $1"; done; }
+asked ACTIVATION_MISSING; say "the worker runs, both switches are on, and nothing may be ordered: nobody opened it"
+one backend "$desk"'
+v = page.view(owner)
+page.approve(owner, openai_microcredits=20_000_000, elevenlabs_microcredits=20_000_000, heygen_microcredits=30_000_000, total_microcredits=60_000_000, days=30,
+             config_sha256=v["config_sha256"], full_name="Olga Owner", accept=True)
+assert missing() == {"ACTIVATION_NOT_CONFIRMED"}, missing()
+seq = page.view(owner)["waiting"]["seq"]
+refused("ACTIVATION_REVIEWER_REQUIRED", confirm, owner, seq, "Olga Owner")
+refused("ACTIVATION_SAME_PERSON", confirm, who("owner@bn.test", "financial_reviewer"), seq, "Rita Reviewer")
+refused("ACTIVATION_SAME_PERSON", confirm, reviewer, seq, "Olga  OWNER")' || fail "the owner's half"
+asked ACTIVATION_NOT_CONFIRMED; say "refused: the owner alone, also under another role or name"
+one backend "$desk"'
+v = confirm(reviewer, page.view(reviewer)["waiting"]["seq"], "Rita Reviewer")
+assert v["open"] and v["in_force"]["total_microcredits"] == 60_000_000 and not v["missing"], v["missing"]' || fail "the reviewer's half"
+asked None; say "both people: open in the API and in both workers. What is left: a budget that a person approves"
+git -C "$ROOT" -c user.name=ci -c user.email=ci@bn.test commit -q --allow-empty -m newer; images; files; i check; i backup; i migrate; i start; i health
+asked None; say "a newer release: still open, nobody signed again"
+for n in $(seq 40); do [ -s /etc/brain-nexus/generation/accounts/provider_accounts.json ] && break; sleep 5; done
+python3 - <<'READ' || { bn logs --tail 40 worker-generation; fail "the worker did not try to read the accounts"; }
+import json
+f = json.load(open("/etc/brain-nexus/generation/accounts/provider_accounts.json"))
+assert f["read_at"] and f["not_read"] and not f.get("elevenlabs") and not f.get("heygen"), f
+READ
+one backend 'from brain_nexus.media import provider_accounts as pa; assert pa.problems(pa.load(), ["elevenlabs", "heygen"])' || fail "an empty reading counts"
+say "the worker read the accounts by itself; with no provider in reach it says so, and that holds every voice and presenter"
 one worker-generation '
 import os
 p = "/var/lib/brainnexus/generation/paid-media"; os.makedirs(p, exist_ok=True)
 open(p + "/x", "w").close(); os.remove(p + "/x")' || fail "the worker cannot keep what is paid for"
+bash "$H/install.example.sh" read-accounts >$w/refused 2>&1 </dev/null && fail "read the accounts by hand without a person"; grep -q INTERACTIVE_TERMINAL_REQUIRED $w/refused || { cat $w/refused; fail "wrong refusal"; }
+one backend "$desk"'
+page.end(reviewer, reason="the rehearsal is over")
+assert missing() == {"ACTIVATION_ENDED"}, missing()' || fail "the end"
+asked ACTIVATION_ENDED; say "ended by one of the two: shut in every program at once"
 [ "$(ask "SELECT (SELECT count(*) FROM client_spend_approvals) + (SELECT count(*) FROM client_paid_runs) + (SELECT count(*) FROM provider_requests)")" = 0 ] || fail "something was approved or ordered"
-bash "$H/install.example.sh" read-accounts >$w/refused 2>&1 </dev/null && fail "read the accounts without a person"; refused INTERACTIVE_TERMINAL_REQUIRED
-say "refused: a person at a terminal reads the provider accounts, nobody else"
+[ "$(ask "SELECT string_agg(kind, ' ' ORDER BY seq) FROM generation_activations")" = "OWNER_APPROVE REVIEW_CONFIRM END" ] || fail "the record of the two people"
+say "nothing was ordered, the record of both people stays"
 switch 0; files; i start; i health; [ -z "$(docker ps -aq --filter label=com.docker.compose.service=worker-generation)" ] || fail "the worker is still there"
 docker volume inspect brain-nexus-staging-generation-paid >/dev/null || fail "paid files are gone"
-one backend '
-from brain_nexus.config.settings import load_settings
-from brain_nexus.connectors import client_spend
-assert client_spend.closed(None, load_settings()) == "CLIENT_SPENDING_OFF"' || fail "still open"
+one backend 'import os; assert (os.environ.get("BN_CLIENT_SPENDING_ENABLED") or "0") == "0"' || fail "still switched on"
 say "switched off again in the form: worker gone, paid files kept"
 fi
 say "ALL DONE: $PART"

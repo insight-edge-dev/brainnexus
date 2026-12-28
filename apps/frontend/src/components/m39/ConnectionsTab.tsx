@@ -38,7 +38,7 @@ import { useShellStatus } from "../shell/ShellStatus";
 import { ActionStatus, ReasonDialog, RoleNote, useAction, type WorkspaceScope } from "../m37/common";
 import { ScopeTable } from "./ScopeTable";
 import { ChannelProfiles } from "../m45/ChannelProfile";
-import { UploadPermissions } from "../m47/UploadPermissions";
+import { ChannelPolicies } from "../m47/ChannelPolicies";
 import { WhatsAppPanel } from "./WhatsAppPanel";
 
 function avail<T>(p: Promise<T>) {
@@ -71,6 +71,7 @@ export function ConnectionsTab({ mode, scope, brandId }: { mode: ApiMode; scope:
         <YouTubeConnections mode={mode} scope={scope} brandId={brandId} under={under} />
       )}
       {foreign || scope.roles?.some((r) => r.startsWith("client_")) ? null : <ChannelProfiles mode={mode} brandId={brandId} under={under} />}
+      {foreign || scope.roles?.some((r) => r.startsWith("client_")) ? null : <ChannelPolicies mode={mode} brandId={brandId} roles={scope.roles} under={under} />}
       {foreign || reader ? null : own ? (
         <details className="card fold" data-testid="ws-connections-more">
           <summary>What each platform can do, and WhatsApp test accounts</summary>
@@ -116,7 +117,6 @@ function YouTubeConnections({ mode, scope, brandId, under }: { mode: ApiMode; sc
                         acc={acc}
                         conn={c.items.find((x) => x.account_id === acc.account_id) ?? null}
                         block={block}
-                        roles={scope.roles}
                         onChanged={() => {
                           conns.refresh();
                           accounts.refresh();
@@ -135,7 +135,7 @@ function YouTubeConnections({ mode, scope, brandId, under }: { mode: ApiMode; sc
   );
 }
 
-function YouTubeAccountRow({ acc, conn, block, roles, onChanged }: { acc: AccountRow; conn: YouTubeConnectionView | null; block: string | null; roles: string[] | null; onChanged: () => void }) {
+function YouTubeAccountRow({ acc, conn, block, onChanged }: { acc: AccountRow; conn: YouTubeConnectionView | null; block: string | null; onChanged: () => void }) {
   const act = useAction();
   const router = useRouter();
   const [start, setStart] = useState<YouTubeOAuthStartView | null>(null);
@@ -272,7 +272,6 @@ function YouTubeAccountRow({ acc, conn, block, roles, onChanged }: { acc: Accoun
         </div>
       ) : null}
       {health ? <HealthPanel h={health} /> : null}
-      {conn && !conn.synthetic && !roles?.every((x) => x.startsWith("client_")) ? <UploadPermissions accountId={acc.account_id} roles={roles} /> : null}
       <ActionStatus a={act} testId="yt-action" />
       {revoking ? (
         <ReasonDialog

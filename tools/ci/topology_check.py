@@ -35,10 +35,10 @@ staging and production templates, then checks statically:
   P15 the sign-in provider overlay (compose.idp.yml, PROPOSED, in no default command): the provider publishes its console
       on loopback only and shares networks with nothing but the proxy (`idp-web`) and PostgreSQL (`idp-db`, internal);
       its host name is fixed and https, and the proxy answers for that name inside the server
-  P16 the worker for real AI content (Mission 45, PROPOSED ADR-0076; compose.generation.yml, in no default command): only with
-      its profile, every switch 0 in the template, a way out of its own that no other service joins, no network shared with
-      backend/frontend/proxy, the three provider keys loaded by it alone; with keys and switches filled in it is still
-      refused without the signed gate record
+  P16 the worker for real AI content (Mission 45, PROPOSED ADR-0076, ADR-0078; compose.generation.yml, in no default command): only
+      with its profile, every switch 0 in the template, a way out of its own that no other service joins, no network shared with
+      backend/frontend/proxy, the three provider keys and the way to write the account reading for it alone. Whether it may order
+      anything is asked in the database (two people, then a budget), not here
   P18 uploads by the application (Mission 47, PROPOSED; compose.youtube-publish.yml): off by default; the publisher worker alone has the
       network with a way out, reads the videos without changing them, and passes its guard with keys and switches filled in
   P10 production application host: the backend (API Temporal client) and both workers carry Temporal mTLS settings
@@ -458,8 +458,8 @@ def filled_secrets_violations(files: list[Path], env_file: Path, profiles: list[
 
 
 def generation_key_violations(files: list[Path], env_file: Path, profiles: list[str], tmp: Path) -> list[str]:
-    """P16 with fake values in the worker's own secrets file and every switch on: only this worker receives the keys, and it is
-    still refused, because no signed gate record is there."""
+    """P16 with fake values in the worker's own secrets file and every switch on: only this worker receives the keys, and it
+    accepts them. It orders nothing by that: the database asks for the approval of two people and for a budget."""
     text = (DEPLOY / "secrets" / "generation.env.example").read_text(encoding="utf-8")
     names = re.findall(r"^([A-Z][A-Z0-9_]+)=$", text, re.M)
     v = [] if sorted(names) == sorted(worker_main.GENERATION_CREDENTIALS) else [f"P16 generation.env.example names {names}"]
@@ -481,8 +481,8 @@ def generation_key_violations(files: list[Path], env_file: Path, profiles: list[
             continue
         v += [f"P16 {name} does not receive {n}" for n in names if n not in got]
         refused = worker_main.guard("generation", env)
-        if len(refused) != 1 or "GATE_RECORD_" not in refused[0]:
-            v.append(f"P16 {name} without a gate record: expected exactly the gate refusal, found {refused}")
+        if refused:
+            v.append(f"P16 {name} refuses its own settings: {refused}")
     return v
 
 

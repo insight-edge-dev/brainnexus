@@ -41,11 +41,11 @@ from brain_nexus.core.clients import (
     target_tenant,
 )
 from brain_nexus.core.contracts import Scope
+from brain_nexus.core.generation_activation import claim
 
 APPROVER_ROLE = "billing_approver"
 CODE_HOURS = 12
 CODE_LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # none that look alike
-WALL = {"provider": 10_000_000, "total": 40_000_000}  # the owner's ceilings, held by the database (0061, 0062)
 STUDIO = "the Super Admin or the client, in the Avatar & Voice Studio"
 
 
@@ -160,6 +160,8 @@ class ClientSpending:
                 "SELECT DISTINCT ON (coalesce(brand_id, ''), provider_id, automation_id) * FROM client_spend_approvals WHERE"
                 " tenant_id=:t ORDER BY coalesce(brand_id, ''), provider_id, automation_id, seq DESC"), {"t": t}).mappings()]
             items = [self._view(conn, r, gw.provider_config_sha256, now) for r in rows]
+            no = cs.closed(None, self.settings, conn, gw.provider_config_sha256)
+            walls = cs.ceilings(conn, self.settings, gw.provider_config_sha256)
             names = {str(x["automation_id"]): x["name"] for x in conn.execute(text(
                 "SELECT automation_id, name FROM automations WHERE tenant_id=:t"), {"t": t}).mappings()}
             runs = [row(r) for r in conn.execute(text(
@@ -170,7 +172,6 @@ class ClientSpending:
                 " USING (execution_id) WHERE r.tenant_id=:t ORDER BY r.created_at DESC LIMIT 20"), {"t": t}).mappings()]
         for x in items:
             x["automation_name"] = names.get(x["automation_id"] or "")
-        no = cs.closed(None, self.settings)
         if is_client_person(p) and not self.may_approve(p):  # whether real pieces are possible, and no amount
             live = [x for x in items if x["state"] == "in_force"]
             return {"tenant_id": t, "open": no is None, "closed_because": cs.problem(no) if no else None, "may_approve": False,
@@ -184,9 +185,10 @@ class ClientSpending:
                 "budgets": [x for x in items if x["automation_id"] is None],
                 "standing": [x for x in items if x["automation_id"] is not None], "runs": runs,
                 "automations": [{"automation_id": k, "name": v} for k, v in sorted(names.items(), key=lambda kv: kv[1])],
-                "owner_limits": {"provider_microcredits": WALL["provider"], "total_microcredits": WALL["total"],
-                                 "note": "The owner's limits for the whole installation: tests and all clients together, for ever. "
-                                         "Nothing on this page raises them."}}
+                "owner_limits": {"by_provider": {k: walls[k] for k in cs.PROVIDERS}, "total_microcredits": walls["total"],
+                                 "note": "For the whole installation: all clients together, everything it ever ordered. "
+                                         + ("Only a new approval of the Super Admin that the reviewer confirms changes them." if cs.deployed(self.settings)
+                                            else "Nothing on this page raises them.")}}
 
     def _view(self, conn: Connection, r: dict[str, Any], config: str | None, now: datetime) -> dict[str, Any]:
         spent, reserved, unclear, held = conn.execute(text("SELECT * FROM client_spend_used(:b, :p, :d, :s)"), {
@@ -209,13 +211,13 @@ class ClientSpending:
         scope. What was spent in the period keeps counting."""
         t, b = self._scope(p, tenant_id, brand_id)
         role = self._may_approve(p)
-        if (no := cs.closed(None, self.settings)) is not None:
-            raise ClientError(409, no, cs.details([no]))
+        gw = self.gateway()
+        walls = self._open(gw, t)
         if (provider_id is None) == (automation_id is None) or (automation_id is not None and b is None):
             raise ClientError(422, "VALIDATION_FAILED", "name a provider, or one automation with its brand")
         if (period == "total") != (automation_id is not None):
             raise ClientError(422, "VALIDATION_FAILED", "a budget counts by day, week or month; a standing approval is one total")
-        cap = WALL["total"] if automation_id else WALL["provider"]
+        cap = walls[provider_id or "total"]
         if not 0 < per_run_max_microcredits <= max_microcredits <= cap:
             raise ClientError(422, "CLIENT_LIMIT_INVALID", f"the amount for one piece is at most the whole amount, and that is at "
                                                            f"most USD {usd(cap)}: the owner's limit")
@@ -224,7 +226,6 @@ class ClientSpending:
         if not act.valid_full_name(full_name):
             raise ClientError(422, "FULL_NAME_REQUIRED", "give your first and last name")
         attestation = self._person(p, code, full_name)
-        gw = self.gateway()
         prices, _ = self._prices(gw)
         need = {provider_id} if provider_id else set(cs.PROVIDERS)
         have = {self._provider(e) for e in prices}
@@ -235,6 +236,13 @@ class ClientSpending:
         return self._record(p, t, b, role, "APPROVE", provider_id, automation_id, full_name, reason, period=period,
                             most=max_microcredits, run=per_run_max_microcredits, config=gw.provider_config_sha256, how=attestation,
                             until=datetime.now(timezone.utc) + timedelta(days=days) - timedelta(minutes=1))
+
+    def _open(self, gw: Any, tenant: str) -> dict[str, int]:
+        """The ceilings of this installation; refused where nothing may be spent."""
+        with self.db.scoped(tenant) as conn:
+            if (no := cs.closed(None, self.settings, conn, gw.provider_config_sha256)) is not None:
+                raise ClientError(409, no, cs.details([no]))
+            return cs.ceilings(conn, self.settings, gw.provider_config_sha256)
 
     def end(self, p: Principal, tenant_id: str | None, seq: int, *, reason: str) -> dict[str, Any]:
         """Stop a budget or a standing approval at once. Always possible, also where nothing may be started."""
@@ -257,6 +265,7 @@ class ClientSpending:
                 name: str, reason: str, *, period: str | None = None, most: int | None = None, run: int | None = None,
                 config: str | None = None, how: str | None = None, until: datetime | None = None) -> dict[str, Any]:
         with self.db.scoped(t, b) as conn:
+            claim(conn, self.settings, config)  # the database holds a budget to the ceilings of this server
             r = dict(conn.execute(text(
                 "INSERT INTO client_spend_approvals (tenant_id, brand_id, provider_id, automation_id, kind, period,"
                 " max_microcredits, per_run_max_microcredits, config_sha256, actor_id, human_name, human_role, human, attestation,"
@@ -470,21 +479,12 @@ class ClientSpending:
         people, narrator = self._people(gw, who, body, fmt)
         makers = self._makers(who, body)
         planned, codes = self.highest(gw, fmt, narrator, makers)
-        if (no := cs.closed(None, self.settings)) is not None:
-            codes.insert(0, no)
         if automation is None and (not who.human or HO.delegation(who) is None):
             codes.append("PAID_START_NOT_ALLOWED")
         with self.db.scoped(t, b) as conn:
-            codes += [c for c in cs.run_problems(conn, planned, gw.provider_config_sha256, automation) if c not in codes]
-            if automation is None and cs.deployed(self.settings):
-                mine = conn.execute(text(
-                    "SELECT 1 FROM (SELECT DISTINCT ON (coalesce(brand_id, ''), provider_id) kind, actor_id FROM"
-                    " client_spend_approvals WHERE tenant_id=:t AND automation_id IS NULL AND provider_id = ANY(:p) AND"
-                    " (brand_id IS NULL OR brand_id=:b) ORDER BY coalesce(brand_id, ''), provider_id, seq DESC) x"
-                    " WHERE kind='APPROVE' AND lower(actor_id)=lower(:a)"),
-                    {"t": t, "b": b, "p": list(planned), "a": who.actor_id}).first()
-                if mine is not None:
-                    codes.append("CLIENT_APPROVER_IS_STARTER")
+            if (no := cs.closed(None, self.settings, conn, gw.provider_config_sha256)) is not None:
+                codes.insert(0, no)
+            codes += [c for c in cs.run_problems(conn, self.settings, planned, gw.provider_config_sha256, automation) if c not in codes]
         if not HO.generation_ready():
             codes.append("GENERATION_WORKER_REQUIRED")
         if fmt != "text_only" and cs.deployed(self.settings) and lang.drafts(body.language or "en") and is_financial(body.topic or ""):
@@ -513,8 +513,7 @@ class ClientSpending:
         t, b, who = self._starter(p, body.brand_id)
         if not confirm:
             raise ClientError(409, "CONFIRM_SPEND_REQUIRED", "confirm that this piece may cost money")
-        if (no := cs.closed(None, self.settings)) is not None:
-            raise ClientError(409, no, cs.details([no]))
+        self._open(self.gateway(), t)
         attestation = self._person(who, code)
         body = body.model_copy(update={"ai_mode": "real", "ai_scope": "script", "max_microcredits": max_microcredits})
         if self._known(t, idem):  # a repeat: its money is already set aside, an offer would count it twice
@@ -568,4 +567,4 @@ class ClientSpending:
         return PaidStart(planned, config, "STANDING_APPROVAL", a), []
 
 
-__all__ = ["APPROVER_ROLE", "CODE_HOURS", "ClientSpending", "WALL", "new_code", "usd"]
+__all__ = ["APPROVER_ROLE", "CODE_HOURS", "ClientSpending", "new_code", "usd"]

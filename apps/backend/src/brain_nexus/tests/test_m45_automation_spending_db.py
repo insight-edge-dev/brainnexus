@@ -133,17 +133,19 @@ def test_the_labels_of_an_automation_run_tell_the_truth():
     assert RunOut.model_validate({**base, "detail": {"result": {}}}).synthetic is True and RunOut.model_validate(base).synthetic
 
 
-def test_on_a_staging_server_a_scheduled_run_is_real_only_with_the_record_a_budget_and_the_standing_approval(robot, monkeypatch):
-    from brain_nexus.config import generation_gate
+def test_on_a_server_a_scheduled_run_is_real_only_with_the_two_people_a_budget_and_the_standing_approval(robot, db, settings, monkeypatch):
+    from brain_nexus.tests.m45_paid import server_people
 
     x = robot("ars")
+    page = server_people(monkeypatch, db, settings)
     monkeypatch.setenv("BN_ENV", "staging")
-    monkeypatch.setattr(generation_gate, "problems", lambda env=None: [])
+    assert x.standing(x.autos[0], code=None, status=409)["error_code"] == "ACTIVATION_MISSING" and x.asks() == (None, {"CLIENT_STANDING_MISSING"})
+    page.open()
     x.standing(x.autos[0], code=None)
     assert x.asks() == (None, {"CLIENT_BUDGET_MISSING"})
     x.allow(code=None)
     planned, why = x.asks()
     assert set(planned) == {"openai"} and not why
     assert x.asks("manual") == (None, {"CLIENT_STANDING_NOT_BY_HAND"})
-    monkeypatch.setattr(generation_gate, "problems", lambda env=None: ["GATE_NOT_IN_FORCE"])
-    assert x.asks() == (None, {"CLIENT_SPENDING_NOT_HERE"}) and not x.fake.calls
+    page.end()
+    assert x.asks() == (None, {"ACTIVATION_ENDED"}) and not x.fake.calls

@@ -24,7 +24,7 @@ Three functions for the loops of the publisher worker return ids of every client
 Downgrade: refused while an authorization, an upload or a release of the new way is recorded (nothing is deleted).
 
 Revision ID: 0127_application_uploads
-Revises: 0124_work_exceptions
+Revises: 0125_generation_activation
 """
 
 from alembic import op
@@ -32,7 +32,7 @@ from alembic import op
 from brain_nexus.config.settings import load_settings
 
 revision = "0127_application_uploads"
-down_revision = "0124_work_exceptions"
+down_revision = "0125_generation_activation"
 branch_labels = None
 depends_on = None
 

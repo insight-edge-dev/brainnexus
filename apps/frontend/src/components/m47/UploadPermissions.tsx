@@ -1,55 +1,67 @@
 "use client";
 
 /**
- * Uploads of one YouTube channel by the application itself (Mission 47, PROPOSED; closed by default).
- * GET /youtube/accounts/{id}/uploads · POST …/upload-permissions · POST /youtube/upload-permissions/{id}/end. The backend decides everything:
+ * What goes out on one channel without a person each time (Mission 47, PROPOSED; closed by default).
+ * GET /publishing/channels/{id}/uploads · POST …/permissions · POST /publishing/permissions/{id}/end. The backend decides everything:
  * this part says what is still missing and who can give it, shows what was sent, and lets a named person give or end a standing permission.
  */
 import { useCallback, useState } from "react";
 import type { UploadPermissionBody, UploadsView } from "../../contracts/generated";
 import { formatUtc } from "../../lib/format";
-import { youtubeApi } from "../../lib/publishing-client";
+import { channelApi } from "../../lib/publishing-client";
 import { roleBlock } from "../../lib/roles";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ActionError, ActionStatus, RoleNote, useAction } from "../m37/common";
 import { Notice } from "../ui/primitives";
 
-const STAGE: Record<UploadsView["stage"], string> = {
-  closed: "The application does not upload to this channel yet.",
-  trial: "The first upload to this channel is a private trial. People release it, and look at it afterwards.",
-  open: "The trial is passed. A video goes out with the GO of a named person, or on a standing permission.",
+const STAGE: Record<UploadsView["platform"], Record<UploadsView["stage"], string>> = {
+  youtube: {
+    closed: "The application does not upload to this channel yet.",
+    trial: "The first upload to this channel is a private trial. People release it, and look at it afterwards.",
+    open: "The trial is passed. A video goes out with the GO of a named person, or on a standing permission.",
+  },
+  whatsapp: {
+    closed: "Real posts to this channel are closed.",
+    trial: "The first post to this channel is made with a review and a GO of its own.",
+    open: "The first post is made. Finished updates can be handed over to the person who posts them.",
+  },
 };
-const FORMAT: Record<string, string> = { short_video: "Short videos", long_video: "Long videos" };
+const FORMAT: Record<string, string> = { short_video: "Short videos", long_video: "Long videos", channel_update: "Channel updates" };
 const SEEN: Record<string, string> = { private: "Private", unlisted: "Unlisted: only with the link", public: "Public" };
 const STATE: Record<string, string> = { active: "in force", used_up: "used up", over: "over", ended: "ended" };
 const SENT: Record<string, string> = { SENDING: "on its way, or its result is being looked up", PUBLISHED: "uploaded", NOT_SENT: "not uploaded" };
-const EMPTY = { format: "short_video", visibility: "private", per_day: "1", in_all: "10", until: "", automation: "", ref: "", sha: "", reason: "" };
+const EMPTY = { format: "short_video", visibility: "private", per_day: "1", in_all: "", until: "", automation: "", reason: "" };
 
-export function UploadPermissions({ accountId, roles }: { accountId: string; roles: string[] | null }) {
+/** ``version``: of the policy of this channel, so that a saved policy is seen here at once. */
+export function UploadPermissions({ accountId, roles, version }: { accountId: string; roles: string[] | null; version: number }) {
   const act = useAction();
-  const load = useCallback(() => youtubeApi.uploads(accountId), [accountId]);
+  const load = useCallback(() => channelApi.uploads(accountId), [accountId, version]); // eslint-disable-line react-hooks/exhaustive-deps
   const { state, refresh } = useSandbox<UploadsView>("connected-sandbox", load);
   const [f, setF] = useState(EMPTY);
   const [why, setWhy] = useState("");
+  const [agreed, setAgreed] = useState(false);
   if (state.error) return <ActionError error={state.error} testId="yt-uploads-error" />;
   const v = state.data;
   if (!v) return null;
   const block = roleBlock(roles, { anyOf: ["release_human"], what: "Giving a standing permission" });
   const mayEnd = !roleBlock(roles, { anyOf: ["release_human", "release_reviewer", "publisher"], what: "Ending a permission" });
   const put = (k: keyof typeof EMPTY) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
-  const incomplete = !f.until || !f.ref.trim() || !/^[0-9a-f]{64}$/.test(f.sha.trim()) || f.reason.trim().length < 3 || !(Number(f.per_day) >= 1) || !(Number(f.in_all) >= Number(f.per_day));
+  const wa = v.platform === "whatsapp";
+  const incomplete = !agreed || f.reason.trim().length < 3 || !(Number(f.per_day) >= 1) || (!!f.in_all && !(Number(f.in_all) >= Number(f.per_day)));
   const give = () =>
     act
       .run(async () => {
-        await youtubeApi.permit(accountId, {
-          format: f.format as UploadPermissionBody["format"], visibility: f.visibility as UploadPermissionBody["visibility"], per_day: Number(f.per_day), in_all: Number(f.in_all),
-          expires_at: new Date(f.until).toISOString(), automation_id: f.automation.trim() || null, reason: f.reason.trim(), evidence_ref: f.ref.trim(), evidence_sha256: f.sha.trim(),
+        await channelApi.permit(accountId, {
+          format: wa ? "channel_update" : (f.format as UploadPermissionBody["format"]), visibility: wa ? "public" : (f.visibility as UploadPermissionBody["visibility"]),
+          per_day: Number(f.per_day), in_all: f.in_all ? Number(f.in_all) : null, expires_at: f.until ? new Date(f.until).toISOString() : null,
+          automation_id: f.automation.trim() || null, reason: f.reason.trim(), confirmed: agreed,
         });
         return "The standing permission is in force.";
       })
       .then((ok) => {
         if (!ok) return;
         setF(EMPTY);
+        setAgreed(false);
         refresh();
       });
   const input = (k: keyof typeof EMPTY, label: string, extra?: Record<string, unknown>) => (
@@ -60,8 +72,8 @@ export function UploadPermissions({ accountId, roles }: { accountId: string; rol
   );
   return (
     <section className="stack" data-testid="yt-uploads" data-stage={v.stage} aria-labelledby={`yt-up-${accountId}`}>
-      <h3 id={`yt-up-${accountId}`}>Uploads by the application</h3>
-      <p className="small">{STAGE[v.stage]}</p>
+      <h3 id={`yt-up-${accountId}`}>{wa ? "Hand-over without a GO for each" : "Uploads by the application"}</h3>
+      <p className="small">{STAGE[v.platform][v.stage]}</p>
       {v.missing.length ? (
         <ul className="small" data-testid="yt-uploads-missing">
           {v.missing.map((m) => (
@@ -76,7 +88,7 @@ export function UploadPermissions({ accountId, roles }: { accountId: string; rol
           {v.authorizations.map((g) => (
             <li className="list-row stack" key={g.authorization_id} data-state={g.state} style={{ alignItems: "stretch" }}>
               <div className="small">
-                <strong>{FORMAT[g.format] ?? g.format}</strong>, {(SEEN[g.visibility] ?? g.visibility).toLowerCase()}: {STATE[g.state]}. {g.used} of {g.in_all} used, at most {g.per_day} a day, until {formatUtc(g.expires_at)}.
+                <strong>{FORMAT[g.format] ?? g.format}</strong>, {(SEEN[g.visibility] ?? g.visibility).toLowerCase()}: {STATE[g.state]}. {g.in_all ? `${g.used} of ${g.in_all} used` : `${g.used} used`}, at most {g.per_day} a day, {g.expires_at ? `until ${formatUtc(g.expires_at)}` : "until a person ends it"}.
                 {g.automation_id ? " Only for one automation." : ""}{g.category ? ` Category: ${g.category}.` : ""} Given by {g.given_by}: {g.reason}
                 {g.ended_at ? ` Ended by ${g.ended_by ?? "a person"}, ${formatUtc(g.ended_at)}: ${g.end_reason ?? ""}` : ""}
               </div>
@@ -84,7 +96,7 @@ export function UploadPermissions({ accountId, roles }: { accountId: string; rol
                 <div className="btn-row">
                   <input className="input" aria-label="Why it ends" placeholder="Why it ends" value={why} maxLength={500} data-testid="yt-permit-end-reason" onChange={(e) => setWhy(e.target.value)} />
                   <button type="button" className="btn btn-sm btn-danger" data-testid="yt-permit-end" disabled={act.busy || why.trim().length < 3}
-                    onClick={() => void act.run(async () => void (await youtubeApi.endPermit(g.authorization_id, why.trim()))).then((ok) => { if (ok) { setWhy(""); refresh(); } })}>
+                    onClick={() => void act.run(async () => void (await channelApi.endPermit(g.authorization_id, why.trim()))).then((ok) => { if (ok) { setWhy(""); refresh(); } })}>
                     End it now
                   </button>
                 </div>
@@ -93,27 +105,29 @@ export function UploadPermissions({ accountId, roles }: { accountId: string; rol
           ))}
         </ul>
       ) : null}
-      {v.stage === "open" ? (
+      {v.stage === "open" && !v.policy_version ? <p className="small" data-testid="yt-permit-needs-policy">Save the rules of this channel above first. Then a standing permission can be given.</p> : null}
+      {v.stage === "open" && v.policy_version ? (
         <details data-testid="yt-permit-form">
           <summary>Give a standing permission</summary>
           <form className="stack" onSubmit={(e) => { e.preventDefault(); if (!incomplete && !block && !act.busy) void give(); }}>
             <Notice tone="info">
-              Ordinary videos of this channel then go out at their planned time without a GO for each, when the AI review has passed exactly that version. Every video still needs its
-              approval and its rights. Regulated content, paid promotion and content for children are never covered. {v.category ? `It counts for the category ${v.category}.` : "First a category has to be set for this brand."}
+              {v.without_a_person ? "Ordinary pieces that passed the AI review need no approval each." : "Every piece still needs the approval of a person."} Regulated content, paid promotion and content for children
+              are never covered. {v.category ? `It counts for the category ${v.category}.` : "First a category has to be set for this brand."}
             </Notice>
+            {wa ? null : <>
             <label className="field"><span>What</span>
               <select className="input" value={f.format} data-testid="yt-permit-format" onChange={put("format")}>{Object.entries(FORMAT).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select>
             </label>
             <label className="field"><span>Who can see the videos</span>
               <select className="input" value={f.visibility} data-testid="yt-permit-visibility" onChange={put("visibility")}>{Object.entries(SEEN).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select>
             </label>
+            </>}
             {input("per_day", "At most on one day", { type: "number", min: 1, max: 20 })}
-            {input("in_all", "At most in all", { type: "number", min: 1, max: 500 })}
-            {input("until", "Ends on (at most 92 days from now)", { type: "datetime-local" })}
+            {input("in_all", "At most in all (empty: no such limit)", { type: "number", min: 1, max: 5000 })}
+            {input("until", "Ends on (empty: until a person ends it)", { type: "datetime-local" })}
             {input("automation", "Only for this automation (its number; leave it empty for all)")}
-            {input("ref", "Where the signed record is kept")}
-            {input("sha", "Checksum of the signed record")}
             {input("reason", "Reason")}
+            <label className="check-row"><input type="checkbox" data-testid="yt-permit-agree" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} /> {v.statement}</label>
             <div className="btn-row">
               <button type="submit" className="btn btn-sm btn-primary" data-testid="yt-permit-give" disabled={act.busy || incomplete || !!block}>Give this permission</button>
             </div>

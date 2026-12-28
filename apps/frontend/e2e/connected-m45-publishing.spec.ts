@@ -133,7 +133,6 @@ test("YouTube release, open: the link counts only with the statement that the vi
     c.path === `youtube/releases/${REL}/receipt` ? { body: { ...placed, state: "CLOSED", outcome: "PUBLISHED" } } : undefined,
   );
   await page.getByTestId("wa-release-link").fill("https://youtu.be/fxvideo0001");
-  await page.getByTestId("wa-release-at").fill("2026-12-26T10:00");
   await page.getByTestId("wa-release-reason").fill("seen in Studio");
   await expect(page.getByTestId("wa-release-next")).toBeDisabled();
   await page.getByTestId("wa-release-private").check();

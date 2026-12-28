@@ -19,6 +19,7 @@ import { WhatsAppPackage } from "./WhatsAppPackage";
 import { WhatsAppReceipt } from "./WhatsAppReceipt";
 import { YouTubePackage } from "./YouTubePackage";
 import { ProgressBadge } from "../m44/ProgressBadge";
+import { HandOvers } from "../m47/HandOvers";
 import { AfterRestore } from "../m45/AfterRestore";
 import { PUBLICATION_STATES, PUBLISH_ROLES, STATE_TEXT, jobActions, publishingApi, type PublicationJobView } from "../../lib/publishing-client";
 import { formatUtc, humanize, shortId } from "../../lib/format";
@@ -74,6 +75,7 @@ export function PublishingTab({ mode, scope, brandId }: { mode: ApiMode; scope: 
   return (
     <div className="stack" data-testid="ws-publishing">
       <AfterRestore mode={mode} part="posts" />
+      {scope.roles?.some((r) => r.startsWith("client_")) ? null : <HandOvers mode={mode} brandId={brandId} roles={scope.roles} onDone={jobs.refresh} />}
       <section className="card" aria-labelledby="pub-h">
         <div className="card-head">
           <div>

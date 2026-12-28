@@ -14,6 +14,11 @@ import type {
   FormatSettingBody,
   FormatSettingSaved,
   FormatSettingsView,
+  ChannelPolicy,
+  ChannelPolicyList,
+  HandOverList,
+  PolicyBody,
+  ReleaseView,
   UploadPermissionBody,
   UploadPermissionView,
   UploadsView,
@@ -207,6 +212,18 @@ export const publishingApi = {
   saveFormatSetting: (accountId: string, format: string, body: FormatSettingBody) => sandboxPut<FormatSettingSaved>(`publishing/format-settings/${seg(accountId)}/${seg(format)}`, body),
 };
 
+/** What may go out on a channel by itself, its emergency stop, and finished updates a person takes over (Mission 47, PROPOSED). */
+export const channelApi = {
+  uploads: (accountId: string) => sandboxGet<UploadsView>(`publishing/channels/${seg(accountId)}/uploads`),
+  permit: (accountId: string, body: UploadPermissionBody) => sandboxPost<UploadPermissionView>(`publishing/channels/${seg(accountId)}/permissions`, body, intentKey("yt-permit")),
+  endPermit: (id: string, reason: string) => sandboxPost<UploadPermissionView>(`publishing/permissions/${seg(id)}/end`, { reason }, intentKey("yt-permit-end")),
+  policies: (brandId: string) => sandboxGet<ChannelPolicyList>(`publishing/policies${qs({ brand_id: brandId })}`),
+  savePolicy: (accountId: string, body: PolicyBody) => sandboxPut<ChannelPolicy>(`publishing/policies/${seg(accountId)}`, body),
+  stop: (accountId: string, reason: string) => sandboxPost<ChannelPolicy>(`publishing/policies/${seg(accountId)}/stop`, { reason }, intentKey("pub-stop")),
+  handOvers: (brandId: string) => sandboxGet<HandOverList>(`publishing/hand-overs${qs({ brand_id: brandId })}`),
+  takeOver: (approvalId: string, accountId: string) => sandboxPost<ReleaseView>("publishing/hand-overs", { approval_id: approvalId, account_id: accountId }, intentKey("pub-take")),
+};
+
 export const youtubeApi = {
   readiness: () => sandboxGet<YouTubeReadinessView>("youtube/readiness"),
   quota: (day?: string | null) => sandboxGet<YouTubeQuotaView>(`youtube/quota${qs({ day })}`),
@@ -220,10 +237,6 @@ export const youtubeApi = {
   callback: (body: { state: string; code?: string | null; error?: string | null; redirect_uri?: string | null }) =>
     sandboxPost<YouTubeConnectionView>("youtube/oauth/callback", body, intentKey("yt-oauth-callback")),
   refresh: (accountId: string) => sandboxPost<YouTubeHealthView>(`youtube/accounts/${seg(accountId)}/refresh`, {}, intentKey("yt-refresh")),
-  uploads: (accountId: string) => sandboxGet<UploadsView>(`youtube/accounts/${seg(accountId)}/uploads`),
-  permit: (accountId: string, body: UploadPermissionBody) =>
-    sandboxPost<UploadPermissionView>(`youtube/accounts/${seg(accountId)}/upload-permissions`, body, intentKey("yt-permit")),
-  endPermit: (id: string, reason: string) => sandboxPost<UploadPermissionView>(`youtube/upload-permissions/${seg(id)}/end`, { reason }, intentKey("yt-permit-end")),
   revoke: (accountId: string, reason: string) => sandboxPost<YouTubeConnectionView>(`youtube/accounts/${seg(accountId)}/revoke`, { reason }, intentKey("yt-revoke")),
   ingest: (accountId: string, body: { start: string; end: string; video_id?: string | null }) =>
     sandboxPost<YouTubeSnapshotView>(`youtube/accounts/${seg(accountId)}/analytics/ingest`, body, intentKey("yt-ingest")),

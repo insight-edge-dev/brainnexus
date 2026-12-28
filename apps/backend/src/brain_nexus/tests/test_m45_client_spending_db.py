@@ -14,7 +14,7 @@ from brain_nexus.connectors import client_spend as cs
 from brain_nexus.connectors.provider_types import ChargeStatus, ErrorKind, Operation, ProviderError
 from brain_nexus.media import client_spending as CS
 from brain_nexus.media import generation as gen
-from brain_nexus.tests.m45_paid import NAMES, URL, paid_client
+from brain_nexus.tests.m45_paid import NAMES, URL, paid_client, server_people
 from brain_nexus.tests.test_m41_le_benchmark_live_db import (  # noqa: F401 - fixtures
     _no_network, calls, fakes, live_gw, people, rows, scope)
 from brain_nexus.tests.test_m44_activate_benchmark import desk  # noqa: F401 - fixture
@@ -30,6 +30,12 @@ def paid(client, monkeypatch, db, settings):  # noqa: F811
 def ledger(admin_engine, tenant):
     return rows(admin_engine, "SELECT provider_id, kind, count(*) FROM client_spend_ledger WHERE tenant_id=:t GROUP BY 1, 2"
                               " ORDER BY 1, 2", t=tenant)
+
+
+def shut(x):
+    gw = CS.ClientSpending(x.svc).gateway()
+    with x.svc.db.scoped(x.tn) as conn:
+        return cs.closed(None, x.svc.settings, conn, gw.provider_config_sha256)
 
 
 def change(admin_engine, sql, **kw):
@@ -174,8 +180,8 @@ def test_it_is_off_by_default_and_closed_for_an_ai_session(paid, monkeypatch):
     monkeypatch.delenv("BN_CLIENT_SPENDING_ENABLED")
     assert x.missing(x.offer(x.piece())) == {"CLIENT_SPENDING_OFF"} and not x.see()["open"]
     monkeypatch.setenv("BN_CLIENT_SPENDING_ENABLED", "1")
-    monkeypatch.setenv("BN_ENV", "production")  # a server without a signed gate record
-    assert cs.closed(None, x.svc.settings) == "CLIENT_SPENDING_NOT_HERE"
+    monkeypatch.setenv("BN_ENV", "production")  # a server that nobody opened
+    assert shut(x) == "ACTIVATION_MISSING"
     assert not x.fake.calls
 
 
@@ -303,34 +309,60 @@ def test_the_approval_ends_by_itself(paid):
     assert timedelta(days=1, hours=23) < left < timedelta(days=2) and b["human_name"] == NAMES["boss"]
 
 
-@needs_renderer
-def test_a_staging_server_with_the_signed_record_makes_a_real_piece_between_two_signed_in_people(paid, admin_engine, monkeypatch):
-    """The rules of a server, with stand-in providers: no terminal code, and whoever allowed the money cannot start the piece."""
-    from brain_nexus.config import generation_gate, settings
+def as_server(monkeypatch):
+    """``BN_ENV=staging`` for everything about money and people. The test has no workflow server with certificates and no separate core worker:
+    only the hand-over to them stays that of a test."""
+    from brain_nexus.config import settings as cfg
     from brain_nexus.workflows import worker
 
-    x = paid("srv")
-    # the test has no workflow server with certificates and no separate core worker: only the hand-over to them stays that of a test
-    here, workers = settings.load_runtime_config(), settings.load_worker_config()
-    for m in (settings, worker):
+    here, workers = cfg.load_runtime_config(), cfg.load_worker_config()
+    for m in (cfg, worker):
         monkeypatch.setattr(m, "load_runtime_config", lambda sources=None: here)
-    monkeypatch.setattr(settings, "load_worker_config", lambda *a, **k: workers)
+    monkeypatch.setattr(cfg, "load_worker_config", lambda *a, **k: workers)
     monkeypatch.setenv("BN_ENV", "staging")
-    assert x.missing(x.offer(x.piece())) >= {"CLIENT_SPENDING_NOT_HERE"}  # no record: closed
-    assert x.allow(code=None, status=409)["error_code"] == "CLIENT_SPENDING_NOT_HERE"
-    monkeypatch.setattr(generation_gate, "problems", lambda env=None: [])
-    x.allow(code=None)
+
+
+@needs_renderer
+def test_a_worker_on_a_server_that_nobody_opened_orders_nothing(paid, admin_engine, monkeypatch):
+    """Everything else is there: the switches, the keys, the client's budget and a piece a person confirmed. Only the two people are missing."""
+    x = paid("nob")
+    x.allow()
+    v = x.pay()
+    as_server(monkeypatch)
+    x.work(v["run_id"])
+    assert "ACTIVATION_MISSING" in x.get_run(v["run_id"])["ai"]["real_gate_refusals"][0]["code"]
+    assert not x.fake.calls and ledger(admin_engine, x.tn) == []
+
+
+@needs_renderer
+def test_a_server_that_two_people_opened_makes_a_real_piece_and_stops_when_one_of_them_ends_it(paid, admin_engine, db, settings, monkeypatch):
+    """The rules of a server, with stand-in providers: no terminal code, one person may allow a budget and start a piece within it."""
+    x = paid("srv")
+    page = server_people(monkeypatch, db, settings)
+    as_server(monkeypatch)
+    assert x.missing(x.offer(x.piece())) >= {"ACTIVATION_MISSING"}  # nobody opened this server
+    assert x.allow(code=None, status=409)["error_code"] == "ACTIVATION_MISSING"
+    page.approve()
+    assert x.missing(x.offer(x.piece())) >= {"ACTIVATION_NOT_CONFIRMED"}  # the Super Admin alone
+    assert x.allow(code=None, status=409)["error_code"] == "ACTIVATION_NOT_CONFIRMED"
+    page.confirm()
+    assert x.missing(x.offer(x.piece())) == {"CLIENT_BUDGET_MISSING"}  # open, and still nothing without a budget of this client
+    # the ceilings are those of the two people, no longer those of a development computer
+    assert x.see()["owner_limits"]["by_provider"] == {"openai": 30_000_000, "elevenlabs": 20_000_000, "heygen": 25_000_000}
+    assert x.allow(most=30_000_001, run=1_000_000, code=None, status=422)["error_code"] == "CLIENT_LIMIT_INVALID"
+    assert x.allow(most=25_000_000, run=1_000_000, code=None)["max_microcredits"] == 25_000_000
     o = x.offer(x.piece())
     assert o["possible"] and not o["code_needed"] and o["command"] is None, o["missing"]
     hindi = x.offer({**x.piece(), "topic": "Mutual funds and SIP basics", "language": "hi"})
     assert "WORDING_NOT_APPROVED" in x.missing(hindi)  # nobody approved the Hindi notice: said before anything is paid
+    # whoever allowed the budget may also start: the highest cost of this piece is still confirmed, and still has to be the exact one
     change(admin_engine, "UPDATE client_spend_approvals SET actor_id = :a WHERE tenant_id=:t", a=f"maker-{x.tn}", t=x.tn)
-    assert x.missing(x.offer(x.piece())) == {"CLIENT_APPROVER_IS_STARTER"} and x.pay(code=None, status=409)
-    change(admin_engine, "UPDATE client_spend_approvals SET actor_id = :a WHERE tenant_id=:t", a=f"boss-{x.tn}", t=x.tn)
-    v = x.pay(code=None)
-    monkeypatch.setattr(generation_gate, "problems", lambda env=None: ["GATE_NOT_IN_FORCE"])
-    assert cs.closed(None, x.svc.settings) == "CLIENT_SPENDING_NOT_HERE" and not x.fake.calls  # an ended record stops the next order
-    monkeypatch.setattr(generation_gate, "problems", lambda env=None: [])
+    assert x.pay(max_microcredits=o["max_microcredits"] + 1, code=None, status=409)["error_code"] == "CLIENT_FIGURE_CHANGED"
+    v, late = x.pay(code=None), x.pay(code=None)
     x.work(v["run_id"])
     assert real_media(x.get_run(v["run_id"]))["status"] == "COMPLETE" and x.fake.calls == {"openai": 2}
     assert ledger(admin_engine, x.tn) == [("openai", "reserve", 2), ("openai", "settle", 2)]
+    page.end("reviewer")  # at once, also for a piece that a person already confirmed
+    assert shut(x) == "ACTIVATION_ENDED" and x.missing(x.offer(x.piece())) >= {"ACTIVATION_ENDED"}
+    x.work(late["run_id"])
+    assert "ACTIVATION_ENDED" in x.get_run(late["run_id"])["ai"]["real_gate_refusals"][0]["code"] and x.fake.calls == {"openai": 2}

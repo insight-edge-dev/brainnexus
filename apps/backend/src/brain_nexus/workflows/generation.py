@@ -1,5 +1,5 @@
 """Real provider orders on a worker of their own (Mission 44; PROPOSED ADR-0073 and ADR-0076, beyond RC4; pre-T00). A server
-starts this worker only with a signed gate record (``config.generation_gate``).
+starts this worker; each order asks for the approval of two people (``core.generation_activation``).
 
 A production run in ``real`` mode is stored first and handed to the ``generation`` worker. It is the
 only worker that holds provider keys; core, media and publisher keep refusing them. ``GenerationRunWorkflow`` has one
