@@ -186,6 +186,8 @@ def order(key: str, topic: str, execution: dict[str, Any], titles: dict[str, str
           run_id: str, language: str | None = None, form: tuple[str, str, str] | None = None) -> dict[str, Any]:
     """One Creative Lab item from the run's own sentences; ``Declined`` when the script has too little to design with.
     ``form``: what the run asks for (``format_of``); without it the usual format of the pipeline."""
+    from brain_nexus.media.creative.brief import promised_items
+
     fmt, platform, aspect = form or FORMAT[key]
     sents = sentences(execution)
     hi = language == "hi"
@@ -195,6 +197,8 @@ def order(key: str, topic: str, execution: dict[str, Any], titles: dict[str, str
         sents = [s for s in sents if _hindi(str(s["text"]))]
         titles = {k: v for k, v in titles.items() if _hindi(v)}
     pts = points(sents, titles)
+    if n := promised_items(topic.strip()):  # "Three checks ..." shows three, also when the script has more
+        pts = pts[:n]
     if key in ("static", "whatsapp"):  # one picture: the first sentence of each of the first four points
         pts = [_one_sentence(p) for p in pts[:4]]
     if hi and len(pts) < 3:

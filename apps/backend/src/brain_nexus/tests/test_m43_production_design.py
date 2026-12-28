@@ -268,3 +268,9 @@ def test_a_real_piece_without_approved_knowledge_on_its_topic_orders_no_media(mo
     with pytest.raises(Ordered if ordered else pd.Declined) as e:
         pd.render(ctx, SimpleNamespace(evidence={}))
     assert ordered or e.value.code == "TOPIC_NOT_COVERED" and topic in e.value.message
+
+
+def test_a_topic_that_counts_shows_as_many_points_as_it_says():
+    four = [*SENTS[:-1], {"text": "Cool it on a rack.", "support": ["d" * 8]}, SENTS[-1]]
+    many = lambda topic: len(pd.order("carousel", topic, _exec(four), {}, financial=False, run_id="r")["copy_override"]["points"])  # noqa: E731
+    assert many("Better bread at home") == 4 and many("Three steps to better bread") == 3

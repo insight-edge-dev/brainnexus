@@ -191,10 +191,19 @@ def _world(i: ScriptIn) -> dict[str, str]:
     return {"world": look.label, "never": never, **{f"place_{'abcde'[k]}": _short(p) for k, p in enumerate(look.settings[:5])}}
 
 
+def _how_many(i: ScriptIn) -> tuple[int, int]:
+    """The least and the most points: exactly the number that the topic announces, when the format can hold it."""
+    from brain_nexus.media.creative.brief import promised_items
+
+    lo, hi = SHAPES[i.format].points
+    n = promised_items(i.topic.strip())
+    return (n, n) if n and lo <= n <= hi else (lo, hi)
+
+
 def _prepare(i: ScriptIn, ctx: BrainContext):
-    s = SHAPES[i.format]
+    s, (least, most) = SHAPES[i.format], _how_many(i)
     return ({"format": i.format, "platform": i.platform, "language": i.language, "spoken": s.spoken,
-             "points_min": s.points[0], "points_max": s.points[1], "words_min": s.words[0], "words_max": s.words[1],
+             "points_min": least, "points_max": most, "words_min": s.words[0], "words_max": s.words[1],
              "words_per_point": s.per_point, "title_words_max": s.title, **_world(i),
              **({"words_opening_max": s.on_camera[0], "words_closing_max": s.on_camera[1]} if s.on_camera else {}),
              **({"client_said": WISH_USE} if i.client_said else {})},
@@ -207,7 +216,7 @@ def _fallback(i: ScriptIn, ctx: BrainContext) -> ScriptOut:
     from brain_nexus.media.creative.category import own_scene
 
     ev = _knowledge_ev(ctx, i.knowledge)
-    n = SHAPES[i.format].points[0]
+    n = _how_many(i)[0]
     pick = [ev[k % len(ev)] for k in range(n)]
     nth = "one two three four five six seven eight".split()
     look = _look(i)
@@ -226,11 +235,14 @@ def _fallback(i: ScriptIn, ctx: BrainContext) -> ScriptOut:
 def _checks(o: ScriptOut, i: ScriptIn, ctx: BrainContext) -> list[str]:
     """Rules of form (sent back once). What a piece may claim is decided by the claim gate, which never asks again."""
     from brain_nexus.media.creative.artwork import screen_prompt
+    from brain_nexus.media.creative.brief import promised_items
     from brain_nexus.media.creative.category import own_scene, readable, relevance
     from brain_nexus.media.creative.language import matches
 
     s, errs = SHAPES[i.format], []
-    lo, hi = s.points
+    lo, hi = _how_many(i)
+    if (told := promised_items(o.title.strip())) and told != len(o.points):
+        errs.append(f"$.title: announces {told}, the piece has {len(o.points)} points")
     if not lo <= len(o.points) <= hi:
         errs.append(f"$.points: {len(o.points)} points, {lo} to {hi} are asked for")
     if len(o.pictures.points) != len(o.points):
