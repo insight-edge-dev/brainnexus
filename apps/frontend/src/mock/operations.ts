@@ -257,6 +257,8 @@ export const MOCK_ARTICLES: ArticleList = {
       hold_code: null,
       title: "Sample resource title (offline sample)",
       purpose: "Sample purpose placeholder for the offline demo.",
+      opening: "Sample subject: what does it mean, and what follows from it?",
+      closing: "When you come back to this, begin with Sample subject.",
       uniqueness: {},
       sections: [
         { section_id: "sec-1", heading: "Sample section", sentences: [{ text: "Sample sentence restating an approved item.", support: ["kn-sample-1"] }] },

@@ -174,8 +174,8 @@ export function amountText(m: number | null, status: StudioPrice["status"], side
 
 /** The sum with its uncertainty in words: a missing price makes it "at least", a starting price makes it "from". */
 export function totalText(e: Pick<StudioEstimate, "expected_microcredits" | "highest_microcredits" | "complete" | "not_confirmed" | "lines">): { expected: string; highest: string } {
-  if (e.lines.every((l) => l.price.status === "NO_REQUEST")) return { expected: "nothing: no provider request", highest: "nothing: no provider request" };
-  if (e.lines.every((l) => l.price.status === "NO_REQUEST" || l.expected_microcredits === null)) return { expected: "not known", highest: "not known" };
+  if (e.lines.every((l) => l.price?.status === "NO_REQUEST")) return { expected: "nothing: no provider request", highest: "nothing: no provider request" };
+  if (e.expected_microcredits === null || e.highest_microcredits === null || e.lines.every((l) => l.price?.status === "NO_REQUEST" || l.expected_microcredits === null)) return { expected: "not known", highest: "not known" };
   const lead = !e.complete ? "at least " : e.not_confirmed.length ? "from " : "";
   return { expected: lead + usd(e.expected_microcredits), highest: !e.complete ? "not known" : usd(e.highest_microcredits) + (e.not_confirmed.length ? " (our planning limit)" : "") };
 }

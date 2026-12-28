@@ -67,12 +67,12 @@ def _name(tag: str) -> str:
 
 def _shared_source(c, node_id: str, key: str = "padmin1", **body):
     return c.post(f"{P}/knowledge/sources", headers=W.h(key),
-                  json={"node_id": node_id, "name": _name("shared"), "permission_basis": "licensed", **body})
+                  json={"node_id": node_id, "name": _name("shared"), "permission_basis": "licensed", "ai_use": "allowed", **body})
 
 
 def _client_source(c, tenant: str, node_id: str, key: str | None = None, **body):
     return c.post(f"{C}/{tenant}/knowledge-sources", headers=W.h(key or f"{tenant}:admin1"),
-                  json={"node_id": node_id, "name": _name("client"), "permission_basis": "client_supplied", **body})
+                  json={"node_id": node_id, "name": _name("client"), "permission_basis": "client_supplied", "ai_use": "allowed", **body})
 
 
 def _collect(c, tenant: str | None, sid: str, key: str | None = None, idem: str | None = None, **body):
