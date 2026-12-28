@@ -82,6 +82,12 @@
       ]
     },
     {
+      "name": "bn-billing-approvers",
+      "realmRoles": [
+        "second-factor-required"
+      ]
+    },
+    {
       "name": "bn-client-editors",
       "realmRoles": []
     },

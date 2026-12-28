@@ -26,9 +26,9 @@ from brain_nexus.tests.test_b8d_identity_admin import app, idp, seeded  # noqa: 
 ISSUER, SECRET = "https://sign-in.example.test/realms/test", "s" * 40
 ROLES = {"tenant_admin": "bn-client-admins", "sandbox_approver": "bn-client-approvers", "financial_reviewer": "bn-financial-reviewers",
          "brand_editor": "bn-client-editors", "publisher": "bn-client-publishers", "sandbox_reviewer": "bn-client-reviewers",
-         "client_viewer": "bn-client-viewers"}
+         "client_viewer": "bn-client-viewers", "billing_approver": "bn-billing-approvers"}
 ADMINS = "bn-platform-admins"
-PRIVILEGED = frozenset({"platform_admin", "tenant_admin", "sandbox_approver", "financial_reviewer"})
+PRIVILEGED = frozenset({"platform_admin", "tenant_admin", "sandbox_approver", "financial_reviewer", "billing_approver"})
 
 
 class World:
@@ -165,8 +165,9 @@ def test_the_reviewer_of_the_platform_is_invited_the_same_way(world):
     assert w.groups("rita") == {"bn-financial-reviewers"} and w.state(w.owner, operator_tenant(), actor)["fits"] is True
 
 
-@pytest.mark.parametrize("roles,code", [(["platform_admin"], "ROLE_NOT_ALLOWED"), (["agent"], "ROLE_NOT_ALLOWED"), (["billing_approver"], "ROLE_WITHOUT_SIGN_IN"),
-                                        (["tenant_admin", "sandbox_approver"], "ADMIN_APPROVER_SEPARATION"), (["client_viewer", "publisher"], "VALIDATION_FAILED")])
+@pytest.mark.parametrize("roles,code", [(["platform_admin"], "ROLE_NOT_ALLOWED"), (["agent"], "ROLE_NOT_ALLOWED"), (["viewer"], "ROLE_WITHOUT_SIGN_IN"),
+                                        (["tenant_admin", "sandbox_approver"], "ADMIN_APPROVER_SEPARATION"), (["client_viewer", "publisher"], "VALIDATION_FAILED"),
+                                        (["tenant_admin", "billing_approver"], "ADMIN_APPROVER_SEPARATION"), (["publisher", "billing_approver"], "ROLE_ALONE")])
 def test_roles_that_are_never_given_make_nothing(world, roles, code):
     w = world()
     n = len(w.kc.users)
@@ -400,9 +401,46 @@ def test_where_accounts_are_made_elsewhere_everything_stays_as_it_was(world):
     w = world()
     w.rt.accounts = None
     n = len(w.kc.calls)
+    assert w.invite(w.boss_a, w.a, "rob", "billing_approver", status=403)["error_code"] == "ROLE_BY_PLATFORM"
     assert w.invite(w.owner, w.a, "rob", "billing_approver")["sign_in"] is None
     assert w.state(w.owner, w.a, f"rob.{w.tag}")["managed"] is False and len(w.kc.calls) == n
     assert w.sign_in(w.owner, w.a, f"rob.{w.tag}", status=409, action="repeat")["error_code"] == "SIGN_IN_NOT_MANAGED"
+
+
+def test_a_billing_approver_is_made_by_the_super_admin_alone_and_reaches_the_unclear_orders_of_that_organization(world):
+    w = world()
+    n = len(w.kc.users)
+    offered = {who: "billing_approver" in c.get(f"/sandbox/v1/clients/{w.a}/sign-in-service").json()["roles"] for who, c in (("owner", w.owner), ("boss", w.boss_a))}
+    assert offered == {"owner": True, "boss": False}
+    assert w.invite(w.boss_a, w.a, "cleo", "billing_approver", status=403)["error_code"] == "ROLE_BY_PLATFORM"
+    # somebody who is Super Admin is not the other person who looks at the bill
+    for org in (w.a, operator_tenant()):
+        assert w.invite(w.owner, org, "second", "billing_approver", status=409, email=w.mail("owner"))["error_code"] == "ADDRESS_NOT_POSSIBLE"
+    assert w.invite(w.owner, w.a, "cleo", "billing_approver", status=422, brand_id=f"{w.a}-brand")["error_code"] == "ROLE_ALONE"
+    assert len(w.kc.users) == n
+    cleo = w.joined(w.owner, w.a, "cleo", "billing_approver")
+    u = w.kc.by(w.mail("cleo"))
+    assert u["_groups"] == {"bn-billing-approvers"} and ["VERIFY_EMAIL", "UPDATE_PASSWORD", "CONFIGURE_TOTP"] in [todo for _to, todo in w.kc.mails]
+    orders, s = "/sandbox/v1/guardian/open-orders", w.session(cleo, "billing_approver", w.a)
+    assert s.get(orders).status_code == 200 and w.boss_a.get(orders).status_code == 403
+    assert w.session(cleo, "billing_approver", w.a, mfa=False).get(orders).status_code == 403  # not without the second step
+
+    def settle(tenant):
+        return s.post(f"{orders}/{uuid.uuid4()}/settle", json={"tenant_id": tenant, "charged_usd": None, "evidence": "bill, line 1"}, headers={"Idempotency-Key": uuid.uuid4().hex}).status_code
+    assert (settle(w.a), settle(w.b)) == (404, 403)  # may settle there, and only there
+    # the client's administrator can take the role away, not give it back or make it reach further
+    assert w.roles(w.boss_a, w.a, cleo, "publisher")["roles"] == ["publisher"] and w.groups("cleo") == {"bn-client-publishers"}
+    assert w.roles(w.boss_a, w.a, cleo, "publisher", "billing_approver", status=403)["error_code"] == "ROLE_BY_PLATFORM"
+    assert w.groups("cleo") == {"bn-client-publishers"}
+    assert w.session(cleo, "publisher", w.a).get(orders).status_code == 403
+    # the same way back, given by the Super Admin; the limits of a single brand are gone with it, and nobody narrows it by brand
+    assert w.roles(w.owner, w.a, cleo, "billing_approver")["roles"] == ["billing_approver"] and w.groups("cleo") == {"bn-billing-approvers"}
+    s = w.session(cleo, "billing_approver", w.a)
+    assert s.get(orders).status_code == 200 and (settle(w.a), settle(w.b)) == (404, 403)
+    r = w.boss_a.put(f"/sandbox/v1/clients/{w.a}/team/{cleo}/access", json={"expected_version": w.version(w.a, cleo), "grants": [], "include_new_brands": False, "reason": "a test"})
+    assert (r.status_code, r.json()["error_code"]) == (409, "ADMIN_SEES_EVERYTHING"), r.text
+    own = w.joined(w.owner, operator_tenant(), "olaf", "billing_approver")
+    assert w.groups("olaf") == {"bn-billing-approvers"} and w.session(own, "billing_approver", operator_tenant()).get(orders).status_code == 200
 
 
 # ---- settings ------------------------------------------------------------------------------------------------------------------------------

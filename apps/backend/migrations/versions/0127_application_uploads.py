@@ -96,7 +96,7 @@ CREATE TABLE {GRANTS} (
   platform text NOT NULL,
   channel_id text NOT NULL,
   format text NOT NULL,
-  automation_id uuid NULL REFERENCES automations(automation_id),
+  automation_id uuid NULL,  -- no key: this record is kept, the automation goes when a client's data is deleted; checked when it is given
   category_id uuid NOT NULL REFERENCES taxonomy_nodes(node_id),
   visibility text NOT NULL CHECK (visibility IN ({SEEN})),
   per_day integer NOT NULL CHECK (per_day BETWEEN 1 AND 20),
