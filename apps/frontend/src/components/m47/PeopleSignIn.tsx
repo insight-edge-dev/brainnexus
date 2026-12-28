@@ -113,7 +113,7 @@ export function MemberSignIn({ tid, m, service, self, onOutcome }: { tid: string
           )}
         </div>
       ) : (
-        <button type="button" className="btn btn-sm btn-ghost" style={{ alignSelf: "flex-start" }} disabled={a.busy} onClick={look} data-testid="sign-in-look" aria-label={`Check the sign-in of ${name}`}>{a.busy ? "Asking…" : "Check sign-in"}</button>
+        <button type="button" className="btn btn-sm btn-ghost" style={{ alignSelf: "flex-start" }} disabled={a.busy} onClick={look} data-testid="sign-in-look" aria-label={a.busy ? undefined : `Check sign-in of ${name}`}>{a.busy ? "Asking…" : "Check sign-in"}</button>
       )}
       {asking ? null : <ActionStatus a={a} testId="sign-in-action" />}
       {asking ? <Sure what={asking} name={name} mail={service.mail} a={a} onYes={() => act(asking, true)} onNo={() => setAsking(null)} /> : null}

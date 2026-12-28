@@ -136,7 +136,7 @@ function ClientPeople({ mode }: { mode: ApiMode }) {
           {items.map((c) => (
             <li key={c.tenant_id} className="list-row">
               <span className="grow list-title">{clientLabel(c)}</span>
-              <Link className="btn btn-sm" href={`/workspace?tenant=${encodeURIComponent(c.tenant_id)}&tab=team`} data-testid="client-people-open" aria-label={`People of ${clientLabel(c)}`}>Open the team</Link>
+              <Link className="btn btn-sm" href={`/workspace?tenant=${encodeURIComponent(c.tenant_id)}&tab=team`} data-testid="client-people-open" aria-label={`Open the team of ${clientLabel(c)}`}>Open the team</Link>
             </li>
           ))}
         </ul>
