@@ -1,18 +1,20 @@
 #!/usr/bin/env bash
 # The first installation of a server, step by step as on the real one, on a throwaway Ubuntu 24.04 machine of GitHub.
-#   sudo tools/ci/install_walk.sh operate|recover|live   all install first; then daily operation, backup and restore (with media also at a stand-in Cloudinary), or opening real AI
+#   sudo tools/ci/install_walk.sh operate|recover|live|release   all install first; then daily operation, backup and restore (with media also at a stand-in Cloudinary), or opening real AI
 #                          content with two invented people and throwaway provider keys: nothing is ordered, no provider is reached
 #   sudo tools/ci/install_walk.sh promote              installs, then the switch from staging to production rules and both ways back
+#                          release: releases that install themselves and go back by themselves (release_walk.sh)
+# BN_WALK_IMAGES="backend media frontend": exactly these images, already on the machine, instead of building them (release-images.yml).
 # Differs from a real server only in: names in /etc/hosts, certificates of a throwaway authority, images made on the machine
 # (therefore staging rules), "another provider" is a folder. The website listens on 127.0.0.1 only: a program of GitHub ("outbound-proxy") holds
 # 127.0.0.2:443 on some of these machines, and then nobody gets port 443 of every address.
 # Writes to /etc/brain-nexus: refused outside CI.
 set -euo pipefail
-PART="${1:?operate, recover, live or promote}"
+PART="${1:?operate, recover, live, promote or release}"
 [ "${GITHUB_ACTIONS:-}" = true ] && [ ! -e /etc/brain-nexus/deploy.env ] || { echo "only on a throwaway machine" >&2; exit 2; }
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"; H="$ROOT/infra/deploy/host"
 say() { echo "walk: $*"; }; fail() { echo "walk: FAILED: $*" >&2; exit 1; }
-trap 'rc=$?; [ $rc = 0 ] || { ss -tanp "( sport = :443 or sport = :80 )" || true; bn ps -a || true; bn logs --tail 25 2>&1 | tail -120 || true; }' EXIT
+trap 'rc=$?; [ $rc = 0 ] || { bn ps -a || true; ss -Htlnp || true; bn logs --tail 25 2>&1 | tail -120 || true; }' EXIT
 apt-get -qq update >/dev/null; apt-get -qq install -y age rclone >/dev/null
 echo "127.0.0.1 console.bn.test auth.bn.test" >>/etc/hosts
 w=/root/setup; install -d -m 0700 $w; age-keygen -o $w/key.txt 2>/dev/null; F=$w/server.env
@@ -32,15 +34,17 @@ sed -i -E 's/^((ELEVENLABS|HEYGEN|YOUTUBE|CLOUDINARY)_[A-Z_]+|GOOGLE_[A-Z_]+|BN_
 near() { sed -i 's/^BN_INGRESS_BIND_ADDR=.*/BN_INGRESS_BIND_ADDR=127.0.0.1/' "$1"; grep -qx 'BN_INGRESS_BIND_ADDR=127.0.0.1' "$1" || fail "the address of the website"; }
 files() { i files $F | tee $w/out; near /etc/brain-nexus/deploy.env; grep -q 'still missing: nothing' $w/out || fail "values missing"; grep -qE '[0-9a-f]{64}' $w/out && fail "a secret was printed"
   # the only change of a file: where the certificates come from
-  sed -i 's/^\tadmin localhost:2019/&\n\tlocal_certs\n\tskip_install_trust/' /etc/brain-nexus/proxy/Caddyfile; }
+  grep -q local_certs /etc/brain-nexus/proxy/Caddyfile || sed -i 's/^\tadmin localhost:2019/&\n\tlocal_certs\n\tskip_install_trust/' /etc/brain-nexus/proxy/Caddyfile; }
+[ "$PART" != release ] || { . "$ROOT/tools/ci/release_walk.sh"; release_before; }
 files; sum="$(sha256sum <$w/staging/internal-secrets.env)"; files
 [ "$sum" = "$(sha256sum <$w/staging/internal-secrets.env)" ] || fail "secrets were made again"; say "one form, secrets made once, kept, never printed"
 [ "$(stat -c %a /etc/brain-nexus/secrets/app.env $w/staging/internal-secrets.env | tr '\n' ' ')" = "600 600 " ] || fail "a secret file is open to others"
 sed 's/^BN_DEPLOY_ENV=.*/BN_DEPLOY_ENV=production/' $F >$w/p.env; bash "$H/install.example.sh" files $w/p.env >/dev/null 2>&1 && fail "changed the kind of a server"
 mkdir -p /srv/other-provider; printf '[offsite]\ntype = alias\nremote = /srv/other-provider\n' >/etc/brain-nexus/rclone.conf; chmod 0600 /etc/brain-nexus/rclone.conf
 bash "$H/install.example.sh" check >/dev/null 2>$w/refused && fail "went on without images"; grep -q 'first install.sh build' $w/refused || { cat $w/refused; fail "does not say what is missing"; }
-i build
 first_release="$(git -C "$ROOT" rev-parse --short=12 HEAD)"
+if [ -z "${BN_WALK_IMAGES:-}" ]; then i build; else read -ra given <<<"$BN_WALK_IMAGES"; for n in 0 1 2; do names=(backend media frontend); docker tag "${given[n]}" "brain-nexus-${names[n]}:$first_release"; done
+  [ "$PART" != release ] || release_overlay "brain-nexus-backend:$first_release"; fi
 images() { local n; for n in backend media frontend; do docker tag "brain-nexus-$n:$first_release" "brain-nexus-$n:$(git -C "$ROOT" rev-parse --short=12 HEAD)"; done; }
 i check; i database
 bash "$H/install.example.sh" migrate >/dev/null 2>$w/refused && fail "migrated without a backup"; say "refused: a migration without a backup"
@@ -301,6 +305,7 @@ docker volume inspect brain-nexus-staging-generation-paid >/dev/null || fail "pa
 one backend 'import os; assert (os.environ.get("BN_CLIENT_SPENDING_ENABLED") or "0") == "0"' || fail "still switched on"
 say "switched off again in the form: worker gone, paid files kept"
 fi
+if [ "$PART" = release ]; then BASE=("brain-nexus-backend:$first_release" "brain-nexus-media:$first_release" "brain-nexus-frontend:$first_release"); release_part; fi
 if [ "$PART" = promote ]; then
 rows() { bn run --rm --no-deps -T backend python - "$@" <"$ROOT/tools/ci/walk_rows.py" | tail -1; }
 person() { bn exec -T postgres sh -c 'psql -X -At -U "$POSTGRES_USER" -d keycloak -c "$1"' _ "SELECT id FROM user_entity WHERE email = 'owner@bn.test'" </dev/null; }
@@ -342,6 +347,10 @@ sed 's/^BN_AUTH_HOST=.*/BN_AUTH_HOST=other.bn.test/' $w/p.env >$w/p1.env; no 'it
 sed 's/^BN_FRONTEND_IMAGE=.*/BN_FRONTEND_IMAGE=brain-nexus-frontend:walk/' $w/p.env >$w/p1.env; no 'must be an image by digest' promote.example.sh check $w/p1.env
 sed -e "s/^BN_PROTO_AUDIT_HMAC_KEY=.*/BN_PROTO_AUDIT_HMAC_KEY=$(openssl rand -hex 32)/" -e 's/^BN_PROTO_AUDIT_KEY_ID=.*/BN_PROTO_AUDIT_KEY_ID=another/' $w/p.env >$w/p1.env
 no 'another value than the one that runs now: BN_PROTO_AUDIT_HMAC_KEY, BN_PROTO_AUDIT_KEY_ID$' promote.example.sh check $w/p1.env
+auto() { python3 "$H/release_updater.example.py" enable --form "$1" --confirm console.bn.test || return   # releases that install themselves: off during every switch
+  systemctl stop brain-nexus-release.timer; while [ "$(systemctl show -p ActiveState --value brain-nexus-release.service)" = activating ]; do sleep 2; done
+  sed -i -E 's#("source": ")[^"]*#\1localhost:5000/nothing#' /etc/brain-nexus/release/config.json; }   # a release that is published meanwhile changes nothing here
+auto $F; no 'First: brain-nexus-release disable' promote.example.sh production $w/p.env --confirm production; brain-nexus-release disable
 pr check $w/p.env | tee $w/out; grep -qE "[0-9a-f]{64}" <(grep -v sha256: $w/out) && fail "a secret was printed"; i health
 no 'still running' promote.example.sh production $w/p.env --confirm production
 bn stop; no 'begun before everything had stopped' promote.example.sh production $w/p.env --confirm production
@@ -366,6 +375,10 @@ bn run --rm --no-deps -T migrate python scripts/deploy_db.py audit-verify >$w/ou
 docker run --rm -v brain-nexus-production-generation-paid:/v --entrypoint python "brain-nexus-backend:$first_release" -c 'assert open("/v/paid-media/one").read() == "paid"' || fail "paid files"
 ls /srv/other-provider/backups/production/*.tar.age >/dev/null || fail "no backup of production"; no 'of another kind of server' move_data.example.sh restore "$run"
 [ "$before" = "$(print)" ] || fail "a staging volume was changed"; say "production: healthy, same Super Admin, same rows, audit trail valid, files there; every staging volume untouched"
+
+auto $F >$w/refused && fail "switched on with the form of staging"; grep -q 'not of the same kind' $w/refused || { cat $w/refused; fail "wrong refusal"; }
+auto $w/p.env; brain-nexus-release run | tee $w/out; grep -q 'There is no release for this server' $w/out || fail "releases on production"
+no 'First: brain-nexus-release disable' promote.example.sh back --confirm staging; brain-nexus-release disable; say "releases that install themselves: off for the switch, on again only with the form of production"
 
 say "the way back after a start"
 rows consent presenter-in-production >$w/rows2; cat $w/rows2; bn run --rm --no-deps -T backend python scripts/tombstone_ledger.py verify --min-records 2 || fail "the new entry is not outside"

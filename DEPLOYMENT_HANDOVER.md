@@ -369,6 +369,9 @@ or paid after the backup is held until a person has compared it. Workflows that 
 
 ## 10. Update and rollback
 
+**The normal way after the first installation** is the page **Releases**: the Super Admin confirms a release once, and the server does the rest and goes back by itself when
+something fails. It is switched on once: [handover/RELEASES.md](handover/RELEASES.md). The commands below stay for a server where it is off, and for repairs.
+
 **Update** to a newer `main`:
 
 ```bash
@@ -416,6 +419,7 @@ $I files /root/brain-nexus-setup/server.env && sudo bn up -d --force-recreate --
 | Connecting YouTube channels | built, switched off | a security review, then `BN_YOUTUBE_CONNECT_ENABLED=1` in the form |
 | Cloudinary | the server keeps media on its own disk | `BN_CLOUDINARY_ENABLED=1` in the form, the three keys there or on the page Guardian, Providers, `install.sh files`, `check`, `start`, then once the Super Admin connects it on the page "Media Storage" (or one person at the terminal: `install.sh cloudinary`). Works with and without real AI content: [Cloudinary](handover/PROVIDER_CONFIGURATION_GUIDE.md#cloudinary-private-media-storage) |
 | Alerts to people | need a way out and a receiver | `topology/compose.guardian-egress.yml`; monitoring: [docs/operations/MONITORING.md](docs/operations/MONITORING.md) |
+| Releases that start without a person | the page **Releases** says so; until then a person orders each release there | the proposed amendment of the specification, accepted by the people it names, then a Super Admin on the page |
 | The media image outside the project | the H.264 licence question (**D-9**) is not decided | the owner, with legal advice |
 
 A key in the form opens none of these. Do not change a check, a compose rule or a database constraint to get past a refusal: each needs a person's decision.

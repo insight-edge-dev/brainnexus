@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
+RELEASE_REVIEW, RELEASE_APPROVAL = 1, 2
 FINANCIAL = 6  # financial content and trading signals
 
 
@@ -16,4 +17,4 @@ def accepted(conn: Any, part: int) -> Any | None:
     return None
 
 
-__all__ = ["FINANCIAL", "accepted"]
+__all__ = ["FINANCIAL", "RELEASE_APPROVAL", "RELEASE_REVIEW", "accepted"]

@@ -279,7 +279,7 @@ _GUARDED = ("spending_budget_waits", "spending_budget_notices", "spending_budget
 def downgradable(admin_engine):
     """The shared throwaway database without the rows that other test modules left behind and that the guards of the later
     migrations refuse to drop. For the round trips of older migrations: each proves its own guard, not those of the others."""
-    from brain_nexus.tests.m44_support import CONTENT, GUARDIAN, PLANS, RELEASES, drop_file_leftovers, drop_guarded_rows, drop_m45_conversions, drop_publishing_facts
+    from brain_nexus.tests.m44_support import AUTOMATIC, CONTENT, GUARDIAN, PLANS, RELEASES, drop_file_leftovers, drop_guarded_rows, drop_m45_conversions, drop_publishing_facts
 
     drop_m45_conversions(admin_engine)  # 0071
     with admin_engine.begin() as c:
@@ -290,7 +290,7 @@ def downgradable(admin_engine):
         # 0070: every approval of a piece records its passport; 0084: settings of a channel and what a figure means
         c.execute(text("DELETE FROM registry_reviews WHERE entry_id IN (SELECT entry_id FROM registry_entries WHERE registry = 'metric')"))
         c.execute(text("DELETE FROM registry_entries WHERE registry = 'metric'"))
-        for t in (*RELEASES, *GUARDIAN, "access_refusals", "published_reviews", "role_judgements", "role_evaluations", *PLANS, *CONTENT, "channel_format_settings", "channel_profiles", *_GUARDED):
+        for t in (*AUTOMATIC, *RELEASES, *GUARDIAN, "access_refusals", "published_reviews", "role_judgements", "role_evaluations", *PLANS, *CONTENT, "channel_format_settings", "channel_profiles", *_GUARDED):
             c.execute(text(f"DELETE FROM {t}"))
         c.execute(text("UPDATE properties SET kind = 'generic' WHERE kind = 'adjacent'"))  # 0104
         for t in ("shared_knowledge_items", "client_intelligence_items"):  # 0079 checks every row on the way down

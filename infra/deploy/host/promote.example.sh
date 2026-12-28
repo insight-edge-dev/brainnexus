@@ -63,6 +63,10 @@ if how == "take" and len(have) < len(live):
 print(len(live))
 '
 
+by_itself() { # brain-nexus-release installs releases without a person: never while the rules of the server change
+  [ "$(systemctl is-enabled brain-nexus-release.timer 2>/dev/null || true)" != enabled ] || die "releases install themselves on this server. First: brain-nexus-release disable   (afterwards enable it again, with the form of the new rules)"
+  case "$(systemctl show -p ActiveState --value brain-nexus-release.service 2>/dev/null || true)" in active|activating|deactivating) die "brain-nexus-release works at this moment: wait for its end" ;; esac; }
+
 look() { # FORM: everything that can be known without stopping staging; writes only next to the form
   FORM="$1"; [ -r "$FORM" ] || die "no form $FORM"; FORM="$(cd "$(dirname "$FORM")" && pwd)/$(basename "$FORM")"
   [ "$(val BN_DEPLOY_ENV)" = staging ] || die "this server is not installed with staging rules"
@@ -106,6 +110,7 @@ case "${1:-}" in
   production)
     [ $# -eq 4 ] && [ "$3 $4" = "--confirm production" ] || die "production FORM --confirm production    (only after T19, T47 and T50 are signed by people)"
     say "this step is only allowed after T19, T47 and T50 are signed by people. It does not check that and signs nothing"
+    by_itself; [ ! -e "$STATE/release/current.json" ] || die "an installation that began by itself is not ended: brain-nexus-release status"
     look "$2"; fresh_backup; say "backup ${RUN##*/}: begun after everything had stopped, finished, whole"
     [ ! -e "$KEEP" ] || die "$KEEP exists: an earlier switch was not ended"
     systemctl stop brain-nexus-backup.timer 2>/dev/null || true   # install.sh backup switches it on again
@@ -127,6 +132,7 @@ case "${1:-}" in
     say "production done" ;;
   back)
     [ $# -eq 3 ] && [ "$2 $3" = "--confirm staging" ] || die "back --confirm staging"
+    by_itself
     [ -s "$KEEP/deploy.env" ] && [ "$(val BN_DEPLOY_ENV "$KEEP/deploy.env")" = staging ] || die "there is no kept staging installation"
     [ "$(git -C "$REL" rev-parse HEAD)" = "$(cat "$KEEP/release")" ] || die "first: git checkout $(cat "$KEEP/release")   (the release that staging ran)"
     on="$(working production)"; [ -z "$on" ] || die "still running: $on. First: bn stop"
@@ -142,7 +148,7 @@ case "${1:-}" in
     for v in $(volumes production); do   # another name each, so that a second switch finds nothing in its way
       at="$(place "$v")"; [ -d "$at" ] || die "$v is not on this server's disk"; docker volume create "$v-back-$ts" >/dev/null; to="$(place "$v-back-$ts")"
       rmdir "$to"; mv -T "$at" "$to"; docker volume rm "$v" >/dev/null; kept+=" $v-back-$ts"; done
-    for m in "$STATE/data-move"; do [ ! -e "$m" ] || mv "$m" "$m.back-$ts"; done
+    for m in "$STATE/data-move" "$STATE/release/current.json"; do [ ! -e "$m" ] || mv "$m" "$m.back-$ts"; done
     if [ "$started" = 1 ]; then
       bn up -d --wait postgres
       bn run --rm --no-deps -T --env-from-file "$E/secrets/migration.env" backend python scripts/deploy_db.py post-restore --confirm-restored --again >/dev/null \

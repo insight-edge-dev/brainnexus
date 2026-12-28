@@ -153,7 +153,7 @@ bn() { sudo docker compose -f $D/compose.yml -f $D/topology/compose.workers.yml 
 `/readyz` may also report `objectstore: unavailable`; it does not decide readiness.
 
 **Note on images.** The workflow `.github/workflows/release-images.yml` accepts only the newest commit of `main` with a successful CI run, and only
-when the owner has set `BN_RELEASE_IMAGES_ENABLED=true`. If that is not possible yet, build on a **staging** server from the
+when the owner has set `BN_RELEASE_IMAGES_ENABLED=true`. It also makes the signed release for the page Releases ([handover/RELEASES.md](handover/RELEASES.md)). If that is not possible yet, build on a **staging** server from the
 release folder (the same commands CI uses):
 
 ```bash

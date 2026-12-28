@@ -17231,6 +17231,87 @@ export interface RelationIn {
   "to_content": string;
 }
 
+export interface ReleaseAuthorizationIn {
+  "accept": boolean;
+  /** null: until somebody ends it */
+  "days"?: number | null;
+  "first_production": boolean;
+  "from_minute": number;
+  "kinds": string[];
+  "per_week": number;
+  "timezone": string;
+  /** the same as from_minute: the whole day */
+  "to_minute": number;
+  "trial_minutes": number;
+  /** 1 is Monday, 7 is Sunday */
+  "weekdays": number[];
+}
+
+export interface ReleaseAuthorizationOut {
+  "at": UtcTimestamp;
+  "expires_at": UtcTimestamp | null;
+  "first_production": boolean;
+  "from_minute": number;
+  "human_name": string;
+  "kinds": string[];
+  "per_week": number;
+  "seq": number;
+  "timezone": string;
+  "to_minute": number;
+  "trial_minutes": number;
+  "weekdays": number[];
+}
+
+export interface ReleaseCandidateOut {
+  "at": UtcTimestamp;
+  "candidate_id": string;
+  "commit": string;
+  "conditions": ReleaseCondition[];
+  "events": ReleaseStep[];
+  "from_commit": string;
+  "images": Record<string, string>;
+  "kinds": ReleaseKindFound[];
+  "may_check": boolean;
+  "may_install": boolean;
+  "may_refuse": boolean;
+  "origin": string;
+  "package_sha256": string;
+  "state": "ready" | "waiting" | "held" | "older" | "running" | "installed" | "stopped" | "went_back" | "needs_person" | "settled";
+  "valid_until": UtcTimestamp;
+}
+
+export interface ReleaseCenterOut {
+  /** parts 1 and 2 of the amendment are accepted */
+  "accepted": boolean;
+  "always_person": string[];
+  "checked_statement": string;
+  "environment": string | null;
+  "kinds": ReleaseKind[];
+  "may_end": boolean;
+  "may_grant": boolean;
+  "may_reopen": boolean;
+  "may_stop": boolean;
+  "needs_people": string;
+  "order_statement": string;
+  "policy": ReleaseAuthorizationOut | null;
+  "releases": ReleaseCandidateOut[];
+  "runs": ReleaseRunOut[];
+  /** false on a development computer: nothing is installed by itself there */
+  "server": boolean;
+  "state": "people" | "off" | "on";
+  "statement": string;
+  "stopped": ReleaseStopped | null;
+  "why": string[];
+}
+
+export interface ReleaseCondition {
+  "group": "origin" | "checks" | "reviews" | "permission";
+  "id": string;
+  "state": "ok" | "missing" | "failed" | "waiting" | "person";
+  "text": string;
+  "title": string;
+}
+
 export interface ReleaseDecision {
   "actor_id": string;
   "created_at": string;
@@ -17238,6 +17319,12 @@ export interface ReleaseDecision {
   "evidence_sha256": string | null;
   "kind": string;
   "reason": string;
+}
+
+export interface ReleaseDecisionIn {
+  "accept": boolean;
+  "decision": "go" | "checked" | "refused";
+  "reason"?: string | null;
 }
 
 export interface ReleaseEvent {
@@ -17278,6 +17365,19 @@ export interface ReleaseIn {
   "expected_fence": number;
 }
 
+export interface ReleaseKind {
+  "id": string;
+  "sensitive": boolean;
+  "title": string;
+}
+
+export interface ReleaseKindFound {
+  "files": string[];
+  "id": string;
+  "sensitive": boolean;
+  "title": string;
+}
+
 export interface ReleaseMissing {
   "code": string;
   "href"?: string | null;
@@ -17308,10 +17408,6 @@ export interface ReleaseReason {
 }
 
 export interface ReleaseReasonBody {
-  "reason": string;
-}
-
-export interface ReleaseReasonIn {
   "reason": string;
 }
 
@@ -17374,6 +17470,22 @@ export interface ReleaseRequestBody {
   "way"?: "by_hand" | "application";
 }
 
+export interface ReleaseRunOut {
+  "allowed_by": string;
+  "at": UtcTimestamp;
+  "commit": string;
+  "events": ReleaseStep[];
+  "first_production": boolean;
+  "from_commit": string;
+  /** a person ordered exactly this one; false: the standing authorization */
+  "ordered": boolean;
+  /** false: the proof came from the authority of a rehearsal */
+  "real": boolean;
+  "run_id": string;
+  "state": "running" | "installed" | "stopped" | "went_back" | "needs_person" | "settled";
+  "trust": string;
+}
+
 export interface ReleaseSignBody {
   "asset_sha256": string;
   "content_sha256": string;
@@ -17400,6 +17512,18 @@ export interface ReleaseStatus {
   "release": ReleaseView | null;
   "roles": Record<string, string>;
   "upload"?: UploadStand | null;
+}
+
+export interface ReleaseStep {
+  "at": UtcTimestamp;
+  "detail": string;
+  "text": string;
+}
+
+export interface ReleaseStopped {
+  "at": UtcTimestamp;
+  "by": string;
+  "reason": string;
 }
 
 export interface ReleaseView {
@@ -24200,4 +24324,12 @@ export interface brain_nexus__sandbox__multiclient_router__AuditItem {
   "seq": number;
   "subject_id": string | null;
   "subject_type": string | null;
+}
+
+export interface brain_nexus__sandbox__release_center_router__ReleaseReasonIn {
+  "reason"?: string | null;
+}
+
+export interface brain_nexus__sandbox__release_router__ReleaseReasonIn {
+  "reason": string;
 }
