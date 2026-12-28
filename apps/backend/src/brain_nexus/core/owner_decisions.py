@@ -84,10 +84,9 @@ class OwnerDecisions:
             claim(conn, operator_tenant(), platform=True)
             rows = self._rows(conn)
         items = [self._view(i, rows) for i in register()["items"]]
-        ours = [i for i in items if i["recordable"]]
-        # "Decide later" is recorded, but the question stays open.
-        done = sum(1 for i in ours if i["decision"] and i["decision"]["outcome"] != "later")
-        return {"groups": register()["groups"], "items": items, "open": len(ours) - done, "decided": done}
+        # "Decide later" is recorded, but the question stays open. So does what is typed in a terminal only: no decision of it comes here.
+        done = sum(1 for i in items if i["decision"] and i["decision"]["outcome"] != "later")
+        return {"groups": register()["groups"], "items": items, "open": len(items) - done, "decided": done}
 
     @staticmethod
     def _taken_over(i: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:

@@ -61,6 +61,7 @@ import { ConnectionsTab } from "../m39/ConnectionsTab";
 import { PublishingTab } from "../m39/PublishingTab";
 import { YouTubeAnalyticsPanel } from "../m39/YouTubeAnalyticsPanel";
 import { LaunchBoard } from "../m45/LaunchBoard";
+import { PropertyField, PropertyOfAccount, useBrandProperties, type BrandProperties } from "../m46/AccountProperty";
 import { ActionError, ActionStatus, ChooseClient, ConnectedOnly, Pager, ReasonDialog, RoleNote, ScopeBar, useAction, useWorkspaceScope, type Action, type WorkspaceScope } from "./common";
 
 /** Signed in for a client organization: its own words, and no second copy of what has a page of its own in the menu. */
@@ -106,7 +107,7 @@ const TABS = [
 ] as const;
 type Tab = (typeof TABS)[number][0];
 /** The sections of a client's own page. The others stand in its menu: Performance, Content, Knowledge and Updates. */
-const OWN_TABS: Partial<Record<Tab, string>> = { overview: "Account", brand: "Brand", connections: "Channels", accounts: "Accounts for publishing", team: "Team", notifications: "Notifications", publishing: "Publishing history", audit: "Changes", billing: "Use and credits" };
+const OWN_TABS: Partial<Record<Tab, string>> = { overview: "Account", brand: "Brand", properties: "Properties", connections: "Channels", accounts: "Accounts for publishing", team: "Team", notifications: "Notifications", publishing: "Publishing history", audit: "Changes", billing: "Use and credits" };
 
 /** A read-only account is refused there by the server, so it is not offered them. */
 const TEAM_TABS = new Set<Tab>(["accounts", "connections", "publishing"]);
@@ -176,7 +177,7 @@ function Connected({ mode }: { mode: ApiMode }) {
               {tab === "overview" && (own ? <OwnAccount c={c} /> : <Overview c={c} />)}
               {tab === "brand" && (scope.brandId ? <BrandSettings key={`${scope.tenantId}-${scope.brandId}`} mode={mode} scope={scope} brandId={scope.brandId} /> : <NoBrand />)}
               {tab === "properties" && <LaunchBoard key={scope.tenantId} mode={mode} scope={scope} />}
-              {tab === "accounts" && (scope.brandId ? <Accounts mode={mode} scope={scope} brandId={scope.brandId} /> : <NoBrand />)}
+              {tab === "accounts" && (scope.brandId ? <Accounts mode={mode} scope={scope} brandId={scope.brandId} openProperties={() => setTab("properties")} /> : <NoBrand />)}
               {tab === "knowledge" && (scope.brandId ? <Knowledge mode={mode} scope={scope} brandId={scope.brandId} /> : <NoBrand />)}
               {tab === "activity" && <Activity mode={mode} scope={scope} />}
               {tab === "billing" && <Billing mode={mode} tenantId={scope.tenantId as string} />}
@@ -452,12 +453,14 @@ function PlatformStateBadge({ state }: { state: string }) {
   );
 }
 
-function Accounts({ mode, scope, brandId }: { mode: ApiMode; scope: WorkspaceScope; brandId: string }) {
+function Accounts({ mode, scope, brandId, openProperties }: { mode: ApiMode; scope: WorkspaceScope; brandId: string; openProperties: () => void }) {
   const [platform, setPlatform] = useState("");
   const [status, setStatus] = useState("");
   const [q, setQ] = useState("");
   const [offset, setOffset] = useState(0);
   const [editing, setEditing] = useState<AccountRow | null>(null);
+  const [toProperty, setToProperty] = useState(false); // the editor was opened to choose the property
+  const properties = useBrandProperties(mode, scope.tenantId, brandId, openProperties);
   const [transition, setTransition] = useState<{ a: AccountRow; to: string } | null>(null);
   const ids = { p: useId(), s: useId(), q: useId() };
   const tp = scope.tenantParam;
@@ -530,6 +533,7 @@ function Accounts({ mode, scope, brandId }: { mode: ApiMode; scope: WorkspaceSco
                             <div className="cell-sub">
                               {a.handle} · <code>{a.account_id}</code>
                             </div>
+                            <PropertyOfAccount a={a} of={properties} choose={block ? undefined : () => (act.reset(), setToProperty(true), setEditing(a))} />
                           </td>
                           <td data-label="Platform">
                             <div>
@@ -547,7 +551,7 @@ function Accounts({ mode, scope, brandId }: { mode: ApiMode; scope: WorkspaceSco
                           <td data-label="Key">{a.credential_configured ? <span className="badge badge-ok">its place is stored</span> : <span className="badge badge-neutral">not stored</span>}</td>
                           <td>
                             <div className="btn-row">
-                              <button type="button" className="btn btn-sm" data-testid="acc-edit" disabled={!!block || a.status === "archived"} onClick={() => (act.reset(), setEditing(a))}>
+                              <button type="button" className="btn btn-sm" data-testid="acc-edit" disabled={!!block || a.status === "archived"} onClick={() => (act.reset(), setToProperty(false), setEditing(a))}>
                                 Edit
                               </button>
                               {(ACCOUNT_TRANSITIONS[a.status] ?? []).includes("disabled") ? (
@@ -627,9 +631,11 @@ function Accounts({ mode, scope, brandId }: { mode: ApiMode; scope: WorkspaceSco
       ) : null}
       {editing ? (
         <AccountEditor
-          key={editing.account_id}
+          key={`${editing.account_id}-${toProperty}`}
           tp={tp}
           a={editing}
+          properties={properties}
+          toProperty={toProperty}
           onDone={(message) => {
             // Mission 42: the editor closes, so the confirmation is shown by this card.
             setEditing(null);
@@ -639,7 +645,7 @@ function Accounts({ mode, scope, brandId }: { mode: ApiMode; scope: WorkspaceSco
           onCancel={() => setEditing(null)}
         />
       ) : (
-        <AccountCreateForm tp={tp} brandId={brandId} connectors={connectors.state.data?.items ?? null} block={block} onCreated={list.refresh} />
+        <AccountCreateForm tp={tp} brandId={brandId} connectors={connectors.state.data?.items ?? null} properties={properties} block={block} onCreated={list.refresh} />
       )}
     </div>
   );
@@ -656,13 +662,14 @@ function textSecretErr(label: string, v: string): string | null {
   return SECRETISH.test(v) ? `${label} looks like a password or key. Never enter one here.` : null;
 }
 
-function AccountCreateForm({ tp, brandId, connectors, block, onCreated }: { tp: string | null; brandId: string; connectors: PlatformConnectorView[] | null; block: string | null; onCreated: () => void }) {
+function AccountCreateForm({ tp, brandId, connectors, properties, block, onCreated }: { tp: string | null; brandId: string; connectors: PlatformConnectorView[] | null; properties: BrandProperties; block: string | null; onCreated: () => void }) {
   const id = useId();
   const [platform, setPlatform] = useState("");
   const [handle, setHandle] = useState("");
   const [name, setName] = useState("");
   const [tz, setTz] = useState("");
   const [cred, setCred] = useState("");
+  const [prop, setProp] = useState("");
   const [formats, setFormats] = useState<string[]>([]);
   const [budget, setBudget] = useState("");
   const a = useAction();
@@ -685,6 +692,7 @@ function AccountCreateForm({ tp, brandId, connectors, block, onCreated }: { tp: 
         e.preventDefault();
         if (hardErrs.length || block) return;
         const body: AccountCreate = { brand_id: brandId, platform, handle: handle.trim(), display_name: name.trim(), approved_formats: formats, approval_required: true };
+        if (prop) body.property_id = prop;
         if (tz.trim()) body.timezone = tz.trim();
         if (cred.trim()) body.credential_ref = cred.trim();
         if (budget.trim()) body.budget_microcredits = Number(budget);
@@ -693,6 +701,7 @@ function AccountCreateForm({ tp, brandId, connectors, block, onCreated }: { tp: 
           setHandle("");
           setName("");
           setCred("");
+          setProp("");
           onCreated();
           return `Account ${r.account_id} recorded as ${humanize(r.status)} (${PLATFORM_STATE_TEXT[r.platform_state] ?? r.platform_state}).`;
         });
@@ -726,6 +735,7 @@ function AccountCreateForm({ tp, brandId, connectors, block, onCreated }: { tp: 
           <label htmlFor={`${id}-n`}>Display name</label>
           <input id={`${id}-n`} className="input" data-testid="acc-name" value={name} maxLength={200} onChange={(e) => setName(e.target.value)} />
         </div>
+        <PropertyField id={`${id}-pr`} of={properties} value={prop} onChange={setProp} testId="acc-prop" />
         <div className="field">
           <label htmlFor={`${id}-tz`}>Timezone (IANA)</label>
           <input id={`${id}-tz`} className="input" data-testid="acc-tz" value={tz} maxLength={64} placeholder="Asia/Kolkata" onChange={(e) => setTz(e.target.value)} />
@@ -769,9 +779,10 @@ function AccountCreateForm({ tp, brandId, connectors, block, onCreated }: { tp: 
   );
 }
 
-function AccountEditor({ tp, a: acc, onDone, onCancel }: { tp: string | null; a: AccountRow; onDone: (message: string) => void; onCancel: () => void }) {
+function AccountEditor({ tp, a: acc, properties, toProperty, onDone, onCancel }: { tp: string | null; a: AccountRow; properties: BrandProperties; toProperty: boolean; onDone: (message: string) => void; onCancel: () => void }) {
   const id = useId();
   const [name, setName] = useState(acc.display_name);
+  const [prop, setProp] = useState(acc.property_id ?? "");
   const [tz, setTz] = useState(acc.timezone ?? "");
   const [lang, setLang] = useState(acc.language ?? "");
   const [cred, setCred] = useState("");
@@ -792,6 +803,7 @@ function AccountEditor({ tp, a: acc, onDone, onCancel }: { tp: string | null; a:
         if (errs.length) return;
         const body: AccountUpdate = { expected_version: acc.version };
         if (name.trim() !== acc.display_name) body.display_name = name.trim();
+        if (prop !== (acc.property_id ?? "")) body.property_id = prop || null;
         if (tz.trim() !== (acc.timezone ?? "")) body.timezone = tz.trim() || null;
         if (lang.trim() !== (acc.language ?? "")) body.language = lang.trim() || null;
         if (cred.trim()) body.credential_ref = cred.trim();
@@ -814,6 +826,7 @@ function AccountEditor({ tp, a: acc, onDone, onCancel }: { tp: string | null; a:
           <label htmlFor={`${id}-n`}>Display name</label>
           <input id={`${id}-n`} className="input" data-testid="acc-edit-name" value={name} maxLength={200} onChange={(e) => setName(e.target.value)} />
         </div>
+        <PropertyField id={`${id}-pr`} of={properties} value={prop} onChange={setProp} current={acc.property_id} focus={toProperty} testId="acc-edit-prop" />
         <div className="field">
           <label htmlFor={`${id}-tz`}>Timezone</label>
           <input id={`${id}-tz`} className="input" value={tz} maxLength={64} onChange={(e) => setTz(e.target.value)} />
@@ -895,7 +908,7 @@ function Knowledge({ mode, scope, brandId }: { mode: ApiMode; scope: WorkspaceSc
                 <EmptyState title="No documents ingested" testId="kb-empty" />
               ) : (
                 <div className="table-wrap">
-                  <table data-testid="kb-chunks-table">
+                  <table className="data-table" data-testid="kb-chunks-table">
                     <thead>
                       <tr>
                         <th scope="col">Chunk</th>
@@ -908,7 +921,7 @@ function Knowledge({ mode, scope, brandId }: { mode: ApiMode; scope: WorkspaceSc
                     </thead>
                     <tbody>
                       {d.chunks.map((c) => {
-                        const self = !!scope.actorId && c.actor_id === scope.actorId;
+                        const self = c.why_not === "OWN_WORK"; // the server knows both accounts of a person
                         const pending = c.approval_state === "PENDING" && !c.review_decision;
                         return (
                           <tr key={c.chunk_id} data-testid="kb-chunk-row" data-state={c.approval_state ?? ""}>
@@ -918,18 +931,22 @@ function Knowledge({ mode, scope, brandId }: { mode: ApiMode; scope: WorkspaceSc
                                 <code>{shortId(c.chunk_id)}</code> · {reported(c.domain)} · by {reported(c.actor_id)}
                               </div>
                             </td>
-                            <td className="small">{reported(c.source_ref)}</td>
-                            <td>
-                              {c.approval_state ? <StatusBadge value={c.approval_state} /> : "not reported"}
-                              {c.review_decision ? <div className="cell-sub">review: {c.review_decision}</div> : null}
+                            <td className="small" data-label="Source">
+                              <div style={{ overflowWrap: "anywhere" }}>{reported(c.source_ref)}</div>
+                            </td>
+                            <td data-label="State">
+                              <div>
+                                {c.approval_state ? <StatusBadge value={c.approval_state} /> : "not reported"}
+                                {c.review_decision ? <div className="cell-sub">review: {c.review_decision}</div> : null}
+                              </div>
                             </td>
                             <td>
                               {pending ? (
                                 <div className="btn-row">
-                                  <button type="button" className="btn btn-sm btn-success" data-testid="kb-approve" disabled={!!block || self || a.busy} title={self ? "You ingested this chunk: an independent reviewer must decide." : undefined} onClick={() => setReviewing({ c, decision: "APPROVED" })}>
+                                  <button type="button" className="btn btn-sm btn-success" data-testid="kb-approve" disabled={!c.may_decide || a.busy} title={self ? "You ingested this chunk: an independent reviewer must decide." : undefined} onClick={() => setReviewing({ c, decision: "APPROVED" })}>
                                     Approve
                                   </button>
-                                  <button type="button" className="btn btn-sm btn-danger" data-testid="kb-reject" disabled={!!block || self || a.busy} onClick={() => setReviewing({ c, decision: "REJECTED" })}>
+                                  <button type="button" className="btn btn-sm btn-danger" data-testid="kb-reject" disabled={!c.may_decide || a.busy} onClick={() => setReviewing({ c, decision: "REJECTED" })}>
                                     Reject
                                   </button>
                                   {self ? <span className="small muted" data-testid="kb-self">Your upload: independent review required</span> : null}
@@ -1080,7 +1097,7 @@ function IngestForm({ brandId, onDone }: { brandId: string; onDone: () => void }
           setTitle("");
           setContent("");
           onDone();
-          return `${r.chunk_ids.length} chunk(s) ingested (${r.duplicates} duplicate(s)); state ${r.approval_state} until an independent reviewer decides.`;
+          return `${r.chunk_ids.length} chunk(s) ingested (${r.duplicates} duplicate(s)); ${r.approval_state === "APPROVED" ? "counts at once, because an editor of the brand added it" : "counts as soon as another person approved it"}.`;
         });
       }}
     >

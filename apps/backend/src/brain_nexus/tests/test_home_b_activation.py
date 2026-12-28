@@ -17,6 +17,7 @@ import pytest
 from brain_nexus.media import presenter_catalog as pc
 from brain_nexus.media.presenter_script import chunk_limit, chunk_script, presenter_script_gate
 from brain_nexus.media.video_tasks import AvatarConsent, AvatarVideoTask, consent_problem, duration_bound_s
+from brain_nexus.tests.wire_rules import wire_errors
 
 TODAY = date(2026, 12, 21)
 OK_REVIEW = "HOLD_FOR_HUMAN_APPROVAL"
@@ -152,6 +153,7 @@ def test_catalog_cache_round_trip_and_consent_aware_selection(tmp_path):
     assert cache["synthetic"] is False and len(cache["avatars"]["items"]) == 2 and cache["voices"]["items"][0] == VO
     v = pc.catalog_view(cache, {"look_abc": consent()}, brand_id="brand-a", use="long_form_intro", today=TODAY)
     by = {a["avatar_id"]: a for a in v["avatars"]}
+    assert wire_errors(v) == [] and set(v["fetched"]) == {"avatars", "voices", "wallet"}  # otherwise the page refuses the answer
     assert v["state"] == "CACHED" and v["synthetic"] is False and v["wallet"]["remaining_balance"] == 5.0
     assert by["look_abc"]["selectable"] is True and by["look_abc"]["approved_voice_ids"] == ["voice_xyz"]
     assert by["look_other"]["selectable"] is False and by["look_other"]["consent"]["status"] == "MISSING"

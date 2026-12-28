@@ -43,7 +43,7 @@ function Places({ mode, tid }: { mode: ApiMode; tid: string }) {
     <div className="stack" style={{ marginTop: 8 }}>
       <p className="small" style={{ margin: 0 }}>{v.properties.length} {v.properties.length === 1 ? "property" : "properties"} on {v.platforms.length} platforms: {v.cells.length} places. A place that is off stays listed. Posting for real is switched off everywhere.</p>
       <div className="table-wrap" tabIndex={0} role="region" aria-label="All places">
-        <table data-testid="places-table">
+        <table className="data-table" data-testid="places-table">
           <thead>
             <tr>
               <th scope="col">Property</th>
@@ -57,9 +57,11 @@ function Places({ mode, tid }: { mode: ApiMode; tid: string }) {
                 {v.platforms.map((p) => {
                   const c = cell(x.property_id, p.platform);
                   return (
-                    <td key={p.platform} data-testid="place" data-platform={p.platform} data-state={c?.state}>
+                    <td key={p.platform} data-testid="place" data-platform={p.platform} data-state={c?.state} data-label={p.kind === "search" ? `${p.label} (is found, not posted)` : p.label}>
+                      <div>
                       {c ? <StatusBadge value={STATE[c.state][0]} label={STATE[c.state][1]} /> : null}
                       {c?.ways.map((w) => <div key={`${w.account_id}-${w.format}`} className="cell-sub">{w.account_name ?? w.account_id}: {p.formats.find((f) => f.key === w.format)?.label ?? FORMAT_TEXT[w.format] ?? w.format}, {ROUTE_MODE[w.mode].toLowerCase()}</div>)}
+                      </div>
                     </td>
                   );
                 })}
