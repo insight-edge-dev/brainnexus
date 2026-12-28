@@ -936,6 +936,24 @@ class Problem(BaseModel):
     text: str
 
 
+class MissingFiles(BaseModel):
+    place: str
+    records: int
+    bytes_not_found: int | None
+
+
+class LossSaid(BaseModel):
+    by: str
+    person_name: str
+    reason: str
+    at: str
+
+
+class FilesLost(_In):
+    person_name: str = Person
+    reason: str = Reason
+
+
 class DeletionPreview(BaseModel):
     request_id: str
     rows: int
@@ -943,6 +961,9 @@ class DeletionPreview(BaseModel):
     undecided: dict[str, int]
     files_elsewhere: int
     folders: int
+    missing: list[MissingFiles] = Field(description="places that should hold files of the client and show none of them")
+    loss_stated: LossSaid | None = Field(description="one person said that these files are lost for good; a second one has to confirm it")
+    loss_confirmed: bool
     problems: list[Problem]
 
 
