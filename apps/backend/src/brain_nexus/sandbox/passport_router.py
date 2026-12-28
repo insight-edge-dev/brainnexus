@@ -421,6 +421,7 @@ class OwnPost(NativeVersion):
     purpose: str | None = Field(description="what the team wants to learn; never published")
     poll_multiple: bool
     poll_ends_on: str | None
+    not_yours: str | None = Field(default=None, description="why somebody limited to a property may not change it")
 
 
 class PublicPiece(_Out):
@@ -462,6 +463,7 @@ class OwnPostsView(_Out):
     poll_places: list[PollPlace]
     can_change: bool
     why_not: str | None
+    brand_only: str | None = Field(default=None, description="why somebody limited to a property makes no question and no news of a day")
 
 
 class OverviewPick(_In):

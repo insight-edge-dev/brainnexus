@@ -1232,7 +1232,7 @@ function AboutCard({ d }: { d: ContentItemDetail }) {
                 {(internal.providers ?? []).map((x) => (
                   <li key={x.stage_index} data-kind={x.kind}>
                     {humanize(withoutCodes(x.stage))}: {KIND_LABEL[x.kind]}
-                    {x.kind === "computed" ? "" : ` · ${x.provider_id ?? "provider not reported"} · ${x.model_id ?? "model not reported"}`}
+                    {x.kind !== "real" ? "" : ` · ${x.provider_id ?? "provider not reported"} · ${x.model_id ?? "model not reported"}`}
                   </li>
                 ))}
               </ul>

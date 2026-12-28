@@ -59,7 +59,7 @@ export function EngineChanges({ d, brand, own, roles, onChanged }: { d: EngineRe
             <li key={x.id} data-testid="engine-option">
               <strong>{engine(x, x.from_value)} to {engine(x, x.to_value)}</strong> <ToneBadge tone={STATE[x.state].tone}>{STATE[x.state].text}</ToneBadge>
               <div className="small muted">
-                Charged per {x.per}: {creditsText(x.charged_before_microcredits)} before, {creditsText(x.charged_after_microcredits)} after, {x.saving_pct} percent less. Approved: {x.approved_before_pct} percent of {x.reviewed_before} pieces before, {x.approved_after_pct} percent of {x.reviewed_after} after.{x.usual_before_ms != null && x.usual_after_ms != null ? ` Usual time: ${seconds(x.usual_before_ms)} before, ${seconds(x.usual_after_ms)} after.` : ""} {x.setting === "broll" ? "Other topics can also make a difference." : "Other topics or lengths can also make a difference."}
+                {x.charged_before_microcredits == null || x.charged_after_microcredits == null ? `${x.saving_pct} percent less per ${x.per}.` : `Charged per ${x.per}: ${creditsText(x.charged_before_microcredits)} before, ${creditsText(x.charged_after_microcredits)} after, ${x.saving_pct} percent less.`} Approved: {x.approved_before_pct} percent of {x.reviewed_before} pieces before, {x.approved_after_pct} percent of {x.reviewed_after} after.{x.usual_before_ms != null && x.usual_after_ms != null ? ` Usual time: ${seconds(x.usual_before_ms)} before, ${seconds(x.usual_after_ms)} after.` : ""} {x.setting === "broll" ? "Other topics can also make a difference." : "Other topics or lengths can also make a difference."}
               </div>
             </li>
           ))}

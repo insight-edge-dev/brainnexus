@@ -27,7 +27,8 @@ from sqlalchemy.exc import DBAPIError
 
 from brain_nexus.core.audit import AuditUnavailable
 from brain_nexus.core.authz import Principal, is_client
-from brain_nexus.core.clients import ClientError, operator_tenant, require_client_admin, require_platform_admin
+from brain_nexus.core.clients import ClientError, is_client_person, operator_tenant, require_client_admin, require_platform_admin
+from brain_nexus.core.supplier_costs import without_amounts
 from brain_nexus.core.taxonomy import LABEL, TaxonomyStore, brand_principal, db_message
 from brain_nexus.memory import search, semantic
 from brain_nexus.sandbox.models import ErrorBody
@@ -638,7 +639,7 @@ class SemanticJobOut(_Out):
     reused: int
     batches: int
     estimated_microcredits: int | None = None
-    spent_microcredits: int
+    spent_microcredits: int | None = Field(description="null: what the supplier took is not told to a client")
     reason: str | None = None
     started_by: str
     started_at: str | None = None
@@ -1248,15 +1249,17 @@ def build_category_routers(svc: Any) -> list[APIRouter]:
     def search_state(brand_id: str | None = Query(default=None, max_length=128),
                      levels: list[Literal["shared", "client", "brand"]] = Query(default=["client", "brand"]),
                      authorization: str | None = Header(default=None)):
-        return call(semantic.state, svc.db, svc.settings, may_prepare(authorization, brand_id, levels), brand_id, levels,
-                    gateway=getattr(svc, "semantic_gateway", None))
+        p = may_prepare(authorization, brand_id, levels)
+        out = call(semantic.state, svc.db, svc.settings, p, brand_id, levels, gateway=getattr(svc, "semantic_gateway", None))
+        return without_amounts(out) if is_client_person(p) else out  # the estimate stays: it is the sum this person confirms
 
     @ck.post("/semantic-index", response_model=SemanticJobOut)
     def semantic_index(body: SemanticIndexIn, authorization: str | None = Header(default=None)):
         """Prepare stored knowledge for the search by meaning. Every order is checked by the provider gateway."""
-        return call(semantic.run_index, svc.db, svc.settings, may_prepare(authorization, body.brand_id, body.levels),
-                    body.brand_id, body.levels, max_microcredits=body.max_microcredits,
-                    gateway=getattr(svc, "semantic_gateway", None))
+        p = may_prepare(authorization, body.brand_id, body.levels)
+        out = call(semantic.run_index, svc.db, svc.settings, p, body.brand_id, body.levels, max_microcredits=body.max_microcredits,
+                   gateway=getattr(svc, "semantic_gateway", None))
+        return without_amounts(out) if is_client_person(p) else out
 
     @ck.get("/executions/{execution_id}/why", response_model=WhyThisTopic)
     def why(execution_id: str, brand_id: str = Query(min_length=1, max_length=128), tenant_id: str | None = None,
