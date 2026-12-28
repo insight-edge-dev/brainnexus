@@ -205,6 +205,7 @@ class SignoffsOut(_Out):
     requirement: SignoffRequirement
     history: list[SignoffEntry]
     publish_authorization: PublishAuthorizationView
+    not_yours: str | None = Field(description="why somebody limited to one property may not change it; empty: it is theirs, or they are not limited")
     synthetic: Literal[True]
 
 
@@ -370,10 +371,12 @@ def build_access_routers(svc: Any) -> list[APIRouter]:
                        for s in AD._signoffs(conn, row)]
             auth = AD.publish_authorization(conn, row, row.get("asset_sha256"),
                                             regulated_slugs=svc.settings.regulated_properties)
+            other = AD.of_others(conn, p, row["tenant_id"], [row["approval_id"]])
         return {"approval_id": approval_id, "decision": row["decision"],
                 "content_version": int(row.get("content_version") or 1), "asset_hash": row["asset_sha256"],
                 "requirement": st.view(), "history": history,
-                "publish_authorization": {"authorized": auth is None, "reason": auth}, "synthetic": True}
+                "publish_authorization": {"authorized": auth is None, "reason": auth},
+                "not_yours": AD.OTHER_PROPERTY[1] if other else None, "synthetic": True}
 
     @ap.post("/{approval_id}/revision", response_model=RevisionOut)
     def revision(approval_id: str, body: RevisionIn, request: Request,

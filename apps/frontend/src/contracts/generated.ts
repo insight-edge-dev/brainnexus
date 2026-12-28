@@ -607,6 +607,7 @@ export interface ApprovalAboutExecution {
 
 export interface ApprovalCounts {
   "approved": number;
+  "drafts": number;
   "pending": number;
   "rejected": number;
   "revoked": number;
@@ -666,8 +667,8 @@ export interface ApprovalItem {
   "title": string;
   "urgent_until"?: UtcTimestamp | null;
   "viewer_is_author"?: boolean | null;
-  "why_not"?: "ROLE" | "OWN_WORK" | "TAKEN_OVER" | "SIGNED" | "CLOSED" | null;
-  "why_not_publish"?: "ROLE" | "OWN_WORK" | "TAKEN_OVER" | "SIGNED" | "CLOSED" | "NO_ACCOUNT" | null;
+  "why_not"?: "ROLE" | "OTHER_PROPERTY" | "OWN_WORK" | "TAKEN_OVER" | "SIGNED" | "CLOSED" | null;
+  "why_not_publish"?: "ROLE" | "OTHER_PROPERTY" | "OWN_WORK" | "TAKEN_OVER" | "SIGNED" | "CLOSED" | "NO_ACCOUNT" | null;
 }
 
 export interface ApprovalList {
@@ -3493,7 +3494,7 @@ export interface ContentActions {
   "resume": ContentRunAction;
   "retry_automation": ContentRunAction;
   /** why the person who asks cannot approve for a publication; a rehearsal and a refusal can still be possible */
-  "why_not_publish": "ROLE" | "OWN_WORK" | "TAKEN_OVER" | "SIGNED" | "CLOSED" | "NO_ACCOUNT" | null;
+  "why_not_publish": "ROLE" | "OTHER_PROPERTY" | "OWN_WORK" | "TAKEN_OVER" | "SIGNED" | "CLOSED" | "NO_ACCOUNT" | null;
 }
 
 export interface ContentAgent {
@@ -11003,9 +11004,9 @@ export interface NativeApproval {
   "for_publication": boolean;
   "requested_by": string;
   /** why the person who asks cannot decide, by the rules of the decision itself; empty: they may */
-  "why_not": "ROLE" | "OWN_WORK" | "TAKEN_OVER" | "SIGNED" | "CLOSED" | null;
+  "why_not": "ROLE" | "OTHER_PROPERTY" | "OWN_WORK" | "TAKEN_OVER" | "SIGNED" | "CLOSED" | null;
   /** the same for an approval for publication, which also needs a person signed in with an account of their own */
-  "why_not_publish": "ROLE" | "OWN_WORK" | "TAKEN_OVER" | "SIGNED" | "CLOSED" | "NO_ACCOUNT" | null;
+  "why_not_publish": "ROLE" | "OTHER_PROPERTY" | "OWN_WORK" | "TAKEN_OVER" | "SIGNED" | "CLOSED" | "NO_ACCOUNT" | null;
 }
 
 export interface NativeBody {
@@ -18631,6 +18632,8 @@ export interface SignoffsOut {
   "content_version": number;
   "decision": string;
   "history": SignoffEntry[];
+  /** why somebody limited to one property may not change it; empty: it is theirs, or they are not limited */
+  "not_yours": string | null;
   "publish_authorization": PublishAuthorizationView;
   "requirement": SignoffRequirement;
   "synthetic": true;
