@@ -106,7 +106,7 @@ class ModelTask(BaseModel):
 
     task_kind: str = Field(pattern=r"^[a-z_]{1,40}$")
     role_id: str = Field(pattern=r"^A\d{2}$")
-    capability_id: str = Field(pattern=r"^C\d{3}$")
+    capability_id: str = Field(pattern=r"^(?:C\d{3}|O\d{2})$")
     complexity: Complexity = Complexity.STANDARD
     operation: Literal[Operation.STRUCTURED, Operation.REASONING] = Operation.STRUCTURED
     output_model: type[BaseModel]

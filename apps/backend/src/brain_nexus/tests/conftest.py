@@ -148,11 +148,12 @@ def _downgrade_past_0067(real):
                     c.execute(text("DELETE FROM property_events"))
             eng.dispose()
         if not _GUARD_OF_0129["on"]:
-            from brain_nexus.tests.amendment_support import forget
+            from brain_nexus.tests.amendment_support import forget, forget_reviews
 
             eng = create_engine(load_settings().admin_dsn(TEST_DB_NAME))
             with eng.begin() as c:
                 forget(c)
+                forget_reviews(c)
             eng.dispose()
         eng = create_engine(load_settings().admin_dsn(TEST_DB_NAME))
         with eng.begin() as c:  # the records of the shared fixture are no decisions of a person: 0124 would refuse to drop them

@@ -36,6 +36,18 @@ def pieces(part: int, **over: Any) -> str:
     return json.dumps([{"item": i, "source": "release", "reference": "an invented run", "digest": "c" * 64, "simulated": False, **over} for i in EVIDENCE[part]])
 
 
+REVIEWS = ("ai_release_reports", "ai_routine_releases", "ai_verdicts", "ai_review_cases", "ai_review_settings", "compliance_policy_events", "compliance_policies")
+
+
+def forget_reviews(conn: Any) -> None:
+    """The AI reviews of the test clients: 0129 rightly refuses to drop them, and the round trips of older migrations are about their own guards."""
+    for t in REVIEWS:
+        if conn.execute(text("SELECT to_regclass(:t)"), {"t": t}).scalar():
+            conn.execute(text("SET LOCAL session_replication_role = replica"))
+            conn.execute(text(f"DELETE FROM {t}"))
+            conn.execute(text("SET LOCAL session_replication_role = origin"))
+
+
 @contextmanager
 def parts_in_force(engine: Any, *parts: int) -> Iterator[None]:
     op = operator_tenant()
@@ -58,4 +70,4 @@ def parts_in_force(engine: Any, *parts: int) -> Iterator[None]:
             forget(c)
 
 
-__all__ = ["DOCUMENT", "add", "forget", "parts_in_force", "pieces"]
+__all__ = ["DOCUMENT", "add", "forget", "forget_reviews", "parts_in_force", "pieces"]

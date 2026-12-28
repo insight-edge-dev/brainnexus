@@ -109,6 +109,13 @@ def validate_calendar(rt: StepRuntime, inp: CalendarCheckInput) -> HandlerResult
 
 
 # ---- 2. A42 / C037 preflight verdict -------------------------------------------------------------
+class RoutineFacts(SkillModel):
+    """Mission 47: the open approval of a piece that independent AI agents passed and that goes on as routine."""
+    case_id: str
+    allowed_by: str = Field(min_length=3)
+    rehearsal: bool
+
+
 class ApprovalFacts(SkillModel):
     approval_id: str
     decision: str
@@ -120,6 +127,7 @@ class ApprovalFacts(SkillModel):
     author_id: str
     age_days: float
     expired: bool
+    routine: RoutineFacts | None = None
 
 
 class PreflightInput(SkillModel):
@@ -145,13 +153,15 @@ def preflight(rt: StepRuntime, inp: PreflightInput) -> HandlerResult:
     rt.use_tool("access checks")
     rt.use_tool("policy receipts")
     a = inp.approval
+    # Mission 47 (PROPOSED ADR-0080): a routine piece has no approval. It is prepared like one, never published on it; regulated content never
+    on = a.routine if a and a.decision == "PENDING" and not inp.regulated else None
     checks = {
         "approval_present": a is not None,
-        "approval_go": bool(a and a.decision == "GO"),
+        "approval_go": bool(a and (a.decision == "GO" or on)),
         "hash_matches_content": bool(a and inp.content_sha256 and a.asset_sha256 == inp.content_sha256),
         "approval_fresh": bool(a and not a.expired and a.age_days <= inp.max_approval_age_days),
-        "authenticated_approver": bool(a and a.approver_id),
-        "approver_not_author": bool(a and a.approver_id and a.approver_id != a.author_id),
+        "authenticated_approver": bool(a and (a.approver_id or on)),
+        "approver_not_author": bool(a and (on or a.approver_id and a.approver_id != a.author_id)),
         "level_sufficient": bool(a and (not inp.regulated or a.level == "L4_qualified_human")),
         "channel_in_scope": inp.channel_in_scope,
         "platform_authorized": inp.platform in AUTHORIZED_PLATFORMS,
@@ -163,6 +173,9 @@ def preflight(rt: StepRuntime, inp: PreflightInput) -> HandlerResult:
     if attestation != "HUMAN_ATTESTED":
         notes.append("approval is sandbox/synthetic and not human-attested: never valid for a real publication "
                      "(release needs a named human GO, T50)")
+    if on:
+        notes.append(f"no person approved this piece: it was checked by independent AI agents and goes on under the routine operation that {on.allowed_by} "
+                     "switched on. Publishing needs its own approval")
     if inp.live_enabled:  # defensive: the sandbox channel config never enables live delivery
         verdict, reasons = "BLOCK", reasons + ["channel unexpectedly marked live: refused"]
     receipt = {"receipt_id": "pr-" + _sha([a.approval_id if a else None, checks])[:16], "synthetic": True,

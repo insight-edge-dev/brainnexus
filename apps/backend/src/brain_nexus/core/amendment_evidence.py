@@ -30,34 +30,42 @@ _T = "tests/test_m47_"
 class Piece:
     title: str
     checks: tuple[str, ...] = ()      # fixed checks of a release that have to have passed
-    tests: tuple[str, ...] = ()       # where this program tests exactly this; while one of them is missing the piece stays open (``NOT_BUILT``)
+    tests: tuple[str, ...] = ()       # the single tests (file::name) that prove exactly this; while one of them is missing the piece stays open (``NOT_BUILT``)
     record: str | None = None         # the function below that looks for a record; also: a person may name the evidence
 
 
 EVIDENCE: dict[int, dict[str, Piece]] = {
-    1: {"SELF_REVIEW_REFUSED": Piece("Nobody and no agent could review the own work", ("tests",), (f"{_T}release_reviews_db.py",)),
-        "DOUBT_HOLDS": Piece("Different answers and missing evidence stopped the release", ("tests",), (f"{_T}release_reviews_db.py",)),
-        "FIXED_CHECKS_STAND": Piece("No agent could pass a failed fixed check", ("tests", "access"), (f"{_T}release_reviews_db.py",))},
+    1: {"SELF_REVIEW_REFUSED": Piece("Nobody and no agent could review the own work", ("tests",), (f"{_T}release_reviews_db.py::test_nobody_reviews_the_own_work_not_even_with_another_name",)),
+        "DOUBT_HOLDS": Piece("Different answers and missing evidence stopped the release", ("tests",), (
+            f"{_T}release_reviews_db.py::test_a_missing_or_doubtful_answer_and_a_disagreement_hold_the_release", f"{_T}release_reviews_db.py::test_a_pass_without_named_evidence_is_refused")),
+        "FIXED_CHECKS_STAND": Piece("No agent could pass a failed fixed check", ("tests", "access"), (f"{_T}release_reviews_db.py::test_no_agent_passes_a_failed_fixed_check",))},
     2: {"GOOD_RELEASE_INSTALLS": Piece("On a separate machine a good release was installed", ("rehearsal_release", "rehearsal_update")),
         "FAULTY_RELEASE_RETURNS": Piece("A faulty release went back, and no data was lost", ("rehearsal_release", "rehearsal_restore")),
         "STOPPED_OR_CHANGED_NEVER_RUNS": Piece("A stopped release and a changed release did not start", ("rehearsal_release",))},
-    3: {"EXACT_LIMIT": Piece("Orders at the same moment never passed the limit", ("spending", "tests"), (f"{_T}spending_budgets_db.py",)),
-        "PRICE_CEILING_HOLDS_ONE": Piece("A price that is too high stopped only that supplier", ("spending", "tests"), (f"{_T}price_ceilings_db.py",)),
+    3: {"EXACT_LIMIT": Piece("Orders at the same moment never passed the limit", ("spending", "tests"), (
+            f"{_T}spending_budgets_db.py::test_every_scope_counts_to_the_last_microcredit", f"{_T}spending_budgets_db.py::test_two_starts_of_two_clients_never_share_the_last_cent")),
+        "PRICE_CEILING_HOLDS_ONE": Piece("A price that is too high stopped only that supplier", ("spending", "tests"), (
+            f"{_T}provider_money_db.py::test_a_price_above_its_maximum_or_a_new_one_holds_only_this_provider",)),
         "COSTS_AGREE": Piece("The costs here agree with the records of the suppliers", record="costs")},
     4: {"REAL_POST_ON_EACH_ROUTE": Piece("On each route one real post was published, with its receipt", record="posts"),
-        "HOLD_STOP_CORRECT": Piece("Hold, stop and correction were tested", ("publishing", "tests"), (f"{_T}ai_review_db.py",)),
-        "CLIENTS_APART": Piece("No client could reach the content of another", ("clients",), (f"{_T}ai_review_db.py",))},
-    5: {"WITHDRAWAL": Piece("A withdrawn role stopped working at once", ("access", "tests"), (f"{_T}roles_db.py",)),
-        "SUSPENSION": Piece("A role was suspended after a failed check and after a long absence", ("access", "tests"), (f"{_T}roles_db.py",)),
-        "ROLE_CONFLICT": Piece("Two roles that do not go together were refused", ("access", "tests"), (f"{_T}roles_db.py",))},
+        "HOLD_STOP_CORRECT": Piece("Hold, stop and correction were tested", ("publishing", "tests"), (
+            f"{_T}ai_review_db.py::test_a_checker_that_gives_no_answer_holds_the_piece", f"{_T}ai_review_db.py::test_a_person_can_still_refuse_the_piece_and_switch_the_whole_thing_off",
+            f"{_T}routine_publishing.py::test_the_emergency_stop_holds_everything_on_the_channel_at_once", f"{_T}routine_publishing.py::test_what_changes_before_the_upload_stops_it")),
+        "CLIENTS_APART": Piece("No client could reach the content of another", ("clients", "tests"), (
+            f"{_T}ai_review_db.py::test_a_client_sees_and_changes_nothing_of_another_client", f"{_T}application_uploads.py::test_another_client_sees_and_changes_nothing"))},
+    5: {"WITHDRAWAL": Piece("A withdrawn role stopped working at once", ("access", "tests"), (f"{_T}roles_db.py::test_a_withdrawn_role_stops_at_once",)),
+        "SUSPENSION": Piece("A role was suspended after a failed check and after a long absence", ("access", "tests"), (
+            f"{_T}roles_db.py::test_a_failed_check_and_a_long_absence_suspend_the_role",)),
+        "ROLE_CONFLICT": Piece("Two roles that do not go together were refused", ("access", "tests"), (f"{_T}roles_db.py::test_two_roles_that_do_not_go_together_are_refused",))},
     6: {"COUNTRY_RECORD": Piece("The record of the country is complete", record="country"),
         "ADVISER_CONFIRMED": Piece("The qualified adviser confirmed it in writing", record="adviser"),
         "LICENSED_MARKET_DATA": Piece("The market data come from a licensed source", record="market_data"),
-        "UNAUTHORIZED_OR_OLD_HOLDS": Piece("Countries without permission and old data were stopped", ("tests",), (f"{_T}finance_db.py",))},
+        "UNAUTHORIZED_OR_OLD_HOLDS": Piece("Countries without permission and old data were stopped", ("tests",), (
+            f"{_T}finance_db.py::test_today_every_signal_is_held_and_says_why", f"{_T}signal_values.py::test_only_a_licensed_current_price_of_this_instrument_counts"))},
 }
 
 
-# Pieces whose tests do not exist in this program yet: a passed "all tests" would prove nothing about them. A test compares this list with the files.
+# Pieces whose tests do not exist in this program yet: a passed "all tests" would prove nothing about them. A test compares this list with the tests.
 NOT_BUILT = frozenset({"SELF_REVIEW_REFUSED", "DOUBT_HOLDS", "FIXED_CHECKS_STAND", "EXACT_LIMIT", "PRICE_CEILING_HOLDS_ONE", "HOLD_STOP_CORRECT", "CLIENTS_APART",
                        "WITHDRAWAL", "SUSPENSION", "ROLE_CONFLICT", "UNAUTHORIZED_OR_OLD_HOLDS"})
 

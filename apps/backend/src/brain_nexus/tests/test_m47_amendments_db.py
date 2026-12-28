@@ -171,8 +171,12 @@ def test_the_server_fills_the_list_and_an_open_piece_is_never_assumed(office, mo
 
 def test_a_piece_counts_only_when_its_tests_exist_in_this_program():
     here = Path(conftest.__file__).parent.parent
-    missing = {i for p in E.EVIDENCE.values() for i, x in p.items() if any(not (here / f).exists() for f in x.tests)}
-    assert missing == E.NOT_BUILT
+
+    def there(name):
+        file, test = name.split("::")  # always one single test, never only a file
+        return (here / file).exists() and f"\ndef {test}(" in (here / file).read_text(encoding="utf-8")
+    missing = {i for p in E.EVIDENCE.values() for i, x in p.items() if not all(there(f) for f in x.tests)}
+    assert missing == E.NOT_BUILT, "after a lane was joined: take the pieces whose tests are here now out of NOT_BUILT"
     assert all(bool(x.checks) != bool(x.record) for p in E.EVIDENCE.values() for x in p.values())
 
 

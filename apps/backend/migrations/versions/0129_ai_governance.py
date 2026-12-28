@@ -1,4 +1,5 @@
-"""Mission 47 (lane governance, PROPOSED ADR-0080; sandbox, pre-T00): is a part of an amendment of the specification in force? Additive.
+"""Mission 47 (lane governance, PROPOSED ADR-0080; sandbox, pre-T00): is a part of an amendment of the specification in force, and what do independent
+AI agents say about one exact piece? Additive, append-only.
 
 ``amendment_acceptances``  append-only: the founder's decision about exactly one document (its digest, yes or no for each part), the recorded
                            reviews of L00 and L06 of exactly this decision, one confirmed list of evidence for each part, and a withdrawal.
@@ -6,6 +7,18 @@
 ``amendment_accepted(part)`` is the one answer for the whole installation: the acceptance, or NULL = the specification as it is. It asks each time:
 the newest decision says yes to the part, both named people accepted it, a person confirmed a complete list of its evidence, nothing was withdrawn. A
 newer decision ends the one before it at once and needs its own reviews and evidence. No setting, environment variable or claim changes the answer.
+
+``ai_review_settings``        a named person says for a brand: off (as before), review, or routine. Without a row it is off.
+``ai_review_cases``           one exact piece (hash) with everybody and everything that made it.
+``ai_verdicts``               what the reviewer, the second check and the compliance check said about exactly that hash.
+``ai_routine_releases``       a routine piece went on to its scheduling preparation without an individual person.
+``compliance_policies``       versions of the rules per category, language and brand; ``compliance_policy_events`` what a named person said.
+``ai_release_reports``        the evidence for the two people who check a release. It decides nothing.
+
+The rules are here, so no application code can pass them: whoever made a piece never judges it, each verdict comes from another role and run, a verdict
+counts for one hash, nothing passes while a mandatory check is missing, and verdicts replace the look of a person only while part 4 is in force.
+``ai_routine_problems`` is asked by the application and again when a routine release is recorded. No table here is read by the check for publishing, and
+none can hold a decision of T19, T47 or T50.
 
 Downgrade: refused while a record exists (nothing is deleted).
 
@@ -30,6 +43,8 @@ SAFE = "SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp"
 SHA = "'^[0-9a-f]{64}$'"
 WORKLOAD = "'^(automation-runner|agent|runner|workload|system):'"
 A = "amendment_acceptances"
+SEEN = (f"({MINE} OR (for_tenant IS NULL AND coalesce(current_setting('app.tenant_id', true), '') <> '')"
+        " OR for_tenant = current_setting('app.tenant_id', true))")  # a policy for everybody is read by every client, one for a client by that client only
 
 
 def _same(a: str, b: str) -> str:
@@ -160,6 +175,298 @@ END $$;
 """
 
 
+CLIENT = ("ai_review_settings", "ai_review_cases", "ai_verdicts", "ai_routine_releases")
+OWN = ("compliance_policies", "compliance_policy_events", "ai_release_reports")
+TABLES = (*CLIENT, *OWN)
+GUARDED = ("ai_review_cases", "ai_verdicts", "ai_routine_releases", "compliance_policy_events")
+FUNCS = ("ai_required_checks(text)", "ai_routine_problems(uuid, text)")
+WHERE = "tenant_id text NOT NULL REFERENCES tenants(tenant_id),\n  brand_id text NOT NULL"
+PERSON = "person_name text NOT NULL CHECK (length(btrim(person_name)) BETWEEN 3 AND 120)"
+ACTOR = f"actor_id text NOT NULL CHECK (length(btrim(actor_id)) BETWEEN 1 AND 200 AND actor_id !~ {WORKLOAD})"
+AT = "created_at timestamptz NOT NULL DEFAULT clock_timestamp()"
+
+DDL = f"""
+CREATE TABLE ai_review_settings (
+  seq bigserial PRIMARY KEY,
+  {WHERE},
+  mode text NOT NULL CHECK (mode IN ('OFF', 'REVIEW', 'ROUTINE')),
+  statement text NOT NULL CHECK (length(btrim(statement)) BETWEEN 5 AND 2000),
+  {PERSON},
+  {ACTOR},
+  valid_until timestamptz NULL,
+  {AT},
+  CHECK (valid_until IS NULL OR (mode = 'ROUTINE' AND valid_until > created_at))   -- NULL: until somebody ends it
+);
+CREATE INDEX ai_review_settings_last ON ai_review_settings (tenant_id, brand_id, seq DESC);
+
+CREATE TABLE ai_review_cases (
+  seq bigserial UNIQUE,
+  case_id uuid PRIMARY KEY,
+  {WHERE},
+  property_id text NULL,
+  approval_id uuid NOT NULL REFERENCES approvals(approval_id),
+  production_run_id uuid NOT NULL REFERENCES brain_executions(execution_id),
+  asset_sha256 text NOT NULL CHECK (asset_sha256 ~ {SHA}),
+  maker_identities text[] NOT NULL CHECK (cardinality(maker_identities) > 0),
+  maker_runs text[] NOT NULL CHECK (cardinality(maker_runs) > 0),
+  maker_roles text[] NOT NULL CHECK (cardinality(maker_roles) > 0),
+  maker_models text[] NOT NULL DEFAULT '{{}}',
+  piece_synthetic boolean NOT NULL,
+  regulated boolean NOT NULL,
+  language text NOT NULL CHECK (language ~ '^[a-z]{{2}}$'),
+  category text NOT NULL CHECK (category ~ '^[a-z][a-z_]{{1,39}}$'),
+  evidence_sha256 text NOT NULL CHECK (evidence_sha256 ~ {SHA}),
+  {AT}
+);
+CREATE INDEX ai_review_cases_of ON ai_review_cases (tenant_id, approval_id, seq DESC);
+
+CREATE TABLE ai_verdicts (
+  seq bigserial UNIQUE,
+  verdict_id uuid PRIMARY KEY,
+  case_id uuid NOT NULL REFERENCES ai_review_cases(case_id),
+  {WHERE},
+  asset_sha256 text NOT NULL CHECK (asset_sha256 ~ {SHA}),
+  kind text NOT NULL CHECK (kind IN ('REVIEW', 'VERIFY', 'COMPLIANCE')),
+  identity text NOT NULL CHECK (identity ~ '^agent:A[0-9]{{2}}@[a-z]+$'),
+  role_id text NOT NULL CHECK (role_id ~ '^A[0-9]{{2}}$'),
+  run_id text NOT NULL CHECK (length(run_id) BETWEEN 8 AND 200),
+  checked_verdict uuid NULL REFERENCES ai_verdicts(verdict_id),
+  task text NOT NULL,
+  task_version text NOT NULL,
+  provider_id text NOT NULL,
+  model_id text NOT NULL,
+  request_ref text NULL,
+  same_model boolean NOT NULL,
+  synthetic boolean NOT NULL,
+  verdict text NOT NULL CHECK (verdict IN ('PASS', 'HOLD', 'BLOCK')),
+  checks jsonb NOT NULL CHECK (jsonb_typeof(checks) = 'array'),
+  findings jsonb NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(findings) = 'array'),
+  trail jsonb NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(trail) = 'array'),  -- what was looked at and why, without the answers
+  reasons jsonb NOT NULL CHECK (jsonb_typeof(reasons) = 'array' AND jsonb_array_length(reasons) > 0),
+  evidence_sha256 text NOT NULL CHECK (evidence_sha256 ~ {SHA}),
+  valid_until timestamptz NOT NULL,
+  {AT},
+  UNIQUE (case_id, kind),
+  CHECK (starts_with(identity, 'agent:' || role_id || '@')),
+  CHECK ((kind = 'VERIFY') = (checked_verdict IS NOT NULL)),
+  CHECK (valid_until > created_at AND valid_until <= created_at + interval '31 days'),
+  -- a real review names the request at a real provider; everything else is a stand-in
+  CHECK (synthetic OR (coalesce(length(btrim(request_ref)), 0) > 0 AND provider_id NOT IN ('mock', 'none', 'local')))
+);
+
+CREATE TABLE ai_routine_releases (
+  seq bigserial UNIQUE,
+  release_id uuid PRIMARY KEY,
+  case_id uuid NOT NULL UNIQUE REFERENCES ai_review_cases(case_id),
+  {WHERE},
+  approval_id uuid NOT NULL REFERENCES approvals(approval_id),
+  asset_sha256 text NOT NULL CHECK (asset_sha256 ~ {SHA}),
+  platform text NOT NULL CHECK (platform ~ '^[a-z][a-z0-9_]{{0,30}}$'),
+  setting_seq bigint NOT NULL REFERENCES ai_review_settings(seq),
+  rehearsal boolean NOT NULL,
+  allowed_by text NOT NULL,
+  valid_until timestamptz NOT NULL,
+  {AT},
+  CHECK (valid_until > created_at)
+);
+CREATE INDEX ai_routine_releases_of ON ai_routine_releases (tenant_id, approval_id, seq DESC);
+
+CREATE TABLE compliance_policies (
+  seq bigserial UNIQUE,
+  policy_id uuid PRIMARY KEY,
+  tenant_id text NOT NULL REFERENCES tenants(tenant_id),
+  for_tenant text NULL REFERENCES tenants(tenant_id),
+  for_brand text NULL CHECK (length(for_brand) BETWEEN 1 AND 128),
+  category text NOT NULL CHECK (category ~ '^[a-z][a-z_]{{1,39}}$'),
+  language text NOT NULL CHECK (language IN ('en', 'hi')),
+  version integer NOT NULL CHECK (version >= 1),
+  title text NOT NULL CHECK (length(btrim(title)) BETWEEN 5 AND 160),
+  allowed jsonb NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(allowed) = 'array' AND jsonb_array_length(allowed) <= 100),
+  forbidden jsonb NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(forbidden) = 'array' AND jsonb_array_length(forbidden) <= 200),
+  notice_required boolean NOT NULL,
+  action text NOT NULL CHECK (action IN ('HOLD', 'BLOCK')),
+  policy_sha256 text NOT NULL CHECK (policy_sha256 ~ {SHA}),
+  {ACTOR},
+  {AT},
+  CHECK (for_brand IS NULL OR for_tenant IS NOT NULL)
+);
+CREATE UNIQUE INDEX compliance_policies_version ON compliance_policies (coalesce(for_tenant, ''), coalesce(for_brand, ''), category, language, version);
+
+CREATE TABLE compliance_policy_events (
+  seq bigserial PRIMARY KEY,
+  tenant_id text NOT NULL REFERENCES tenants(tenant_id),
+  for_tenant text NULL,
+  policy_id uuid NOT NULL REFERENCES compliance_policies(policy_id),
+  policy_sha256 text NOT NULL CHECK (policy_sha256 ~ {SHA}),
+  event text NOT NULL CHECK (event IN ('approved', 'refused', 'ended')),
+  {PERSON},
+  person_role text NOT NULL CHECK (length(btrim(person_role)) BETWEEN 3 AND 120),
+  -- a qualification is what somebody said about this person; nobody here has verified it
+  qualification_stated text NULL CHECK (length(btrim(qualification_stated)) BETWEEN 5 AND 300),
+  qualification_stated_by text NULL CHECK (length(btrim(qualification_stated_by)) BETWEEN 3 AND 120),
+  reason text NOT NULL CHECK (length(btrim(reason)) BETWEEN 5 AND 1000),
+  valid_until timestamptz NULL,
+  {ACTOR},
+  {AT},
+  CHECK ((qualification_stated IS NULL) = (qualification_stated_by IS NULL)),
+  CHECK (valid_until IS NULL OR (event = 'approved' AND valid_until > created_at))   -- NULL: until it is ended or replaced
+);
+CREATE INDEX compliance_policy_events_last ON compliance_policy_events (policy_id, seq DESC);
+
+CREATE TABLE ai_release_reports (
+  seq bigserial UNIQUE,
+  report_id uuid PRIMARY KEY,
+  tenant_id text NOT NULL REFERENCES tenants(tenant_id),
+  release_id uuid NOT NULL REFERENCES release_records(release_id),
+  manifest_sha256 text NULL CHECK (manifest_sha256 ~ {SHA}),
+  gate text NOT NULL CHECK (gate IN ('T19', 'T47')),  -- which person's check this evidence is for
+  identity text NOT NULL CHECK (identity ~ '^agent:A[0-9]{{2}}@[a-z]+$'),
+  items jsonb NOT NULL CHECK (jsonb_typeof(items) = 'array' AND jsonb_array_length(items) > 0),
+  missing jsonb NOT NULL CHECK (jsonb_typeof(missing) = 'array'),
+  report_sha256 text NOT NULL CHECK (report_sha256 ~ {SHA}),
+  decides_nothing boolean NOT NULL DEFAULT true CHECK (decides_nothing),
+  {AT}
+);
+CREATE INDEX ai_release_reports_of ON ai_release_reports (tenant_id, release_id, gate, seq DESC);
+
+-- what has to be there and passed, by kind. ``core.ai_governance`` holds the same list; a test compares them
+CREATE FUNCTION ai_required_checks(p_kind text) RETURNS text[] LANGUAGE sql IMMUTABLE AS $$
+  SELECT CASE p_kind
+    WHEN 'REVIEW' THEN ARRAY['piece_unchanged', 'whole_text_read', 'no_hidden_orders', 'language', 'quality', 'sources_named', 'model_answer']
+    WHEN 'VERIFY' THEN ARRAY['independent', 'evidence_unchanged', 'sources_in_force', 'trail_matches', 'model_answer']
+    WHEN 'COMPLIANCE' THEN ARRAY['built_in_rules', 'policy_in_force', 'policy_claims', 'required_notice', 'no_regulated_claim', 'model_answer']
+  END $$;
+
+CREATE FUNCTION ai_review_cases_guard() RETURNS trigger LANGUAGE plpgsql {SAFE} AS $$
+DECLARE a approvals%ROWTYPE; e brain_executions%ROWTYPE;
+BEGIN
+  SELECT * INTO a FROM approvals x WHERE x.approval_id = NEW.approval_id AND x.tenant_id = NEW.tenant_id AND x.brand_id = NEW.brand_id;
+  IF NOT FOUND OR a.asset_sha256 IS DISTINCT FROM NEW.asset_sha256 OR a.property_id IS DISTINCT FROM NEW.property_id THEN
+    RAISE EXCEPTION 'AI_REVIEW_OTHER_PIECE: the approval is not about exactly this piece' USING ERRCODE = 'check_violation'; END IF;
+  SELECT * INTO e FROM brain_executions x WHERE x.execution_id = NEW.production_run_id AND x.tenant_id = NEW.tenant_id AND x.brand_id = NEW.brand_id
+     AND x.objective->>'kind' = 'production_run_b9c';
+  IF NOT FOUND THEN RAISE EXCEPTION 'AI_REVIEW_NO_RUN: no production run made this piece' USING ERRCODE = 'check_violation'; END IF;
+  IF NOT NEW.maker_identities @> ARRAY[a.author_id, e.actor_id]::text[] OR NOT NEW.maker_runs @> ARRAY[NEW.production_run_id::text] THEN
+    RAISE EXCEPTION 'AI_REVIEW_MAKER_LEFT_OUT: everybody who made the piece has to be named' USING ERRCODE = 'check_violation'; END IF;
+  IF NEW.piece_synthetic IS DISTINCT FROM (coalesce(e.objective->>'ai_mode', 'mock') <> 'real') THEN
+    RAISE EXCEPTION 'AI_REVIEW_WRONG_ORIGIN: the run says something else about where the piece comes from' USING ERRCODE = 'check_violation'; END IF;
+  IF NOT NEW.regulated AND (a.risk_class = 'regulated' OR a.level LIKE 'L4%' OR EXISTS (SELECT 1 FROM properties p
+      WHERE p.tenant_id = NEW.tenant_id AND p.property_id = NEW.property_id AND p.risk_class = 'REGULATED')) THEN
+    RAISE EXCEPTION 'AI_REVIEW_REGULATED: this piece is regulated' USING ERRCODE = 'check_violation'; END IF;
+  RETURN NEW;
+END $$;
+
+CREATE FUNCTION ai_verdicts_guard() RETURNS trigger LANGUAGE plpgsql {SAFE} AS $$
+DECLARE c ai_review_cases%ROWTYPE; missing text[];
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtext('bn-ai-review:' || NEW.case_id::text));
+  SELECT * INTO c FROM ai_review_cases x WHERE x.case_id = NEW.case_id AND x.tenant_id = NEW.tenant_id AND x.brand_id = NEW.brand_id;
+  IF NOT FOUND OR c.asset_sha256 <> NEW.asset_sha256 THEN
+    RAISE EXCEPTION 'AI_VERDICT_OTHER_PIECE: a verdict counts for exactly the piece it was asked about' USING ERRCODE = 'check_violation'; END IF;
+  IF NEW.role_id = ANY(c.maker_roles) OR NEW.identity = ANY(c.maker_identities) OR NEW.run_id = ANY(c.maker_runs) THEN
+    RAISE EXCEPTION 'AI_SELF_APPROVAL: whoever made the piece does not judge it' USING ERRCODE = 'check_violation'; END IF;
+  IF EXISTS (SELECT 1 FROM ai_verdicts v WHERE v.case_id = NEW.case_id AND (v.role_id = NEW.role_id OR v.identity = NEW.identity OR v.run_id = NEW.run_id)) THEN
+    RAISE EXCEPTION 'AI_SELF_APPROVAL: each verdict comes from another role and another run' USING ERRCODE = 'check_violation'; END IF;
+  IF NEW.kind = 'VERIFY' AND NOT EXISTS (SELECT 1 FROM ai_verdicts v WHERE v.verdict_id = NEW.checked_verdict AND v.case_id = NEW.case_id AND v.kind = 'REVIEW') THEN
+    RAISE EXCEPTION 'AI_NOTHING_TO_VERIFY: there is no review of this piece' USING ERRCODE = 'check_violation'; END IF;
+  IF NEW.verdict = 'PASS' THEN
+    IF NEW.evidence_sha256 <> c.evidence_sha256 THEN
+      RAISE EXCEPTION 'AI_OTHER_EVIDENCE: the evidence is not the one of this case' USING ERRCODE = 'check_violation'; END IF;
+    SELECT array_agg(r) INTO missing FROM unnest(ai_required_checks(NEW.kind)) r
+     WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements(NEW.checks) k WHERE k->>'id' = r AND (k->>'state' = 'pass'
+       OR (k->>'state' = 'not_needed' AND r = 'required_notice')));
+    IF missing IS NOT NULL OR EXISTS (SELECT 1 FROM jsonb_array_elements(NEW.checks) k WHERE coalesce(k->>'state', '') NOT IN ('pass', 'not_needed')) THEN
+      RAISE EXCEPTION 'AI_CHECK_MISSING: nothing passes while a mandatory check is missing or open' USING ERRCODE = 'check_violation'; END IF;
+  END IF;
+  RETURN NEW;
+END $$;
+
+-- every reason why the piece of this case may not go on without an individual person (empty: it may)
+CREATE FUNCTION ai_routine_problems(p_case uuid, p_platform text) RETURNS text[] LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE c ai_review_cases%ROWTYPE; a approvals%ROWTYPE; s ai_review_settings%ROWTYPE; v ai_verdicts%ROWTYPE; k text; why text[] := '{{}}';
+BEGIN
+  SELECT * INTO c FROM ai_review_cases x WHERE x.case_id = p_case AND x.{MINE};
+  IF NOT FOUND THEN RETURN ARRAY['NOT_REVIEWED']; END IF;
+  SELECT * INTO a FROM approvals x WHERE x.approval_id = c.approval_id AND x.tenant_id = c.tenant_id;
+  IF NOT FOUND OR a.asset_sha256 IS DISTINCT FROM c.asset_sha256 THEN why := why || 'PIECE_CHANGED'::text; END IF;
+  IF a.decision NOT IN ('PENDING', 'GO') THEN why := why || 'PERSON_REFUSED'::text; END IF;
+  IF EXISTS (SELECT 1 FROM ai_review_cases n WHERE n.tenant_id = c.tenant_id AND n.approval_id = c.approval_id AND n.seq > c.seq) THEN
+    why := why || 'REVIEWED_AGAIN'::text; END IF;
+  SELECT * INTO s FROM ai_review_settings x WHERE x.tenant_id = c.tenant_id AND x.brand_id = c.brand_id ORDER BY x.seq DESC LIMIT 1;
+  -- AI verdicts stand in for the individual look of a person only while that change of the specification is in force
+  IF amendment_accepted(4) IS NULL THEN why := why || 'PERSON_CONFIRMS'::text; END IF;
+  IF s.seq IS NULL OR s.mode <> 'ROUTINE' THEN why := why || 'ROUTINE_OFF'::text;
+  ELSIF s.valid_until <= clock_timestamp() THEN why := why || 'ROUTINE_ENDED'::text; END IF;
+  FOREACH k IN ARRAY ARRAY['REVIEW', 'VERIFY', 'COMPLIANCE'] LOOP
+    SELECT * INTO v FROM ai_verdicts x WHERE x.case_id = c.case_id AND x.kind = k;
+    IF NOT FOUND THEN why := why || (k || '_MISSING');
+    ELSIF v.verdict <> 'PASS' THEN why := why || (k || '_' || v.verdict);
+    ELSIF v.valid_until <= clock_timestamp() THEN why := why || (k || '_ENDED'); END IF;
+    IF v.synthetic AND NOT 'STAND_IN_REVIEW' = ANY(why) THEN why := why || 'STAND_IN_REVIEW'::text; END IF;
+  END LOOP;
+  IF c.piece_synthetic THEN why := why || 'SAMPLE_PIECE'::text; END IF;
+  IF c.regulated THEN why := why || 'REGULATED'::text; END IF;
+  -- a person ends the first trial of exactly this place; nothing here can stand in for it (T51). A later one that was taken back closes it again
+  IF c.property_id IS NULL OR (SELECT r.state FROM release_records r WHERE r.scope_tenant = c.tenant_id AND r.scope_brand = c.brand_id
+      AND r.scope_property = c.property_id AND r.platform = p_platform AND r.state IN ('passed', 'rolled_back')
+      ORDER BY r.ended_at DESC LIMIT 1) IS DISTINCT FROM 'passed' THEN
+    why := why || 'FIRST_ON_THIS_ROUTE'::text; END IF;
+  RETURN why;
+END $$;
+
+CREATE FUNCTION ai_routine_releases_guard() RETURNS trigger LANGUAGE plpgsql {SAFE} AS $$
+DECLARE c ai_review_cases%ROWTYPE; why text[]; ends timestamptz;
+BEGIN
+  SELECT * INTO c FROM ai_review_cases x WHERE x.case_id = NEW.case_id AND x.tenant_id = NEW.tenant_id AND x.brand_id = NEW.brand_id;
+  IF NOT FOUND OR c.approval_id <> NEW.approval_id OR c.asset_sha256 <> NEW.asset_sha256 THEN
+    RAISE EXCEPTION 'AI_ROUTINE_OTHER_PIECE: this is not the piece that was checked' USING ERRCODE = 'check_violation'; END IF;
+  why := ai_routine_problems(NEW.case_id, NEW.platform);
+  IF NEW.rehearsal THEN  -- only a piece of a simulated run, and only what follows from being simulated
+    IF NOT c.piece_synthetic THEN RAISE EXCEPTION 'AI_ROUTINE_REFUSED: a real piece is never a rehearsal' USING ERRCODE = 'check_violation'; END IF;
+    SELECT coalesce(array_agg(w), '{{}}') INTO why FROM unnest(why) w WHERE w NOT IN ('STAND_IN_REVIEW', 'SAMPLE_PIECE', 'FIRST_ON_THIS_ROUTE', 'PERSON_CONFIRMS');
+  END IF;
+  SELECT min(v.valid_until) INTO ends FROM ai_verdicts v WHERE v.case_id = NEW.case_id;
+  IF cardinality(why) > 0 OR NEW.valid_until > ends OR NEW.setting_seq IS DISTINCT FROM (SELECT max(s.seq) FROM ai_review_settings s
+      WHERE s.tenant_id = NEW.tenant_id AND s.brand_id = NEW.brand_id) THEN
+    RAISE EXCEPTION 'AI_ROUTINE_REFUSED: %', array_to_string(why, ', ') USING ERRCODE = 'check_violation'; END IF;
+  RETURN NEW;
+END $$;
+
+-- a program is named for no check of a release and decides none (T19, T47)
+CREATE FUNCTION release_people_guard() RETURNS trigger LANGUAGE plpgsql {SAFE} AS $$
+BEGIN
+  IF lower(btrim(NEW.qa)) ~ {WORKLOAD} OR lower(btrim(NEW.human)) ~ {WORKLOAD} THEN
+    RAISE EXCEPTION 'AI_DECIDES_NO_GATE: the two checks of a release belong to people' USING ERRCODE = 'check_violation'; END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER release_people_guard BEFORE INSERT ON release_records FOR EACH ROW EXECUTE FUNCTION release_people_guard();
+REVOKE ALL ON FUNCTION release_people_guard() FROM PUBLIC;
+CREATE FUNCTION release_decider_guard() RETURNS trigger LANGUAGE plpgsql {SAFE} AS $$
+BEGIN
+  IF lower(btrim(NEW.decided_by)) ~ {WORKLOAD} THEN
+    RAISE EXCEPTION 'AI_DECIDES_NO_GATE: only a person decides a check of a release' USING ERRCODE = 'check_violation'; END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER release_decider_guard BEFORE INSERT ON release_decisions FOR EACH ROW EXECUTE FUNCTION release_decider_guard();
+REVOKE ALL ON FUNCTION release_decider_guard() FROM PUBLIC;
+
+CREATE FUNCTION compliance_policy_events_guard() RETURNS trigger LANGUAGE plpgsql {SAFE} AS $$
+DECLARE p compliance_policies%ROWTYPE; last text;
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtext('bn-policy:' || NEW.policy_id::text));
+  SELECT * INTO p FROM compliance_policies x WHERE x.policy_id = NEW.policy_id AND x.tenant_id = NEW.tenant_id;
+  IF NOT FOUND OR p.policy_sha256 <> NEW.policy_sha256 OR p.for_tenant IS DISTINCT FROM NEW.for_tenant THEN
+    RAISE EXCEPTION 'POLICY_OTHER_TEXT: the decision is not about exactly this version' USING ERRCODE = 'check_violation'; END IF;
+  IF NEW.event = 'approved' AND lower(p.actor_id) = lower(NEW.actor_id) THEN
+    RAISE EXCEPTION 'POLICY_SAME_PERSON: whoever wrote a version does not approve it' USING ERRCODE = 'check_violation'; END IF;
+  SELECT x.event INTO last FROM compliance_policy_events x WHERE x.policy_id = NEW.policy_id ORDER BY x.seq DESC LIMIT 1;
+  IF (NEW.event = 'ended') IS DISTINCT FROM (last IS NOT DISTINCT FROM 'approved') OR last IN ('refused', 'ended') THEN
+    RAISE EXCEPTION 'POLICY_NOT_OPEN: this version was decided already, or there is nothing to end' USING ERRCODE = 'check_violation'; END IF;
+  RETURN NEW;
+END $$;
+"""
+
+
 def _rules(sql: str) -> None:
     """``privacy_rules`` binds its owner too: lifted for this one statement and set again."""
     op.execute("ALTER TABLE privacy_rules NO FORCE ROW LEVEL SECURITY")
@@ -196,9 +503,52 @@ def _amendments_away() -> None:
     op.execute("DROP FUNCTION amendment_evidence(integer)")
 
 
+def _reviews() -> None:
+    op.execute(DDL)
+    for t in GUARDED:
+        op.execute(f"CREATE TRIGGER {t}_guard BEFORE INSERT ON {t} FOR EACH ROW EXECUTE FUNCTION {t}_guard()")
+        op.execute(f"REVOKE ALL ON FUNCTION {t}_guard() FROM PUBLIC")
+    for t in TABLES:
+        op.execute(f"CREATE TRIGGER {t}_append_only BEFORE UPDATE OR DELETE ON {t} FOR EACH ROW EXECUTE FUNCTION forbid_mutation()")
+        op.execute(f"CREATE TRIGGER {t}_no_truncate BEFORE TRUNCATE ON {t} FOR EACH STATEMENT EXECUTE FUNCTION forbid_mutation()")
+        op.execute(f"ALTER TABLE {t} ENABLE ROW LEVEL SECURITY")
+        op.execute(f"ALTER TABLE {t} FORCE ROW LEVEL SECURITY")
+        op.execute(f"CREATE POLICY {t}_read ON {t} FOR SELECT USING ({SEEN if t.startswith('compliance_') else MINE})")
+        op.execute(f"CREATE POLICY {t}_insert ON {t} FOR INSERT WITH CHECK ({MINE}{f' AND {PLATFORM}' if t in OWN else ''})")
+        op.execute(f"GRANT SELECT, INSERT ON {t} TO {APP_ROLE}")
+        op.execute(f"GRANT USAGE ON SEQUENCE {t}_seq_seq TO {APP_ROLE}")
+    for f in FUNCS:
+        op.execute(f"REVOKE ALL ON FUNCTION {f} FROM PUBLIC")
+        op.execute(f"GRANT EXECUTE ON FUNCTION {f} TO {APP_ROLE}")
+    _rules("INSERT INTO privacy_rules (table_name, rule, what) VALUES "
+           + ", ".join([f"('{t}', 'ERASE', 'the AI review of the pieces of a client')" for t in CLIENT]
+                       + [f"('{t}', 'KEEP', 'belongs to the platform, not to a client')" for t in OWN]) + " ON CONFLICT (table_name) DO NOTHING")
+    op.execute("SELECT apply_access_scope()")
+    op.execute("SELECT privacy_reach()")
+
+
 def upgrade() -> None:
     _amendments()
+    _reviews()
+
+
+def _reviews_away() -> None:
+    for t in TABLES:  # the owner must see every row for the guard
+        op.execute(f"ALTER TABLE {t} NO FORCE ROW LEVEL SECURITY")
+    op.execute("DO $$ BEGIN IF " + " OR ".join(f"EXISTS (SELECT 1 FROM {t})" for t in TABLES)
+               + " THEN RAISE EXCEPTION 'AI_GOVERNANCE_PRESENT: 0129 cannot be downgraded while a verdict, a policy or a setting is recorded"
+               " (nothing is deleted)'; END IF; END $$")
+    _rules("DELETE FROM privacy_rules WHERE table_name IN (" + ", ".join(f"'{t}'" for t in TABLES) + ")")
+    for t, f in (("release_records", "release_people_guard"), ("release_decisions", "release_decider_guard")):
+        op.execute(f"DROP TRIGGER {f} ON {t}")
+        op.execute(f"DROP FUNCTION {f}()")
+    op.execute("DROP TABLE ai_release_reports, compliance_policy_events, compliance_policies, ai_routine_releases, ai_verdicts, ai_review_cases, ai_review_settings")
+    for t in GUARDED:
+        op.execute(f"DROP FUNCTION {t}_guard()")
+    for f in reversed(FUNCS):
+        op.execute(f"DROP FUNCTION {f}")
 
 
 def downgrade() -> None:
+    _reviews_away()
     _amendments_away()

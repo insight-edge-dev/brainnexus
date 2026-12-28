@@ -572,6 +572,7 @@ _STATE_KEYS = ("channel", "tenant_id", "entry", "run", "approval_id", "payload_s
                "design",  # Mission 43: brief, quality report and score of the designed media
                "script", "real_hold",  # Mission 44: the words of a real run, or why it stopped
                "text_only",  # Mission 45: the piece is words and no file (``media_status.TEXT_ONLY``)
+               "ai_review",  # Mission 47: what the independent agents said about exactly this piece
                "paid", "media_cost",  # Mission 45: the confirmed maximum of a client's paid run; what its media cost
                "presenter_pipeline")  # Mission 38 lane F: automatic presenter pipeline (resumable)
 
@@ -2401,6 +2402,12 @@ class _Ctx:
                         "decided_by_this_run": False}
         if item["asset_hash"] != self.st.get("payload_sha256"):
             raise ApiError("expectation failed: the approval is bound to the generated asset hash")
+        if item["decision"] == "PENDING" and (looked := self._ai_review(rec)) is not None and looked["goes_on"]:
+            # Mission 47 (PROPOSED ADR-0080): the approval stays open. Only the preparation of the schedule goes on; publishing asks a person
+            self.st["approval"] = True
+            rec.reason = (f"checked by independent AI agents; it goes on under the routine operation that {looked['allowed_by']} switched on"
+                          + (" (rehearsal of a simulated piece)" if looked["rehearsal"] else "") + ". This is no approval; publishing stays off")
+            return {**DETERMINISTIC, "decided_by": "routine operation of the brand (core.ai_governance)", "origin": "ai_review"}
         if item["decision"] == "PENDING" and real:
             raise _Waiting("READY_FOR_REVIEW: another person of the team looks at the finished piece and approves or rejects "
                            "exactly these words and files. Publishing stays off",
@@ -2418,6 +2425,21 @@ class _Ctx:
                       "SANDBOX_SYNTHETIC approvals never satisfy the release_human gate")
         return {**DETERMINISTIC, "decided_by": "independent approver (existing approval service)",
                 "origin": "human_decision"}
+
+    def _ai_review(self, rec: StageRecord) -> dict[str, Any] | None:
+        """Mission 47: the independent agents look at the finished piece, if the brand asks for it. Whatever fails here leaves the piece
+        waiting for a person, as before."""
+        from brain_nexus.agents.central_brain import ai_review
+
+        try:
+            looked = ai_review.of_piece(self)
+        except Exception as e:  # noqa: BLE001 - no review is no reason to stop: a person decides
+            logging.getLogger("brain_nexus.ai_review").exception("ai review failed", extra={"event": "ai_review_failed"})
+            looked = {"goes_on": False, "rehearsal": False, "failed": type(e).__name__, "why": ["The AI review could not be made. A person decides."]}
+        if looked is not None:
+            rec.evidence = {**(rec.evidence or {}), "ai_review": looked}
+            self.remember("ai_review", looked)
+        return looked
 
     def _ask_for_the_piece(self, rec: StageRecord) -> None:
         """Mission 44: the generation run's approval is about its sample words, so it says nothing about a real piece and is

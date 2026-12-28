@@ -474,6 +474,88 @@ export interface Agreement {
   "within_one_point": number;
 }
 
+export interface AiReviewCheck {
+  "id": string;
+  "state": "pass" | "not_needed" | "hold" | "block";
+  "text": string;
+}
+
+export interface AiReviewFinding {
+  "action": string;
+  "excerpt": string;
+  "rule": string;
+  "what": string;
+}
+
+export interface AiReviewLast {
+  "mode": "OFF" | "REVIEW" | "ROUTINE";
+  "person_name": string;
+  "since": UtcTimestamp;
+  "until": UtcTimestamp | null;
+}
+
+export interface AiReviewMaker {
+  "role_id": string;
+}
+
+export interface AiReviewModeIn {
+  /** the sentence of this mode was read and confirmed */
+  "accept": boolean;
+  /** only for ROUTINE; null: until somebody ends it */
+  "days"?: number | null;
+  "mode": "OFF" | "REVIEW" | "ROUTINE";
+  "person_name": string;
+}
+
+export interface AiReviewOfPiece {
+  "checked": boolean;
+  "checks": AiReviewVerdict[];
+  "earlier": number;
+  "goes_on": "routine" | "rehearsal" | "person";
+  "makers": AiReviewMaker[];
+  "mode": "OFF" | "REVIEW" | "ROUTINE";
+  "publishing": string;
+  "run_id": string;
+  /** made by a simulated model: no real review */
+  "simulated": boolean;
+  /** why a person decides */
+  "why": string[];
+}
+
+export interface AiReviewSetting {
+  "brand_id": string;
+  /** routine operation is over; the checks go on, a person decides */
+  "ended": boolean;
+  "last": AiReviewLast | null;
+  "may_change": boolean;
+  /** what counts now */
+  "mode": "OFF" | "REVIEW" | "ROUTINE";
+  "statements": AiReviewStatements;
+}
+
+export interface AiReviewStatements {
+  "OFF": string;
+  "REVIEW": string;
+  "ROUTINE": string;
+}
+
+export interface AiReviewVerdict {
+  "at": UtcTimestamp | null;
+  "checks": AiReviewCheck[];
+  "found": AiReviewFinding[];
+  "kind": "REVIEW" | "VERIFY" | "COMPLIANCE";
+  /** for the platform's team only */
+  "model": string | null;
+  "reasons": string[];
+  "result": "PASS" | "HOLD" | "BLOCK" | "MISSING";
+  "role_id": string;
+  /** for the platform's team only */
+  "same_model_as_maker": boolean | null;
+  "simulated": boolean;
+  "title": string;
+  "until": UtcTimestamp | null;
+}
+
 export interface AiUseDecision {
   "ai_use": "allowed" | "refused";
   "decided": number;
@@ -4322,6 +4404,66 @@ export interface ContentRights {
 export interface ContentRightsCount {
   "files": number;
   "status": string;
+}
+
+export interface ContentRule {
+  "action": "HOLD" | "BLOCK";
+  "allowed": string[];
+  "category": string;
+  "created_at": UtcTimestamp;
+  "decided_at": UtcTimestamp | null;
+  "for_brand": string | null;
+  "for_tenant": string | null;
+  "forbidden": string[];
+  "language": "en" | "hi";
+  "may_decide": boolean;
+  "may_end": boolean;
+  "notice_required": boolean;
+  "person_name": string | null;
+  "person_role": string | null;
+  "policy_id": string;
+  "policy_sha256": string;
+  "qualification_stated": string | null;
+  "qualification_stated_by": string | null;
+  "reason": string | null;
+  "state": "draft" | "approved" | "replaced" | "over" | "refused" | "ended";
+  "title": string;
+  "valid_until": UtcTimestamp | null;
+  "version": number;
+  "written_by": string;
+}
+
+export interface ContentRuleDecisionIn {
+  /** null: until it is ended or replaced */
+  "days"?: number | null;
+  "decision": "approved" | "refused" | "ended";
+  "person_name": string;
+  "person_role": string;
+  /** the version that was read */
+  "policy_sha256": string;
+  /** as stated; the platform did not verify it */
+  "qualification_stated"?: string | null;
+  "qualification_stated_by"?: string | null;
+  "reason": string;
+}
+
+export interface ContentRuleIn {
+  "action": "HOLD" | "BLOCK";
+  "allowed"?: string[];
+  "category": string;
+  "for_brand"?: string | null;
+  "for_tenant"?: string | null;
+  "forbidden"?: string[];
+  "language": "en" | "hi";
+  "notice_required": boolean;
+  "title": string;
+}
+
+export interface ContentRules {
+  "always_refused": string[];
+  "items": ContentRule[];
+  "may_write": boolean;
+  "you": "platform_admin" | "financial_reviewer";
 }
 
 export interface ContentRunAction {
@@ -16291,6 +16433,28 @@ export interface ReadinessCheck {
   "status": string;
 }
 
+export interface ReadinessItem {
+  "id": string;
+  "ref": string | null;
+  "state": "there" | "missing" | "problem";
+  "text": string;
+  "title": string;
+}
+
+export interface ReadinessReport {
+  /** nothing is missing. It is no decision */
+  "complete": boolean;
+  "created_at": UtcTimestamp;
+  "for_person": string;
+  "for_this_build": boolean;
+  "gate": "T19" | "T47";
+  "items": ReadinessItem[];
+  "manifest_sha256": string | null;
+  "missing": string[];
+  "report_id": string;
+  "report_sha256": string;
+}
+
 export interface ReasonIn {
   "reason": string;
 }
@@ -16779,6 +16943,13 @@ export interface ReleasePlaceBody {
   "asset_sha256": string;
   "content_sha256": string;
   "reason": string;
+}
+
+export interface ReleaseReadinessOut {
+  "name": string;
+  "note": string;
+  "release_id": string;
+  "reports": ReadinessReport[];
 }
 
 export interface ReleaseReason {

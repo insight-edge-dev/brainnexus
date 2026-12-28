@@ -103,10 +103,17 @@ def make_production_executor(svc: Any, app: Any, forward: dict[str, str], correl
             return {"run_status": "FAILED", "error_code": e.code, "error": e.message}
         return {"run_id": view["run_id"], "run_status": view["run_status"], "pipeline": view["pipeline"],
                 "topic": view.get("topic"),
-                "waiting_for": view.get("waiting_for"), "published": False,
+                "waiting_for": view.get("waiting_for"), "published": False, **went_on(view),
                 **({"simulated_because": simulated} if simulated else {}),
                 **({"paid": True} if paid is not None or before is not None else {})}
     return run
+
+
+def went_on(view: dict[str, Any]) -> dict[str, Any]:
+    """Mission 47: the checked piece went on without an individual person (``core.ai_governance``): nobody is waited for."""
+    said = next(((s.get("evidence") or {}).get("ai_review") or {} for s in view.get("stages") or [] if s.get("key") == "approval"), {})
+    on = said.get("goes_on") is True and view["run_status"] == "AWAITING_EVIDENCE"
+    return {"routine": {"case_id": said["case_id"], "rehearsal": bool(said.get("rehearsal"))}} if on else {}
 
 
 def _start_of(key: str) -> str:
@@ -144,6 +151,7 @@ def give_back_earlier(svc: Any, p: Principal, run_row: dict[str, Any]) -> list[s
         for x in found:
             kept = conn.execute(text(
                 "SELECT EXISTS (SELECT 1 FROM approvals WHERE tenant_id=:t AND CAST(approval_id AS text)=:a AND decision='GO')"
+                " OR EXISTS (SELECT 1 FROM ai_routine_releases WHERE tenant_id=:t AND CAST(approval_id AS text)=:a)"
                 " OR EXISTS (SELECT 1 FROM brain_executions WHERE tenant_id=:t AND execution_id<>:e"
                 " AND result->'state'->'entry'->>'entry_id'=:c)"),
                 {"t": tid, "a": x["approval"], "e": x["execution_id"], "c": x["entry"]}).scalar()

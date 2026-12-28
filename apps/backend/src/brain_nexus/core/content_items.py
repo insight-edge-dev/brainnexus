@@ -340,6 +340,8 @@ def derive(f: Facts) -> tuple[str, str, str | None]:
     if f.approval == "PENDING" and making and f.exec_status == "RUNNING":  # nothing to look at yet (Mission 43)
         return STAGE_PHASE.get(making[0], "generating"), \
             f"stage {making[0]} ({making[1].replace('_', ' ')}) in progress; approval opens when it is finished", None
+    if f.approval == "PENDING" and f.schedule_state == "PREPARED":  # Mission 47: a routine piece; no person approved it
+        return "scheduled", "checked by AI agents as routine and its time is prepared; no person approved it, and nothing is published without that", None
     if f.approval == "PENDING":
         return "awaiting_approval", "an independent approver decides this version", \
             "an independent approver approves, rejects or requests a revision"
@@ -913,7 +915,7 @@ class ContentCenter:
             "version": len(versions), "versions_count": len(versions),
             "production_run_id": str(cur.prun["execution_id"]) if cur.prun else None,
             "approval_id": str(ap["approval_id"]) if ap else None, "approval_decision": ap["decision"] if ap else None,
-            "may_decide": p is not None and status == "awaiting_approval" and self._no_decision(p, d, cur, facts, ap) is None,
+            "may_decide": p is not None and (status == "awaiting_approval" or facts.approval == "PENDING" and status == "scheduled") and self._no_decision(p, d, cur, facts, ap) is None,
             "scheduled_at": _ts(planned or (intent["scheduled_at"] if intent and intent["state"] == "PREPARED" else None)),
             "publication_progress": progress.leading(pb["progress"] for pb in ctx["pubs"]),
             "published_at": None,
