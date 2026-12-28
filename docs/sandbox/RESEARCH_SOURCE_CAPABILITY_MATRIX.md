@@ -9,7 +9,7 @@ with forced RLS and tracks fetch interval, health status, and revocation history
 
 | Source Type | Description | Collection Method | Trust Level | Status |
 |---|---|---|---|---|
-| `rss_feed` | RSS/Atom news feeds | Scheduled fetch (synthetic in sandbox) | Medium | IMPLEMENTED |
+| `rss_feed` | RSS/Atom news feeds, calendar files | Test data; or the real feed (`collector` `rss`, Mission 46), switched off as shipped: see M38_EGRESS_AND_REVOCATION.md | Medium | IMPLEMENTED (not yet read against a real publisher) |
 | `api_endpoint` | External API data source | API polling (mock only) | Medium-High | IMPLEMENTED |
 | `social_account` | Social platform monitoring | API polling (mock only) | Low-Medium | IMPLEMENTED |
 | `web_page` | Web page content source | Fetch (synthetic only) | Low-Medium | IMPLEMENTED |

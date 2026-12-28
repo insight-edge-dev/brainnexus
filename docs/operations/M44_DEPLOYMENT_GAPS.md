@@ -73,7 +73,7 @@ How it was checked: **[R]** read in the code. **[S]** also reproduced on this co
 ### C. Known and deliberate, or small
 
 - Real AI orders do not work on a server: real providers are off and that worker runs in development only (`worker_main.py:192-193`). Needs its own decision and change.
-- Upload limits differ: 64 MB in the app (`apps/frontend/src/lib/media-tools.ts:70`), 50 MB in the proxy (`Caddyfile.example:44`). Use 70 MB.
+- Upload limits differ: 64 MB in the app (`apps/frontend/src/lib/media-tools.ts:70`), 50 MB in the proxy (`Caddyfile.example:44`). Use 70 MB. Corrected on 2026-12-28: 70 MB on the address that stores a media file, 50 MB elsewhere.
 - All visitors who are not signed in share one rate limit, because the frontend does not pass on their address. Acceptable for a pilot.
 - `DEPLOYMENT_READINESS.md:75-78` is incomplete: no start of the database before step 6, no profiles, no certificate overlay for production,
   no first administrator, and the watcher checks only backend and frontend. Section 3 replaces it.
