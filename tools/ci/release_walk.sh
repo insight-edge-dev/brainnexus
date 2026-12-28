@@ -4,7 +4,7 @@
 # "acceptance" and the "opinions of the agents" are rows that only this machine's database has. Everything says REHEARSAL.
 R="$ROOT/tools/ci/release_rehearsal"; REG=localhost:5000; UP=/usr/local/sbin/brain-nexus-release; ST=/var/lib/brain-nexus/release
 g() { git -C "$ROOT" -c user.name="$1" -c user.email="$1@bn.test" "${@:2}"; }
-has() { grep "$@" >/dev/null; }   # reads to the end: with pipefail "grep -q" fails the command before it by leaving early
+has() { grep "$@" >/dev/null; }   # reads to the end, so that the command before it can finish (pipefail)
 py3() { "$ROOT/apps/backend/.venv/bin/python" "$@"; }
 
 release_before() { # before the first installation: the code of this machine is a commit of its own
@@ -47,8 +47,17 @@ state() { ask "SELECT string_agg(e.event, ' ' ORDER BY e.number) FROM release_ru
 agents() { sql "DELETE FROM rehearsal_reviews; INSERT INTO rehearsal_reviews SELECT '$1', r, CASE WHEN r = 'security' THEN '$2' ELSE 'pass' END FROM unnest(ARRAY['reviewer', 'verifier', 'security']) r"; }
 back_ok() { # commit, what: the release before runs with its data
   [ "$(runs)" = "$A" ] && i health || fail "$2: the release before does not run"; [ "$(row)" = "$3" ] || fail "$2: the data is not the same: $(row)"
-  bn ps --format '{{.Image}}' | has "^$REG/brain-nexus-backend@\|brain-nexus-backend:${A:0:12}" || fail "$2: other programs"
+  [ "$(programs)" = "$PROG" ] || { programs; fail "$2: other programs than before"; }
   as 'assert view["stopped"]["by"] == "The server itself" and view["may_reopen"], view["stopped"]; page.reopen(owner, reason="looked at it")'; }
+
+programs() { bn ps -q | xargs docker inspect --format '{{index .Config.Labels "com.docker.compose.service"}} {{.Config.Image}} {{.Image}}' | sort; }
+BAD=""
+try() { # name, function: every part says what is wrong with it, the next one runs all the same
+  local rc; A="$(runs)"; PROG="$(programs)"; say "== $1"; set +e; (set -e; "$2"); rc=$?; set -e; [ $rc != 0 ] || return 0
+  BAD+=" [$1]"; echo "::group::$1 failed"
+  { tail -n 12 $ST/journal.jsonl | cut -c1-400; cat $ST/current.json; ls -t $ST/logs/* | head -n 1 | xargs tail -n 60 | cut -c1-400; bn ps -a; "$UP" status; } || true; echo "::endgroup::"
+  systemctl stop brain-nexus-release.timer || true
+  as 'if view["may_reopen"]: page.reopen(owner, reason="the next part of the rehearsal")' || true; }
 
 BREAK="sed -i 's/respond 404/respond 200/' '$ROOT/infra/deploy/proxy/auth.caddy.example'"   # the administration of the sign-in answers from outside
 idle() { [ "$(systemctl show -p ActiveState --value brain-nexus-release.service)" = inactive ]; }
@@ -80,14 +89,21 @@ with page.db.scoped(operator_tenant()) as c: found = release_evidence(c, "'"$A"'
 assert len(found) == 14 and all(e.simulated and e.result == "success" for e in found), found
 assert not view["releases"] and view["state"] == "people"'; say "the proof of the release that runs is there, read from its signed record"
 
-say "nobody accepted anything: a release waits for a person"
-routine good; B="$NEXT"; tick; [ "$(runs)" = "$A" ] || fail "installed without anybody"
+for x in "nobody accepted anything, so a release waits for a person: nobody" "accepted on this machine, but evidence is missing, agents disagree or a person stopped it: held" "a good release: good" "a broken release: broken" "a broken release that changed the tables: tables" "the power goes: power" "a person orders new tables: ordered" "the record of the server: record"; do try "${x%: *}" "part_${x##*: }"; done
+$UP disable; systemctl is-enabled -q brain-nexus-release.timer 2>/dev/null && fail "still on"; say "switched off again"
+[ -z "$BAD" ] || fail "these parts:$BAD"
+}
+
+part_nobody() {
+routine good; echo "$NEXT" >$w/waiting; tick; [ "$(runs)" = "$A" ] || fail "installed without anybody"
 as 'assert held() == {"order"} and newest["may_install"] and not view["may_grant"], held()
 try: page.grant(owner, kinds=["routine"], first_production=False, timezone_name="UTC", weekdays=[1], from_minute=0, to_minute=0, per_week=5, trial_minutes=5, days=None, accept=True)
 except Exception as e: assert e.code == "RELEASE_NEEDS_PEOPLE", e
 else: raise AssertionError("an authorization without the amendment")'
+}
 
-say "with the acceptance of this machine: missing evidence, disagreement and a stop hold it"
+part_held() {
+B="$(cat $w/waiting)"
 sql "INSERT INTO rehearsal_acceptance VALUES (1), (2)"
 as 'page.grant(owner, kinds=["routine", "security", "database"], first_production=False, timezone_name="UTC", weekdays=[1,2,3,4,5,6,7], from_minute=0, to_minute=0, per_week=50, trial_minutes=5, days=None, accept=True)'
 tick; as 'assert held() == {"review_reviewer", "review_verifier", "review_security"}, held()'
@@ -98,25 +114,27 @@ for how in failed-check wrong-signature; do routine "$how" $how; agents "$NEXT" 
 grep -q 'the proof of this release is not right' $w/tick || fail "wrong refusal"; as 'assert "tests" in held() and not newest["may_install"], held()'
 say "held: a failed check, and a proof of somebody else"
 routine wrong-digest wrong-digest; agents "$NEXT" pass; tick; [ "$(state "$NEXT")" = stopped ] || fail "wrong digest: $(state "$NEXT")"; back_ok "$A" "wrong digest" first
+}
 
-say "a good release installs itself, started by the timer"
+part_good() {
 routine good-too; B="$NEXT"; agents "$B" pass; systemctl start brain-nexus-release.timer
 for n in $(seq 90); do [ "$(runs)" = "$B" ] && idle && break; sleep 10; done
 systemctl stop brain-nexus-release.timer; journalctl -u brain-nexus-release.service -n 30 --no-pager -o cat
 [ "$(state "$B")" = "images backup switching installed healthy trial finished" ] || fail "the good release: $(state "$B")"; i health
-for n in backend frontend media; do docker ps --format '{{.Image}}' | has "^$REG/brain-nexus-$n@sha256:" || fail "$n does not run by its digest"; done
+for n in backend frontend media; do docker ps --no-trunc --format '{{.Image}}' | has "^$REG/brain-nexus-$n@sha256:" || fail "$n does not run by its digest"; done
 as 'r = view["runs"][0]; assert r["state"] == "installed" and not r["ordered"] and not r["real"] and "REHEARSAL" in r["trust"], r'
-[ "$(row)" = first ] || fail "data"; say "installed by itself, by digest, recorded as a rehearsal"; A="$B"
+[ "$(row)" = first ] || fail "data"; say "installed by itself, by digest, recorded as a rehearsal"
+}
 
-say "a broken release goes back by itself"
+part_broken() {
 sql "INSERT INTO rehearsal_rows (words) VALUES ('second')"
 make broken <<<"$BREAK"; agents "$NEXT" pass; tick
 as 'assert held() == {"notice"}, held()'; say "a change of the access rules: the owner is told four hours before"
 sql "SET session_replication_role = replica; UPDATE release_candidate_events SET at = at - interval '4 hours' WHERE event = 'announced'"
 tick; [ "$(state "$NEXT")" = "images backup switching installed going_back went_back" ] || fail "the broken release: $(state "$NEXT")"; back_ok "$A" broken first,second
 tick; [ "$(runs)" = "$A" ] || fail "tried again"; say "back by itself, the data untouched, never tried again"
+}
 
-say "a broken release that changed the tables: back with the data"
 db() { cat <<P
 cat >'$ROOT/apps/backend/migrations/versions/9000_rehearsal_$1.py' <<'M'
 """REHEARSAL: one view, nothing is taken away."""
@@ -137,25 +155,35 @@ def downgrade() -> None:
 M
 P
 }
-head="$(ask 'SELECT version_num FROM alembic_version')"
+revision() { ask "SELECT version_num FROM alembic_version"; }
+part_tables() {
+local head; head="$(revision)"
 make tables <<<"$(db one "$head")"$'\n'"$BREAK"; agents "$NEXT" pass; tick
 sql "SET session_replication_role = replica; UPDATE release_candidate_events SET at = at - interval '4 hours' WHERE event = 'announced'"
 tick; [ "$(state "$NEXT")" = "images stopping backup switching installed going_back went_back" ] || fail "the broken release with tables: $(state "$NEXT")"; back_ok "$A" "broken with tables" first,second
-[ "$(ask 'SELECT version_num FROM alembic_version')" = "$head" ] || fail "the tables are not the ones of before"; systemctl is-active -q brain-nexus-backup.timer || fail "the nightly backup is off"
+[ "$(revision)" = "$head" ] || fail "the tables are not the ones of before"; systemctl is-active -q brain-nexus-backup.timer || fail "the nightly backup is off"
 say "back with the tables and the data of before, sign-in and nightly backup work"
+}
 
-say "the power goes in the middle of an installation that a person ordered"
+part_power() {
+local head P; head="$(revision)"
 make power <<<"$(db two "$head")"; P="$NEXT"; tick; as 'page.decide(owner, newest["candidate_id"], decision="go", accept=True)'
 systemctl start --no-block brain-nexus-release.service; for n in $(seq 600); do grep -q '"migrating": true' $ST/current.json 2>/dev/null && break; sleep 1; done
 sleep 5; systemctl kill -s KILL brain-nexus-release.service; systemctl kill -s KILL docker.service; sleep 5; systemctl reset-failed docker brain-nexus-release || true; systemctl restart docker
 tick; case "$(state "$P")" in "images stopping backup switching"*"going_back went_back") ;; *) fail "after the power cut: $(state "$P")" ;; esac
-back_ok "$A" "power cut" first,second; [ "$(ask 'SELECT version_num FROM alembic_version')" = "$head" ] || fail "tables after the power cut"
+back_ok "$A" "power cut" first,second; [ "$(revision)" = "$head" ] || fail "tables after the power cut"
 say "after the power cut: the release before, with its data"
+}
 
-say "a release with new tables that a person ordered with one confirmation"
+part_ordered() {
+local head; head="$(revision)"
 make last <<<"$(db three "$head")"; tick; as 'page.decide(owner, newest["candidate_id"], decision="go", accept=True)'; tick
 [ "$(state "$NEXT")" = "images stopping backup switching installed healthy trial finished" ] || fail "the last release: $(state "$NEXT")"
-[ "$(runs)" = "$NEXT" ] && [ "$(row)" = first,second ] && [ "$(ask 'SELECT version_num FROM alembic_version')" = 9000_rehearsal_three ] || fail "the last release"; i health
+[ "$(runs)" = "$NEXT" ] && [ "$(row)" = first,second ] && [ "$(revision)" = 9000_rehearsal_three ] || fail "the last release"; i health
+say "installed after one confirmation, with its new tables and the data of before"
+}
+
+part_record() {
 python3 - $ST/journal.jsonl <<'P'
 import hashlib, json, sys
 before = ""
@@ -165,5 +193,4 @@ for n, line in enumerate(open(sys.argv[1], encoding="utf-8")):
     before = sha
 print("walk: the record of the server:", n + 1, "lines, each fits the one before")
 P
-$UP disable; systemctl is-enabled -q brain-nexus-release.timer 2>/dev/null && fail "still on"; say "switched off again"
 }
