@@ -176,10 +176,18 @@ b no_second_factor
 b tokens
 
 # --- people from the application itself (ADR-0086, PROPOSED), still without e-mail: no command on the server
+# as on a server that was installed before there was this group: the next start makes it, with the second factor
+docker exec -i "$(dc ps -q idp)" bash -s <<'IN' >/dev/null
+set -e; export KC_CLI_CLIENT_SECRET="$KC_BOOTSTRAP_ADMIN_CLIENT_SECRET"; k() { /opt/keycloak/bin/kcadm.sh "$@" --config /tmp/kk; }
+k config credentials --server http://localhost:8080 --realm master --client "$KC_BOOTSTRAP_ADMIN_CLIENT_ID" 2>/dev/null
+g="$(k get groups -r brain-nexus -q max=100 -c | tr '{' '\n' | sed -n 's/^"id":"\([0-9a-f-]*\)","name":"bn-billing-approvers".*/\1/p')"
+[ -n "$g" ]; k delete "groups/$g" -r brain-nexus; rm -f /tmp/kk
+IN
 adm setup >/dev/null; b door; dc exec -T mailsink python /check/idp_up_check.py door_behind
 b app_never mallory
 b app_invite rita platform-operator financial_reviewer; b app_first rita; b accept rita platform-operator; b app_in rita platform-operator financial_reviewer mfa
 b app_again rita platform-operator renew; b app_ended rita; b app_first rita; b app_in rita platform-operator financial_reviewer mfa
+b app_invite olaf platform-operator billing_approver; b app_first olaf; b accept olaf platform-operator; b app_in olaf platform-operator billing_approver mfa
 step "a reviewer was invited, signed in with an authenticator and got a new sign-in after a lost phone, all from the application"
 
 # --- now with e-mail (a restart of the provider: accounts and realm stay)
@@ -188,6 +196,8 @@ dc up -d --wait idp backend; adm setup; b owner_in
 b clients
 b app_invite mia client-a tenant_admin; b by_link mia account; b accept mia client-a; b app_in mia client-a tenant_admin mfa
 b app_invite cora client-a brand_editor mia; b by_link cora account; b accept cora client-a; b app_in cora client-a brand_editor
+b app_refused mia client-a billing_approver ROLE_BY_PLATFORM
+b app_invite cleo client-a billing_approver; b by_link cleo account; b accept cleo client-a; b app_in cleo client-a billing_approver mfa; b app_orders cleo client-a mia
 b app_roles cora client-a publisher; b app_ended cora; b app_in cora client-a publisher
 b app_life cora client-a suspended; b app_ended cora; b locked_out cora; b app_life cora client-a active; b app_in cora client-a publisher
 b app_again cora client-a renew; b app_ended cora; b by_link cora account; b app_in cora client-a publisher
