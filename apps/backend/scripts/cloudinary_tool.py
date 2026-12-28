@@ -13,6 +13,12 @@
   reconcile          HUMAN ONLY: database records vs the Cloudinary listing (read-only Admin API calls; report only).
   purge              HUMAN ONLY: permanently delete ONE PURGE_PENDING asset (Admin API), recorded + audited.
 
+A server (BN_CLOUDINARY_ENABLED=1; the installer calls these: install.example.sh cloudinary / cloudinary-stop / cloudinary-status):
+  server-status      database: is the store open, what is used, what is missing. No request to Cloudinary.
+  server-activate    HUMAN ONLY: ONE record of a named person (plan without extra cost, limits, end date). What is not given as an option is
+                     asked. No request to Cloudinary. A new record replaces the limits of the one before.
+  server-stop        HUMAN ONLY: no further upload from now on. Files that lie there stay readable.
+
 The activation records themselves (owner-verify, authorize, billing-approve, go, revoke, kill, status) are the guarded
 ``scripts/openai_activation.py --provider cloudinary`` commands (``./dev.sh cloudinary owner-verify ...``).
 Credential values are never printed: reports carry names, codes and counts only.
@@ -68,7 +74,7 @@ def _refused(codes: list[str], out: Any, **kw: Any) -> int:
 def _settings(env: Any):
     from brain_nexus.media import cloudinary_store as cs
 
-    return cs.StoreSettings.load(cs.default_config_path(env))
+    return cs.settings_from(env)
 
 
 def _store(env: Any, db: Any, io: dict[str, Any]):
@@ -79,6 +85,58 @@ def _store(env: Any, db: Any, io: dict[str, Any]):
     # with the working tier, so that a purge also removes the local working copy
     root = (env.get(cs.STORE_DIR_ENV) or "").strip() or None
     return s3_store.tiered(cs.store_from_env(env, db=db, transport=io.get("transport")), root)
+
+
+def _ask(io: dict[str, Any], question: str, given: Any, proposal: str = "") -> str:
+    if given not in (None, ""):
+        return str(given)
+    try:
+        return io["input_fn"](f"{question}{f' [{proposal}]' if proposal else ''}: ").strip() or proposal
+    except EOFError:
+        return proposal
+
+
+def _server(args: argparse.Namespace, io: dict[str, Any], env: Any, out: Any) -> int:
+    from brain_nexus.media import cloudinary_store as cs
+    from brain_nexus.media import store_activation as sa
+
+    if args.cmd == "server-stop":  # works without the switch and without the keys
+        name = _ask(io, "Your full name", args.name)
+        reason = _ask(io, "Why", args.reason)
+        if (why := _guard(io, "STOP EVERY NEW UPLOAD TO CLOUDINARY", name)) is not None:
+            return _refused([why], out, reasons=["HUMAN ONLY: run it yourself in an interactive terminal"])
+        db, settings = io["db_factory"]()
+        emit({"event": "media-store-stopped", "network_calls": 0, **sa.stop(db, settings, person_name=name, reason=reason, actor_id=args.actor_id,
+                                                                            attestation="TTY_TYPED_PHRASE")}, out)
+        return EXIT_OK
+    on = cs.on_server(env)
+    account = cs.account_tag(cs.CloudinaryCredentials.from_env(env)) if any(cs.CloudinaryCredentials.presence(env).values()) else None
+    if args.cmd == "server-status":
+        db, _ = io["db_factory"]()
+        st = sa.status(db, account)
+        ready = on and account is not None and st["open"]
+        emit({"event": "media-store-status", "switched_on": on, "keys_present": account is not None, "ready": ready, "network_calls": 0, **st}, out)
+        return EXIT_OK if ready else EXIT_REFUSED
+    if not on or account is None:
+        return _refused(["CLOUDINARY_SWITCHED_OFF" if not on else "CREDENTIALS_MISSING"], out,
+                        reasons=["set BN_CLOUDINARY_ENABLED=1 and the three Cloudinary keys in the form of the server, then make the files again"])
+    name = _ask(io, "Your full name", args.name)
+    uploads = _ask(io, "How many uploads at most until the end date", args.uploads, "5000")
+    gb = _ask(io, "How much space at most, in GB", args.gb, "20")
+    mb = _ask(io, "The largest single file, in MB (at most 67)", args.file_mb, "60")
+    days = _ask(io, "For how many days (at most 366)", args.days, "365")
+    reason = _ask(io, "Why (one sentence)", args.reason, "keep the approved media also at Cloudinary")
+    try:
+        limits = {"uploads": int(uploads), "total_gb": float(gb), "file_mb": int(mb), "days": int(days)}
+    except ValueError:
+        return _refused(["LIMITS_INVALID"], out, reasons=["write plain numbers"])
+    if (why := _guard(io, f"SWITCH ON CLOUDINARY FOR {limits['uploads']} UPLOADS AND {limits['total_gb']:g} GB, AND ITS PLAN COSTS NOTHING EXTRA", name)) is not None:
+        return _refused([why], out, reasons=["HUMAN ONLY: run it yourself in an interactive terminal"])
+    db, settings = io["db_factory"]()
+    st = sa.activate(db, settings, account=account, **limits, no_extra_cost=True, person_name=name, reason=reason, actor_id=args.actor_id,
+                     attestation="TTY_TYPED_PHRASE")
+    emit({"event": "media-store-activated", "network_calls": 0, **st}, out)
+    return EXIT_OK
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -114,6 +172,15 @@ def build_parser() -> argparse.ArgumentParser:
     pu.add_argument("--name", required=True, help="your full name (recorded)")
     pu.add_argument("--actor-id", required=True)
     pu.add_argument("--reason", required=True)
+    sub.add_parser("server-status")
+    for cmd in ("server-activate", "server-stop"):
+        s = sub.add_parser(cmd)
+        s.add_argument("--name", help="your full name (recorded; asked when missing)")
+        s.add_argument("--reason")
+        s.add_argument("--actor-id", default="operator-cli")
+        if cmd == "server-activate":
+            for opt in ("--uploads", "--gb", "--file-mb", "--days"):
+                s.add_argument(opt)
     return ap
 
 
@@ -132,6 +199,8 @@ def main(argv: list[str] | None = None, *, io: dict[str, Any] | None = None) -> 
         sources = None
     env, out = io["environ"], io["stdout"]
     try:
+        if args.cmd.startswith("server-"):
+            return _server(args, io, env, out)
         if args.cmd == "readiness":
             codes = None
             if args.db:

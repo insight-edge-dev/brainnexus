@@ -769,8 +769,9 @@ def evaluate(brief: StructuredCreativeBrief, production: dict[str, Any], *, tena
              attempt: int = 0, peer_hashes: dict[str, str] | None = None, dna_profiles: list[Any] | None = None,
              batch_duplicates: set[str] | None = None, ai: Any = None,
              reviewer: qm.Reviewer | None = None) -> QcReport:
-    checks = _checks(brief, production, tenant_id=tenant_id, brand_id=brand_id, peer_hashes=peer_hashes or {},
-                     dna_profiles=dna_profiles or [], batch_duplicates=batch_duplicates or set())
+    with lang.for_brand(tenant_id, brand_id):
+        checks = _checks(brief, production, tenant_id=tenant_id, brand_id=brand_id, peer_hashes=peer_hashes or {},
+                         dna_profiles=dna_profiles or [], batch_duplicates=batch_duplicates or set())
     findings, seen = qm.external(reviewer, brief, production)
     checks += [Check(check_id=f"X-REVIEW-{i}" + (f":{f.target}" if f.target else ""), criterion="visual_design",
                      passed=False, severity=f.severity, component=f.component, target=f.target, detail=f.detail,

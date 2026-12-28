@@ -29,6 +29,7 @@ from typing import Any
 from sqlalchemy import Connection, text
 
 from brain_nexus.core.check_words import said
+from brain_nexus.core.compliance_notices import is_draft
 
 LABELS = {"words": "Words", "title": "Title", "description": "Text under the piece", "media": "Picture or video",
           "thumbnail": "Cover picture", "voice": "Voice", "captions": "Captions", "sources": "Sources",
@@ -382,8 +383,8 @@ def _checks(conn: Connection, tenant: str, run: _Run, live: Live, w: dict[str, A
                                       platform=live.platform, language=w["language"] or "en", piece=piece_key(live))
     if not run.real_words:
         out.append(check("words", "fail", "The words are sample text of a practice run."))
-    elif run.state.get("draft_wording"):
-        out.append(check("words", "fail", "A required sentence is still a draft."))
+    elif is_draft(conn, run.state):
+        out.append(check("words", "fail", "The wording of a required sentence is not approved (any more)."))
     else:
         out.append(check("words", limit["state"], *limit["reasons"]))
 

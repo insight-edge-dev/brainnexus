@@ -35,6 +35,16 @@ def piece_sha(script_sha256: str, files: list[str]) -> str:
                                      separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
+def notice_in(language: str | None, tenant: str | None, brand: str | None) -> str:
+    """The financial notice under a piece: the version in force in its language and the English sentence every check looks for."""
+    from brain_nexus.agents.central_brain.compliance import FINANCE_DISCLAIMER
+    from brain_nexus.media.creative.language import approved, for_brand
+
+    with for_brand(tenant, brand):
+        own = approved(str(language or "en").split("-")[0], FINANCE_DISCLAIMER)
+    return FINANCE_DISCLAIMER if own in (None, FINANCE_DISCLAIMER) else f"{own}\n{FINANCE_DISCLAIMER}"
+
+
 def overlay(full: dict[str, Any], s: dict[str, Any] | None) -> dict[str, Any]:
     """The generation run as the checks read it: with the words of the real script."""
     if not s:
@@ -150,7 +160,6 @@ def _writer(ctx: Any) -> str:
 def write(ctx: Any, rec: Any, *, format_key: str, platform: str, language: str) -> dict[str, Any]:
     """Ask for the script; ``rec`` is filled. Raises ``_Held``; the caller remembers why for the later stages."""
     from brain_nexus.agents.central_brain import topic_choice
-    from brain_nexus.agents.central_brain.compliance import FINANCE_DISCLAIMER
     from brain_nexus.agents.central_brain.intelligence import own_script
     from brain_nexus.agents.central_brain.intelligence.script_task import SHAPES
     from brain_nexus.agents.central_brain.model_tasks import ModelTaskHeld
@@ -194,7 +203,7 @@ def write(ctx: Any, rec: Any, *, format_key: str, platform: str, language: str) 
          "facts_sha256": {f["item_id"]: hashlib.sha256(f["text"].encode()).hexdigest() for f in facts},
          **({"client_said": said} if said else {})}
     if is_financial(ctx.st["full"]):  # the notice the engine puts on every page of a financial piece belongs to its words
-        s["notice"] = FINANCE_DISCLAIMER
+        s["notice"] = notice_in(language, ctx.p.scope.tenant_id, ctx.runner.brand_id)
     return _take(ctx, rec, _linked(ctx, s, platform), prov, "")
 
 

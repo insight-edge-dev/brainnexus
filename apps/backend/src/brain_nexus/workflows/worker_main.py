@@ -575,10 +575,16 @@ def _build_workers(role: str, client: Any, executor: ThreadPoolExecutor,
         from brain_nexus.workflows.automation.temporal_schedules import AutomationSchedulerActivities
         from brain_nexus.workflows.generation import GenerationActivities, GenerationRunWorkflow
 
-        _refuse_privileged_db_role(Database(load_settings().app_dsn()), role)
-        return [_make_worker(role, client, executor, [GenerationRunWorkflow],
-                             [GenerationActivities(AutomationSchedulerActivities()).execute], env,
-                             **_ix(role_queue(role, env)))]
+        db = Database(load_settings().app_dsn())
+        _refuse_privileged_db_role(db, role)
+        from brain_nexus.core import compliance_notices
+
+        compliance_notices.install(db)  # Mission 47: the notices in force
+        w = _make_worker(role, client, executor, [GenerationRunWorkflow],
+                         [GenerationActivities(AutomationSchedulerActivities()).execute], env,
+                         **_ix(role_queue(role, env)))
+        w._bn_db = db  # type: ignore[attr-defined]  # asked as long as the worker lives
+        return [w]
     # core: same factories the API uses (one task queue, every core workflow's core-side activities).
     from brain_nexus.agents.central_brain.service import CentralBrain
     from brain_nexus.config.settings import load_settings
@@ -606,6 +612,9 @@ def _build_workers(role: str, client: Any, executor: ThreadPoolExecutor,
     settings = load_settings()
     db = Database(settings.app_dsn())
     _refuse_privileged_db_role(db)
+    from brain_nexus.core import compliance_notices
+
+    compliance_notices.install(db)  # Mission 47: the notices in force
     acts = ContentActivities(ProviderGateway(db, settings))
     brain = BrainActivities(CentralBrain(db, settings))
     sched = AutomationSchedulerActivities()  # builds its in-process app lazily (no bearer token is ever accepted)

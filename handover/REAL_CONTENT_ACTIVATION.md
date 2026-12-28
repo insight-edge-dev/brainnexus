@@ -160,12 +160,22 @@ If an update is urgent and the record is not signed yet: both switches to `0`, u
 
 **Stop at once:** `sudo bn stop worker-generation`. **Switch off:** both switches to `0`, `$I files …`, `$I start`. Paid files stay. A single client: end the budget on "Spending Approvals".
 
+## Two additions, whenever you want them
+
+- **Hindi pieces.** A server makes none until a named person has approved the Hindi wording of the notices that stand on them. The Super Admin, or
+  a person of the platform's team with the role *Financial reviewer*, opens **Platform, Compliance Notices**, reads both languages side by side
+  and approves or refuses with name, qualification, reason and a number of days (at most two years). The application keeps the qualification
+  as it was stated; nobody checks it there. It counts at once. "Withdraw the approval" also holds finished pieces that are not published yet.
+- **Other words for a notice**, for every client or for one brand: "Write a new version" on the same page saves a draft. A second person
+  approves it; then it replaces the one before. No update of the software is needed.
+- **Finished media also at Cloudinary.** Keys and `BN_CLOUDINARY_ENABLED=1` in the form, then `install.sh cloudinary`:
+  [Cloudinary](PROVIDER_CONFIGURATION_GUIDE.md#cloudinary-private-media-storage).
+
 ## What this does not do yet
 
 | Missing | Kind |
 |---|---|
-| Finished media at Cloudinary together with real content: the worker keeps files on the server's disk, in the nightly backup | development and a review |
-| Hindi pieces about money: the Hindi wording of the financial notice is a draft for tests. A server refuses such a piece before anything is ordered | the decision of a named financial reviewer, then a small reviewed change (`wording.json`) |
+| Hindi pieces with a calculated example (a return over years): the note under the figures exists in English only. A server refuses such a piece before anything is ordered | development, then the approval of the wording |
 | Ceilings above USD 10 / USD 40 | the owner's decision, then a reviewed change of code and database |
 | A filter that lets the worker reach only the three providers | the reviewer's decision (step 1), then development if wanted |
 | A second provider when one fails | the HeyGen voice exists, but its price is not confirmed |

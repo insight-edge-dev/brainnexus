@@ -64,7 +64,8 @@ KEYS = ("OPENAI_API_KEY", "ELEVENLABS_API_KEY", "HEYGEN_API_KEY", "HEYGEN_WEBHOO
         "CLOUDINARY_CLOUD_NAME", "CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET")
 
 
-SWITCHES = ("BN_REAL_CONTENT_ENABLED", "BN_CLIENT_SPENDING_ENABLED", "BN_MANUAL_RELEASE_ENABLED", "BN_YOUTUBE_CONNECT_ENABLED")
+SWITCHES = ("BN_REAL_CONTENT_ENABLED", "BN_CLIENT_SPENDING_ENABLED", "BN_MANUAL_RELEASE_ENABLED", "BN_YOUTUBE_CONNECT_ENABLED",
+            "BN_CLOUDINARY_ENABLED")
 # For real AI content, none of them secret: signed by people, or confirmed by the owner on the pages of the providers
 ACTIVATION = ("release-manifest.json", "gate.json", "providers.json", "provider_gateway.json")
 
@@ -146,6 +147,8 @@ def main(form):
         raise SystemExit("BN_YOUTUBE_CONNECT_ENABLED=1 needs " + ", ".join(gone))
     if on["BN_REAL_CONTENT_ENABLED"] == "1" and not any(o.get(k) for k in ("OPENAI_API_KEY", "ELEVENLABS_API_KEY", "HEYGEN_API_KEY")):
         raise SystemExit("BN_REAL_CONTENT_ENABLED=1 needs at least one of OPENAI_API_KEY, ELEVENLABS_API_KEY, HEYGEN_API_KEY")
+    if on["BN_CLOUDINARY_ENABLED"] == "1" and (gone := [k for k in ("CLOUDINARY_CLOUD_NAME", "CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET") if not o.get(k)]):
+        raise SystemExit("BN_CLOUDINARY_ENABLED=1 needs " + ", ".join(gone))
     os.umask(0o077)
     staging, root = env == "staging", ov.parent / env
     out = root / "etc-brain-nexus"
@@ -205,6 +208,7 @@ def main(form):
         "BN_BACKUP_METRICS_HOST_DIR": "/var/lib/node_exporter/textfile",
         "BN_GENERATION_WORKER_ENABLED": on["BN_REAL_CONTENT_ENABLED"], "BN_GENERATION_REAL_ENABLED": on["BN_REAL_CONTENT_ENABLED"],
         "BN_CLIENT_SPENDING_ENABLED": on["BN_CLIENT_SPENDING_ENABLED"], "BN_YOUTUBE_CONNECT_ENABLED": on["BN_YOUTUBE_CONNECT_ENABLED"],
+        "BN_CLOUDINARY_ENABLED": on["BN_CLOUDINARY_ENABLED"],
         **({"BN_RELEASE_MANIFEST": "/run/brain-nexus/release-manifest.json",
             "BN_RELEASE_MANIFEST_FILE": "/etc/brain-nexus/generation/release-manifest.json"} if manifest else {}),
         **({"BN_RELEASE_MANIFEST_SIG_FILE": "/etc/brain-nexus/generation/release-manifest.json.sig"} if signature else {}),

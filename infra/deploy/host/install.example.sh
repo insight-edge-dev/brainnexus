@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # BRAIN NEXUS first installation on one Ubuntu 24.04 server, in the only order that works. TEMPLATE: run as root on the server
 # after host/bootstrap.example.sh, from the release folder. Every step can be repeated; it stops at the first problem.
-# Production HOLD: this installs the application. It switches no paid provider and no publishing on by itself: the four switches are in the form,
+# Production HOLD: this installs the application. It switches no paid provider and no publishing on by itself: the switches are in the form,
 # and behind each of them the program still asks for what people signed or approved (DEPLOYMENT_HANDOVER.md, section 11).
 #   install.sh keys FORM ENV   optional: copies only the keys of outside services from an existing .env into the form. Nothing uses them yet
 #   install.sh files FORM  FORM = your filled copy of infra/deploy/server.env.example. Makes the missing internal secrets once, puts all
@@ -16,6 +16,8 @@
 #   install.sh health      what a person would look at; ends with an error if anything is not right
 #   install.sh read-accounts   only with BN_REAL_CONTENT_ENABLED=1, by a person at a terminal, every 7 days: plan, voices, presenters and balance
 #                          of the provider accounts. Free reads, orders nothing. A reading older than 7 days stops real voices and presenters
+#   install.sh cloudinary      only with BN_CLOUDINARY_ENABLED=1, by ONE person at a terminal, once a year: asks for name and limits. From then on
+#                          approved media is also kept at Cloudinary. `cloudinary-stop` ends every new upload, `cloudinary-status` only looks
 # Afterwards `bn` is the command for everything else: bn ps, bn logs --tail 100 backend, bn stop proxy. Never: bn down -v
 set -euo pipefail
 E=/etc/brain-nexus
@@ -57,6 +59,8 @@ if [ "$step" = files ]; then
   if [ "$(val BN_GENERATION_WORKER_ENABLED)" = 1 ]; then more+=" -f $D/topology/compose.generation.yml --profile generation"
   else old="$(docker ps -aq --filter "label=com.docker.compose.project=brain-nexus-$env" --filter label=com.docker.compose.service=worker-generation 2>/dev/null || true)"
     [ -z "$old" ] || { docker rm -f $old >/dev/null; say "the worker for real content is stopped and removed; its files stay"; }; fi
+  if [ "$(val BN_CLOUDINARY_ENABLED)" = 1 ]; then more+=" -f $D/topology/compose.cloudinary.yml"  # behind compose.generation.yml
+    [ "$(val BN_GENERATION_WORKER_ENABLED)" != 1 ] || more+=" -f $D/topology/compose.cloudinary-generation.yml"; fi
   cat >/usr/local/sbin/bn <<B
 #!/usr/bin/env bash
 # Docker Compose for Brain Nexus with all its files (written by install.sh). Never: bn down -v
@@ -73,6 +77,7 @@ bn() { /usr/local/sbin/bn "$@"; }
 psql_in() { bn exec -T postgres sh -c 'psql -q -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d postgres'; }
 has() { [ "$(printf '%s' "$1" | bn exec -T postgres sh -c 'psql -X -At -U "$POSTGRES_USER" -d postgres')" = 1 ]; }
 real() { [ "$(val BN_GENERATION_WORKER_ENABLED)" = 1 ]; }
+store() { bn run --rm --no-deps -T backend python scripts/cloudinary_tool.py server-status; }
 py() { bn exec -T "$1" python -c "import urllib.request as u; print(u.urlopen('$2', timeout=5).read().decode()[:400])"; }
 
 case "$step" in
@@ -135,6 +140,9 @@ case "$step" in
     if real; then py worker-generation http://127.0.0.1:8091/status | grep -q polling && say "ok    worker generation takes work" || { say "NOT   worker generation"; bad=1; }
       [ -n "$(find "$E/generation/accounts" -name provider_accounts.json -mtime -7 2>/dev/null)" ] || say "LOOK  provider accounts not read in the last 7 days: install.sh read-accounts"
     else say "off   real AI content"; fi
+    if [ "$(val BN_CLOUDINARY_ENABLED)" = 1 ]; then store >/dev/null 2>&1 && say "ok    approved media also goes to Cloudinary" \
+        || say "LOOK  nothing goes to Cloudinary (media is kept on this server): install.sh cloudinary-status, then install.sh cloudinary"
+    else say "off   media at Cloudinary"; fi
     n="$(bn ps -a --format '{{.Service}} {{.Status}}' | grep -vE 'healthy\)' || true)"; [ -z "$n" ] && say "ok    every service healthy" || { say "NOT   healthy: $n"; bad=1; }
     p="$(docker ps --format '{{.Ports}}' | grep -oE '(0\.0\.0\.0|\[::\]):[0-9]+->' | sort -u | tr '\n' ' ')"; say "open to the outside: $p"
     [ "$bad" = 0 ] || die "not healthy" ;;
@@ -143,6 +151,12 @@ case "$step" in
     # the program itself refuses to do this for anybody but a person at a terminal
     bn run --rm --no-deps -v "$E/generation/accounts:$new" -e BN_PROVIDER_ACCOUNTS=$new/provider_accounts.json -e BN_HEYGEN_CATALOG=$new/heygen_catalog.json \
       worker-generation python scripts/activate_benchmark.py --read-accounts ;;
-  *) sed -n '6,21p' "$0" >&2; exit 2 ;;
+  cloudinary|cloudinary-stop)
+    # the program refuses anybody but a person at a terminal. No request to Cloudinary, no cost: it is one record with limits
+    [ "$step" = cloudinary-stop ] || [ "$(val BN_CLOUDINARY_ENABLED)" = 1 ] || die "BN_CLOUDINARY_ENABLED is 0 in the form"
+    w=activate; [ "$step" = cloudinary ] || w=stop
+    bn run --rm --no-deps backend python scripts/cloudinary_tool.py "server-$w" "${@:2}" ;;
+  cloudinary-status) store || true ;;
+  *) sed -n '6,23p' "$0" >&2; exit 2 ;;
 esac
 say "$step done"

@@ -76,7 +76,7 @@ def problems(conn: Connection, tenant: str, brand: str, b: dict[str, Any], *, st
     from brain_nexus.agents.central_brain.wording import matches
     from brain_nexus.core import brand_words
     from brain_nexus.core.piece_control import check
-    from brain_nexus.media.creative.language import approved
+    from brain_nexus.media.creative.language import approved, for_brand
 
     out = []
     if datetime.fromisoformat(b["starts_at"]) <= now:
@@ -99,7 +99,8 @@ def problems(conn: Connection, tenant: str, brand: str, b: dict[str, Any], *, st
             out.append(f"Part {i} has a figure without a source. Say where it comes from.")
     said = "\n\n".join([b["title"], *(f"{s['title']}\n{s['card']}" for s in b["segments"]), b["notice"] or ""]).strip()
     if strict:
-        need = approved(b["language"], FINANCE_DISCLAIMER)
+        with for_brand(tenant, brand):
+            need = approved(b["language"], FINANCE_DISCLAIMER)
         if need is None:
             out.append("The notice for regulated subjects has no approved wording in this language yet.")
         elif need not in (b["notice"] or ""):

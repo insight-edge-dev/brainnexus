@@ -482,8 +482,9 @@ class PieceControl:
                      post_text: str, cta: str, note: str | None, before: dict[str, Any], n: int) -> tuple[str, dict[str, Any]]:
         """The result of the new version: the stages of the earlier one, with a check of the new words and an open decision."""
         from brain_nexus.agents.central_brain.compliance import FINANCE_DISCLAIMER
-        from brain_nexus.agents.central_brain.production_script import description, piece_sha, text_of
+        from brain_nexus.agents.central_brain.production_script import description, notice_in, piece_sha, text_of
         from brain_nexus.core.policy import PolicyStore
+        from brain_nexus.media.creative.language import for_brand, used
         from brain_nexus.scenarios.runner import is_financial
 
         res, obj = copy.deepcopy(_json(full["result"])), full["objective"] or {}
@@ -491,12 +492,15 @@ class PieceControl:
         script = st.get("script") if isinstance(st.get("script"), dict) else None
         gen = _store(self.db, self.settings).get(d.tid, brand, str((st.get("run") or {}).get("execution_id") or ""))
         financial = bool(script.get("notice")) if script else is_financial({"intent": (_json((gen or {}).get("normalized")) or {}).get("intent")})
-        notice = FINANCE_DISCLAIMER if financial else None
+        fmt, language = obj.get("pipeline"), (script or {}).get("language") or obj.get("language")
+        notice = notice_in(language, d.tid, brand) if financial else None
         words = {"title": title, "post_text": post_text, "cta": cta, "notice": notice}
-        if notice and notice in post_text:
+        with for_brand(d.tid, brand):
+            shown = used(str(language or "en").split("-")[0], [FINANCE_DISCLAIMER]) if notice else []
+        st["notices_used"] = sorted({*(st.get("notices_used") or []), *(n.sha256 for n in shown)})
+        if notice and FINANCE_DISCLAIMER in post_text and all(x in post_text for x in notice.split("\n")):
             words["notice"] = None  # the person kept it inside the text
         out = text_of(words)
-        fmt, language = obj.get("pipeline"), (script or {}).get("language") or obj.get("language")
         video = fmt in ("shorts", "longform")
         whole = description({**words, "language": language or "en"}, []) if video else out
         rules = ((PolicyStore(self.db, self.settings).current(d.tid, brand) or {}).get("rules") or [])

@@ -3283,6 +3283,15 @@ export interface CompetitorUpdate {
   "website_url"?: string | null;
 }
 
+export interface ComplianceNotices {
+  "brand_id": string | null;
+  "categories": NoticeCategory[];
+  "longest": number;
+  "max_days": number;
+  "missing": number;
+  "tenant_id": string | null;
+}
+
 export interface ComposeIn {
   "brand_id": string;
   "k"?: number;
@@ -11237,6 +11246,77 @@ export interface NotUsable {
   "source": string;
   "text": string;
   "why": string;
+}
+
+export interface NoticeCategory {
+  "category": string;
+  "name": string;
+  "sides": NoticeSide[];
+}
+
+export interface NoticeDecision {
+  /** UTC */
+  "decided_at": string;
+  "decision": "approved" | "refused" | "withdrawn";
+  "event_id": string;
+  "person_name": string;
+  /** as stated by whoever recorded it; nobody checked it */
+  "qualification_stated": string;
+  "reason": string;
+  "role": "platform_admin" | "financial_reviewer";
+  /** UTC; only an approval has an end */
+  "valid_until": string | null;
+}
+
+export interface NoticeDecisionIn {
+  /** the decision shown on the page */
+  "after"?: string | null;
+  "brand_id"?: string | null;
+  /** how long an approval counts */
+  "days"?: number | null;
+  "decision": "approved" | "refused" | "withdrawn";
+  /** who read the notice and decided */
+  "person_name": string;
+  /** as this person states it */
+  "qualification": string;
+  "reason": string;
+  /** with brand_id: only for this brand */
+  "tenant_id"?: string | null;
+}
+
+export interface NoticeIn {
+  "brand_id"?: string | null;
+  "category": string;
+  "language": "en" | "hi";
+  "reason": string;
+  /** with brand_id: only for this brand */
+  "tenant_id"?: string | null;
+  "text": string;
+}
+
+export interface NoticeSide {
+  /** the digest of the version in force for this place */
+  "in_force": string | null;
+  "language": string;
+  "language_name": string;
+  /** why none is in force */
+  "missing": string | null;
+  /** newest first; the brand's own come before those for everybody */
+  "versions": NoticeVersion[];
+}
+
+export interface NoticeVersion {
+  "decision": NoticeDecision | null;
+  "for_brand": string | null;
+  /** the digest a decision is about */
+  "notice_sha256": string;
+  "origin": "built_in" | "page";
+  "state": "draft" | "in_force" | "replaced" | "refused" | "withdrawn" | "ended";
+  "text": string;
+  "version": number;
+  "written_at": string | null;
+  /** null: a text of the software */
+  "written_by": string | null;
 }
 
 export interface NotificationList {

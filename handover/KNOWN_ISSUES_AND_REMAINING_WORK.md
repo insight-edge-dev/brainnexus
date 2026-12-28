@@ -31,7 +31,7 @@ value (`B/config/settings.py`).
 
 1. **Generation:** built (M45, PROPOSED ADR-0076), closed. What is left is for people: accept the decision, register the signers, sign the gate record,
    set the firewall (`D/topology/compose.generation.yml`).
-2. **Cloudinary:** reviewed way out for the media worker.
+2. **Cloudinary:** built (M47), off. Left for people: the keys, the switch and one record (`install.sh cloudinary`).
 3. **YouTube:** connecting only and the release by hand are built and off; open: reviewed way out for the publisher, a live upload mode.
 4. **WhatsApp Channels:** posting by hand is built; it stays closed until ADR-0075 is accepted.
 
@@ -60,7 +60,7 @@ value (`B/config/settings.py`).
 | 14 | **No money can be received.** Plans, prices, wallet, invoices and credit notes are built (M45). Payments exist only as a simulated gateway, are off, and cannot be switched on in production. Tax and legal text were not reviewed by a person | `/platform/plans`; `BN_PAYMENTS_ENABLED` | the owner chooses a gateway and names a tax and a legal reviewer; then the gateway is built | `B/core/commercial/payments.py`, `invoices.py` |
 | 15 | **Done (M45): a platform administrator acknowledges an incident** with a reason, and the page says what it means. Closing it stays with a named person at the watchdog's own command | stop and start a service, open `/health` | – | `B/core/incident_ack.py`, `F/src/components/m45/WatchdogIncidents.tsx` |
 | 16 | **Closed (Mission 45):** a YouTube job is planned on the page of the approved piece, with a preview | `/content/[contentId]`: "Plan for YouTube" | – | `F/src/components/m44/PlanYouTube.tsx` |
-| 17 | **Cloudinary is not usable on a server yet**; media stays on the volume | `BN_MEDIA_STORE_BACKEND` unset | named security review, host firewall, then the overlay | `D/topology/compose.media-egress.yml` |
+| 17 | **Cloudinary on a server is built (M47) and off.** Never tried with the real service from a server. It frees no disk space, and no command brings everything back from it | `BN_CLOUDINARY_ENABLED=0` | keys, switch, then one person: `install.sh cloudinary` | `D/topology/compose.cloudinary.yml`, `B/media/store_activation.py` |
 | 18 | **No model looks at finished pictures or videos** (D-10) | – | until then a person looks at every piece | `B/connectors/provider_gateway.py` |
 | 19 | **Alerts reach nobody** until a receiver is set; the watchdog has test receivers only | send a test alert | owner names the channel | `D/monitoring/alertmanager.yml.example`, `infra/watchdog/deploy.json` |
 | 20 | **Done (M45): studio requests and the repeat protection of the older routes are in the database** and survive a restart of the API | restart the API: open requests are still there | – | `B/sandbox/api_state.py`, migration 0062 |
@@ -78,7 +78,7 @@ value (`B/config/settings.py`).
 | 27 | An OpenAI answer that wrote to the prompt cache is booked at its reserved maximum (D-60): overstated, never understated | the billing approver enters the invoice figure | `B/connectors/usage_cost_b8a.py` |
 | 28 | **Done (M45):** a real run that stored no file says NO FILE YET instead of TEST FIXTURE | – | – | `B/core/content_items.py` |
 | 29 | **Done (M45):** a WhatsApp piece of words only can be made and planned; it has no file and says so | – | `B/publishing/whatsapp/from_approved.py`, `B/agents/central_brain/production_b9c.py` |
-| 30 | Hindi risk notice is a draft (D-13) | a financial reviewer approves it | `B/media/creative/wording.json` |
+| 30 | The Hindi wording of the compliance notices is a draft (D-13). A server makes no Hindi piece until it is approved | a qualified person approves it on the page "Compliance Notices" (M47) | `B/media/creative/wording.json`, `B/core/compliance_notices.py` |
 | 31 | **Done (M45):** signed-out visitors are limited one by one; the address counts only from the trusted proxy. Behind a CDN the proxy file needs a change first | – | `F/src/lib/client-address.ts`, `D/compose.yml`, `D/proxy/Caddyfile.example` |
 | 32 | `ghcr.io` was unreachable at times while building | `UV_IMAGE` argument, see the handover, section C | `apps/backend/Dockerfile` |
 | 33 | **Done (M46):** people of a client read what a service does, not the name of its supplier; amounts of suppliers were never shown. A few codes and the choice of an engine in the studio keep their names | – | `B/core/service_names.py` |

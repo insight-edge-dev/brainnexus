@@ -307,6 +307,9 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     from brain_nexus.sandbox.owner_decision_router import build_owner_decision_router  # Mission 44
 
     app.include_router(build_owner_decision_router(sandbox))  # /sandbox/v1/platform/decisions
+    from brain_nexus.sandbox.compliance_notice_router import build_compliance_notice_router  # Mission 47
+
+    app.include_router(build_compliance_notice_router(sandbox))  # /sandbox/v1/platform/notices
     from brain_nexus.sandbox.incident_ack_router import build_incident_ack_router  # Mission 45
 
     app.include_router(build_incident_ack_router(sandbox))  # /sandbox/v1/platform/incidents

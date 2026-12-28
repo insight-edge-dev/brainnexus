@@ -131,7 +131,7 @@ The form explains every line. The names are the ones that the application reads.
 | 3 Record of deletions | `BN_TOMBSTONE_S3_ENDPOINT`, `BN_TOMBSTONE_S3_BUCKET`, `BN_TOMBSTONE_S3_REGION`, `BN_TOMBSTONE_S3_ACCESS_KEY_ID`, `BN_TOMBSTONE_S3_SECRET_ACCESS_KEY` | all five, or none (staging) |
 | 4 E-mail | `BN_IDP_SMTP_HOST`, `BN_IDP_SMTP_PORT`, `BN_IDP_SMTP_FROM`, `BN_IDP_SMTP_USER`, `BN_IDP_SMTP_PASSWORD` | recommended |
 | 5 Internal secrets | `BN_PROTO_AUDIT_HMAC_KEY`, `BN_PROTO_AUDIT_KEY_ID`, `BN_YOUTUBE_TOKEN_KEY`, `BN_MEDIA_ACCESS_SIGNING_KEY`, `BN_METRICS_TOKEN`, `BN_PROTO_APP_PASSWORD`, `BN_IDP_CLIENT_SECRET_VALUE`, `KC_DB_PASSWORD`, `KC_BOOTSTRAP_ADMIN_CLIENT_SECRET`, `POSTGRES_PASSWORD`, `POSTGRES_PWD` | **leave empty**: made once by the installer |
-| 6 What is switched on | `BN_REAL_CONTENT_ENABLED`, `BN_CLIENT_SPENDING_ENABLED`, `BN_MANUAL_RELEASE_ENABLED`, `BN_YOUTUBE_CONNECT_ENABLED` | all `0` at the first installation. The first two: [handover/REAL_CONTENT_ACTIVATION.md](handover/REAL_CONTENT_ACTIVATION.md) |
+| 6 What is switched on | `BN_REAL_CONTENT_ENABLED`, `BN_CLIENT_SPENDING_ENABLED`, `BN_MANUAL_RELEASE_ENABLED`, `BN_YOUTUBE_CONNECT_ENABLED`, `BN_CLOUDINARY_ENABLED` | all `0` at the first installation. The first two: [handover/REAL_CONTENT_ACTIVATION.md](handover/REAL_CONTENT_ACTIVATION.md) |
 | 7 Outside services | `OPENAI_API_KEY`, `ELEVENLABS_API_KEY`, `HEYGEN_API_KEY`, `HEYGEN_WEBHOOK_SECRET`, `ELEVENLABS_VOICE_ID_EN`, `ELEVENLABS_VOICE_ID_HI`, `ELEVENLABS_MODEL_ID`, `GOOGLE_PROJECT_ID`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `YOUTUBE_API_KEY`, `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`, `BN_ALERT_SENDER`, `BN_ALERT_CHAT` | optional, filled by the step above; nothing uses them yet |
 
 - **`HEYGEN_WEBHOOK_SECRET` stays empty.** Finished clips are asked for (polled), so no notice from HeyGen is needed, and the proxy answers 404 on
@@ -405,7 +405,7 @@ $I files /root/brain-nexus-setup/server.env && sudo bn up -d --force-recreate --
 | Spending | no client has a budget | the Super Admin, for each client and provider, in the dashboard (same guide, step 9) |
 | Publishing | `BN_LIVE_PUBLISHING` is refused everywhere; no live upload to YouTube exists | the gates above, then **T51** one single post. [Publishing guide](handover/PUBLISHING_ACTIVATION_GUIDE.md) |
 | Connecting YouTube channels | built, switched off | a security review, then `BN_YOUTUBE_CONNECT_ENABLED=1` in the form |
-| Cloudinary | the server keeps media on its own disk | a security review of the way out, then `topology/compose.media-egress.yml`. Together with real AI content it does not work yet |
+| Cloudinary | the server keeps media on its own disk | the three keys and `BN_CLOUDINARY_ENABLED=1` in the form, `install.sh files`, `check`, `start`, then once `install.sh cloudinary`: one person, with limits. Works with and without real AI content: [Cloudinary](handover/PROVIDER_CONFIGURATION_GUIDE.md#cloudinary-private-media-storage) |
 | Alerts to people | need a way out and a receiver | `topology/compose.guardian-egress.yml`; monitoring: [docs/operations/MONITORING.md](docs/operations/MONITORING.md) |
 | The media image outside the project | the H.264 licence question (**D-9**) is not decided | the owner, with legal advice |
 

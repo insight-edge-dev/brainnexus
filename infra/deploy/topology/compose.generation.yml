@@ -15,8 +15,8 @@
 # api.elevenlabs.io, api.heygen.com, files.heygen.ai and the storage host HeyGen names for its files; nothing else).
 # On production add its client certificate (topology.production.env.example), as for the publisher worker.
 #
-# Finished media goes to the shared `media` volume. With the Cloudinary overlay (compose.media-egress.yml) this worker holds no
-# Cloudinary key and refuses to store: decide that together with the review of that overlay.
+# Finished media goes to the shared `media` volume. With media also at Cloudinary (compose.cloudinary.yml) add the small overlay
+# compose.cloudinary-generation.yml behind both; without it this worker would make files that nobody sends.
 #
 # The API and the core worker get the same settings without any key: they say what a piece costs, what is missing, and hand the
 # run over. Both keep BN_PROVIDER_REAL_ENABLED=0.

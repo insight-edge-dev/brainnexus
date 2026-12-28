@@ -463,8 +463,9 @@ class ClientSpending:
                ) -> tuple[dict[str, Any], dict[str, int], str | None]:
         from brain_nexus.agents.central_brain import production_b9c_handover as HO
         from brain_nexus.media.creative import language as lang
-        from brain_nexus.media.creative.brief import is_financial
+        from brain_nexus.media.creative.brief import notice_for
 
+        lang.fresh()
         fmt = self._format(body)
         gw = self.gateway()
         people, narrator = self._people(gw, who, body, fmt)
@@ -487,7 +488,10 @@ class ClientSpending:
                     codes.append("CLIENT_APPROVER_IS_STARTER")
         if not HO.generation_ready():
             codes.append("GENERATION_WORKER_REQUIRED")
-        if fmt != "text_only" and cs.deployed(self.settings) and lang.drafts(body.language or "en") and is_financial(body.topic or ""):
+        kind, sentence = notice_for("general", body.topic or "")  # words only carry the financial notice, no other
+        with lang.for_brand(t, b):
+            draft = lang.draft(body.language or "en", sentence)
+        if draft and cs.deployed(self.settings) and (fmt != "text_only" or kind == "finance"):
             codes.append("WORDING_NOT_APPROVED")  # only a first look: ``generation.open_order`` asks again with the finished words
         # prices nobody confirmed cannot have changed: say it once
         if any(c.startswith("CLIENT_PRICES_NOT_CONFIRMED") for c in codes):
