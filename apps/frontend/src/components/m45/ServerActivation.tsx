@@ -12,6 +12,7 @@ import { EMAIL, invitationsApi } from "../../lib/onboarding-client";
 import { activationApi, dayOf, microOf, usdOf } from "../../lib/spending-client";
 import { providerName } from "../../lib/studio-client";
 import { TokenOnce } from "../m39/TeamOnboarding";
+import { SignInNote, useSignInService } from "../m47/PeopleSignIn";
 import { ActionStatus, ReasonDialog, useAction } from "../m37/common";
 import { Notice } from "../ui/primitives";
 import { MissingList } from "./parts";
@@ -198,12 +199,15 @@ function InviteReviewer({ organization }: { organization: string }) {
   const [email, setEmail] = useState("");
   const [created, setCreated] = useState<InvitationCreated | null>(null);
   const a = useAction();
-  const ready = name.trim().includes(" ") && EMAIL.test(email.trim());
+  const service = useSignInService("connected-sandbox", organization, open);
+  const byHand = !!service && !service.mail;
+  const [checked, setChecked] = useState(false);
+  const ready = name.trim().includes(" ") && EMAIL.test(email.trim()) && (!byHand || checked);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!ready) return;
     const ok = await a.run(async () => {
-      setCreated(await invitationsApi.create(organization, { actor_id: `reviewer-${email.trim().toLowerCase().split("@")[0].replace(/[^a-z0-9_.-]/g, "-")}`, display_name: name.trim(), roles: ["financial_reviewer"], brand_id: null, email: email.trim() }));
+      setCreated(await invitationsApi.create(organization, { actor_id: `reviewer-${email.trim().toLowerCase().split("@")[0].replace(/[^a-z0-9_.-]/g, "-")}`, display_name: name.trim(), roles: ["financial_reviewer"], brand_id: null, email: email.trim(), ...(byHand ? { address_checked: checked } : {}) }));
       return "Invited. Send the link only to this person.";
     });
     if (ok) setOpen(false);
@@ -213,11 +217,13 @@ function InviteReviewer({ organization }: { organization: string }) {
       {created ? <TokenOnce client={organization} inv={created} onDismiss={() => setCreated(null)} /> : null}
       {open ? (
         <form className="stack" onSubmit={(e) => void submit(e)} aria-label="Invite the reviewer" data-testid="reviewer-form">
-          <p className="small muted" style={{ margin: 0 }}>Somebody other than you, who wrote neither this program nor its price list. This person sees this section only, nothing of a client. First the operator of the server makes the sign-in account for the same e-mail address.</p>
+          <p className="small muted" style={{ margin: 0 }}>Somebody other than you, who wrote neither this program nor its price list. This person sees this section only, nothing of a client.{service ? "" : " On this server the sign-in account for the same e-mail address is made elsewhere first."}</p>
+          {service ? <SignInNote service={service} /> : null}
           <div className="form-grid">
             <div className="field"><label htmlFor={`${id}-n`}>First and last name</label><input id={`${id}-n`} className="input" required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} data-testid="reviewer-name" /></div>
             <div className="field"><label htmlFor={`${id}-e`}>E-mail address</label><input id={`${id}-e`} className="input" type="email" required maxLength={128} value={email} onChange={(e) => setEmail(e.target.value)} data-testid="reviewer-email" /></div>
           </div>
+          {byHand ? <Statement text="I checked this e-mail address with the person myself. This server sends no e-mail, so nothing else proves it." checked={checked} onChange={setChecked} testId="reviewer-checked" /> : null}
           <span className="btn-row">
             <button type="submit" className="btn btn-primary" disabled={!ready || a.busy} data-testid="reviewer-submit">{a.busy ? "Inviting…" : "Make the invitation"}</button>
             <button type="button" className="btn" disabled={a.busy} onClick={() => setOpen(false)}>Close</button>

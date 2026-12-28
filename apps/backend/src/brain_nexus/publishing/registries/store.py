@@ -84,7 +84,7 @@ def validate(registry: str, subject_key: str, action: str, value: dict[str, Any]
                "discovery": {"account_id", "place", "words", "locale", "found", "position", "seen_on"},
                "audience": {"what_was_seen", "seen_on", "until"},
                "origin": {"job_id", "basis"},
-               "platform_rules": {"source_url", "looked_on", "until", "sha256", "follows", "applies_to"},
+               "platform_rules": {"source_url", "looked_on", "until", "sha256", "follows", "applies_to", "trading_calls"},
                "playlist": {"title", "about", "account_id", "videos"},
                "page_look": {"looked_on", "page_sha256", "device", "notice", "touch", "form", "thanks", "remark"},
                "made_public": {"url", "public_at"}}[registry]

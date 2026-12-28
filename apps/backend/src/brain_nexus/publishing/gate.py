@@ -41,7 +41,7 @@ from brain_nexus.config.settings import Settings
 from brain_nexus.connectors import development_mode as dev
 from brain_nexus.core import after_restore, audit
 from brain_nexus.core import owner_toggles as ot  # Mission 41 lane H
-from brain_nexus.core import property_gate
+from brain_nexus.core import property_gate, trading_signals
 from brain_nexus.core.authz import AuthError, Principal, authorize_scope, require_role
 from brain_nexus.core.contracts import Decision, EventStatus, PublishMode, PublishRequest
 from brain_nexus.core.evidence import validate_gate_evidence
@@ -217,6 +217,9 @@ class PublishGate:
         # Mission 45 (T25, T26): a link that does not work, or a dependency that ran out, holds this publication only.
         if (why := stop.publish_refusal(conn, p.scope.tenant_id, req.route.scope.brand_id, platform, req.idempotency_key,
                                         req.asset_sha256)):
+            return PublishOutcome(Decision.HOLD, why)
+        # Mission 47 (PROPOSED ADR-0081): a recorded trading signal goes out only while everything it needs is there. This only holds.
+        if (why := trading_signals.publish_refusal(conn, p.scope.tenant_id, req.route.scope.brand_id, platform, req.asset_sha256)):
             return PublishOutcome(Decision.HOLD, why)
         return regulated
 

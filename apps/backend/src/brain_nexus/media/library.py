@@ -9,7 +9,9 @@ from and into, its retention state, legal hold and use by content, and the uploa
 * ``reconcile_working`` compares records with the files on local storage. It repairs nothing by itself.
 * ``purge_local`` physically removes ONE local file: only after ``PURGE_PENDING``, only by a person, never while a legal
   hold exists. The record is written first, the file goes second: when it cannot be removed (somebody has it open), the call
-  says so, ``still_stored`` finds it, and the same call removes it later. Every try has its own line in the audit log, with its result. A managed (Cloudinary) object is removed only by the operator command (``cloudinary_ops.purge``).
+  says so, ``still_stored`` finds it, and the same call removes it later. Every try has its own line in the audit log, with its result.
+* A file that is also in the managed store (Cloudinary) goes from both places on a server, under the same rules (Mission 47). The record is written only
+  when both are gone. In development that stays the operator command (``cloudinary_ops.purge``).
 """
 
 from __future__ import annotations
@@ -325,7 +327,24 @@ class MediaLibrary:
                 "missing_files_total": len(missing),
                 "unregistered_files": [{"sha256": a.sha256, "label": a.label} for a in extra[:100]],
                 "unregistered_files_total": len(extra), "managed_not_checked": sum(1 for r in rows if r["managed"]),
-                "repairs_made": 0}
+                "managed_state": "NOT_ASKED", "managed_files": 0, "managed_missing": [], "managed_missing_total": 0, "managed_unregistered_total": 0,
+                "managed_different_total": 0, "repairs_made": 0}
+
+    def reconcile_managed(self, store: Any, tenant: str, brand: str) -> dict[str, Any]:
+        """What the managed store of a server lists for this brand against the records (Mission 47). Report only; empty where nobody can ask."""
+        from brain_nexus.media import cloudinary_ops, cloudinary_store
+
+        if not (deliverables.managed(store) and cloudinary_store.on_server()):
+            return {}
+        try:
+            r = cloudinary_ops.reconcile(self.db, store, tenant, brand)
+        except MediaStoreError:
+            return {"managed_state": "NOT_REACHED"}
+        names = {k["sha256"]: k["label"] for k in cloudinary_ops.db_objects(self.db, tenant, brand)}
+        return {"managed_state": "PARTLY" if r["listing_truncated"] else "COMPARED", "managed_not_checked": 0, "managed_files": r["listed"],
+                "managed_missing": [{"sha256": x["sha256"], "label": names.get(x["sha256"], "")} for x in r["missing"][:100]],
+                "managed_missing_total": len(r["missing"]), "managed_unregistered_total": len(r["orphaned"]) + len(r["purge_incomplete"]),
+                "managed_different_total": len(r["mismatched"])}
 
     def register_found(self, store: Any, tenant: str, brand: str, *, actor_id: str, actor_human: bool) -> int:
         """Record the files of this brand that are on the storage without a record (an interrupted registration). The
@@ -340,6 +359,37 @@ class MediaLibrary:
         shas = [a.sha256 for a in store.list(tenant, brand) if a.sha256 not in known]
         return mj.register_outputs(self.db, store, tenant, brand, shas, actor_id=actor_id, actor_human=True)
 
+    def _purge_both(self, settings: Any, store: Any, tenant: str, brand: str, sha: str, a: dict[str, Any], *, actor_id: str, reason: str) -> dict[str, Any]:
+        """The record, the managed copy and the file on the disk, or none of it: after a break the same request does the rest."""
+        from brain_nexus.media.cloudinary_store import on_server
+
+        if not deliverables.managed(store):
+            raise LifecycleError(409, "MANAGED_OBJECT", "This file is also in the managed store, and the store is switched off. Switch it on, then remove the file.")
+        if not on_server():
+            raise LifecycleError(409, "MANAGED_OBJECT", "a file in the managed store is purged only by the operator command (./dev.sh cloudinary purge)")
+        if a["state"] != "PURGE_PENDING":
+            raise LifecycleError(409, "ILLEGAL_TRANSITION", f"purge needs PURGE_PENDING (state {a['state']})")
+        why = None
+        try:
+            with self.db.scoped(tenant, brand) as conn:  # the guard refuses here, before anything is removed; its lock keeps a new hold waiting
+                self.registry._event(conn, uuid.UUID(a["asset_id"]), tenant, brand, "PURGED", "PURGED", actor_id, True, reason)
+                store.purge_object(tenant, brand, sha, a["storage_object"])
+                store.working.delete(tenant, brand, sha)
+                if still_stored(store, tenant, brand, sha) is not False:
+                    raise OSError("still there")
+        except DBAPIError as e:
+            raise LifecycleError(409, "LEGAL_HOLD" if self.registry.on_hold(tenant, brand, sha) else "ILLEGAL_TRANSITION", "the file is on hold or its state has changed; look at it again") from e
+        except (OSError, MediaStoreError) as e:
+            why = str(getattr(e, "code", None) or type(e).__name__)
+        with self.db.scoped(tenant, brand) as conn:
+            audit_event(conn, settings, tenant=tenant, brand=brand, actor=actor_id, event_type=NOT_REMOVED if why else REMOVED, ref=f"file:{a['asset_id']}",
+                        detail={"sha256": sha, "reason": reason[:300], "managed_store": True, **({"why": why} if why else {})}, ok=not why)
+        if why:
+            raise LifecycleError(503, "FILE_NOT_REMOVED", "The file could not be removed from both places. Nobody can open it here any more. Remove it again in a moment.")
+        out = self.registry.get(tenant, brand, sha)
+        assert out is not None
+        return out
+
     def purge_local(self, settings: Any, store: Any, tenant: str, brand: str, sha: str, *, actor_id: str, actor_human: bool,
                     reason: str) -> dict[str, Any]:
         a = self.registry.get(tenant, brand, sha)
@@ -348,8 +398,7 @@ class MediaLibrary:
         if not actor_human:
             raise LifecycleError(403, "HUMAN_REQUIRED", "a person purges a file")
         if a["storage_object"] or a["backend"] == "cloudinary":
-            raise LifecycleError(409, "MANAGED_OBJECT", "a file in the managed store is purged only by the operator "
-                                                        "command (./dev.sh cloudinary purge)")
+            return self._purge_both(settings, store, tenant, brand, sha, a, actor_id=actor_id, reason=reason)
         if a["on_hold"]:
             raise LifecycleError(409, "LEGAL_HOLD", "the asset is on legal hold")
         if a["state"] == "PURGED" and still_stored(store, tenant, brand, sha) is not False:

@@ -165,5 +165,5 @@ with server settings; the image refuses `BN_ENV=dev` and development tokens. Tes
 - **Not tried:** a real Linux server, the HTTPS proxy, sections 2, 5 (address and certificate) and 6 with real storage, the release workflow, a real
   sign-in, the rest of monitoring, rollback between two releases, load. The database restore was tried with small test data only.
 - **Known limits:** the FFmpeg build uses OpenH264; the owner must decide the H.264 licence question (D-9) before this image is used outside the project.
-  Media stays on the server's disk until the Cloudinary route
-  (`compose.media-egress.yml`) is reviewed; Temporal 1.32.4 and the 150 database connections are proposals (T13). All of this needs a human review.
+  Media stays on the server's disk; Cloudinary is a second place that one switch adds
+  (`compose.cloudinary.yml`, M47); Temporal 1.32.4 and the 150 database connections are proposals (T13). All of this needs a human review.

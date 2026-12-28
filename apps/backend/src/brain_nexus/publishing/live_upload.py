@@ -37,6 +37,7 @@ from sqlalchemy.exc import IntegrityError
 
 from brain_nexus.config.environment import ConfigError, canonical_env
 from brain_nexus.core import approval_decision as AD
+from brain_nexus.core import trading_signals
 from brain_nexus.core.authz import Principal, account_in_scope, property_in_scope
 from brain_nexus.core.clients import operator_tenant
 from brain_nexus.core.content_items import AUTOMATION_PREFIX
@@ -95,7 +96,6 @@ TEXT: dict[str, tuple[str, str]] = {
 CODES = frozenset(TEXT)
 
 
-COUNTRIES = "nobody has cleared this financial piece for the countries of this channel"
 BY_HAND = ("I allow the application to hand ordinary pieces of this channel to a publisher, who posts them, within these numbers, until I end it."
            " Regulated and unclear pieces still wait for a person.")
 
@@ -274,7 +274,7 @@ class LiveUploads:
         except _No as e:
             return e.code, *TEXT[e.code]
         except ReleaseError as e:
-            words = {**platform_rules.REAL_SENTENCE, **day_limit.SENTENCE, **near_repeat.SENTENCE, **policy.SENTENCE}.get(e.code, e.message)
+            words = {**platform_rules.REAL_SENTENCE, **day_limit.SENTENCE, **near_repeat.SENTENCE, **policy.SENTENCE, **trading_signals.GATE_SENTENCE}.get(e.code, e.message)
             return e.code, words[:1].upper() + words[1:] + ("" if words.endswith(".") else "."), "the team that made and planned this piece"
 
     def _permission(self, conn: Connection, job: dict[str, Any]) -> Permission:
@@ -625,4 +625,4 @@ class LiveUploads:
                 "missing": [{"code": no[0], "what": no[1], "who": no[2]}] if no else []}
 
 
-__all__ = ["CODES", "COUNTRIES", "LiveUploads", "Permission", "Place", "TEXT", "WAY", "allowed_on", "own_record", "visibility_of"]
+__all__ = ["CODES", "LiveUploads", "Permission", "Place", "TEXT", "WAY", "allowed_on", "own_record", "visibility_of"]

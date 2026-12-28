@@ -18,8 +18,8 @@
 # The API gets the same switch so that it can say what is missing. It never starts an upload. Channels are connected with
 # compose.youtube-connect.yml, which works together with this file.
 #
-# The videos are read from the shared `media` volume. With the Cloudinary overlay (compose.media-egress.yml) this worker holds no
-# Cloudinary key and cannot read them: the upload is then held, not made.
+# The videos are read from the shared `media` volume, also with the Cloudinary overlay (compose.cloudinary.yml): every file stays on this
+# server as well. This worker holds no Cloudinary key.
 services:
   backend:
     environment:

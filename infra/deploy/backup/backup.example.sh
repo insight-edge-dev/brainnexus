@@ -118,6 +118,15 @@ for v in ${BN_BACKUP_VOLUMES:-}; do
     "$(docker inspect -f '{{.Config.Image}}' "${BN_BACKUP_PG_CONTAINER:?an image with tar: the bundled postgres container}")" \
     -C /v -cf - . >"$run/volumes/$v.tar"
 done
+# Media that is also at Cloudinary: this backup holds the copies of this server's disk. It never reads Cloudinary, so it says how many files
+# are noted there and how many of those have no copy on the disk (those are NOT in this backup).
+case " ${BN_BACKUP_VOLUMES:-} " in *" brain-nexus-$BN_DEPLOY_ENV-media "*)
+  tar -tf "$run/volumes/brain-nexus-$BN_DEPLOY_ENV-media.tar" | awk -F/ '
+    $2=="_cloudinary" && $5=="objects" && sub(/\.json$/, "", $6) { there[$3"/"$4"/"$6]=1 }
+    $2!="_cloudinary" && $4=="objects" && $6!="" { here[$2"/"$3"/"$6]=1 }
+    END { for (k in there) { n++; if (!(k in here)) m++ }
+      if (n) printf "backup: %d media files are also at Cloudinary (not read by this backup); %d of them have no copy on this server and are NOT in this backup\n", n, m }' ;;
+esac
 
 archive="$BN_BACKUP_ROOT/$BN_DEPLOY_ENV/brain-nexus-$BN_DEPLOY_ENV-$ts.tar.age"
 tar -C "$BN_BACKUP_ROOT/$BN_DEPLOY_ENV" -cf - "$ts" | age -R "$BN_BACKUP_AGE_RECIPIENTS_FILE" -o "$archive"

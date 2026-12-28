@@ -22,6 +22,7 @@ from brain_nexus.config.environment import canonical_env
 from brain_nexus.config.settings import Settings
 from brain_nexus.core.connector_records import asker
 from brain_nexus.infra.db import Database
+from brain_nexus.publishing import financial
 from brain_nexus.publishing.engine.registry import AdapterRegistry
 from brain_nexus.publishing.engine.service import PublishingEngine, analytics_ingestion_hook
 from brain_nexus.publishing.youtube.adapter import AssetSource, StoreAssetSource, YouTubeAdapter
@@ -105,7 +106,7 @@ def build_services(db: Database, settings: Settings, *, config: YouTubeConfig | 
         if canonical_env(settings.env) in ("staging", "production"):
             raise ValueError("the stand-in of the website is never used on a server")
         reg.register_stand_in("website", WebsiteAdapter(db, website))
-    engine = PublishingEngine(db, settings, reg, hooks=[analytics_ingestion_hook])
+    engine = PublishingEngine(db, settings, reg, hooks=[analytics_ingestion_hook, financial.published])
     live = LiveUploads(engine, cfg, tr)
     release = ManualRelease(engine, wa, live=live)
     live.release = release

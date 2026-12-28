@@ -40,14 +40,14 @@ function catalog(): Map<string, NavEntry> {
 // brand of the signed-in account's own organization ("Tools of a brand's team") have nothing to show to an administrator
 // of the platform, so they come last.
 const SUPER_ADMIN: Layout = [
-  { label: "Platform", items: ["/", "/universe", "/platform", "/platform/clients", "/platform/guardian", "/platform/plans", "/platform/decisions", "/settings/content", "/avatar-studio"] },
+  { label: "Platform", items: ["/", "/universe", "/platform", "/platform/clients", "/platform/guardian", "/platform/plans", "/platform/decisions", "/platform/notices", "/platform/media-store", "/settings/content", "/avatar-studio"] },
   { label: "Content", items: ["/operations", "/activity", "/content", "/content/requests", "/content/posts", "/approvals", "/content/corrections", "/quality", "/calendar", "/media/library", "/content/published", "/content/playlists"] },
   { label: "Automation", items: ["/automations", "/executions", "/intelligence/brain"] },
   { label: "Results", items: ["/analytics", "/search-figures", "/cockpit"] },
   { label: "Commercial", items: ["/platform/commercial", "/platform/commercial/prices", "/platform/commercial/costs", "/platform/commercial/rates", "/platform/commercial/supplier-bills", "/platform/commercial/applications", "/platform/commercial/data"] },
   { label: "Installation", folded: true, items: ["/spending", "/health", "/platform/readiness", "/platform/provider-selection", "/providers", "/readiness", "/platform/release", "/security", "/recovery", "/continuity", "/lifecycle", "/factory", "/prompts", "/benchmark", "/spend"] },
   { label: "Subjects & knowledge", folded: true, items: ["/platform/feed", "/platform/library", "/platform/sources", "/platform/guides", "/platform/taxonomy", "/platform/taxonomy/authorizations", "/platform/knowledge", "/platform/strategies", "/workspace/niches", "/workspace/strategy", "/intelligence/center", "/intelligence/competitors", "/intelligence/playground", "/intelligence/knowledge", "/intelligence/claims", "/intelligence/withdrawn", "/intelligence/why", "/intelligence/agents", "/intelligence/work", "/intelligence/feedback", "/learning"] },
-  { label: "Tools of a brand's team", folded: true, items: ["/workspace", "/workspace/watch", "/client-studio", "/studio", "/production", "/runs", "/platforms", "/media", "/creative/briefs", "/creative/qc", "/creative/references", "/creative/ratings", "/creative/dna", "/intelligence", "/intelligence/feed", "/intelligence/library", "/intelligence/sources", "/intelligence/guides", "/research", "/memory", "/articles", "/pipeline", "/onboarding", "/policy", "/evidence", "/handoffs", "/think-tank", "/usage", "/credits", "/budget", "/demo"] },
+  { label: "Tools of a brand's team", folded: true, items: ["/workspace", "/workspace/watch", "/signals", "/client-studio", "/studio", "/production", "/runs", "/platforms", "/media", "/creative/briefs", "/creative/qc", "/creative/references", "/creative/ratings", "/creative/dna", "/intelligence", "/intelligence/feed", "/intelligence/library", "/intelligence/sources", "/intelligence/guides", "/research", "/memory", "/articles", "/pipeline", "/onboarding", "/policy", "/platform/finance", "/evidence", "/handoffs", "/think-tank", "/usage", "/credits", "/budget", "/demo"] },
   { label: "Administration", items: ["/session", "/admin"] },
 ];
 
@@ -69,7 +69,7 @@ const CLIENT: Layout = [
   // Mission 41 central merge: Lane D client pages (never the /platform taxonomy or shared-knowledge review pages)
   { label: "Subjects & knowledge", folded: true, items: ["/workspace/strategy", "/workspace/niches", "/intelligence", "/intelligence/center", "/intelligence/feed", "/intelligence/library", "/intelligence/sources", "/intelligence/guides", "/intelligence/competitors", "/intelligence/playground", "/intelligence/brain", "/intelligence/knowledge", "/intelligence/claims", "/intelligence/withdrawn", "/intelligence/why", "/intelligence/agents", "/intelligence/work", "/intelligence/feedback", "/learning", "/memory"] },
   // a fixed list: a new page of the console never gets into a client's menu by itself (Mission 45)
-  { label: "More tools", folded: true, items: ["/workspace/watch", "/client-studio", "/spending", "/credits", "/studio", "/production", "/pipeline", "/content/posts", "/content/playlists", "/content/corrections", "/quality", "/search-figures", "/creative/briefs", "/creative/qc", "/creative/references", "/creative/ratings", "/creative/dna", "/media", "/articles", "/research", "/policy", "/evidence", "/think-tank", "/onboarding", "/plan", "/my-data"] },
+  { label: "More tools", folded: true, items: ["/signals", "/workspace/watch", "/client-studio", "/spending", "/credits", "/studio", "/production", "/pipeline", "/content/posts", "/content/playlists", "/content/corrections", "/quality", "/search-figures", "/creative/briefs", "/creative/qc", "/creative/references", "/creative/ratings", "/creative/dna", "/media", "/articles", "/research", "/policy", "/evidence", "/think-tank", "/onboarding", "/plan", "/my-data"] },
 ];
 
 /**

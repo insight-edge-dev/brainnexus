@@ -335,6 +335,7 @@ class AuthRuntime:
     memberships: Any
     origins: frozenset[str]
     admin: Any = None  # batch 8 lane D: core.identity_admin.IdentityAdmin
+    accounts: Any = None  # Mission 47: core.sign_in_accounts.SignInAccounts, None where accounts are made elsewhere
 
 
 class RefuseBearerAuthenticator:
@@ -423,6 +424,10 @@ def install_auth(app: Any, sandbox: Any, *, src: Any = None, transport: Any = No
 
     app.include_router(build_auth_router(auth, sessions, env=env, memberships=memberships, origins=rt.origins,
                                          on_denied=_on_denied, readiness=lambda: idp_readiness(src), sees_checks=_sees_checks))
+    from brain_nexus.core.sign_in_accounts import AccountsConfig, SignInAccounts
+
+    if (people := AccountsConfig.from_sources(src, auth)) is not None:
+        rt.accounts = SignInAccounts(sandbox.db, sandbox.settings, people)
     rt.admin = IdentityAdmin(sandbox.db, sandbox.settings, sessions, AdminPolicy.from_sources(src, auth))
     app.include_router(build_auth_admin_router(sandbox, rt, rt.admin))
     # ---- end Batch 8 lane D ----

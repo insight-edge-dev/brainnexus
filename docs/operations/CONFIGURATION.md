@@ -80,6 +80,7 @@ S = secret (never logged, never returned by the API, never in an image, document
 | `BN_PUBLISHER_LOOKUP_EVERY_S` | | | Publisher worker: seconds between receipt lookups of unknown outcomes (default 60, 5 to 3600) |
 | `BN_GENERATION_WORKER_ENABLED` | | | `1` switches the generation worker on (default off, PROPOSED ADR-0073 and ADR-0076): the one worker with provider keys. With the same switch the API queues real runs for it. On a server it runs, and orders nothing until two people opened real content in the application (PROPOSED ADR-0078) |
 | `BN_CLIENT_SPENDING_ENABLED` | | | `1` lets approved client budgets and standing approvals count (default off, PROPOSED ADR-0076). It needs the same value in the API, the core worker and the generation worker. It approves nothing. On a server the installer sets it from the form ([guide](../../handover/REAL_CONTENT_ACTIVATION.md)) |
+| `BN_CLOUDINARY_ENABLED` | | | `1` keeps finished media also at Cloudinary (default off, PROPOSED ADR-0084). Set it in the form of the server; the installer adds the overlay and gives the keys to the API and, with real content, to the generation worker. Nothing is uploaded before the Super Admin has connected it once (page "Media Storage", or `install.sh cloudinary`) |
 | `BN_PROVIDER_ACCOUNTS` | | | What was read of the provider accounts (plans, voices, presenters); no secret. Development default in `.local/` |
 | `BN_STUDIO_PREVIEW_CACHE` | | | Folder for previews already loaded in the Avatar & Voice Studio (development only, PROPOSED ADR-0074). Default: `.local/studio_previews`. Safe to delete; the files are loaded again on demand while reading is switched on |
 | `BN_TEMPORAL_GENERATION_QUEUE` | | | Generation task queue (default `proto-generation`); must differ from the other queues |
@@ -159,6 +160,8 @@ whose real execution is enabled must have its credential; production refuses rea
 | `GOOGLE_CLIENT_ID` | S | when approved | Google OAuth Web client id (YouTube). Read on demand by the YouTube connection store; never returned by any route. See `docs/sandbox/YOUTUBE_INTEGRATION.md`. |
 | `GOOGLE_CLIENT_SECRET` | S | when approved | Google OAuth Web client secret. Read only for the token exchange/refresh. Absent means YouTube readiness `NOT_READY`. |
 | `YOUTUBE_API_KEY` | S | when approved | YouTube Data API key (public read calls only). Presence is reported by readiness; uploads always use OAuth. |
+| `BN_IDP_PEOPLE_URL` | | | Set by `compose.idp.yml` for the API alone: the inner https address on which it makes and changes the accounts of people at the sign-in service (ADR-0086, PROPOSED). Without it accounts are made elsewhere and the pages say so |
+| `BN_IDP_PEOPLE_SECRET` | S | with the address | Secret of the API's own account at the sign-in service (32 or more characters; file `BN_IDP_PEOPLE_SECRETS_FILE`, the same value in `idp.env`). Refused when missing or short. No worker gets it |
 | `BN_YOUTUBE_TOKEN_KEY` | S | when approved | 64 hex characters (32-byte AES-256-GCM key) encrypting stored refresh/access tokens (`platform_token_vault`). Refused in worker env, except in the publisher worker. |
 | `BN_YOUTUBE_TOKEN_KEY_ID` | | | Identifier stored with each ciphertext (key rotation). |
 | `GOOGLE_PROJECT_ID` | | | Google Cloud project id (non-secret; readiness and audit). |

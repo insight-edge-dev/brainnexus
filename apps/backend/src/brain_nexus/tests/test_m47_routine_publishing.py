@@ -20,8 +20,9 @@ from sqlalchemy.exc import DBAPIError
 
 from brain_nexus.agents.central_brain.production_script import text_of
 from brain_nexus.app import create_app
+from brain_nexus.core import financial_eligibility, trading_signals
 from brain_nexus.core.contracts import Scope
-from brain_nexus.publishing import near_repeat, policy, routine, routine_verdict
+from brain_nexus.publishing import financial, near_repeat, policy, routine, routine_verdict
 from brain_nexus.publishing.engine import due
 from brain_nexus.publishing.engine.service import EngineError
 from brain_nexus.publishing.policy import Policies
@@ -441,3 +442,25 @@ def test_every_sentence_is_plain():
     for words in (policy.SENTENCE, routine.SENTENCE):
         for c, what in words.items():
             assert what.endswith(".") and c not in what and "_" not in what, json.dumps(what)
+
+
+# ---- financial content ----------------------------------------------------------------------------------------------------
+def test_a_regulated_piece_is_asked_by_the_rules_for_financial_content(env, admin_engine, monkeypatch):  # noqa: F811
+    aid, *_ = F.piece(env, admin_engine)
+    sha = sql(admin_engine, "SELECT asset_sha256 FROM approvals WHERE approval_id=:a", a=aid)[0]["asset_sha256"]
+
+    def ask(regulated=True, **content):
+        with env["db"].scoped(T1, R.B) as conn:
+            return routine_verdict.eligible(conn, tenant_id=T1, brand_id=R.B, property_id=R.PROP, approval_id=aid, account_id="a", platform="youtube", regulated=regulated,
+                                            asset_sha256=sha, content=content, now=NOW())
+    assert ask(regulated=False) is None
+    why, words = ask()  # as shipped: no compliance check of the AI has passed it
+    assert why == routine_verdict.COUNTRY and "compliance check" in words
+    seen = []
+    monkeypatch.setattr(trading_signals, "_compliance", lambda conn, t, b, h: seen.append((t, b, h)) or True)
+    monkeypatch.setattr(financial_eligibility, "_platform", lambda *a: (False, None))
+    monkeypatch.setattr(financial_eligibility, "notice", lambda *a: None)
+    assert ask(title="How to write a plan") is None and seen[-1] == (T1, R.B, sha)
+    # what only the title says counts as well, and nothing of today opens a call to trade
+    why, words = ask(title="Buy gold at 2400, target 2450, stop loss 2380")
+    assert why == routine_verdict.COUNTRY and "specification" in words

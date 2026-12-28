@@ -41,6 +41,7 @@ from sqlalchemy.exc import IntegrityError
 
 from brain_nexus.config.environment import DEPLOYED, ConfigError, canonical_env
 from brain_nexus.core import approval_decision as AD
+from brain_nexus.core import trading_signals
 from brain_nexus.core.authz import Principal, account_in_scope, is_client, property_in_scope
 from brain_nexus.core.contracts import PublishMode, PublishRequest, Route, format_utc
 from brain_nexus.core.guardian import stop
@@ -50,7 +51,7 @@ from brain_nexus.publishing import destinations, near_repeat, platform_rules, po
 from brain_nexus.publishing.day_limit import SENTENCE as WAITS, behind, zone_of
 from brain_nexus.publishing.engine.service import CLOSED, PublishingEngine, _sha
 from brain_nexus.publishing.release_platforms import ReleaseError, ReleasePath, WhatsAppPath, YouTubePath
-from brain_nexus.publishing.live_upload import COUNTRIES, TEXT, WAY, LiveUploads, _No, own_record, visibility_of
+from brain_nexus.publishing.live_upload import TEXT, WAY, LiveUploads, _No, own_record, visibility_of
 from brain_nexus.publishing.routes import ROUTES
 from brain_nexus.publishing.whatsapp import from_approved
 from brain_nexus.publishing.whatsapp.adapter import WhatsAppAdapter
@@ -201,8 +202,8 @@ class ManualRelease:
             refuse("FINANCIAL_REVIEW_REQUIRED", "regulated content needs the sign-off of a financial reviewer")
         if (way == WAY or standing) and (why := routine_verdict.eligible(
                 conn, tenant_id=tenant, brand_id=brand, property_id=job["property_id"], approval_id=job["approval_id"], account_id=job["account_id"],
-                platform=job["platform"], regulated=st.requirement.regulated_content, now=self.clock())):
-            refuse(why, COUNTRIES)  # a person who posts by hand keeps the signature of the financial reviewer asked for above
+                platform=job["platform"], regulated=st.requirement.regulated_content, asset_sha256=sha, content=job["content"] or {}, now=self.clock())):
+            refuse(*why)  # a person who posts by hand keeps the signature of the financial reviewer asked for above
         self.paths[job["platform"]].check(conn, job, way)
         if (why := media_status.publication_refusal(conn, tenant, brand, sha, job["approval_id"])):
             refuse(why, media_status.WHY.get(why, "nobody has approved exactly this version for publication"))
@@ -220,6 +221,8 @@ class ManualRelease:
             refuse(why, platform_rules.REAL_SENTENCE[why])
         if (why := near_repeat.refusal(conn, job, practice=False)):  # Mission 45 (G46-14)
             refuse(why, near_repeat.SENTENCE[why])
+        if (why := trading_signals.publish_refusal(conn, tenant, brand, job["platform"], sha)):  # Mission 47 (PROPOSED ADR-0081)
+            refuse(why, trading_signals.GATE_SENTENCE[why])
         if (why := policy.refusal(conn, self.db, job, now=self.clock(), asked=asked)):  # Mission 47: what may go out on this channel at all
             refuse(why, policy.SENTENCE[why])
         return sorted(authors), sorted({s["human_key"] for s in st.signers})
@@ -443,7 +446,7 @@ class ManualRelease:
         dp, req = self._request(p, job, r["release_id"])
         out = self.engine.gate.open_manual_release(conn, dp, req, r["release_id"])
         if out.decision.value != "ALLOW":
-            raise ReleaseError(409, out.reason, {**WAITS, **platform_rules.REAL_SENTENCE, **near_repeat.SENTENCE}.get(out.reason, "the publish gate refuses this publication"))
+            raise ReleaseError(409, out.reason, {**WAITS, **platform_rules.REAL_SENTENCE, **near_repeat.SENTENCE, **trading_signals.GATE_SENTENCE}.get(out.reason, "the publish gate refuses this publication"))
         self._move(conn, r["release_id"], "PLACED", placed_by=p.actor_id, placer_key=key)
         job = self.engine._set(conn, job, p.actor_id, "RECONCILE_REQUIRED", "MANUAL_WORK_ORDER_ISSUED", "manual_work_order_opened", attempts=1,
                                gate_key=req.idempotency_key, synthetic=False, detail={"release_id": str(r["release_id"])})
