@@ -357,7 +357,7 @@ def test_the_sessions_here_end_even_when_the_service_stops_half_way(world):
 def test_no_session_without_a_second_step_and_no_program_of_an_ai_gives_access(world):
     w = world()
     n = len(w.kc.users)
-    for who in (w.session("boss-a", "tenant_admin", w.a, mfa=False), w.session("boss-a", "tenant_admin", w.a, method="dev")):
+    for who in (w.session("boss-a", "tenant_admin", w.a, mfa=False), w.session("boss-a", "tenant_admin", w.a, method="dev_token")):
         assert w.invite(who, w.a, "x", "publisher", status=403)["error_code"] in ("MFA_REQUIRED", "ADMIN_SESSION_REQUIRED", "CLIENT_ADMIN_REQUIRED", "NO_ROLES")
     actor = w.joined(w.owner, w.a, "oda", "publisher")
     w.set_mail(True, environ={"CLAUDECODE": "1"})

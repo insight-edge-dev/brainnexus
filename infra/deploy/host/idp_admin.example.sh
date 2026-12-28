@@ -89,7 +89,7 @@ case "$cmd" in
     if [ -n "${BN_IDP_PEOPLE_SECRET:-}" ]; then
       [[ "$BN_IDP_PEOPLE_SECRET" =~ ^[A-Za-z0-9]{32,}$ ]] || die "BN_IDP_PEOPLE_SECRET must be 32 or more letters and digits"
       app="$(k get clients -r "$R" -q clientId=brain-nexus-people -c | tr -d '\n' | sed -n 's/^\[ *{ *"id" *: *"\([0-9a-f-]*\)".*/\1/p')"
-      about="$(printf '{"clientId":"brain-nexus-people","name":"Accounts of people, managed by the application","enabled":true,"protocol":"openid-connect","publicClient":false,"clientAuthenticatorType":"client-secret","secret":"%s","serviceAccountsEnabled":true,"standardFlowEnabled":false,"implicitFlowEnabled":false,"directAccessGrantsEnabled":false,"redirectUris":[],"webOrigins":[]}' "$BN_IDP_PEOPLE_SECRET")"
+      about="$(printf '{"clientId":"brain-nexus-people","name":"Accounts of people, managed by the application","enabled":true,"protocol":"openid-connect","publicClient":false,"clientAuthenticatorType":"client-secret","secret":"%s","serviceAccountsEnabled":true,"fullScopeAllowed":true,"standardFlowEnabled":false,"implicitFlowEnabled":false,"directAccessGrantsEnabled":false,"redirectUris":[],"webOrigins":[]}' "$BN_IDP_PEOPLE_SECRET")"
       if [ -n "$app" ]; then printf '%s' "$about" | k update "clients/$app" -r "$R" -m -f -; else printf '%s' "$about" | k create clients -r "$R" -f - >/dev/null 2>&1 || die "the application's account could not be made"; fi
       k add-roles -r "$R" --uusername service-account-brain-nexus-people --cclientid realm-management --rolename manage-users --rolename view-users
       echo "idp: the application can manage people of this realm"

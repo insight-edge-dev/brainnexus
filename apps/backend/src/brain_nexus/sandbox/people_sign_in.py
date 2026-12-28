@@ -77,7 +77,7 @@ class SignInAction(_In):
     address_checked: bool = False
 
 
-class ActivityItem(BaseModel):
+class PeopleActivityItem(BaseModel):
     seq: int
     at: AnswerTimestamp
     by: str | None
@@ -88,8 +88,8 @@ class ActivityItem(BaseModel):
     reason: str | None
 
 
-class ActivityList(BaseModel):
-    items: list[ActivityItem]
+class PeopleActivityList(BaseModel):
+    items: list[PeopleActivityItem]
     total: int
 
 
@@ -186,12 +186,12 @@ def build_sign_in_router(svc: Any) -> APIRouter:
             out = call(acc.follow, p, tid, actor_id, first=status in ("invited", "active"), address_checked=body.address_checked)
         return JSONResponse(SignInResult(**out).model_dump(), headers=NO_STORE)
 
-    @r.get("/{tenant_id}/people-activity", response_model=ActivityList)
+    @r.get("/{tenant_id}/people-activity", response_model=PeopleActivityList)
     def activity(tenant_id: str, limit: int = Query(default=25, ge=1, le=100), offset: int = Query(default=0, ge=0, le=1_000_000),
                  authorization: str | None = Header(default=None)):
         _p, tid = admin(authorization, tenant_id)
-        where = ("FROM audit_log WHERE tenant_id = :t AND event->'envelope'->>'event_type' ~ '^(team|identity|client)[.]'"
-                 " AND event->'envelope'->>'event_type' !~ '[.](viewed|listed|read)$'")
+        where = ("FROM audit_log WHERE tenant_id = :t AND event->'envelope'->>'event_type' ~ '^((team|identity)[.]|client[.](created|"
+                 "activated|suspended|reactivated|archived|updated|exported|brand_added|brand_updated|plan_changed|limits_changed)$)'")
         with svc.db.scoped(tid) as conn:
             total = conn.execute(text(f"SELECT count(*) {where}"), {"t": tid}).scalar_one()
             rows = conn.execute(text(f"SELECT chain_index, created_at, event->'envelope' AS e, event->'detail' AS d {where}"

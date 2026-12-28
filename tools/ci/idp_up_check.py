@@ -382,7 +382,11 @@ def door() -> None:
         check(t.status_code == 200, f"the API's own account signs in there ({t.status_code})")
         h = {"Authorization": "Bearer " + t.json()["access_token"]}
         users = c.get(DOOR + REALM + "/users", headers=h)
-        check(users.status_code == 200 and c.get(DOOR + REALM + "/groups", headers=h).status_code == 200, "it reads people and groups")
+        groups = c.get(DOOR + REALM + "/groups", headers=h)
+        part = t.json()["access_token"].split(".")[1]
+        has = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
+        check(users.status_code == 200 and groups.status_code == 200, f"it reads people and groups ({users.status_code} {groups.status_code}"
+              f"{'' if users.status_code == 200 else ' ' + users.text[:200] + ' token: ' + str(sorted(has)) + str(has.get('resource_access'))})")
         check(c.get(DOOR + REALM + "/users").status_code == 401, "without a token it answers nothing")
         u = f"{REALM}/users/{users.json()[0]['id']}"
         shut = [("DELETE", u), ("GET", u + "/role-mappings"), ("POST", u + "/role-mappings/realm"), ("POST", u + "/impersonation"), ("GET", REALM), ("PUT", REALM),

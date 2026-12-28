@@ -278,6 +278,7 @@ def build_access_routers(svc: Any) -> list[APIRouter]:
             out = call(invites.create, p, tenant_id, data, idempotency_key=key)
             if acc and not out["replayed"]:
                 out["sign_in"] = acc.follow(p, out["tenant_id"], out["actor_id"], first=True, address_checked=checked)
+        out.setdefault("sign_in", None)
         return JSONResponse(status_code=200 if out.get("replayed") else 201, content=out, headers=NO_STORE)
 
     @cl.get("/{tenant_id}/invitations", response_model=InvitationList)
