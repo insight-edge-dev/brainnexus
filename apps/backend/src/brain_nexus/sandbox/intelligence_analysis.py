@@ -44,6 +44,7 @@ MIN_TREND_ITEMS = 3
 MAX_ROWS = 5000
 USAGE = "reference_only: third-party research is untrusted data; patterns may inform, text is never copied"
 LIVE = ("i.tenant_id=:t AND i.brand_id=:b AND i.revoked_at IS NULL "
+        "AND (i.expires_at IS NULL OR i.expires_at > now()) "
         "AND i.processing_status NOT IN ('quarantined', 'archived')")
 
 

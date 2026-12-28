@@ -307,3 +307,18 @@ python apps/backend/scripts/restore_verify.py --backup DIR --tombstone-ledger /s
 
 **Rollback.** Revert the lane I commits and run `alembic downgrade 0029_platform_directory`. That drops the three
 tables, so the tombstone rows are lost, but the ledger file survives.
+
+## 8. Feeds of current news and dates (Mission 46, connector `research_feed`)
+
+A source of the Intelligence Hub with the collector `rss` reads RSS, Atom or a calendar file (iCalendar). It is off as shipped. A feed is read
+only when all of this holds, asked again at every read:
+
+1. `BN_CONNECTOR_EGRESS_ENABLED=1` for the API and the worker.
+2. The connector record `research_feed` ("read"): one administrator of the platform records it, another one approves it (Guardian, Connectors).
+3. The host stands in `connector_egress.json` for this brand. No publisher is preset:
+   `{"connectors": {"research_feed": {"brand_hosts": {"<brand_id>": ["news.example.org"]}, "max_redirects": 2, "content_types":
+   ["application/rss+xml", "application/atom+xml", "application/xml", "text/xml", "text/calendar"]}}}`
+4. A second person of the client approved exactly this address (Intelligence Hub, Sources). Another address needs a new approval.
+
+Entries are kept as research items: untrusted, with address, time of publication and of reading, and an end. An entry without a time, title or
+address is left out and counted in the run. AI reads them only after a person answered "May AI read it?" for the source.

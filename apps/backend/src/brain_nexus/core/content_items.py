@@ -38,7 +38,7 @@ from sqlalchemy import Connection, text
 from brain_nexus.config.settings import Settings
 from brain_nexus.core import check_words, content_about, content_index, storyboard_view
 from brain_nexus.core.access_scope import whole_client
-from brain_nexus.core.authz import Principal, is_client
+from brain_nexus.core.authz import Principal, is_client, why_not_property
 from brain_nexus.core.clients import CLIENT_REQUIRED, ClientError, ClientStore, is_client_person, is_platform_admin, operator_tenant, sees_supplier_costs, target_tenant
 from brain_nexus.core.contracts import format_utc
 from brain_nexus.core.plain_reasons import NEARLY_PLANNED, for_client, lifecycle_for_client, plain, stages_for_client
@@ -605,7 +605,7 @@ class ContentCenter:
                 if (seen := shown.get(str(pb["job_id"]))):  # Mission 45: two people say that the public can see it since then
                     pb.update(private=False, out_at=seen["public_at"])
             accounts = {r["account_id"]: dict(r) for r in conn.execute(text(
-                "SELECT account_id, brand_id, platform, handle, display_name, status FROM social_accounts"
+                "SELECT account_id, brand_id, property_id, platform, handle, display_name, status FROM social_accounts"
                 " WHERE tenant_id=:t"), {"t": tid}).mappings()}
             taken = {r["content_id"]: dict(r) for r in conn.execute(text(
                 "SELECT p.content_id, p.production_run_id, p.automation_run_id, coalesce(m.display_name, p.holder) AS name FROM"
@@ -1595,6 +1595,14 @@ class ContentCenter:
             return "You signed this version already. Another person has to sign it too."
         return None
 
+    @staticmethod
+    def not_theirs(p: Principal, d: _Tenant, versions: list[_Version]) -> str | None:
+        """Mission 46: why somebody limited to one property may not change this piece. It belongs to the property of its production run;
+        before there is one, to that of the account its automation works for."""
+        cur = versions[-1]
+        prop = cur.prun["property_id"] if cur.prun else (d.accounts.get((cur.arun or {}).get("account_id") or "") or {}).get("property_id")
+        return why_not_property(p, prop)
+
     def _actions(self, p: Principal, d: _Tenant, cid: str, versions: list[_Version], summary: dict[str, Any]
                  ) -> dict[str, Any]:
         from brain_nexus.core.approval_decision import why_not_publish
@@ -1607,13 +1615,16 @@ class ContentCenter:
         status = summary["status"]
         ap = ctx["approval"]
         outside = is_platform_admin(p) or p.scope.tenant_id != d.tid
+        theirs = None if outside or is_client(p) else self.not_theirs(p, d, versions)
         why = self._no_decision(p, d, cur, facts, ap)
         decide = no(why) if why else yes
         unfinished = no("The work on this version stopped before it was finished: there is nothing to approve. It can be rejected.")
         if outside or is_client(p):
             regen = decide
         else:
-            if not p.roles & REGEN_ROLES:
+            if theirs:
+                regen = no(theirs)
+            elif not p.roles & REGEN_ROLES:
                 regen = no("Needs the role Publisher or Editor: a new version also plans its day in the calendar.")
             elif facts.taken_over:
                 regen = no(f"{facts.taken_over} has taken over this piece.")
@@ -1630,6 +1641,8 @@ class ContentCenter:
         retry = self._retry_view(cur)
         if outside or is_client(p):
             rt = no("Only the client's own authors retry automation runs.")
+        elif theirs:
+            rt = no(theirs)
         elif not cur.arun:
             rt = no("This version was not started by an automation.")
         elif not p.roles & AUTHOR_ROLES:
@@ -1665,6 +1678,8 @@ class ContentCenter:
             rt = no(IN_ARCHIVE)
         if outside or is_client(p):
             keep = no("Only the client's own team moves a piece into or out of the archive.")
+        elif theirs:
+            keep = no(theirs)
         elif not p.human:
             keep = no("A person moves a piece into or out of the archive.")
         elif not p.roles & AUTHOR_ROLES:
@@ -1680,6 +1695,8 @@ class ContentCenter:
             stop = no("Nothing is scheduled for this version.")
         elif outside or is_client(p):
             stop = no("Only the client's own team changes its schedule.")
+        elif theirs:
+            stop = no(theirs)
         elif not p.roles & REGEN_ROLES:
             stop = no("Needs the role Publisher or Editor.")
         elif p.scope.brand_id != intent["brand_id"]:
@@ -1700,6 +1717,8 @@ class ContentCenter:
 
     def record_archive(self, p: Principal, d: _Tenant, content_id: str, versions: list[_Version], *, event: str,
                        reason: str | None) -> None:
+        if (why := self.not_theirs(p, d, versions)) is not None:
+            raise ContentError(403, "SCOPE_DENIED", why)
         cur = versions[-1].prun or versions[-1].arun or {}
         with self.db.scoped(d.tid, cur["brand_id"]) as conn:
             conn.execute(text("INSERT INTO content_archive_events (tenant_id, brand_id, content_id, event, content_version,"

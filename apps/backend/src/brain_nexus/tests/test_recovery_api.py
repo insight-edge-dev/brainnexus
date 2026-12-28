@@ -34,10 +34,11 @@ from brain_nexus.tests.conftest import T1, TOKEN_TABLE, TOKENS
 from brain_nexus.tests.wire_rules import wire_errors
 
 B = "brand-rec24"
-ED, APPR, BOTH = secrets.token_urlsafe(32), secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+ED, APPR, BOTH, PAGE = (secrets.token_urlsafe(32) for _ in range(4))
 TABLE = {
     **TOKEN_TABLE,
     ED: {"actor_id": "actor-rec-editor", "roles": ["brand_editor"], "tenant_id": T1, "brand_id": B},
+    PAGE: {"actor_id": "actor-rec-page", "roles": ["brand_editor"], "tenant_id": T1, "brand_id": B, "property_id": "prop-rec24"},
     APPR: {"actor_id": "actor-rec-approver", "roles": ["sandbox_approver"], "tenant_id": T1, "brand_id": B},
     BOTH: {"actor_id": "actor-rec-both", "roles": ["brand_editor", "sandbox_approver"], "tenant_id": T1,
            "brand_id": B},
@@ -149,6 +150,8 @@ def test_transient_failure_retry_needs_an_independent_human_then_resumes_with_a_
     assert _resume(client, out["execution_id"]).json()["error_code"] == "RESUME_NOT_APPROVED"  # unapproved
     assert _decide(client, out["approval_id"], H_BOTH).json()["error_code"] == "SELF_APPROVAL"
     assert _decide(client, out["approval_id"], H_APP).status_code == 200
+    limited = _resume(client, out["execution_id"], {"Authorization": f"Bearer {PAGE}"})  # Mission 46: the run belongs to no property
+    assert (limited.status_code, limited.json()["error_code"]) == (403, "SCOPE_DENIED")
     res = _resume(client, out["execution_id"])
     assert res.status_code == 202, res.text
     body = res.json()

@@ -16,7 +16,7 @@ import { pickBrand } from "../../lib/use-workflow";
 import { formatUtc, humanize } from "../../lib/format";
 import { roleBlock, type RoleRequirement } from "../../lib/roles";
 import { num, records, str } from "../../lib/intelligence";
-import { BrandSelect, errText, newKey, useActorRoles } from "../forms/shared";
+import { BrandSelect, errText, newKey, useActorRoles, usePropertyLimit, WHOLE_BRAND } from "../forms/shared";
 import { ConnectionError } from "../ConnectionError";
 import { ConnectedOnly } from "../m37/common";
 import { SyntheticLabel } from "../SyntheticLabel";
@@ -191,7 +191,7 @@ function ActionOutcome({ res }: { res: ActionResult }) {
   );
 }
 
-function Toolbar({ brandId, canWrite, onChanged }: { brandId: string; canWrite: string | null; onChanged: () => void }) {
+function Toolbar({ brandId, canWrite, canRule, onChanged }: { brandId: string; canWrite: string | null; canRule: string | null; onChanged: () => void }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [res, setRes] = useState<ActionResult | null>(null);
@@ -215,15 +215,15 @@ function Toolbar({ brandId, canWrite, onChanged }: { brandId: string; canWrite: 
           onClick={() => act("analysis", async () => ({ kind: "analysis", r: await sandboxApi.runAnalysis(brandId, { window_days: 7 }, newKey()) }))}>
           <Icon name="activity" size={13} /> {busy === "analysis" ? "Analysing…" : "Run analysis"}
         </button>
-        <button type="button" className="btn btn-sm" disabled={!!canWrite || !!busy} data-testid="reconcile-schedules"
+        <button type="button" className="btn btn-sm" disabled={!!canRule || !!busy} data-testid="reconcile-schedules"
           onClick={() => act("reconcile", async () => ({ kind: "reconcile", r: await sandboxApi.reconcileSchedules(brandId, newKey()) }))}>
           <Icon name="calendar" size={13} /> {busy === "reconcile" ? "Reconciling…" : "Reconcile schedules"}
         </button>
-        <button type="button" className="btn btn-ghost btn-sm" disabled={!!canWrite || !!busy} data-testid="apply-retention" onClick={() => setConfirmRetention(true)}>
+        <button type="button" className="btn btn-ghost btn-sm" disabled={!!canRule || !!busy} data-testid="apply-retention" onClick={() => setConfirmRetention(true)}>
           <Icon name="clock" size={13} /> Apply retention
         </button>
       </div>
-      {canWrite && <p className="muted small">{canWrite}</p>}
+      {canRule && <p className="muted small" data-testid="intelligence-rule">{canRule}</p>}
       {err && <Notice tone="bad">{err}</Notice>}
       {res && <ActionOutcome res={res} />}
       {confirmRetention && (
@@ -264,6 +264,8 @@ export function IntelligenceView({ mode }: { mode: ApiMode }) {
   const retryAll = useRetryAll(retryBrands, retrySrc);
   const roles = useActorRoles(mode);
   const canWrite = roleBlock(roles, INTEL_WRITE);
+  const limit = usePropertyLimit(mode, WHOLE_BRAND);
+  const canRule = canWrite ?? limit; // sources, their timetable and what becomes knowledge hold for the whole brand
 
   // Offline Demo Mode has no sample research: nothing is shown in its place (research is per client and per brand).
   if (mode !== "connected-sandbox") return <><Header /><ConnectedOnly what="The Intelligence Hub" /></>;
@@ -295,7 +297,7 @@ export function IntelligenceView({ mode }: { mode: ApiMode }) {
       <div className="stack">
         <div className="toolbar" data-testid="intelligence-toolbar">
           <BrandSelect id="intel-brand" brands={brandsState.data.items} value={bid} onChange={(v) => setBrandId(v)} />
-          {bid && <Toolbar brandId={bid} canWrite={canWrite} onChanged={bump} />}
+          {bid && <Toolbar brandId={bid} canWrite={canWrite} canRule={canRule} onChanged={bump} />}
         </div>
         {!bid ? (
           <EmptyState icon="brand" title="No brand yet" />
@@ -311,9 +313,9 @@ export function IntelligenceView({ mode }: { mode: ApiMode }) {
             </div>
             <div role="tabpanel" aria-label={tabs.find((t) => t.id === tab)?.label}>
               {tab === "overview" && <Overview mode={mode} brandId={bid} rev={rev} />}
-              {tab === "sources" && <SourcesPanel mode={mode} brandId={bid} rev={rev} canWrite={canWrite} onChanged={bump} />}
+              {tab === "sources" && <SourcesPanel mode={mode} brandId={bid} rev={rev} canWrite={canWrite} canRule={canRule} platform={!!roles?.includes("platform_admin")} onChanged={bump} />}
               {tab === "collections" && <CollectionsPanel mode={mode} brandId={bid} rev={rev} sources={sources} />}
-              {tab === "items" && <ItemsPanel mode={mode} brandId={bid} rev={rev} sources={sources} canPromote={canWrite} onChanged={bump} />}
+              {tab === "items" && <ItemsPanel mode={mode} brandId={bid} rev={rev} sources={sources} canPromote={canRule} onChanged={bump} />}
               {tab === "competitors" && <CompetitorsPanel mode={mode} brandId={bid} rev={rev} canWrite={canWrite} onChanged={bump} />}
               {tab === "trends" && <TrendsPanel mode={mode} brandId={bid} rev={rev} />}
               {tab === "opportunities" && <OpportunitiesPanel mode={mode} brandId={bid} rev={rev} />}

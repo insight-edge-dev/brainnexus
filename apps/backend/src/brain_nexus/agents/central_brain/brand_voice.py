@@ -390,7 +390,7 @@ LINES: dict[str, dict[str, str]] = {
     "note_intro": {"formal": "This note explains {t}{f}.", "friendly": "Let us look at {t}{f}.",
                    "energetic": "{T}{f}, step by step.", "calm": "A quiet look at {t}{f}, one step at a time.",
                    "plain": "A short learning note on {t}{f}."},
-    "images_intro": {k: "A visual guide to {t}{f} in a short sequence of images. View them in order."
+    "images_intro": {k: "A visual guide to {t}{f} in a few images. Swipe through them."
                      for k in ("formal", "friendly", "energetic", "calm", "plain")},
     "video_intro": {"formal": "This video explains {t}{f}.", "friendly": "In this video we look at {t}{f}.",
                     "energetic": "{T} on video{f}, step by step.", "calm": "A calm learning video on {t}{f}.",

@@ -28,7 +28,7 @@ from sqlalchemy import Connection, text
 
 from brain_nexus.connectors import speech_credits as sc
 from brain_nexus.connectors import speech_models as sm
-from brain_nexus.core.authz import Principal
+from brain_nexus.core.authz import Principal, why_not_property
 from brain_nexus.core.clients import ClientError, claim, is_platform_admin, row
 from brain_nexus.core.taxonomy import audit_both, uuid_or_422
 from brain_nexus.media import provider_pipeline as pp
@@ -365,6 +365,8 @@ class Studio:
             raise ClientError(403, "FORBIDDEN", "a person who may edit this brand's content changes the choice")
         old = self.get(t, b, selection_id)
         b = old["brand_id"]
+        if (why := self._not_theirs(p, old)) is not None:  # Mission 46
+            raise ClientError(403, "SCOPE_DENIED", why)
         if not (avatar_id or voice_id or presenter_engine or speech_model):
             raise ClientError(422, "VALIDATION_FAILED", "name another presenter, voice, speech model or engine")
         if old["execution_id"]:
@@ -420,6 +422,15 @@ class Studio:
             may = sl_open(conn, t, pp.in_reach(sel.client_may, sel.avatar, sel.voices))
         if value not in may.get(setting, ()):
             raise ClientError(403, "OPTION_NOT_ALLOWED", "this option is not open to your organisation", {"settings": [setting]})
+
+    def _not_theirs(self, p: Principal, old: Mapping[str, Any]) -> str | None:
+        """A choice belongs to the property of its run; before there is one, to that of the person who made it."""
+        if p.scope.property_id is None or (not old["execution_id"] and old["made_by"] == p.actor_id):
+            return None
+        with self.db.scoped(p.scope.tenant_id, old["brand_id"]) as conn:
+            return why_not_property(p, conn.execute(text(
+                "SELECT property_id FROM brain_executions WHERE CAST(execution_id AS text)=:e AND tenant_id=:t"),
+                {"e": old["execution_id"], "t": p.scope.tenant_id}).scalar())
 
     def _open(self, t: str, b: str, execution_id: str) -> None:
         with self.db.scoped(t, b) as conn:
