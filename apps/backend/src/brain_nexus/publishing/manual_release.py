@@ -51,6 +51,7 @@ from brain_nexus.publishing.day_limit import SENTENCE as WAITS, behind, zone_of
 from brain_nexus.publishing.engine.service import CLOSED, PublishingEngine, _sha
 from brain_nexus.publishing.release_platforms import ReleaseError, ReleasePath, WhatsAppPath, YouTubePath
 from brain_nexus.publishing.live_upload import COUNTRIES, TEXT, WAY, LiveUploads, _No, own_record, visibility_of
+from brain_nexus.publishing.routes import ROUTES
 from brain_nexus.publishing.whatsapp.adapter import WhatsAppAdapter
 
 SWITCH = "BN_MANUAL_RELEASE_ENABLED"
@@ -106,7 +107,7 @@ class ManualRelease:
     live: LiveUploads | None = None  # Mission 47: the way ``application``
 
     def __post_init__(self) -> None:
-        self.paths: dict[str, ReleasePath] = {x.platform: x for x in (WhatsAppPath(self.whatsapp), YouTubePath())}
+        self.paths: dict[str, ReleasePath] = {x.platform: x for x in (WhatsAppPath(self.whatsapp), YouTubePath(), *(r.path for r in ROUTES.values() if r.path))}
 
     @property
     def db(self) -> Any:
@@ -301,11 +302,12 @@ class ManualRelease:
     # ---- the steps ---------------------------------------------------------------------------------------
     def _for_upload(self, conn: Connection, job: dict[str, Any]) -> tuple[str, str]:
         """(channel link, visibility) of a release the application uploads itself. Refused before it takes the one place of the installation."""
-        if self.live is None or job["platform"] != "youtube":
-            raise ReleaseError(409, "NO_UPLOAD_HERE", "the application uploads to YouTube only")
-        place = self.live.place(conn, job["tenant_id"], job["brand_id"], job["property_id"], job["account_id"])
+        route = ROUTES.get(job["platform"])
+        if self.live is None or route is None:
+            raise ReleaseError(409, "NO_UPLOAD_HERE", "the application does not publish on this platform by itself")
+        place = self.live.place(conn, job["tenant_id"], job["brand_id"], job["property_id"], job["account_id"], route.platform)
         seen, now, at = visibility_of(job), self.clock(), job["not_before"]
-        no = place if isinstance(place, str) else "TRIAL_PRIVATE_ONLY" if place.canary and seen != "private" else "TIME_PASSED" \
+        no = place if isinstance(place, str) else "TRIAL_PRIVATE_ONLY" if place.canary and seen != route.first else "TIME_PASSED" \
             if at is not None and at <= now else None
         if no is None and place.canary and conn.execute(text(  # type: ignore[union-attr]
                 "SELECT 1 FROM application_uploads WHERE tenant_id=:t AND record_id=:r AND canary AND state <> 'NOT_SENT'"),
@@ -315,7 +317,7 @@ class ManualRelease:
             raise ReleaseError(409, no, TEXT[no][0])
         if at is not None and at > now + REVIEW_FOR - GO_FOR:
             raise ReleaseError(409, "TOO_EARLY", "a release is asked for at most 68 hours before the planned time")
-        return f"https://www.youtube.com/channel/{place.channel}", seen  # type: ignore[union-attr]
+        return route.link(place.channel), seen  # type: ignore[union-attr]
 
     def request(self, p: Principal, job_id: str, *, channel_url: str = "", reason: str, way: str = "by_hand") -> dict[str, Any]:
         key = self._person(p, PUBLISHER_ROLE, way)
@@ -530,9 +532,9 @@ class ManualRelease:
                 raise ReleaseError(409, "PERMISSION_CHANGED", "the standing permission changed or is used up; look at it again") from None
             raise ReleaseError(409, "ALREADY_PUBLISHED", "this file or text was already posted to this channel") from None
 
-    def receipt(self, p: Principal, release_id: str, *, placement_url: str, observed_at: datetime, asset_sha256: str,
-                note: str, visibility: str | None = None) -> dict[str, Any]:
-        """The person who posted records the link of the post. What counts as one is the platform's to say; a link that was
+    def receipt(self, p: Principal, release_id: str, *, placement_url: str, asset_sha256: str, observed_at: datetime | None = None,
+                note: str = "", visibility: str | None = None) -> dict[str, Any]:
+        """The person who posted records the link of the post; without a time it counts as seen now. What counts as one is the platform's to say; a link that was
         recorded anywhere in the installation counts for nothing."""
         key = self._person(p, PUBLISHER_ROLE)
         try:

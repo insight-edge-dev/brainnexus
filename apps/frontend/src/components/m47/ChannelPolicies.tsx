@@ -132,7 +132,7 @@ function Channel({ c, roles, onDone }: { c: ChannelPolicy; roles: string[] | nul
         </ReasonDialog>
       ) : null}
       <ActionStatus a={act} testId="policy-action" />
-      {c.platform === "youtube" || c.platform === "whatsapp" ? <UploadPermissions accountId={c.account_id} roles={roles} version={c.version} /> : null}
+      {c.publishes ? <UploadPermissions accountId={c.account_id} roles={roles} version={c.version} /> : null}
     </li>
   );
 }

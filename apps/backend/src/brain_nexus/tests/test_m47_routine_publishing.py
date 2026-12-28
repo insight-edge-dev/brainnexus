@@ -22,6 +22,7 @@ from brain_nexus.core.contracts import Scope
 from brain_nexus.publishing import policy, routine, routine_verdict
 from brain_nexus.publishing.engine import due
 from brain_nexus.publishing.policy import Policies
+from brain_nexus.publishing.routes import ROUTES, add
 from brain_nexus.publishing.whatsapp import from_approved as FA
 from brain_nexus.tests import test_m44_from_approved as F
 from brain_nexus.tests import test_m44_manual_release as R
@@ -54,7 +55,6 @@ def amended(monkeypatch):
 def entries(env, admin_engine):  # noqa: F811
     yield
     sql(admin_engine, "DELETE FROM content_calendar_entries WHERE brand_id=:b", b=R.B)
-    sql(admin_engine, "DELETE FROM approvals WHERE brand_id=:b AND subject_ref LIKE 'brain:%:note'", b=R.B)
 
 
 def entry(admin_engine, platform: str, at: datetime | None = None, **more) -> str:
@@ -127,14 +127,19 @@ def test_a_piece_that_keeps_the_rules_goes_out(env, admin_engine):  # noqa: F811
     assert env["s"].engine.execute(W, job)["state"] == "PUBLISHED", job_of(env, job)["last_code"]
 
 
-def test_an_old_piece_and_too_many_tries_wait_for_a_person(env, admin_engine):  # noqa: F811
+def test_an_old_piece_and_too_many_tries_wait_for_a_person(env, admin_engine, monkeypatch):  # noqa: F811
     account = open_channel(env, admin_engine)
     job = soon(env, admin_engine, account)
-    aid = str(job_of(env, job)["approval_id"])
     rules(env, account, max_age_days=3, max_attempts=2)
-    sql(admin_engine, "UPDATE approval_signoffs SET created_at = now() - interval '4 days' WHERE approval_id=:a", a=aid)
+    real, seen = policy._facts, []
+
+    def older(conn, j):
+        seen.append(real(conn, j))
+        return {**seen[-1], "approved": seen[-1]["approved"] - timedelta(days=4)}
+    monkeypatch.setattr(policy, "_facts", older)
     assert held(env, job) == "PIECE_TOO_OLD"
-    sql(admin_engine, "UPDATE approval_signoffs SET created_at = now() WHERE approval_id=:a", a=aid)
+    assert abs(NOW() - seen[-1]["approved"]) < timedelta(minutes=10)  # what is read is the moment a person approved it
+    monkeypatch.setattr(policy, "_facts", real)
     sql(admin_engine, "UPDATE publication_jobs SET attempts = 2 WHERE job_id=:j", j=job)
     assert held(env, job) == "RETRY_LIMIT"
 
@@ -152,7 +157,7 @@ def test_the_emergency_stop_holds_everything_on_the_channel_at_once(env, admin_e
     for no, why in ((who("publisher"), "RELEASE_ROLE_REQUIRED"), (who("go", human=False), "SIGNED_IN_PERSON_REQUIRED")):
         assert code(stop.save, no, account, {}, reason="go on", expected_version=2) in (why, "WORKLOAD_IDENTITY_REFUSED")
     # the database keeps it too, whatever a program believes
-    with pytest.raises(DBAPIError, match="stopped|policy"), env["db"].scoped(T1, R.B) as conn:
+    with pytest.raises(DBAPIError, match="permission denied"), env["db"].scoped(T1, R.B) as conn:
         g = conn.execute(text("SELECT * FROM upload_authorizations WHERE account_id=:a"), {"a": account}).mappings().one()
         no = conn.execute(text("SELECT standing_refusal(:g, :t, :b, :a, :c, 'short_video', 'private', current_date)"),
                           {"g": g["authorization_id"], "t": T1, "b": R.B, "a": account, "c": g["channel_id"]}).scalar()
@@ -251,6 +256,7 @@ def test_the_first_upload_and_another_channel_stay_with_people(env, admin_engine
     sql(admin_engine, "UPDATE application_uploads SET record_id = gen_random_uuid() WHERE account_id=:a", a=account)
     assert held(env, j["job_id"]) == "NEEDS_GO"
     # and people cannot give a GO for a piece nobody approved: they approve it first
+    sql(admin_engine, "UPDATE publication_jobs SET not_before = now() + interval '1 hour' WHERE job_id=:j", j=j["job_id"])
     assert code(env["api"].release.request, who("publisher"), j["job_id"], reason="trial", way="application") == "APPROVAL_NOT_GO"
     other = channel(env, admin_engine)  # the authorization covers its own channel only
     with env["db"].scoped(T1, R.B) as conn:
@@ -376,6 +382,23 @@ def test_the_hand_over_over_http(env, admin_engine, db, settings, amended):  # n
     done = http.post(f"/sandbox/v1/whatsapp/releases/{r.json()['release_id']}/receipt", headers={"Authorization": "Bearer publisher"},
                      json={"placement_url": link, "asset_sha256": r.json()["asset_sha256"]})
     assert done.status_code == 200 and done.json()["outcome"] == "PUBLISHED", done.text
+
+
+def test_the_program_and_the_database_know_the_same_platforms(env, admin_engine):  # noqa: F811
+    """A further adapter adds itself in both places; a platform that is missing in one of them is refused."""
+    for platform, r in ROUTES.items():
+        (x,) = sql(admin_engine, "SELECT publishing_route(:p) AS way", p=platform)
+        assert (x["way"]["sends"], tuple(x["way"]["formats"]), tuple(x["way"]["visibilities"]), x["way"]["first"]) == (True, r.formats, r.visibilities, r.first)
+        assert r.link("ID") == x["way"]["link"] + "ID"
+    assert sql(admin_engine, "SELECT publishing_route('telegram') AS way")[0]["way"] is None and "telegram" not in ROUTES
+    live = env["s"].live
+    assert live.sends("youtube") and not live.on("whatsapp") and not live.on("telegram")  # WhatsApp is posted by hand, always
+    account = open_channel(env, admin_engine)
+    with pytest.raises(DBAPIError, match="_place"), env["db"].scoped(T1, R.B) as conn:
+        conn.execute(text("INSERT INTO upload_authorizations SELECT (jsonb_populate_record(g, jsonb_build_object('authorization_id', gen_random_uuid(), 'platform',"
+                          " 'telegram'))).* FROM upload_authorizations g WHERE account_id=:a"), {"a": account})
+    with pytest.raises(ValueError):
+        add(ROUTES["youtube"])
 
 
 def test_every_sentence_is_plain():

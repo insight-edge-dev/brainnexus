@@ -367,7 +367,7 @@ def test_only_the_worker_of_a_switched_on_server_sends(env, admin_engine, db, se
     assert due.send_due(env["api"]) == {}
     for environ in ({**SERVER, "BN_YOUTUBE_PUBLISH_ENABLED": "0"}, {**SERVER, "BN_ENV": "dev"}, {"BN_ENV": "staging"}):
         off = services(db, settings, env["assets"], env["google"], uploads=True, environ=environ)
-        assert not off.live.on() and not off.live.sends() and due.send_due(off) == {}
+        assert not off.live.on("youtube") and not off.live.sends_any() and due.send_due(off) == {}
         got = off.engine.execute(W, job)
         assert got["state"] != "PUBLISHED" and begun(env) == 0
         assert code(off.release.request, who("publisher"), job, reason="closed", way="application") == "MANUAL_RELEASE_CLOSED"

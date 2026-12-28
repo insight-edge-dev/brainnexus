@@ -5,7 +5,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { usable } from "./fixtures/a11y";
 import { CTX_EDITOR, installM37, posts, type Call } from "./fixtures/m37-backend";
-import { m39Gets } from "./fixtures/m39-backend";
+import { m39Gets, WA_READINESS } from "./fixtures/m39-backend";
 
 const T = "2026-12-28T09:00:00.000Z";
 const AP = "22222222-2222-4333-8444-555555555555";
@@ -15,12 +15,12 @@ const CH = "https://whatsapp.com/channel/fxchannel";
 const RELEASER = { ...CTX_EDITOR, actor_id: "fx-owner", roles: ["tenant_admin", "release_human"] };
 const POLICY = {
   account_id: "fx-acc-yt", account_name: "Fixture channel", brand_id: "fx-brand-a", platform: "youtube", timezone: "Asia/Kolkata", version: 0, state: "none", rules: { max_attempts: 5 }, category_names: {},
-  brand_category: "Education", reason: null, set_by: null, set_at: null, limits: [{ format: "short_video", per_day: 2, weekly_target: null }], min_gap_minutes: 60, quiet_from: null, quiet_to: null, open_corrections: 0,
+  brand_category: "Education", reason: null, set_by: null, set_at: null, limits: [{ format: "short_video", per_day: 2, weekly_target: null }], min_gap_minutes: 60, quiet_from: null, quiet_to: null, open_corrections: 0, publishes: true,
 };
 const ACTIVE = { ...POLICY, version: 1, state: "active", rules: { languages: ["hi"], days: [1, 2], min_score: 80, max_attempts: 3 }, set_by: "fx-owner", set_at: T, reason: "start" };
 const STATEMENT = "I allow ordinary pieces of this channel within these limits.";
 const UPLOADS = {
-  account_id: "fx-acc-yt", platform: "youtube", stage: "closed", switched_on: false, category: "Education", policy_version: 0, statement: STATEMENT, without_a_person: false, authorizations: [], uploads: [],
+  account_id: "fx-acc-yt", platform: "youtube", stage: "closed", switched_on: false, category: "Education", policy_version: 0, statement: STATEMENT, formats: ["short_video", "long_video"], visibilities: ["private", "unlisted", "public"], without_a_person: false, authorizations: [], uploads: [],
   missing: [{ code: "SWITCHED_OFF", what: "Uploads by the application are switched off on this server.", who: "the person who runs the server" }],
 };
 const PACK = { job_id: JOB, account_id: "fx-acc-wa", may_post: true, test_material: false, notes: [], steps: ["Post it once."], text: "Fixture update.", files: [], asset_sha256: "a".repeat(64), content_sha256: "b".repeat(64), channel_url: CH };
@@ -30,7 +30,7 @@ const PLACED = {
 };
 
 async function open(page: Page, tab: string, ctx: Parameters<typeof m39Gets>[0], over: Record<string, unknown>, handler?: (c: Call) => { body: unknown; status?: number } | undefined) {
-  const log = await installM37(page, { ...m39Gets(ctx), "publishing/capabilities": { items: [] }, ...over }, handler);
+  const log = await installM37(page, { ...m39Gets(ctx), "whatsapp/readiness": { ...WA_READINESS, platform_terms: "WhatsApp Channels have no official way in for programs." }, ...over }, handler);
   await page.goto(`/workspace?tab=${tab}`);
   return log;
 }

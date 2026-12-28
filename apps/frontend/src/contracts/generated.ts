@@ -2490,6 +2490,8 @@ export interface ChannelPolicy {
   "min_gap_minutes": number | null;
   "open_corrections": number;
   "platform": string;
+  /** a standing permission can be given on this platform */
+  "publishes": boolean;
   "quiet_from": string | null;
   "quiet_to": string | null;
   "reason": string | null;
@@ -21653,7 +21655,8 @@ export interface UploadPermissionBody {
   "confirmed": boolean;
   /** none: until a person ends it */
   "expires_at"?: UtcTimestamp | null;
-  "format": "short_video" | "long_video" | "channel_update";
+  /** one of the formats of the channel */
+  "format": string;
   /** none: no limit in all, only the one per day */
   "in_all"?: number | null;
   "per_day": number;
@@ -21708,8 +21711,10 @@ export interface UploadsView {
   "authorizations": UploadPermissionView[];
   /** the main category of the brand now; a standing permission is given for it */
   "category": string | null;
+  /** what a standing permission can be given for on this channel */
+  "formats": string[];
   "missing": StillMissing[];
-  "platform": "youtube" | "whatsapp";
+  "platform": string;
   /** 0: this channel has no publishing policy yet */
   "policy_version": number;
   "stage": "closed" | "trial" | "open";
@@ -21717,6 +21722,7 @@ export interface UploadsView {
   "statement": string;
   "switched_on": boolean;
   "uploads": ApplicationUpload[];
+  "visibilities": string[];
   /** part 4 of the amendment is in force: ordinary pieces need no approval each */
   "without_a_person": boolean;
 }

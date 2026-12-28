@@ -27,6 +27,8 @@ Revision ID: 0127_application_uploads
 Revises: 0125_generation_activation
 """
 
+import json
+
 from alembic import op
 
 from brain_nexus.config.settings import load_settings
@@ -39,6 +41,12 @@ depends_on = None
 _DB = load_settings().db
 APP_ROLE, OWNER_ROLE = _DB.app_role, _DB.owner_role
 TENANT = "tenant_id = current_setting('app.tenant_id', true)"
+
+
+def _quoted(x: dict) -> str:
+    return "'" + json.dumps(x).replace("'", "''") + "'"
+
+
 GRANTS, ENDS, UPLOADS = "upload_authorizations", "upload_authorization_ends", "application_uploads"
 POLICIES, ROUTINE = "publishing_policies", "routine_approvals"
 NEW = (GRANTS, ENDS, UPLOADS, POLICIES, ROUTINE)
@@ -46,6 +54,16 @@ SHA = "^[0-9a-f]{64}$"
 SEEN = "'private', 'unlisted', 'public'"
 CHANNEL = "^UC[A-Za-z0-9_-]{22}$"
 WHATSAPP = r"^https://(www\.)?whatsapp\.com/channel/[A-Za-z0-9]{10,64}$"
+# What differs from platform to platform, for the guards below and for ``publishing.routes``. A further adapter replaces this function in a migration of
+# its own and adds its platform; a platform that is not named here is refused by every guard. ``sends``: the application publishes there itself.
+ROUTES = {
+    "youtube": {"sends": True, "formats": ["short_video", "long_video"], "visibilities": ["private", "unlisted", "public"], "first": "private",
+                "channel": CHANNEL, "link": "https://www.youtube.com/channel/", "post": "^[A-Za-z0-9_-]{11}$"},
+    "whatsapp": {"sends": False, "formats": ["channel_update"], "visibilities": ["public"], "first": "public", "channel": WHATSAPP, "link": "", "post": "^$"}}
+ROUTE = f"""
+CREATE OR REPLACE FUNCTION publishing_route(p_platform text) RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$ SELECT ({_quoted(ROUTES)})::jsonb -> p_platform $$;
+"""
+SENDS = "coalesce((public.publishing_route(%s)->>'sends')::boolean, false)"
 CLOCK = "^([01][0-9]|2[0-3]):[0-5][0-9]$"
 FUNCTIONS = ("application_uploads_due(integer, integer)", "application_uploads_open(integer)", "youtube_channels_to_read(integer)",
              "standing_authorizations_open(integer)")
@@ -56,7 +74,7 @@ REAL_GUARD = """
 CREATE OR REPLACE FUNCTION publication_jobs_real_guard() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   IF (NEW.synthetic IS DISTINCT FROM OLD.synthetic
-      OR (NEW.platform IN ('whatsapp', 'youtube') AND NOT NEW.synthetic AND NEW.state = 'PUBLISHED' AND OLD.state <> 'PUBLISHED'))
+      OR ((NEW.platform IN ('whatsapp', 'youtube'){known}) AND NOT NEW.synthetic AND NEW.state = 'PUBLISHED' AND OLD.state <> 'PUBLISHED'))
      AND (NEW.synthetic OR NOT (EXISTS (SELECT 1 FROM manual_releases r WHERE r.tenant_id = NEW.tenant_id
           AND r.job_id = NEW.job_id AND r.state = 'PLACED'){also})) THEN
     RAISE EXCEPTION 'a real publication needs its placed release' USING ERRCODE = 'check_violation';
@@ -64,10 +82,11 @@ BEGIN
   RETURN NEW;
 END $$;
 """
-ALSO = f""" OR (NEW.platform = 'youtube' AND EXISTS (SELECT 1 FROM {UPLOADS} u WHERE u.tenant_id = NEW.tenant_id
+KNOWN = " OR publishing_route(NEW.platform) IS NOT NULL"
+ALSO = f""" OR ({SENDS % 'NEW.platform'} AND EXISTS (SELECT 1 FROM {UPLOADS} u WHERE u.tenant_id = NEW.tenant_id
           AND u.job_id = NEW.job_id AND u.state = 'SENDING'))"""
 
-DDL = f"""
+DDL = ROUTE + f"""
 CREATE TABLE {GRANTS} (
   authorization_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id text NOT NULL REFERENCES tenants(tenant_id),
@@ -94,8 +113,8 @@ CREATE TABLE {GRANTS} (
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   CHECK (per_day <= in_all),
   CHECK (expires_at > created_at),
-  CONSTRAINT {GRANTS}_place CHECK (CASE platform WHEN 'youtube' THEN channel_id ~ '{CHANNEL}' AND format IN ('short_video', 'long_video')
-    WHEN 'whatsapp' THEN channel_id ~ '{WHATSAPP}' AND format = 'channel_update' AND visibility = 'public' ELSE false END)
+  CONSTRAINT {GRANTS}_place CHECK (publishing_route(platform) IS NOT NULL AND channel_id ~ (publishing_route(platform)->>'channel')
+    AND publishing_route(platform)->'formats' ? format AND publishing_route(platform)->'visibilities' ? visibility)
 );
 CREATE INDEX {GRANTS}_of ON {GRANTS} (tenant_id, account_id, format, created_at DESC);
 CREATE TABLE {ENDS} (
@@ -152,7 +171,7 @@ ALTER TABLE manual_releases
   ADD COLUMN authorization_id uuid NULL REFERENCES {GRANTS}(authorization_id),
   ADD COLUMN channel_day date NULL,
   ADD CONSTRAINT manual_releases_way_names CHECK (CASE way WHEN 'by_hand' THEN planned_at IS NULL AND visibility IS NULL
-    ELSE platform = 'youtube' AND visibility IS NOT NULL AND placer_key IS NULL END),
+    ELSE {SENDS % 'platform'} AND visibility IS NOT NULL AND placer_key IS NULL END),
   ADD CONSTRAINT manual_releases_standing_names CHECK ((authorization_id IS NULL) = (channel_day IS NULL) AND (authorization_id IS NULL OR
     (way = 'by_hand' AND platform = 'whatsapp' AND reviewer_key IS NULL AND go_key IS NULL)));
 CREATE INDEX manual_releases_standing ON manual_releases (authorization_id, channel_day) WHERE authorization_id IS NOT NULL;
@@ -172,17 +191,17 @@ CREATE TABLE {UPLOADS} (
   canary boolean NOT NULL,
   asset_sha256 text NOT NULL CHECK (asset_sha256 ~ '{SHA}'),
   content_sha256 text NOT NULL CHECK (content_sha256 ~ '{SHA}'),
-  channel_id text NOT NULL CHECK (channel_id ~ '{CHANNEL}'),
+  channel_id text NOT NULL CHECK (length(channel_id) BETWEEN 1 AND 300),
   visibility text NOT NULL CHECK (visibility IN ({SEEN})),
   planned_at timestamptz NULL,
   channel_day date NOT NULL,
   state text NOT NULL CHECK (state IN ('SENDING', 'PUBLISHED', 'NOT_SENT')),
-  video_id text NULL CHECK (video_id ~ '^[A-Za-z0-9_-]{{11}}$'),
+  video_id text NULL CHECK (length(video_id) BETWEEN 1 AND 300), -- what the platform calls the post
   seen_visibility text NULL CHECK (seen_visibility IN ({SEEN})),
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   ended_at timestamptz NULL,
   CHECK ((basis = 'GO') = (release_id IS NOT NULL) AND (basis = 'STANDING') = (authorization_id IS NOT NULL)),
-  CONSTRAINT {UPLOADS}_canary CHECK (NOT canary OR (basis = 'GO' AND visibility = 'private')),
+  CONSTRAINT {UPLOADS}_canary CHECK (NOT canary OR basis = 'GO'),
   CHECK (basis = 'GO' OR planned_at IS NOT NULL),
   CHECK ((basis = 'STANDING') = (verdict_ref IS NOT NULL)),
   CHECK ((state = 'SENDING') = (ended_at IS NULL)),
@@ -218,27 +237,32 @@ BEGIN
 END $$;
 
 CREATE FUNCTION {UPLOADS}_guard() RETURNS trigger LANGUAGE plpgsql AS $$
-DECLARE j publication_jobs%ROWTYPE; r release_records%ROWTYPE; no text;
+DECLARE j publication_jobs%ROWTYPE; r release_records%ROWTYPE; no text; way jsonb;
 BEGIN
+  SELECT * INTO j FROM publication_jobs WHERE job_id = NEW.job_id;
+  way := publishing_route(j.platform);
   IF TG_OP = 'UPDATE' THEN
     IF OLD.state <> 'SENDING' OR NEW.state NOT IN ('PUBLISHED', 'NOT_SENT')
        OR (to_jsonb(NEW) - ARRAY['state', 'video_id', 'seen_visibility', 'ended_at'])
           IS DISTINCT FROM (to_jsonb(OLD) - ARRAY['state', 'video_id', 'seen_visibility', 'ended_at']) THEN
       RAISE EXCEPTION 'an upload is only closed, once' USING ERRCODE = 'check_violation';
     END IF;
+    IF NEW.video_id IS NOT NULL AND (NEW.video_id ~ (way->>'post')) IS NOT TRUE THEN
+      RAISE EXCEPTION 'this is no post of the platform' USING ERRCODE = 'check_violation';
+    END IF;
     RETURN NEW;
   END IF;
   PERFORM pg_advisory_xact_lock(hashtext('upload:' || coalesce(NEW.authorization_id, NEW.record_id)::text));
-  SELECT * INTO j FROM publication_jobs WHERE job_id = NEW.job_id;
-  IF NEW.state <> 'SENDING' OR j.job_id IS NULL OR j.platform <> 'youtube' OR j.state NOT IN ('PENDING', 'HELD', 'FAILED_RETRYABLE')
+  IF NEW.state <> 'SENDING' OR j.job_id IS NULL OR NOT {SENDS % 'j.platform'} OR (NEW.channel_id ~ (way->>'channel')) IS NOT TRUE
+     OR NOT way->'visibilities' ? NEW.visibility OR (NEW.canary AND NEW.visibility <> way->>'first') OR j.state NOT IN ('PENDING', 'HELD', 'FAILED_RETRYABLE')
      OR (j.tenant_id, j.brand_id, j.property_id, j.account_id, j.asset_sha256) IS DISTINCT FROM
         (NEW.tenant_id, NEW.brand_id, NEW.property_id, NEW.account_id, NEW.asset_sha256)
-     OR j.not_before IS DISTINCT FROM NEW.planned_at OR coalesce(j.content->>'privacy_status', 'private') <> NEW.visibility THEN
+     OR j.not_before IS DISTINCT FROM NEW.planned_at OR coalesce(j.content->>'privacy_status', way->'visibilities'->>0) <> NEW.visibility THEN
     RAISE EXCEPTION 'an upload is for exactly its job' USING ERRCODE = 'check_violation';
   END IF;
   SELECT * INTO r FROM release_records WHERE release_id = NEW.record_id;
   IF r.release_id IS NULL OR (r.scope_tenant, r.scope_brand, r.scope_property, r.platform, r.manifest_sha256) IS DISTINCT FROM
-       (NEW.tenant_id, NEW.brand_id, NEW.property_id, 'youtube', NEW.manifest_sha256)
+       (NEW.tenant_id, NEW.brand_id, NEW.property_id, j.platform, NEW.manifest_sha256)
      OR r.state NOT IN ('canary', 'passed') OR r.expires_at <= clock_timestamp() OR NEW.canary <> (r.state = 'canary') THEN
     RAISE EXCEPTION 'this place is not released' USING ERRCODE = 'check_violation';
   END IF;
@@ -254,7 +278,7 @@ BEGIN
         AND m.expires_at > clock_timestamp() AND (m.tenant_id, m.brand_id, m.account_id, m.job_id, m.approval_id, m.asset_sha256,
           m.content_sha256, m.visibility, m.planned_at) IS NOT DISTINCT FROM (NEW.tenant_id, NEW.brand_id, NEW.account_id, NEW.job_id,
           j.approval_id, NEW.asset_sha256, NEW.content_sha256, NEW.visibility, NEW.planned_at)
-        AND m.channel_url = 'https://www.youtube.com/channel/' || NEW.channel_id) THEN
+        AND m.channel_url = (way->>'link') || NEW.channel_id) THEN
       RAISE EXCEPTION 'no GO names exactly this upload' USING ERRCODE = 'check_violation';
     END IF;
     IF (SELECT p.state FROM {POLICIES} p WHERE p.account_id = NEW.account_id ORDER BY p.version DESC LIMIT 1) = 'paused' THEN
@@ -264,7 +288,7 @@ BEGIN
   END IF;
   no := standing_refusal(NEW.authorization_id, NEW.tenant_id, NEW.brand_id, NEW.account_id, NEW.channel_id, j.format, NEW.visibility, NEW.channel_day);
   IF no IS NULL AND NOT EXISTS (SELECT 1 FROM {GRANTS} g WHERE g.authorization_id = NEW.authorization_id AND g.property_id = NEW.property_id
-      AND g.created_at <= NEW.planned_at) THEN
+      AND g.platform = j.platform AND g.created_at <= NEW.planned_at) THEN
     no := 'no standing authorization covers this';
   END IF;
   IF no IS NOT NULL THEN
@@ -336,7 +360,7 @@ BEGIN
    LEFT JOIN LATERAL (SELECT max(g.created_at) AS said FROM public.{GRANTS} g WHERE g.tenant_id = j.tenant_id AND g.brand_id = j.brand_id
      AND g.account_id = j.account_id AND g.format = j.format AND (g.expires_at IS NULL OR g.expires_at > clock_timestamp()) AND j.not_before >= g.created_at
      AND NOT EXISTS (SELECT 1 FROM public.{ENDS} e WHERE e.authorization_id = g.authorization_id)) s ON true
-   WHERE j.platform = 'youtube' AND j.state IN ('PENDING', 'HELD', 'FAILED_RETRYABLE')
+   WHERE {SENDS % 'j.platform'} AND j.state IN ('PENDING', 'HELD', 'FAILED_RETRYABLE')
      AND coalesce(j.not_before, '-infinity') <= clock_timestamp() AND coalesce(j.next_attempt_at, '-infinity') <= clock_timestamp()
      AND (r.said IS NOT NULL OR (s.said IS NOT NULL AND j.not_before > clock_timestamp() - interval '4 hours'))
      AND (j.state <> 'HELD' OR j.updated_at < clock_timestamp() - make_interval(secs => greatest(p_again_s, 0)) OR j.updated_at < r.said)
@@ -355,7 +379,7 @@ CREATE FUNCTION standing_authorizations_open(p_limit integer) RETURNS TABLE (ten
   LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
   PERFORM set_config('{SWITCH}', 'on', true);
-  RETURN QUERY SELECT g.tenant_id, g.brand_id, g.authorization_id FROM public.{GRANTS} g WHERE g.platform = 'youtube'
+  RETURN QUERY SELECT g.tenant_id, g.brand_id, g.authorization_id FROM public.{GRANTS} g WHERE {SENDS % 'g.platform'}
      AND (g.expires_at IS NULL OR g.expires_at > clock_timestamp())
      AND NOT EXISTS (SELECT 1 FROM public.{ENDS} e WHERE e.authorization_id = g.authorization_id)
    ORDER BY g.created_at LIMIT least(greatest(coalesce(p_limit, 200), 1), 1000);
@@ -410,7 +434,7 @@ def upgrade() -> None:
     _person("reviewer_key", REVIEWED, " OR authorization_id IS NOT NULL")
     _person("go_key", GONE, " OR authorization_id IS NOT NULL")
     _steps(STEPS, SHORT)
-    op.execute(REAL_GUARD.replace("{also}", ALSO))
+    op.execute(REAL_GUARD.replace("{also}", ALSO).replace("{known}", KNOWN))
     for t in NEW:
         op.execute(f"ALTER TABLE {t} ENABLE ROW LEVEL SECURITY")
         op.execute(f"ALTER TABLE {t} FORCE ROW LEVEL SECURITY")
@@ -439,7 +463,7 @@ def downgrade() -> None:
         op.execute(f"DROP FUNCTION {f}")
     for t in ("manual_releases", "youtube_connections"):
         op.execute(f"DROP POLICY {t}_lookup ON {t}")
-    op.execute(REAL_GUARD.replace("{also}", ""))
+    op.execute(REAL_GUARD.replace("{also}", "").replace("{known}", ""))
     op.execute("DROP TRIGGER manual_releases_way_guard ON manual_releases")
     op.execute("DROP FUNCTION manual_releases_way_guard()")
     _steps(SHORT, STEPS)
@@ -454,4 +478,5 @@ def downgrade() -> None:
     op.execute(f"DROP FUNCTION {UPLOADS}_guard()")
     op.execute(f"DROP FUNCTION {ROUTINE}_guard()")
     op.execute("DROP FUNCTION standing_refusal(uuid, text, text, text, text, text, text, date)")
+    op.execute("DROP FUNCTION publishing_route(text)")
     op.execute("ALTER TABLE manual_releases FORCE ROW LEVEL SECURITY")

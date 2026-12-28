@@ -7,7 +7,7 @@ everything that asks for the approval: the publish gate, the engine, the media s
 for exactly this file and channel. The approval itself stays PENDING: nobody is recorded as an approver, and a person can still reject the piece, which
 ends it at once.
 
-``plan_due`` (publisher worker) plans such pieces for YouTube at the time of their calendar entry, inside the hours of the policy. ``waiting`` lists the
+``plan_due`` (publisher worker) plans such pieces at the time of their calendar entry, inside the hours of the policy. ``waiting`` lists the
 ones for WhatsApp that a person can take over and post. Without the acceptance both do nothing and every piece waits for a person.
 """
 
@@ -21,10 +21,9 @@ from typing import Any
 from sqlalchemy import Connection, text
 
 from brain_nexus.publishing import day_limit, policy, routine_verdict
+from brain_nexus.publishing.routes import ROUTES
 
 PART = 4
-# what the giver of an authorization states for every piece under it; the AI review looks at the same
-DECLARED = {"self_declared_made_for_kids": False, "contains_synthetic_media": True, "paid_promotion": False}
 AHEAD, SOON, NEWEST_DAYS = timedelta(hours=60), timedelta(minutes=5), 60
 NONE = "NOTHING_ALLOWED"
 SENTENCE = {NONE: "No standing permission covers this piece on this channel.",
@@ -124,7 +123,6 @@ def when(conn: Connection, g: Mapping[str, Any], piece: Mapping[str, Any], p: Ma
 
 def _plan_one(services: Any, g: Mapping[str, Any], piece: Mapping[str, Any]) -> str:
     from brain_nexus.publishing.engine.service import EngineError
-    from brain_nexus.publishing.youtube import from_approved
     from brain_nexus.workflows.publication import machine_principal
 
     engine, live = services.engine, services.live
@@ -135,18 +133,17 @@ def _plan_one(services: Any, g: Mapping[str, Any], piece: Mapping[str, Any]) -> 
     if at > live.clock() + AHEAD:
         return "LATER"
     try:
-        from_approved.plan(engine, machine_principal(g["tenant_id"], g["brand_id"]), approval_id=str(piece["approval_id"]), account_id=g["account_id"],
-                           idempotency_key=f"routine:{g['authorization_id']}:{piece['approval_id']}:{piece['asset_sha256'][:16]}",
-                           decisions={**DECLARED, "privacy_status": g["visibility"]}, not_before=at, by_routine=True, only_format=g["format"])
+        ROUTES[g["platform"]].plan(engine, machine_principal(g["tenant_id"], g["brand_id"]), approval_id=str(piece["approval_id"]), g=g, at=at,
+                                   key=f"routine:{g['authorization_id']}:{piece['approval_id']}:{piece['asset_sha256'][:16]}")
         return "PLANNED"
     except EngineError as e:
         return e.code
 
 
 def plan_due(services: Any) -> dict[str, int]:
-    """One pass over every authorization for YouTube that is in force. Returns how many pieces ended how."""
+    """One pass over every authorization in force on a platform this program sends to. Returns how many pieces ended how."""
     live, out = services.live, {}
-    if live is None or not live.sends():
+    if live is None or not live.sends_any():
         return out
     with services.engine.db.engine.begin() as conn:
         found = conn.execute(text("SELECT * FROM standing_authorizations_open(500)")).all()
@@ -156,7 +153,7 @@ def plan_due(services: Any) -> dict[str, int]:
                 if routine_verdict.accepted(conn, PART) is None:
                     return out
                 g = dict(conn.execute(text("SELECT * FROM upload_authorizations WHERE authorization_id=:g"), {"g": gid}).mappings().one())
-                if (p := policy.newest(conn, tenant, g["account_id"])) is None or p["state"] != "active":
+                if not live.sends(g["platform"]) or (p := policy.newest(conn, tenant, g["account_id"])) is None or p["state"] != "active":
                     continue
                 todo = pieces(conn, g)
             for x in todo:
@@ -173,4 +170,4 @@ def subject(piece: Mapping[str, Any]) -> str:
     return str(piece["subject_ref"] or "").split(":", 2)[-1].strip() or "Piece without a title"
 
 
-__all__ = ["DECLARED", "NONE", "PART", "SENTENCE", "basis", "consider", "covered", "pieces", "plan_due", "subject", "when"]
+__all__ = ["NONE", "PART", "SENTENCE", "basis", "consider", "covered", "pieces", "plan_due", "subject", "when"]

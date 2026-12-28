@@ -65,7 +65,7 @@ def send_due(services: Any, *, again_s: int = AGAIN_S, limit: int = LIMIT) -> di
     from brain_nexus.workflows.publication import machine_principal
 
     engine, live, out = services.engine, services.live, {}
-    if live is None or not live.sends():
+    if live is None or not live.sends_any():
         return out
     for tenant, brand, job_id in _find(services, "application_uploads_due(:a, :l)", a=again_s, l=limit):
         p = machine_principal(tenant, brand)
@@ -95,7 +95,7 @@ def read_figures(services: Any, *, today: datetime | None = None) -> dict[str, i
     from brain_nexus.workflows.publication import machine_principal
 
     out = {"read": 0, "not_read": 0}
-    if services.live is None or not services.live.on():
+    if services.live is None or not services.live.on("youtube"):
         return out
     last = (today or datetime.now(timezone.utc)).date() - timedelta(days=DELAY + 1)
     figures = services.youtube_analytics
@@ -138,13 +138,13 @@ def _loop(name: str, setting: str, default: float, low: float, once: Callable[[]
 
 
 def start_upload_loop(services: Any, stop: threading.Event, get: Callable[[str], str | None]) -> threading.Thread | None:
-    if services.live is None or not services.live.sends():
+    if services.live is None or not services.live.sends_any():
         return None
     return _loop("application-uploads", "BN_PUBLISHER_SEND_EVERY_S", EVERY_S, 5.0, lambda: (plan_due(services), send_due(services)), stop, get)
 
 
 def start_figures_loop(services: Any, stop: threading.Event, get: Callable[[str], str | None]) -> threading.Thread | None:
-    if services.live is None or not services.live.sends():
+    if services.live is None or not services.live.sends("youtube"):
         return None
     return _loop("youtube-figures", "BN_PUBLISHER_FIGURES_EVERY_S", FIGURES_EVERY_S, 600.0, lambda: read_figures(services), stop, get, first=120.0)
 

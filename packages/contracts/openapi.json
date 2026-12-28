@@ -15405,6 +15405,11 @@
             "title": "Platform",
             "type": "string"
           },
+          "publishes": {
+            "description": "a standing permission can be given on this platform",
+            "title": "Publishes",
+            "type": "boolean"
+          },
           "quiet_from": {
             "anyOf": [
               {
@@ -15499,7 +15504,8 @@
           "min_gap_minutes",
           "quiet_from",
           "quiet_to",
-          "open_corrections"
+          "open_corrections",
+          "publishes"
         ],
         "title": "ChannelPolicy",
         "type": "object"
@@ -136413,11 +136419,8 @@
             "title": "Expires At"
           },
           "format": {
-            "enum": [
-              "short_video",
-              "long_video",
-              "channel_update"
-            ],
+            "description": "one of the formats of the channel",
+            "pattern": "^[a-z_]{3,40}$",
             "title": "Format",
             "type": "string"
           },
@@ -136751,6 +136754,14 @@
             "description": "the main category of the brand now; a standing permission is given for it",
             "title": "Category"
           },
+          "formats": {
+            "description": "what a standing permission can be given for on this channel",
+            "items": {
+              "type": "string"
+            },
+            "title": "Formats",
+            "type": "array"
+          },
           "missing": {
             "items": {
               "$ref": "#/components/schemas/StillMissing"
@@ -136759,10 +136770,6 @@
             "type": "array"
           },
           "platform": {
-            "enum": [
-              "youtube",
-              "whatsapp"
-            ],
             "title": "Platform",
             "type": "string"
           },
@@ -136796,6 +136803,13 @@
             "title": "Uploads",
             "type": "array"
           },
+          "visibilities": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Visibilities",
+            "type": "array"
+          },
           "without_a_person": {
             "description": "part 4 of the amendment is in force: ordinary pieces need no approval each",
             "title": "Without A Person",
@@ -136805,6 +136819,8 @@
         "required": [
           "account_id",
           "platform",
+          "formats",
+          "visibilities",
           "statement",
           "policy_version",
           "without_a_person",

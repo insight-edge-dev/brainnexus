@@ -737,7 +737,7 @@ class YouTubeObservationList(_M):
 class UploadPermissionBody(_M):
     """A standing authorization: exact and limited. It counts until it is ended or used up (Mission 47)."""
 
-    format: Literal["short_video", "long_video", "channel_update"]
+    format: str = Field(pattern=r"^[a-z_]{3,40}$", description="one of the formats of the channel")
     visibility: Literal["private", "unlisted", "public"]
     per_day: int = Field(ge=1, le=20)
     in_all: int | None = Field(default=None, ge=1, le=5000, description="none: no limit in all, only the one per day")
@@ -781,7 +781,9 @@ class ApplicationUpload(_M):
 
 class UploadsView(_M):
     account_id: str
-    platform: Literal["youtube", "whatsapp"]
+    platform: str
+    formats: list[str] = Field(description="what a standing permission can be given for on this channel")
+    visibilities: list[str]
     statement: str = Field(description="what a person confirms who gives a standing permission for this channel")
     policy_version: int = Field(description="0: this channel has no publishing policy yet")
     without_a_person: bool = Field(description="part 4 of the amendment is in force: ordinary pieces need no approval each")
@@ -837,6 +839,7 @@ class ChannelPolicy(_M):
     quiet_from: str | None
     quiet_to: str | None
     open_corrections: int
+    publishes: bool = Field(description="a standing permission can be given on this platform")
 
 
 class ChannelPolicyList(_M):
