@@ -39,9 +39,9 @@ from brain_nexus.config.settings import Settings
 from brain_nexus.core import content_about, content_index, storyboard_view
 from brain_nexus.core.access_scope import whole_client
 from brain_nexus.core.authz import Principal, is_client
-from brain_nexus.core.clients import CLIENT_REQUIRED, ClientError, ClientStore, is_platform_admin, operator_tenant, target_tenant
+from brain_nexus.core.clients import CLIENT_REQUIRED, ClientError, ClientStore, is_client_person, is_platform_admin, operator_tenant, target_tenant
 from brain_nexus.core.contracts import format_utc
-from brain_nexus.core.plain_reasons import plain
+from brain_nexus.core.plain_reasons import NEARLY_PLANNED, for_client, lifecycle_for_client, plain, stages_for_client
 from brain_nexus.infra.db import Database
 from brain_nexus.publishing import made_public, progress
 from brain_nexus.publishing.progress import WORDS as PROGRESS
@@ -49,7 +49,7 @@ from brain_nexus.publishing.progress import WORDS as PROGRESS
 # Alembic head (Mission 41 central merges: 0041 Cloudinary store -> 0042 content items -> 0043 category intelligence).
 # Single constant read by the
 # migration tip tests; the orchestrator updates it when a later migration lands.
-SCHEMA_REVISION = "0120_day_digest"
+SCHEMA_REVISION = "0122_undecided_runs"
 
 
 def run_root(key: str) -> str:
@@ -431,6 +431,7 @@ class _Tenant:
     archive: dict[str, dict[str, Any]]    # content_id -> its last archive event
     correcting: set[str] = field(default_factory=set)  # items with an open correction that needs a corrected version
     taken: dict[str, dict[str, Any]] = field(default_factory=dict)  # content_id: who has it in hand (Mission 45)
+    why_not: dict[str, str | None] = field(default_factory=dict)  # open approval -> why the person who looks cannot decide it (Mission 46)
 
 
 def _costs_visible(p: Principal) -> bool:
@@ -537,7 +538,7 @@ class ContentCenter:
             shas = list({s for s in ((r["state"] or {}).get("payload_sha256") for r in prod.values())
                          if isinstance(s, str) and SHA.match(s)})
             approvals = {str(r["approval_id"]): dict(r) for r in conn.execute(text(
-                "SELECT approval_id, brand_id, property_id, author_id, decision, asset_sha256, approver_id,"
+                "SELECT approval_id, brand_id, property_id, author_id, subject_ref, decision, asset_sha256, approver_id,"
                 " approver_kind, approver_human, decision_note, content_version, revoked_reason, created_at,"
                 " expires_at FROM approvals WHERE tenant_id=:t AND approval_id = ANY(:a)"),
                 {"t": tid, "a": aids}).mappings()} if aids else {}
@@ -571,6 +572,7 @@ class ContentCenter:
                   ) -> dict[str, dict[str, Any]]:
         """The current view of the named items, computed from their records; an id that is not an item is left out."""
         d = self._load(tid, brand, content_ids)
+        self._deciding(p, d)
         items = self._assemble(d)
         rows = [self._summary(p, d, c, items[c]) for c in content_ids if c in items]
         self._mark_outputs(tid, rows)
@@ -816,7 +818,7 @@ class ContentCenter:
         verified = [pb for pb in ctx["pubs"] if _verified(pb)]
         if status == "published" and verified:
             out["published_at"] = _ts(max(_dt(pb["out_at"]) for pb in verified))
-        return out
+        return for_client(out) if p is not None and is_client_person(p) else out
 
     @staticmethod
     def _works(v: _Version, f: Facts) -> bool:
@@ -1013,6 +1015,7 @@ class ContentCenter:
             raise ContentError(404, "NOT_FOUND", "content item not found")
         (tid, scope_brand), = self.scopes(p, tenant_id)
         d = self._load(tid, scope_brand, [content_id], tests=tests)
+        self._deciding(p, d)
         versions = self._assemble(d).get(content_id)
         if not versions:
             raise ContentError(404, "NOT_FOUND", "content item not found")
@@ -1068,20 +1071,22 @@ class ContentCenter:
                   "_files": {a["sha256"]: a["synthetic"] for a in assets if a["version"] == i}} for i, v in enumerate(versions, 1)]
         self._mark_outputs(d.tid, shown)
         assets = [{**a, "media_status": shown[a["version"] - 1].get("_found", {}).get(a["sha256"])} for a in assets]
+        client = is_client_person(p)
+        told = stages_for_client(stages) if client else stages  # the codes of a run are for the people of the platform
         status_of = media_status.overall(a["media_status"] for a in assets if a["version"] == n)
         out = {**summary, "media_status": status_of,
                "selected_version": n, "selected_status": status, "selected_status_label": STATUS_LABELS[status],
                "selected_status_reason": reason[:400], "selected_required_action": action,
                **dict(zip(("selected_reason_text", "selected_next_step"), plain(status, reason[:400], action), strict=True)),
                "versions": [self._version_view(d, cid, v, i) for i, v in enumerate(versions, 1)],
-               "timeline": self._timeline(stages, ctx, sel),
+               "timeline": self._timeline(told, ctx, sel, numbered=not client),
                "assets": assets,
                "script": self._script(d.tid, state) if sel.prun else None,
-               "quality": self._quality(stages, state),
+               "quality": self._quality(told, state),
                "approval": self._approval_view(d.tid, ctx["approval"]),
                "schedule": self._intent_view(ctx["intent"]),
                "publication": self._publication_view(ctx["pubs"]),
-               "performance": self._performance(stages, self._figures(d.tid, ctx["pubs"])),
+               "performance": self._performance(told, self._figures(d.tid, ctx["pubs"])),
                "knowledge_references": int(sel.prun["knowledge_count"]) if sel.prun and
                sel.prun.get("knowledge_count") is not None else None,
                "revisions": [self._revision_view(rv, versions) for rv in d.revisions if rv["content_id"] == cid],
@@ -1102,7 +1107,7 @@ class ContentCenter:
                                             if sel.prun and not is_client(p) and not is_platform_admin(p) else None),
                          "automation": ("/automations" if sel.arun and not is_client(p) else None)},
                "live_publishing": "OFF", "publication_note": LIVE_OFF}
-        return out
+        return for_client(out) if client else out
 
     def storyboard(self, p: Principal, content_id: str, *, tenant_id: str | None = None, version: int | None = None
                    ) -> dict[str, Any]:
@@ -1147,13 +1152,16 @@ class ContentCenter:
         signed = [s["signed_at"] for s in (ap or {}).get("signoffs", []) if s["signed_at"]]
         pub = self._publication_view(ctx["pubs"])["verified"]
         by = (v.prun or {}).get("actor_id") or (v.arun or {}).get("created_by")
+        client = is_client_person(p)
         view = cl.phases(
-            facts, ctx["stages"], requested_at=_ts(asked["created_at"] if asked else v.created_at),
+            facts, stages_for_client(ctx["stages"]) if client else ctx["stages"], requested_at=_ts(asked["created_at"] if asked else v.created_at),
             requested_by=asked["requested_by"] if asked else by,
             approval={"requested_at": ap["requested_at"], "decided_at": max(signed) if signed else None,
                       "note": ap["note"] or ap["revoked_reason"]} if ap else None,
             intent=intent, published_at=pub[0]["published_at"] if pub else None,
             published_note=f"{pub[0]['platform']} {pub[0]['platform_ref']}" if pub else None)
+        if client:
+            view = lifecycle_for_client(view)
         outputs: dict[str, list[dict[str, Any]]] = {k: [] for k in cl.ORDER}
 
         def add(phase: str, kind: str, label: str, shas: list[str] | None = None) -> None:
@@ -1210,7 +1218,7 @@ class ContentCenter:
                 "package_complete": (state.get("package") or {}).get("complete") if state.get("package") else None}
 
     @staticmethod
-    def _timeline(stages: list[dict[str, Any]], ctx: dict[str, Any], v: _Version) -> list[dict[str, Any]]:
+    def _timeline(stages: list[dict[str, Any]], ctx: dict[str, Any], v: _Version, *, numbered: bool = True) -> list[dict[str, Any]]:
         by = {s["index"]: s for s in stages}
         out = []
         for key, name, src in TIMELINE:
@@ -1249,7 +1257,7 @@ class ContentCenter:
                 reason = ("verified platform receipt recorded" if verified else
                           "live publishing is OFF: nothing is published in this sandbox")
             else:
-                reason = "; ".join(f"[{s['index']}] {s['reason'][:200]}" for s in ss if s["status"] != "PENDING"
+                reason = "; ".join((f"[{s['index']}] " if numbered else "") + s["reason"][:200] for s in ss if s["status"] != "PENDING"
                                    and s["reason"])[:800]
             starts = [s["started_at"] for s in ss if s["started_at"]]
             ends = [s["finished_at"] for s in ss if s["finished_at"]]
@@ -1449,6 +1457,17 @@ class ContentCenter:
                 "real_spend_authorized": bool(state.get("paid") or state.get("script"))}
 
     # ---- actions -----------------------------------------------------------------------------------------------
+    def _deciding(self, p: Principal | None, d: _Tenant) -> None:
+        """Mission 46: ask the decision itself about all open approvals of a page at once, so that no button is offered which it refuses:
+        also to a second account of whoever made or asked for the piece, and to a person who signed this version already."""
+        from brain_nexus.core.approval_decision import is_decider, why_not_all
+
+        rows = [a for a in d.approvals.values() if a["decision"] == "PENDING"]
+        if p is None or not rows or is_platform_admin(p) or p.scope.tenant_id != d.tid or not is_decider(p):
+            return  # refused by the role alone
+        with self.db.scoped(d.tid, p.scope.brand_id) as conn:
+            d.why_not = why_not_all(conn, p, d.tid, rows, [uuid.UUID(e) for e in d.prod])
+
     @staticmethod
     def _no_decision(p: Principal, d: _Tenant, cur: _Version, facts: Facts, ap: dict[str, Any] | None) -> str | None:
         """Why this person cannot decide about this version, or None. One rule for the lists and for the piece's own page."""
@@ -1469,8 +1488,11 @@ class ContentCenter:
             return f"{facts.taken_over} has taken over this piece; it is decided after it was handed back."
         if ap["decision"] != "PENDING":
             return f"The approval is already {ap['decision']}."
-        if p.actor_id in (ap["author_id"], (cur.prun or {}).get("actor_id")):
+        why = d.why_not.get(str(ap["approval_id"]))
+        if why == "OWN_WORK" or p.actor_id in (ap["author_id"], (cur.prun or {}).get("actor_id")):
             return "Separation of duties: the requester or author of this content cannot decide it."
+        if why == "SIGNED":
+            return "You signed this version already. Another person has to sign it too."
         return None
 
     def _actions(self, p: Principal, d: _Tenant, cid: str, versions: list[_Version], summary: dict[str, Any]
@@ -1566,6 +1588,7 @@ class ContentCenter:
                 "approve": decide, "reject": decide, "request_revision": decide, "regenerate": regen,
                 "retry_automation": {**rt, "run_id": retry["automation_run_id"]},
                 "resume": {**res, "run_id": str(run["execution_id"]) if run else None},
+                "needs_purpose": regen["allowed"] and any(s == "HELD" and r.startswith(NEARLY_PLANNED) for _, _, s, r in facts.stages),
                 "asset_hash": ap["asset_sha256"] if ap else None,
                 "content_version": int(ap["content_version"] or 1) if ap else None,
                 "expected_version": len(versions)}

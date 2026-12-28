@@ -35,7 +35,7 @@ CHECKS = {"facts": "Facts", "words": "Words and quality", "picture": "Picture an
           "platform": "Fits the platform", "rules": "Rules and rights", "delivery": "Ready to hand over"}
 ABSENT = hashlib.sha256(b"null").hexdigest()
 CHANGED = "PASSPORT_CHANGED"
-ENDED, TAKEN_BACK = "NEWS_RAN_OUT", "NEWS_TAKEN_BACK"
+ENDED = "NEWS_RAN_OUT"
 LISTEN = "Listen to it from start to end: are names, figures and special terms said clearly and correctly? If not, ask for a new version."
 # these findings of the render only repeat what the rights decisions say today, and those are asked live
 RIGHTS_FINDINGS = ("R-MANIFEST", "R-ARTWORK")
@@ -214,7 +214,6 @@ def of_run(conn: Connection, tenant: str, row: dict[str, Any], *, bound: dict[st
            regulated: frozenset[str] = frozenset()) -> Live:
     """The passport of a production run as its records are now. ``bound``: the passport its approval is about. A link that
     could be added since then is an offer, not a change: nobody's approved words change by themselves."""
-    from brain_nexus.agents.central_brain import signal_piece
     from brain_nexus.core import related_content
     from brain_nexus.core.content_items import FORMAT_PLATFORM
     from brain_nexus.media import rights_records
@@ -277,11 +276,22 @@ def of_run(conn: Connection, tenant: str, row: dict[str, Any], *, bound: dict[st
                   link["label"] if link["to"] else "The last sentence of the piece" if closing else "None",
                   to=link["to"], link=link["link"], line=line, by_hand=by_hand, closing=closing),
         component("destination", dest, f"{platform.capitalize()}, {fmt}", **dest)]
-    back = signal_piece.taken_back(conn, tenant, brand, _obj(row["objective"]))
+    code, why = _news(conn, tenant, row) or (ENDED, None)
     live = Live(cid, platform, fmt, brand, row["property_id"], str(row["execution_id"]), parts, offers=offers,
-                ended=back or signal_piece.ended(_obj(row["objective"])), ended_code=TAKEN_BACK if back else ENDED)
+                ended=why, ended_code=code)
     live.checks = _checks(conn, tenant, run, live, w, rights, regulated)
     return live
+
+
+def _news(conn: Connection, tenant: str, run: dict[str, Any]) -> tuple[str, str] | None:
+    """Why the news a piece reports lets it not go out any more: it has no approval that holds, or it ran out."""
+    from brain_nexus.agents.central_brain import signal_piece
+
+    objective = _obj(run["objective"])
+    if (no := signal_piece.unapproved(conn, tenant, str(run["brand_id"]), objective)) is not None:
+        return no
+    why = signal_piece.ended(objective)
+    return (ENDED, why) if why else None
 
 
 def _uuid(v: Any) -> uuid.UUID | None:
@@ -568,12 +578,16 @@ def stopped(conn: Connection, row: dict[str, Any], regulated: frozenset[str] = f
         if (why := corrections.holds(conn, row)) is not None:
             return why
         have = bound(conn, row["tenant_id"], row["approval_id"], int(row.get("content_version") or 1))
-        if have is None:
-            return None
+        if have is None:  # signed without a passport: nothing to compare, but its news must hold all the same
+            if str(row.get("subject_ref") or "").startswith("native:"):
+                live = of_approval(conn, row, regulated=regulated)
+                return live.ended_code if live and live.ended else None
+            run = run_of_approval(conn, row["tenant_id"], row["approval_id"])
+            return no[0] if run and (no := _news(conn, row["tenant_id"], run)) else None
         live = of_approval(conn, row, have=have, regulated=regulated)
         return CHANGED if live is None or live.sha256 != have["passport_sha256"] else live.ended_code if live.ended else None
 
 
 __all__ = ["ABSENT", "CHANGED", "CHECKS", "ENDED", "LABELS", "Live", "before_decision", "bound", "brand_claim", "check", "component",
            "content_id_of", "differences", "digest", "history", "judged", "latest", "of_approval", "of_run", "piece_key", "record", "run_of_approval",
-           "run_of_id", "seal", "stopped", "TAKEN_BACK"]
+           "run_of_id", "seal", "stopped"]

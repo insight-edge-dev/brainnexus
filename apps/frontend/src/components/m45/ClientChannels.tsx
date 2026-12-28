@@ -32,6 +32,26 @@ export function accountState(a: Pick<AccountRow, "status" | "platform_state" | "
   return { state: "off", word: "Not connected", next: "Connect it when you want to publish there; planning works without it." };
 }
 
+/** What a client's team does for a channel, and the page where it is done. The server decides there who may do it. */
+function ChannelTasks({ brand }: { brand: string | null }) {
+  const tasks: [string, string, string, string][] = [
+    ["account", "/workspace?tab=accounts", "Change an account", "Its name, language and time zone."],
+    ["times", "/calendar", "Set posting times and limits", "When something may go out, the gap between two posts and the most on one day."],
+    ["deliver", listHref({ status: ["approved"], brand }), "Plan a delivery", "Open an approved piece and plan it for WhatsApp or YouTube there."],
+    ["deliveries", "/workspace?tab=publishing", "Follow or cancel a delivery", "What is planned, held or done, and the record of what a person posted by hand."],
+    ["figures", "/analytics", "Enter figures by hand", "From an export or read off the channel; they stay marked as entered by hand."],
+  ];
+  return (
+    <section className="card" aria-labelledby="tasks-h" data-testid="channel-tasks">
+      <div className="card-head"><div><h2 id="tasks-h">Work on a channel</h2><p>Where each step is done, and what it is for</p></div></div>
+      <ul className="card-body stack" style={{ listStyle: "none", margin: 0 }}>
+        {tasks.map(([key, href, label, what]) => <li key={key}><Link href={href} data-testid={`channel-task-${key}`}>{label}</Link><div className="small muted">{what}</div></li>)}
+      </ul>
+      <p className="small muted card-body" data-testid="channel-task-comments">What people write in comments cannot be entered here: this installation keeps practice comments only.</p>
+    </section>
+  );
+}
+
 export function ClientChannels() {
   const { portal } = useShellStatus();
   const me = portal.data!;
@@ -77,6 +97,7 @@ export function ClientChannels() {
           );
         }}
       </SectionGate>
+      {readOnly ? null : <ChannelTasks brand={picked} />}
       <p className="small muted">See <Link href="/universe">Universe</Link> for what is running on each channel now.</p>
     </div>
   );

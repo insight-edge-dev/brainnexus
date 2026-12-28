@@ -743,7 +743,14 @@ function Connected() {
   return (
     <div className="stack" data-testid="platform-ops" key={brand}>
       <BrandSelect id="platform-ops-brand" brands={brands.state.data.items} value={brand} onChange={setChosen} />
-      <Card title="Settings of each channel" sub="Name, posting times and limits. A change is made by a person with the publisher role and gets a new version." testId="platform-channels-card">
+      <Notice tone="info">
+        <span data-testid="platform-practice-note">
+          Channel settings, deliveries and entries on this page are practice of the platform: real publishing does not read them, and a receipt or an entry is stored as a test. The people of a client work with the real
+          ones on their own pages: accounts under Brand &amp; account, posting times and limits in the Calendar, a delivery on the approved piece and under Publishing history, figures under Performance. Comments can only
+          be entered as practice.
+        </span>
+      </Notice>
+      <Card title="Settings of each channel" sub="Settings of the practice deliveries on this page: name, time zone, deliveries a day. A change needs the publisher role and gets a new version." testId="platform-channels-card">
         <Channels brand={brand} block={pub} />
       </Card>
       {/* what an engineer or publisher needs now and then: not the first thing on the page (Mission 45) */}
@@ -759,10 +766,10 @@ function Connected() {
           <Card title="Format limits" sub="The documented limits of each platform with their source. A check here sends nothing." testId="platform-format-card">
             <FormatTools />
           </Card>
-          <Card title="Delivery by hand" sub="A person publishes on the platform and records it here. Nothing is sent from here." testId="platform-work-orders-card">
+          <Card title="Delivery by hand" sub="Practice: an order is prepared and a test receipt is recorded. Nothing is sent from here." testId="platform-work-orders-card">
             <WorkOrders brand={brand} pub={pub} editor={editor} />
           </Card>
-          <Card title="Figures and comments entered by hand" sub="They stay marked as entered by hand and are never shown as figures of the platform." testId="platform-imports-card">
+          <Card title="Figures and comments entered by hand" sub="Practice: they are stored as test entries and are never shown as figures of the platform." testId="platform-imports-card">
             <ImportsAndNative brand={brand} editor={editor} />
           </Card>
         </div>
