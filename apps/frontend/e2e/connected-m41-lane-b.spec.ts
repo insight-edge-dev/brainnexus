@@ -6,6 +6,8 @@
  */
 import { expect, test } from "@playwright/test";
 import { baseFixtures, installBackend } from "./fixtures/connected-backend";
+import { installM37 } from "./fixtures/m37-backend";
+import { m41Gets } from "./fixtures/m41-backend";
 
 const B = "fx-brand-1";
 const TEN = "fx-tenant-1";
@@ -71,6 +73,16 @@ test("connected /media: Cloudinary backend, provider identities with SYNTHETIC/R
   expect(log.external).toEqual([]);
 });
 
+test("connected /media: a client reads that the storage is managed, not which service it is", async ({ page }) => {
+  const mine = { ...LIFECYCLE, store_backend: "managed", storage_usage: null, items: LIFECYCLE.items.map((a) => (a.backend === "local" ? a : { ...a, backend: "managed", storage_object: a.storage_object && { ...(a.storage_object as object), provider: "media storage" } })) };
+  await installM37(page, { ...m41Gets("editor"), "creative/lifecycle": mine });
+  await page.goto("/media");
+  const s = page.getByTestId("media-storage");
+  await expect(s.getByTestId("media-storage-backend")).toHaveText("Managed media storage");
+  await expect(s.getByTestId("media-storage-usage")).toHaveText("No usage of the managed media storage recorded for this brand.");
+  await expect(page.locator("main")).not.toContainText(/cloudinary|postgres/i);
+});
+
 test("connected /media: no storage register endpoint is shown as unavailable, never as an empty store", async ({ page }) => {
   await installBackend(page, baseFixtures());
   await page.goto("/media");
@@ -78,4 +90,17 @@ test("connected /media: no storage register endpoint is shown as unavailable, ne
   await expect(st).toHaveAttribute("data-state", "UNAVAILABLE");
   await expect(st).toContainText("GET /sandbox/v1/creative/lifecycle");
   await expect(page.getByTestId("media-storage-usage")).toHaveCount(0);
+});
+
+test("connected /media: a service without the program for film and sound says so in words, and what that means for new speech", async ({ page }) => {
+  const caps = {
+    capabilities: { status: "RENDERER_UNAVAILABLE", reason: "no FFmpeg: BN_FFMPEG_PATH unset", path_source: "none", policy: "any" },
+    env: {}, owner_decision: "PENDING_OWNER", production_image_ffmpeg: "NOT_INCLUDED",
+  };
+  await installBackend(page, { ...baseFixtures(), "creative/renderer/capabilities": caps });
+  await page.goto("/media");
+  const said = page.getByTestId("media-renderer-caps");
+  await expect(said).toContainText("not part of this service. That is intended.");
+  await expect(said).toContainText("New speech that arrives here is stored, but its length is not measured");
+  for (const raw of ["RENDERER_UNAVAILABLE", "BN_FFMPEG_PATH"]) await expect(said).not.toContainText(raw);
 });

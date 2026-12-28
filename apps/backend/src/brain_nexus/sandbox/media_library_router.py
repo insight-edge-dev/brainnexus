@@ -17,7 +17,7 @@ from sqlalchemy import text
 
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import (BRAND_REQUIRED, CLIENT_REQUIRED, ClientStore, is_platform_admin, operator_tenant)
-from brain_nexus.core.service_names import OriginRecord
+from brain_nexus.core.service_names import OriginRecord, ServiceId, StoreCode, StoredLabel, StoreSetting
 from brain_nexus.media import deliverables
 from brain_nexus.media.api_models import LifecycleEvent, MadeFor, MediaStorageObject, MediaStorageUsage
 from brain_nexus.media.library import MediaLibrary, still_stored, store_health
@@ -76,7 +76,7 @@ class LibraryAsset(_Out):
     width: int | None
     height: int | None
     duration_ms: int | None
-    label: str
+    label: StoredLabel
     source: str
     license_status: str
     synthetic: bool
@@ -131,7 +131,7 @@ class LibraryRemoval(_Out):
 
 class LibraryRelated(_Out):
     sha256: str
-    label: str
+    label: StoredLabel
     asset_role: str | None
     source: str
     created_at: str | None
@@ -220,7 +220,7 @@ class LibraryUsage(_Out):
 class LibraryCopy(_Out):
     brand_id: str
     brand_name: str
-    label: str
+    label: StoredLabel
     asset_role: str | None
     created_at: str | None
     byte_size: int
@@ -271,7 +271,7 @@ class LibraryUploadRun(_Out):
 
 class LibraryFile(_Out):
     sha256: str
-    label: str
+    label: StoredLabel
 
 
 class LibraryReconcile(_Out):
@@ -290,11 +290,11 @@ class LibraryRegistered(_Out):
 
 
 class LibraryStoreHealth(_Out):
-    backend: str
-    managed_provider: str | None
+    backend: StoreSetting
+    managed_provider: ServiceId | None
     managed_state: Literal["NOT_SELECTED", "AUTHORIZED", "REFUSED"]
     managed_uploads: Literal["NOT_SELECTED", "AUTHORIZED", "REFUSED"]
-    codes: list[str]
+    codes: list[StoreCode]
     working_state: Literal["AVAILABLE", "UNAVAILABLE", "NOT_CREATED"]
     free_bytes: int | None
     provider_contacted: Literal[False]

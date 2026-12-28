@@ -41,7 +41,7 @@ export function ClientsWaiting() {
                   <span className="grow">
                     <strong>{c.name ?? c.tenant_id}</strong> <span className="small muted">· {waits(c.awaiting_approval)}</span>
                   </span>
-                  {c.awaiting_approval ? <Link className="btn btn-sm" href={listHref({ status: ["awaiting_approval"], tenant: c.tenant_id })} aria-label={`See what waits at ${c.name ?? c.tenant_id}`}>See the content</Link> : null}
+                  {c.awaiting_approval ? <Link className="btn btn-sm" href={listHref({ status: ["awaiting_approval"], tenant: c.tenant_id })} aria-label={`See the content of ${c.name ?? c.tenant_id}`}>See the content</Link> : null}
                 </li>
               ))}
             </ul>

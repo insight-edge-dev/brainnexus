@@ -168,6 +168,8 @@ BODY = {
     ("POST", "/prices"): {**NAMED, "expected_version": 0, "credit_price_micropaisa": 1, "charges": CHARGES},
     ("POST", "/plans/{plan_id}/terms"): {**NAMED, "status": "EXAMPLE", "expected_version": 0, "terms": {"credits_month_microcredits": 1, "credits_year_microcredits": 1}},
     ("POST", "/clients/{tenant_id}/subscription"): {**WHY, "plan_id": "m45cx-plan", "billing_period": "month"},
+    ("POST", "/clients/{tenant_id}/work-exception"): {**WHY, "valid_until": f"{date.today() + timedelta(days=5)}T00:00:00Z"},
+    ("POST", "/clients/{tenant_id}/work-exception/withdraw"): WHY,
     ("POST", "/clients/{tenant_id}/subscription/plan"): {**WHY, "plan_id": "m45cx-plan", "billing_period": "month", "when": "now", "expected_version": 0},
     ("POST", "/clients/{tenant_id}/subscription/action"): {**WHY, "action": "suspend", "expected_version": 0},
     ("POST", "/clients/{tenant_id}/subscription/add-ons"): {**WHY, "add_on_id": "more", "expected_version": 0},
@@ -485,7 +487,7 @@ def test_a_piece_started_by_hand_pays_too_and_a_suspended_client_starts_nothing(
     r = c.post(f"/sandbox/v1/automations/{world[A]}/runs", headers=H(f"{A}:editor"), json={"trigger": "manual"})
     no(r, 403, "SUBSCRIPTION_SUSPENDED")
     assert runs(A) == n and wallet(c, A) == (free - 3 * M, 0, used + 3 * M)
-    assert start(B).status_code == 202 and wallet(c, B) == (None, None, None)  # another client works on, without a subscription as before
+    assert start(B).status_code == 202 and wallet(c, B) == (None, None, None)  # another client works on under its recorded exception
     act(c, A, "restore")
     act(c, A, "end_now")
     no(start(A), 403, "SUBSCRIPTION_ENDED")

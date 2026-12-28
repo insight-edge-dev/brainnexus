@@ -50,7 +50,7 @@ from brain_nexus.publishing.progress import WORDS as PROGRESS
 # Alembic head (Mission 41 central merges: 0041 Cloudinary store -> 0042 content items -> 0043 category intelligence).
 # Single constant read by the
 # migration tip tests; the orchestrator updates it when a later migration lands.
-SCHEMA_REVISION = "0123_media_made_later"
+SCHEMA_REVISION = "0124_work_exceptions"
 
 
 def run_root(key: str) -> str:
@@ -102,6 +102,7 @@ AUTHOR_ROLES = frozenset({"tenant_admin", "brand_editor", "publisher"})  # = wor
 FACETS = ("clients", "brands", "platforms", "formats", "destinations", "automations", "languages", "providers")
 # a regeneration plans a calendar entry and releases the previous one: the calendar writer roles (calendar_router)
 REGEN_ROLES = frozenset({"publisher", "brand_editor"})
+STOPPED = ("held", "failed", "cancelled")
 REGENERATE_FROM = frozenset({"revision_required", "failed", "held"})
 # nobody works on such a piece: it may leave the lists. It is back by itself as soon as it moves or gets a new version.
 ARCHIVE_FROM = frozenset({"revision_required", "approved", "published", "failed", "held", "cancelled"})
@@ -635,27 +636,40 @@ class ContentCenter:
         keep = ("brand_id", "brand_name", "title", "status", "status_reason", "required_action", "updated_at", "production_run_id")
         return {c: {k: s[k] for k in keep} for c in content_ids if c in items for s in [self._summary(p, d, c, items[c])]}
 
-    def stopped_entries(self, tid: str, brand: str, entry_ids: list[str]) -> dict[str, dict[str, Any]]:
-        """``{entry_id: where its piece stands}`` of the calendar entries whose newest version stopped (Mission 46), by the rule of the
-        content list. Only an entry whose run or automation run ended without a result is looked at."""
+    def _ended_runs(self, tid: str, brand: str | None, field: str, values: list[str]) -> dict[str, str]:
+        """``{run: value}`` of the newest production run for each value of ``field`` in its state, when that run or its automation run
+        ended without a result (Mission 46). Only these are looked at more closely."""
+        if not values:
+            return {}
         with self.db.scoped(tid, brand) as conn:
-            runs = {str(r[1]): str(r[0]) for r in conn.execute(text(
-                "SELECT n.entry, n.execution_id FROM (SELECT DISTINCT ON (e.result->'state'->'entry'->>'entry_id')"
-                " e.result->'state'->'entry'->>'entry_id' AS entry, e.execution_id, e.status, e.idempotency_key FROM brain_executions e"
-                " WHERE e.tenant_id=:t AND e.brand_id=:b AND e.objective->>'kind'='production_run_b9c'"
-                " AND e.result->'state'->'entry'->>'entry_id' = ANY(:e)"
-                " ORDER BY e.result->'state'->'entry'->>'entry_id', e.created_at DESC) n"
+            return {str(run): value for value, run in conn.execute(text(
+                f"SELECT n.value, n.execution_id FROM (SELECT DISTINCT ON ({field}) {field} AS value, e.execution_id, e.status, e.idempotency_key"
+                " FROM brain_executions e WHERE e.tenant_id=:t AND (CAST(:b AS text) IS NULL OR e.brand_id=:b)"
+                f" AND e.objective->>'kind'='production_run_b9c' AND {field} = ANY(:v) ORDER BY {field}, e.created_at DESC) n"
                 " LEFT JOIN automation_runs a ON a.tenant_id=:t AND n.idempotency_key = :prefix || a.run_id::text"
                 " WHERE n.status IN ('HELD', 'FAILED') OR a.status IN ('held', 'failed', 'cancelled')"),
-                {"t": tid, "b": brand, "e": [str(e) for e in entry_ids], "prefix": AUTOMATION_PREFIX})} if entry_ids else {}
-            ids = sorted(content_index.pieces_of(self, conn, tid, set(runs))) if runs else []
+                {"t": tid, "b": brand, "v": values, "prefix": AUTOMATION_PREFIX})}
+
+    def stopped_entries(self, tid: str, brand: str, entry_ids: list[str]) -> dict[str, dict[str, Any]]:
+        """``{entry_id: where its piece stands}`` of the calendar entries whose newest version stopped (Mission 46), by the rule of the
+        content list."""
+        runs = self._ended_runs(tid, brand, "e.result->'state'->'entry'->>'entry_id'", [str(e) for e in entry_ids])
+        ids = sorted(content_index.pieces_of(self, tid, brand, set(runs))) if runs else []
         out = {}
         for cid, s in (self.standing(None, tid, ids, brand=brand) if ids else {}).items():
             entry = runs.get(s["production_run_id"] or "")
-            if entry and s["status"] in ("held", "failed", "cancelled"):
+            if entry and s["status"] in STOPPED:
                 said, nxt = plain(s["status"], s["status_reason"], s["required_action"])
                 out[entry] = {"content_id": cid, "status": s["status"], "label": STATUS_LABELS[s["status"]], "reason": said, "next_step": nxt}
         return out
+
+    def stopped_requests(self, tid: str, brand: str | None, asked: dict[str, str]) -> set[str]:
+        """Of the approvals in ``asked`` (``{approval_id: content_id}``) those that ask about a version that stopped. Read from the records:
+        a production run reads the list of approvals too, and must not bring the index of its client up to date on the way."""
+        runs = self._ended_runs(tid, brand, "e.result->'state'->>'approval_id'", list(asked))
+        ids = sorted({asked[a] for a in runs.values()})
+        return {runs[s["production_run_id"]] for s in (self.standing(None, tid, ids, brand=brand) if ids else {}).values()
+                if s["status"] in STOPPED and s["production_run_id"] in runs}
 
     def _mark_outputs(self, tid: str, rows: list[dict[str, Any]]) -> None:
         """Origin and release of every piece and its files (Mission 44, ``media.media_status``), each judged by the

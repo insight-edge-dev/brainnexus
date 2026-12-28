@@ -25,7 +25,7 @@ from brain_nexus.connectors.provider_gateway import APPROVED_DECISIONS, DEFAULT_
 from brain_nexus.connectors.search_sources import COUNTRIES, SOURCES, Ask, GoogleAdapter, Row, Source, SourceProblem, clean_subject, own_page, read_export
 from brain_nexus.connectors.source_connectors import FetchRequest, SourceConnectorGateway
 from brain_nexus.core import connector_records as CR
-from brain_nexus.core.authz import Principal
+from brain_nexus.core.authz import WHOLE_BRAND, Principal, property_in_scope
 from brain_nexus.core.clients import row
 from brain_nexus.core.content_items import ContentError
 from brain_nexus.core.piece_store import TEAM, PieceStore, uid
@@ -60,6 +60,16 @@ class SearchFigures(PieceStore):
     def __init__(self, db: Any, settings: Any, ways: Ways | None = None):
         super().__init__(db, settings)
         self.ways = ways or Ways()
+
+    @staticmethod
+    def may(p: Principal, roles: frozenset[str] = TEAM, *, person: bool = True) -> str | None:
+        """Mission 46: a site and its search figures belong to the whole brand. Somebody limited to one property reads them."""
+        return PieceStore.may(p, roles, person=person) or (None if property_in_scope(p, None) else WHOLE_BRAND)
+
+    def require(self, p: Principal, roles: frozenset[str] = TEAM) -> None:
+        if self.may(p, roles) == WHOLE_BRAND:
+            raise ContentError(403, "SCOPE_DENIED", WHOLE_BRAND)
+        super().require(p, roles)
 
     # ---- what has to be there -------------------------------------------------------------------------------------------------
     def _fetcher(self) -> EgressFetcher:

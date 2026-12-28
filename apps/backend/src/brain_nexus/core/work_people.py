@@ -18,7 +18,7 @@ from sqlalchemy import Connection, text
 
 from brain_nexus.core.access_grants import IN_FORCE, roles_of
 from brain_nexus.core.access_scope import READING
-from brain_nexus.core.approval_decision import DECIDER_ROLES, properties_of
+from brain_nexus.core.approval_decision import DECIDER_ROLES, open_approvals, properties_of
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import ClientError, ClientStore, claim, is_platform_admin, operator_tenant, row, target_tenant
 
@@ -87,17 +87,18 @@ def able(conn: Connection, tenant: str, brand: str | None, team: list[dict[str, 
     return [x for x in team if may(x["actor_id"])] if of else team
 
 
-def deciding(db: Any, p: Principal, tenant: str | None, brand: str | None, *, may: bool, roles: frozenset[str] = DECIDER_ROLES,
-             about: Callable[[], Iterable[Any]] | None = None) -> dict[str, Any]:
+def deciding(db: Any, p: Principal, tenant: str | None, brand: str | None, *, may: bool, roles: frozenset[str] = DECIDER_ROLES
+             ) -> dict[str, Any]:
     """For a page that shows approvals, or another action that needs a role: whether this account may, which roles can, and
-    how many of the team have one (not told to a client's reader, to somebody with chosen access, nor for several clients at once). ``about``: the open approvals of
-    the page; then only people who may decide one of them are counted."""
+    how many of the team have one (not told to a client's reader, to somebody with chosen access, nor for several clients at once). For decisions only
+    people who may decide one of the open approvals are counted: all of them, not only those the page shows, so that every page says the
+    same number."""
     n = None
     if tenant and not is_client(p) and READING.get() is None:  # with chosen access they do not see everybody of the team: no wrong number
         with db.scoped(tenant) as conn:
             claim(conn, tenant, platform=is_platform_admin(p))
             team = people(conn, tenant, brand, roles)
-            n = len(team if about is None else able(conn, tenant, brand, team, roles, about))
+            n = len(able(conn, tenant, brand, team, roles, lambda: open_approvals(conn, p, tenant, brand)) if roles == DECIDER_ROLES else team)
     return {"may_decide": may, "roles": sorted(roles, reverse=True), "people": n}
 
 
