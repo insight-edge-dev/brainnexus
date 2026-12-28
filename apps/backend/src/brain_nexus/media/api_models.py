@@ -8,7 +8,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from brain_nexus.agents.central_brain.youtube_profiles import ProposedYouTubeCreativeProfile
-from brain_nexus.core.service_names import OriginRecord
+from brain_nexus.core.service_names import OriginRecord, ServiceId, StoredLabel
 from brain_nexus.media.presenter_models import PresenterJob  # home lane B
 from brain_nexus.media.render.pipelines import RenderBundle
 from brain_nexus.media.rights import RightsDecision
@@ -210,7 +210,7 @@ class PublishEligibility(_Out):
 class MediaStorageObject(_Out):
     """Mission 41 lane B: the provider identity of a stored object (``media_storage_objects``). Identity = public
     id + version + sha256; a delivery URL is never part of it (bytes go through the authorized routes)."""
-    provider: Literal["cloudinary"]
+    provider: ServiceId
     public_id: str
     resource_type: Literal["image", "video", "raw"]
     delivery_type: Literal["authenticated", "private"]
@@ -224,7 +224,7 @@ class MediaStorageObject(_Out):
 class MediaStorageUsage(_Out):
     """Mission 41 lane B: Cloudinary usage of the brand from the NON_BILLABLE usage ledger. ``None`` = not reported
     (never zero); prices are PENDING_OWNER."""
-    provider: Literal["cloudinary"]
+    provider: ServiceId
     uploads: int
     uploads_uncertain: int
     uploaded_bytes: int | None = None
@@ -251,7 +251,7 @@ class MediaAssetRecord(_Out):
     width: int | None = None
     height: int | None = None
     duration_ms: int | None = None
-    label: str
+    label: StoredLabel
     source: str
     license_status: str
     synthetic: bool

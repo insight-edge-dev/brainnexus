@@ -75,12 +75,10 @@ class CommandOverview:
         may = is_decider(p) and not is_platform_admin(p)
         waiting = [d["content_id"] for d in shown if d["status"] == "awaiting_approval"]
         tid, brand = scopes[0] if len(scopes) == 1 else (None, None)
-        look = lambda: self.center.summaries(p, tid, waiting, brand=brand) if waiting and tid else {}  # noqa: E731
-        now = look() if may else {}
+        now = self.center.summaries(p, tid, waiting, brand=brand) if may and waiting and tid else {}
         for d in shown:
             d["may_decide"] = bool(now.get(d["content_id"], {}).get("may_decide"))
-        return deciding(self.db, p, tid, brand, may=may, about=lambda: [
-            x["approval_id"] for x in (now or look()).values() if x["approval_decision"] == "PENDING"])
+        return deciding(self.db, p, tid, brand, may=may)
 
     def read(self, p: Principal, *, days: int = 7, tenant_id: str | None = None, brand_id: str | None = None,
              now: datetime | None = None) -> dict[str, Any]:

@@ -852,8 +852,8 @@ class ProductionCoordinator:
         self.store.transition(p.scope.tenant_id, body.brand_id, eid, ExecutionStatus.PLANNED, reason=planned)
         row = self.store.transition(p.scope.tenant_id, body.brand_id, eid, ExecutionStatus.RUNNING,
                                     reason="production run started")
-        row = self._execute(p, row, {**body.model_dump(mode="json"), **({"test": test} if test else {}),
-                                     **{k: v for k, v in objective.items() if k == "from_signal"}}, None)  # with what it says
+        row = self._execute_once(p, row, {**body.model_dump(mode="json"), **({"test": test} if test else {}),
+                                          **{k: v for k, v in objective.items() if k == "from_signal"}})  # with what it says
         return True, self.view(row)
 
     def _open_paid(self, p: Any, row: dict[str, Any], objective: dict[str, Any], paid: PaidStart) -> dict[str, Any]:
@@ -883,11 +883,14 @@ class ProductionCoordinator:
         HO.hand_over(row)
         return row
 
-    def carry_out(self, p: Any, row: dict[str, Any]) -> dict[str, Any]:
-        """Mission 44, worker side: start a queued run or resume one whose worker died."""
+    def carry_out(self, p: Any, row: dict[str, Any], *, repeated: bool = True) -> dict[str, Any]:
+        """Mission 44, worker side: start a queued run or resume one whose worker died. ``repeated``: the caller comes back
+        after an error (Temporal), so the run stays open for it."""
         if row["status"] == "PLANNED":
             row = self.store.transition(row["tenant_id"], row["brand_id"], str(row["execution_id"]),
                                         ExecutionStatus.RUNNING, reason="production run started by a worker")
+        if not repeated:
+            return self._execute_once(p, row, row["objective"])
         return self._execute(p, row, row["objective"], None)
 
     def advance(self, p: Any, run_id: str, body: ProductionAdvance) -> dict[str, Any]:
@@ -935,6 +938,29 @@ class ProductionCoordinator:
                 "decided_by_this_run": False, "synthetic": True}
 
     # ---- the stage loop --------------------------------------------------------------------------------------------
+    def _execute_once(self, p: Any, row: dict[str, Any], req: dict[str, Any]) -> dict[str, Any]:
+        """A pass that nobody repeats (Mission 46): when the program ends it with an error, the piece says that it failed. It
+        would say "running" for good otherwise, next to an automation run that says "failed"."""
+        try:
+            return self._execute(p, row, req, None)
+        except ProductionError:
+            raise  # another process works on it, or it was refused: that is said by whoever refused
+        except Exception as e:
+            try:
+                self._ended_by_error(row, type(e).__name__)
+            except Exception:  # noqa: BLE001 - the first error is the one to report
+                log.exception("the production run %s could not be ended", row["execution_id"])
+            raise
+
+    def _ended_by_error(self, row: dict[str, Any], what: str) -> None:
+        t, b, eid = row["tenant_id"], row["brand_id"], str(row["execution_id"])
+        now = self.store.get(t, b, eid) or row
+        if now["status"] != "RUNNING" or (now.get("objective") or {}).get("ai_mode") == "real":
+            return  # what a real run ordered is paid for: it stays open, so that a later pass can collect it
+        res = {**(now.get("result") or {}), "kind": KIND, "version": VERSION, "run_status": "FAILED", "waiting_for": None}
+        self.store.transition(t, b, eid, ExecutionStatus.FAILED, reason=f"production run FAILED: STAGE_ERROR {what}",
+                              fields={"result": res})
+
     def _execute(self, p: Any, row: dict[str, Any], req: dict[str, Any], adv: ProductionAdvance | None
                  ) -> dict[str, Any]:
         with step_slots.exclusive(self.svc.db.engine.url, str(row["execution_id"])) as mine:  # in any process

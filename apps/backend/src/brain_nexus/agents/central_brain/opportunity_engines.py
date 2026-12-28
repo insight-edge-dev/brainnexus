@@ -14,8 +14,10 @@ The score decides only the order. It is never asked here, so a high score cannot
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
 from sqlalchemy import text
 
@@ -103,13 +105,58 @@ def rules_gate(needs_person: bool) -> Gate:
 
 
 MARKET_MIN = 3  # so many pieces of others about one subject are more than chance
+_SHARED_ENDING = frozenset({"ac", "co", "com", "edu", "gov", "net", "nic", "org", "res"})  # before a country: example.co.in
 
 
-def market_gates(pieces: int, age_days: float, window_days: int) -> tuple[Gate, ...]:
+def site(url: str | None) -> str | None:
+    """The website behind an address, without its parts: news.example.org and www.example.org are one publisher."""
+    try:
+        host = (urlsplit(url or "").hostname or "").lower().rstrip(".")
+    except ValueError:
+        return None
+    parts = host.split(".")
+    return ".".join(parts[-3 if len(parts) > 2 and len(parts[-1]) == 2 and parts[-2] in _SHARED_ENDING else -2:]) or None
+
+
+def voices(marks: Iterable[Iterable[str]]) -> int:
+    """How many independent ones say it. ``marks``: for each what tells who is behind it (its website, its words); two that share
+    one mark are one, also through a third."""
+    groups: list[set[str]] = []
+    for m in marks:
+        same = [g for g in groups if g & set(m)]
+        groups = [g for g in groups if g not in same] + [set(m).union(*same)]
+    return len(groups)
+
+
+@dataclass(frozen=True)
+class NewsBasis:
+    """What a subject rests on when it was seen in current news (Mission 46): two independent publishers, or the official source."""
+
+    pieces: int  # those AI may read
+    voices: int
+    official: bool
+    held: int  # nobody said that AI may read them, or somebody said no
+    names: tuple[str, ...] = ()
+
+    @property
+    def counts(self) -> bool:
+        return self.pieces >= MARKET_MIN and (self.voices >= 2 or self.official)
+
+
+def market_gates(pieces: int, age_days: float, window_days: int, news: NewsBasis | None = None) -> tuple[Gate, ...]:
     """The checks of a subject found in what others publish."""
+    if news is not None:
+        pieces = news.pieces
+    if news is None or pieces < MARKET_MIN:
+        why = f"{pieces} pieces of others are about it." if pieces >= MARKET_MIN else f"Only {pieces} of {MARKET_MIN} needed pieces are about it."
+    else:
+        why = (f"{pieces} pieces of others are about it, seen at {', '.join(news.names)}." if news.counts else
+               f"All {pieces} pieces come from one publisher ({', '.join(news.names)}) or say the same words. A second independent one is needed, or the official source.")
+    if news is not None and news.held and not news.counts:
+        return (Gate(name="evidence", outcome="failed", why=why),
+                Gate(name="rights", outcome="failed", why="AI may not read where this was seen, or nobody said that it may."))
     return (
-        Gate(name="evidence", outcome="passed" if pieces >= MARKET_MIN else "failed",
-             why=f"{pieces} pieces of others are about it." if pieces >= MARKET_MIN else f"Only {pieces} of {MARKET_MIN} needed pieces are about it."),
+        Gate(name="evidence", outcome="passed" if (pieces >= MARKET_MIN if news is None else news.counts) else "failed", why=why),
         Gate(name="current", outcome="passed" if age_days <= window_days else "failed", why=f"The newest is {age_days:.0f} days old."),
         Gate(name="rights", outcome="passed", why="It only shows the subject. Nothing of the others is copied."),
         Gate(name="rules", outcome="open", why="Approved knowledge about it is needed before a piece can be made."))
@@ -152,4 +199,4 @@ def view(rows: list[dict[str, Any]], market: list[dict[str, Any]], now: str) -> 
                          "found": sum(1 for x in found if x["engine"] == e.key)} for e in ENGINES], "items": found}
 
 
-__all__ = ["BY_KEY", "ENGINES", "Decision", "Engine", "Gate", "Observed", "decide", "market_gates", "of_note", "of_stream", "recent", "rules_gate", "view"]
+__all__ = ["BY_KEY", "ENGINES", "Decision", "Engine", "Gate", "NewsBasis", "Observed", "decide", "market_gates", "of_note", "of_stream", "recent", "rules_gate", "site", "view", "voices"]
