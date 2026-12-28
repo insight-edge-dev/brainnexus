@@ -61,6 +61,17 @@ def entry(http, registry, subject, value=None, *, brand="", approve=True, action
     return ok.json()
 
 
+def waits_for_another(http, path, entry_id):
+    """Mission 46: every answer that shows a waiting entry says who may check it: the approver, not the one who wrote it."""
+    def find(x):
+        if isinstance(x, dict):
+            return x if x.get("entry_id") == entry_id else next((f for v in x.values() if (f := find(v))), None)
+        return next((f for v in x if (f := find(v))), None) if isinstance(x, list) else None
+
+    got = {n: find(http.get(f"/sandbox/v1/{path}", headers=H(n)).json()) for n in ("ed", "ap")}
+    assert {n: (g["may_decide"], g["why_not"]) for n, g in got.items()} == {"ed": (False, "ROLE"), "ap": (True, None)}
+
+
 def piece(admin_engine, *, real, words=f"Read more: {PAGE}?utm_source=whatsapp", brand=B, state="PUBLISHED") -> str:
     acc, job = f"m45c-{uuid.uuid4().hex[:8]}", uuid.uuid4()
     with admin_engine.begin() as c:

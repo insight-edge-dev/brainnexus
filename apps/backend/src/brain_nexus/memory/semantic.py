@@ -21,6 +21,7 @@ from typing import Any
 
 from sqlalchemy import Connection, text
 
+from brain_nexus.core import ai_use
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import ClientError, operator_tenant, require_platform_admin
 from brain_nexus.core.contracts import Scope, format_utc
@@ -220,13 +221,13 @@ def look(db: Any, settings: Any, p: Principal, brand_id: str, query: str, *, lev
 # ---- preparing the knowledge ------------------------------------------------------------------------------------------------
 _SOURCES = {
     "shared": "SELECT i.item_id, i.title, i.content FROM shared_knowledge_items i WHERE i.tenant_id=:t AND i.status='active'"
-              " AND (i.expires_at IS NULL OR i.expires_at > now()) ORDER BY i.item_id",
+              f" AND (i.expires_at IS NULL OR i.expires_at > now()) AND {ai_use.KNOWLEDGE} ORDER BY i.item_id",
     "client": "SELECT i.item_id, i.title, i.content FROM client_intelligence_items i WHERE i.tenant_id=:t AND i.status='active'"
-              " AND (i.expires_at IS NULL OR i.expires_at > now()) ORDER BY i.item_id",
+              f" AND (i.expires_at IS NULL OR i.expires_at > now()) AND {ai_use.KNOWLEDGE} ORDER BY i.item_id",
     "brand_chunk": "SELECT c.chunk_id AS item_id, NULL AS title, c.content FROM memory_chunks c WHERE c.tenant_id=:t AND"
                    " c.brand_id=:b AND c.trust='trusted' AND (c.expires_at IS NULL OR c.expires_at > now()) AND NOT EXISTS"
                    " (SELECT 1 FROM memory_revocations v WHERE v.chunk_id = c.chunk_id) AND "
-                   + revocation.chunk_not_tombstoned("c") + " ORDER BY c.chunk_id",
+                   + revocation.chunk_not_tombstoned("c") + f" AND {ai_use.PROMOTED} ORDER BY c.chunk_id",
     "brand_item": "SELECT m.item_id, m.title, m.content FROM memory_items m WHERE m.tenant_id=:t AND m.brand_id=:b AND"
                   " m.kind='knowledge' AND m.trust='trusted' AND m.status='active' AND NOT EXISTS (SELECT 1 FROM memory_items n"
                   " WHERE n.supersedes = m.item_id AND n.kind = m.kind) AND (m.expires_at IS NULL OR m.expires_at > now()) AND "

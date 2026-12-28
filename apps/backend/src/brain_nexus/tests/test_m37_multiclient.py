@@ -17,6 +17,9 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
+from brain_nexus.core.authz import Principal
+from brain_nexus.core.clients import ClientStore
+from brain_nexus.core.contracts import Scope
 from brain_nexus.scenarios import inprocess
 
 OP = "platform-operator"
@@ -553,12 +556,18 @@ def test_platform_actions_are_audited_in_both_chains(db, onboarded):
         assert verify_chain(rows, key)[0]
 
 
-def test_usage_summaries_are_isolated_and_supplier_costs_restricted(c, accounts):
+def test_usage_summaries_are_isolated_and_supplier_costs_restricted(c, accounts, db, settings):
     """Runs after the end-to-end test (module order): alpha has at least one scheduled run this month."""
     admin = c.get("/sandbox/v1/clients/m37-alpha/usage", headers=H("m37-alpha:admin")).json()
     assert admin["supplier_costs_visible"] is True and isinstance(admin["supplier_costs"], list)
     assert admin["reserved_ceiling_microcredits"] >= 1 and admin["prices"] == "PENDING_OWNER"
     assert all(x["actual_cost_microcredits"] is None for x in admin["by_brand"])  # mock: not reported, never 0
+    # the same administrator, signed in as a person: what the suppliers cost is not in the answer of the server
+    store = ClientStore(db, settings)
+    signed_in = store.usage(Principal("m37-alpha-admin", frozenset({"tenant_admin"}), Scope(tenant_id="m37-alpha", brand_id=None, property_id=None), human=True, session_id="s"), "m37-alpha")
+    assert signed_in["supplier_costs"] is None and signed_in["supplier_costs_visible"] is False
+    assert signed_in["reserved_ceiling_microcredits"] == admin["reserved_ceiling_microcredits"]  # its own limits stay readable
+    assert all(x["actual_cost_microcredits"] is None for k in ("by_brand", "by_account", "by_automation") for x in signed_in[k])
     viewer = c.get("/sandbox/v1/clients/m37-alpha/usage", headers=H("m37-alpha:viewer")).json()
     assert viewer["supplier_costs"] is None and viewer["supplier_costs_visible"] is False
     assert c.get("/sandbox/v1/clients/m37-beta/usage", headers=H("m37-alpha:admin")).status_code == 403

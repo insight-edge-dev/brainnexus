@@ -181,7 +181,7 @@ function Item({ i, area, first, mode, onDecide }: { i: OwnerDecisionItem; area: 
   return (
     <details className="decision" open={open} onToggle={(e) => setOpen(e.currentTarget.open)} data-testid="decision-item" data-item={i.item_id} data-open={isOpen(i) ? "true" : "false"}>
       <summary>
-        <strong>{i.title}</strong> <span className={`badge ${!i.recordable ? "badge-neutral" : isOpen(i) ? "badge-warn" : "badge-ok"}`}>{!i.recordable ? "in the terminal" : isOpen(i) ? (i.decision ? "later" : "open") : "decided"}</span>
+        <strong>{i.title}</strong> <span className={`badge ${isOpen(i) ? "badge-warn" : "badge-ok"}`}>{!i.recordable ? "open, in the terminal only" : isOpen(i) ? (i.decision ? "later" : "open") : "decided"}</span>
         <span className="small muted" style={{ display: "block" }}>{area}</span>
       </summary>
       {open ? <Facts i={i} mode={mode} onDecide={onDecide} /> : null}
