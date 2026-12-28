@@ -110,6 +110,7 @@ def authorize(db: Any, store: Any, tenant: str, brand: str, wanted: Iterable[tup
               ) -> list[ProviderInput]:
     """``wanted``: (role, unit id or None, sha256) as the caller chose them -> verified inputs, or a refusal."""
     from brain_nexus.media.artifacts import AccessRefused, access_state
+    from brain_nexus.media.studio_library import withdrawn_in
 
     out = []
     for role, unit, sha in wanted:
@@ -118,6 +119,8 @@ def authorize(db: Any, store: Any, tenant: str, brand: str, wanted: Iterable[tup
         except AccessRefused as e:
             code = "INPUT_ASSET_NOT_FOUND" if e.status == 404 else e.code
             raise ProviderMediaRefused(code, f"asset {sha[:12]}: {e.message}", {"status": e.status}) from e
+        if role != "artwork" and withdrawn_in(db, tenant, brand, sha) is not None:
+            raise ProviderMediaRefused("CONSENT_WITHDRAWN", f"asset {sha[:12]}: the consent to the face or voice in it was withdrawn", {"status": 409})
         rec = _stored(store, tenant, brand, sha)
         check_provenance(rec, role)
         with db.scoped(tenant, brand) as conn:

@@ -55,7 +55,7 @@ def client(db, settings, admin_engine):
 
 def src(sid="s-man", connector="manual_import", method="export", authorization="owner_export", **over):
     base = {"source_id": sid, "category": "search_demand", "connector_id": connector, "method": method,
-            "authorization": authorization, "authorization_ref": "owner-export:2026-12"}
+            "authorization": authorization, "authorization_ref": "owner-export:2026-12", "ai_use": "allowed"}
     base.update(over)
     return base
 

@@ -284,7 +284,7 @@ class AssetLifecycleResponse(_Out):
     asset: MediaAssetRecord
     history: list[LifecycleEvent]
     publish: PublishEligibility
-    physical_purge: Literal["OWNER_OPERATION_PENDING", "PURGED_BY_OPERATOR"] = "OWNER_OPERATION_PENDING"
+    physical_purge: Literal["OWNER_OPERATION_PENDING", "PURGED_BY_OPERATOR", "FILE_STILL_STORED", "STORAGE_NOT_CHECKED"] = "OWNER_OPERATION_PENDING"
     synthetic: Literal[True] = True
 
 
