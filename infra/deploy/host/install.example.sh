@@ -105,6 +105,9 @@ case "$step" in
       || die "the tables do not belong to this release. Newer release: backup, then migrate. Older release: only a restore helps (DEPLOYMENT_HANDOVER.md, Rollback)"
     m=/var/lib/brain-nexus/data-move
     [ ! -s "$m" ] || grep -q '^finished ' "$m" || die "moved data waits for its last step: move_data.sh finish"
+    p=/var/lib/brain-nexus/promotion   # promote.sh: from staging to production rules, or the way back
+    [ ! -s "$p" ] || grep -q '^finished ' "$p" || die "the switch of this server is not ended: move_data.sh restore and finish, or promote.sh back --confirm staging"
+    [ ! -s "$p" ] || echo "started $(date -u +%Y-%m-%dT%H:%M:%SZ)" >>"$p"
     bn up -d --wait --wait-timeout 420 idp; /usr/local/sbin/idp_admin.sh setup
     bn up -d --wait --wait-timeout 420; bn restart proxy >/dev/null 2>&1; bn up -d --wait --wait-timeout 120   # reads a changed Caddyfile
     bn ps --format 'table {{.Service}}\t{{.Status}}' ;;

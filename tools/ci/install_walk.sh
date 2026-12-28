@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The first installation of a server, step by step as on the real one, on a throwaway Ubuntu 24.04 machine of GitHub.
 #   sudo tools/ci/install_walk.sh operate|recover      both install first; then daily operation, or backup and restore
+#   sudo tools/ci/install_walk.sh promote              installs, then the switch from staging to production rules and both ways back
 # Differs from a real server only in: names in /etc/hosts, certificates of a throwaway authority, images made on the machine
 # (therefore staging rules), "another provider" is a folder.
 # Writes to /etc/brain-nexus: refused outside CI.
@@ -97,5 +98,79 @@ i backup; i migrate; move finish; i start; i health
 [ "$(person)" = "$sub" ] || fail "the Super Admin is another person now"; first "$sub" >/dev/null 2>&1 && fail "a second first administrator after the restore"
 docker run --rm -v brain-nexus-staging-generation-paid:/v --entrypoint python "brain-nexus-backend:$first_release" -c 'assert open("/v/paid-media/one").read() == "paid"' || fail "paid files"
 say "restored on the same server: healthy, same Super Admin, paid files there"
+fi
+if [ "$PART" = promote ]; then
+rows() { bn run --rm --no-deps -T backend python - "$@" <"$ROOT/tools/ci/walk_rows.py" | tail -1; }
+person() { bn exec -T postgres sh -c 'psql -X -At -U "$POSTGRES_USER" -d keycloak -c "$1"' _ "SELECT id FROM user_entity WHERE email = 'owner@bn.test'" </dev/null; }
+move() { echo "::group::move $1"; bash "$H/move_data.example.sh" "$@"; echo "::endgroup::"; }
+pr() { echo "::group::promote $1"; bash "$H/promote.example.sh" "$@"; echo "::endgroup::"; }
+no() { local want="$1"; shift; bash "$H/$@" >$w/refused 2>&1 && { cat $w/refused; fail "accepted: $*"; }; grep -q -- "$want" $w/refused || { cat $w/refused; fail "wrong refusal: $*"; }; say "refused: $want"; }
+print() { (cd "$(docker info -f '{{.DockerRootDir}}')/volumes" && find brain-nexus-staging-*/_data -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum); }   # every file of every staging volume
+rows make >$w/rows; cat $w/rows; grep -q 'withdrawn: presenter-before record: 1' $w/rows || fail "no rows"
+docker volume create brain-nexus-staging-generation-paid >/dev/null; docker run --rm --user 0 -v brain-nexus-staging-generation-paid:/v --entrypoint python "brain-nexus-backend:$first_release" \
+  -c 'import os; os.mkdir("/v/paid-media"); open("/v/paid-media/one", "w").write("paid"); [os.chown(p, 10001, 10001) for p in ("/v", "/v/paid-media", "/v/paid-media/one")]'
+
+say "production rules want images by digest and a bucket outside: a registry and an S3 server of this machine"
+docker run -d --name walk-registry -p 127.0.0.1:5000:5000 registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373 >/dev/null
+digest() { docker tag "brain-nexus-$1:$first_release" "localhost:5000/brain-nexus-$1:walk"; docker push -q "localhost:5000/brain-nexus-$1:walk" >/dev/null
+  docker inspect -f '{{join .RepoDigests "\n"}}' "localhost:5000/brain-nexus-$1:walk" | grep '^localhost:5000/' | head -1; }
+s=$w/s3; mkdir $s; key="GK$(openssl rand -hex 12)"; sec="$(openssl rand -hex 32)"
+openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=walk-ca -keyout $s/ca.key -out $s/ca.crt 2>/dev/null
+openssl req -newkey rsa:2048 -nodes -subj /CN=s3.bn.test -keyout $s/s3.key -out $s/s3.csr 2>/dev/null
+openssl x509 -req -in $s/s3.csr -CA $s/ca.crt -CAkey $s/ca.key -CAcreateserial -days 2 -extfile <(echo 'subjectAltName=DNS:s3.bn.test') -out $s/s3.crt 2>/dev/null
+printf 'metadata_dir = "/tmp/meta"\ndata_dir = "/tmp/data"\ndb_engine = "sqlite"\nreplication_factor = 1\nrpc_bind_addr = "[::]:3901"\nrpc_secret = "%s"\n[s3_api]\ns3_region = "test-1"\napi_bind_addr = "[::]:3900"\n' "$(openssl rand -hex 32)" >$s/garage.toml
+printf '{\n\tauto_https off\n\tadmin off\n}\nhttps://s3.bn.test {\n\ttls /s3/s3.crt /s3/s3.key\n\treverse_proxy walk-garage:3900\n}\n' >$s/Caddyfile
+docker network create walk-s3 >/dev/null
+docker run -d --name walk-garage --network walk-s3 --tmpfs /tmp -v $s/garage.toml:/etc/garage.toml:ro dxflrs/garage:v2.5.0@sha256:677e5b758e4425a325b811c425c026bf35a4bf42f7ddbaa773de3f4fd779a5a5 >/dev/null
+docker run -d --name walk-s3 --network walk-s3 -v $s:/s3:ro "$(sed -n 's/^BN_CADDY_IMAGE=//p' /etc/brain-nexus/deploy.env)" caddy run --config /s3/Caddyfile --adapter caddyfile >/dev/null; sleep 5
+g() { docker exec walk-garage /garage "$@" 2>/dev/null; }
+g layout assign -z walk -c 1G "$(g node id -q | cut -d@ -f1)" >/dev/null; g layout apply --version 1 >/dev/null; g bucket create ledger >/dev/null; g key import --yes "$key" "$sec" >/dev/null; g bucket allow --read --write ledger --key "$key" >/dev/null
+sed -e 's/^BN_DEPLOY_ENV=.*/BN_DEPLOY_ENV=production/' -e "s#^BN_BACKEND_IMAGE=.*#BN_BACKEND_IMAGE=$(digest backend)#" -e "s#^BN_FRONTEND_IMAGE=.*#BN_FRONTEND_IMAGE=$(digest frontend)#" -e "s#^BN_MEDIA_WORKER_IMAGE=.*#BN_MEDIA_WORKER_IMAGE=$(digest media)#" \
+  -e 's#^BN_TOMBSTONE_S3_ENDPOINT=.*#BN_TOMBSTONE_S3_ENDPOINT=https://s3.bn.test#' -e 's/^BN_TOMBSTONE_S3_BUCKET=.*/BN_TOMBSTONE_S3_BUCKET=ledger/' -e 's/^BN_TOMBSTONE_S3_REGION=.*/BN_TOMBSTONE_S3_REGION=test-1/' \
+  -e "s/^BN_TOMBSTONE_S3_ACCESS_KEY_ID=.*/BN_TOMBSTONE_S3_ACCESS_KEY_ID=$key/" -e "s/^BN_TOMBSTONE_S3_SECRET_ACCESS_KEY=.*/BN_TOMBSTONE_S3_SECRET_ACCESS_KEY=$sec/" $F >$w/p.env; chmod 0600 $w/p.env
+# the only changes of files: who signed the certificates of the website and of the bucket
+rehearse() { sed -i 's/^\tadmin localhost:2019/&\n\tlocal_certs\n\tskip_install_trust/' /etc/brain-nexus/proxy/Caddyfile
+  install -m 0644 $s/ca.crt /var/lib/node_exporter/textfile/walk-ca.crt; echo 'SSL_CERT_FILE=/var/lib/brainnexus/backup-metrics/walk-ca.crt' >>/etc/brain-nexus/backend.config.env; }
+
+say "the switch is refused as long as anything is missing"
+no 'needs a server of its own' install.example.sh files $w/p.env
+no 'only after T19, T47 and T50' promote.example.sh production $w/p.env
+sed 's/^BN_TOMBSTONE_S3_BUCKET=.*/BN_TOMBSTONE_S3_BUCKET=/' $w/p.env >$w/p1.env; no 'still missing: BN_TOMBSTONE_S3_BUCKET' promote.example.sh check $w/p1.env
+sed 's/^BN_AUTH_HOST=.*/BN_AUTH_HOST=other.bn.test/' $w/p.env >$w/p1.env; no 'it stays the same' promote.example.sh check $w/p1.env
+sed 's/^BN_FRONTEND_IMAGE=.*/BN_FRONTEND_IMAGE=brain-nexus-frontend:walk/' $w/p.env >$w/p1.env; no 'must be an image by digest' promote.example.sh check $w/p1.env
+sed -e "s/^BN_PROTO_AUDIT_HMAC_KEY=.*/BN_PROTO_AUDIT_HMAC_KEY=$(openssl rand -hex 32)/" -e 's/^BN_PROTO_AUDIT_KEY_ID=.*/BN_PROTO_AUDIT_KEY_ID=another/' $w/p.env >$w/p1.env
+no 'another value than the one that runs now: BN_PROTO_AUDIT_HMAC_KEY, BN_PROTO_AUDIT_KEY_ID$' promote.example.sh check $w/p1.env
+pr check $w/p.env | tee $w/out; grep -qE "[0-9a-f]{64}" <(grep -v sha256: $w/out) && fail "a secret was printed"; i health
+no 'still running' promote.example.sh production $w/p.env --confirm production
+bn stop; no 'begun before everything had stopped' promote.example.sh production $w/p.env --confirm production
+bn start >/dev/null; for n in $(seq 60); do [ -z "$(bn ps -a --format '{{.Status}}' | grep -v 'healthy)' || true)" ] && break; sleep 5; done; i health; say "none of this changed anything: staging works"
+
+switch() { bn stop; bn up -d --wait postgres; i backup; pr production $w/p.env --confirm production | tee $w/out; run="$(sed -n 's/^from staging //p' /var/lib/brain-nexus/promotion)"; rehearse
+  [ -z "$(docker ps -aq --filter label=com.docker.compose.project=brain-nexus-staging)" ] || fail "staging containers are left"; before="$(print)"; i check; i database; i temporal; }
+say "the way back before production was ever started"
+switch; i backup; i migrate; no 'the switch of this server is not ended' install.example.sh start
+[ "$before" = "$(print)" ] || fail "a staging volume was changed"; no 'still running' promote.example.sh back --confirm staging
+bn stop; pr back --confirm staging; i start; i health; rows show | cmp - $w/rows || fail "rows after the way back"; [ "$(person)" = "$sub" ] || fail "Super Admin after the way back"
+
+say "the switch"
+switch; move check "$run"; move restore "$run"; i backup; i migrate
+docker network connect --alias s3.bn.test brain-nexus-production-edge walk-s3
+move finish | tee $w/out; grep -q 'record of deletions outside: all 1 entries' $w/out || fail "the record of deletions did not leave the server"
+i start; i health; export BN_DEPLOY_ENV=production
+[ "$(bn exec -T backend printenv BN_ENV)" = production ] || fail "not production"; bn ps --format '{{.Image}}' | grep -c '^localhost:5000/brain-nexus-.*@sha256:' | grep -qx 5 || { bn ps --format '{{.Service}} {{.Image}}'; fail "images by digest"; }
+rows show | cmp - $w/rows || fail "rows in production"; [ "$(person)" = "$sub" ] || fail "the Super Admin is another person"
+first "$sub" >$w/refused 2>&1 && fail "a second first administrator"; grep -q 'already had its first platform administrator' $w/refused || { cat $w/refused; fail "wrong refusal"; }
+bn run --rm --no-deps -T migrate python scripts/deploy_db.py audit-verify >$w/out || fail "the audit trail"; grep -q walk-client $w/out || fail "no audit trail of the client"
+docker run --rm -v brain-nexus-production-generation-paid:/v --entrypoint python "brain-nexus-backend:$first_release" -c 'assert open("/v/paid-media/one").read() == "paid"' || fail "paid files"
+ls /srv/other-provider/backups/production/*.tar.age >/dev/null || fail "no backup of production"; no 'of another kind of server' move_data.example.sh restore "$run"
+[ "$before" = "$(print)" ] || fail "a staging volume was changed"; say "production: healthy, same Super Admin, same rows, audit trail valid, files there; every staging volume untouched"
+
+say "the way back after a start"
+rows consent presenter-in-production >$w/rows2; cat $w/rows2; bn run --rm --no-deps -T backend python scripts/tombstone_ledger.py verify --min-records 2 || fail "the new entry is not outside"
+no 'still running' promote.example.sh back --confirm staging; bn stop; docker network disconnect brain-nexus-production-edge walk-s3
+pr back --confirm staging | tee $w/out; grep -q 'WHAT WAS MADE IN PRODUCTION SINCE THEN IS NOT IN STAGING' $w/out || fail "does not say what is lost"
+i start; i health; i backup; [ "$(bn exec -T backend printenv BN_ENV)" = staging ] || fail "not staging"
+rows show | tee $w/out; cmp $w/out $w/rows2 || fail "a consent withdrawn in production is valid again"; [ "$(person)" = "$sub" ] || fail "Super Admin after the second way back"
+docker volume ls -q | grep -q '^brain-nexus-production-pgdata-back-' || fail "the data of production was not kept"; say "staging works again; what was withdrawn in production stays withdrawn"
 fi
 say "ALL DONE: $PART"
