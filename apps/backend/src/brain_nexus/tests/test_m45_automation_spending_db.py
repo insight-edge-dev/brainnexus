@@ -139,7 +139,7 @@ def test_on_a_server_a_scheduled_run_is_real_only_with_the_two_people_a_budget_a
     x = robot("ars")
     page = server_people(monkeypatch, db, settings)
     monkeypatch.setenv("BN_ENV", "staging")
-    assert x.asks()[1] >= {"ACTIVATION_MISSING"}
+    assert x.standing(x.autos[0], code=None, status=409)["error_code"] == "ACTIVATION_MISSING" and x.asks() == (None, {"CLIENT_STANDING_MISSING"})
     page.open()
     x.standing(x.autos[0], code=None)
     assert x.asks() == (None, {"CLIENT_BUDGET_MISSING"})

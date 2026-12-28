@@ -197,7 +197,7 @@ def guard(role: str, env: Mapping[str, str]) -> list[str]:
         allowed = GENERATION_CREDENTIALS + (MEDIA_CLOUDINARY_CREDENTIALS if backend == "cloudinary" else ())
         cred = [k for k in cred if k not in allowed]
         if (env.get(GENERATION_ENABLED_ENV) or "0").strip() != "1":
-            out.append(f"the generation worker is off by default: {GENERATION_ENABLED_ENV}=1 starts it (development only)")
+            out.append(f"the generation worker is off by default: {GENERATION_ENABLED_ENV}=1 starts it")
         # on a server it may run before two people opened it: each order asks the database for their approval (PROPOSED ADR-0078)
         if not _present(env, "BN_ENV") or _canonical_env(env.get("BN_ENV")) not in ("development", *DEPLOYED):
             out.append("the generation worker runs only with BN_ENV=dev, on a development computer, or on a server")

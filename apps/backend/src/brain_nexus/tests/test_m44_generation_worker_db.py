@@ -52,7 +52,6 @@ def test_only_the_generation_worker_may_hold_provider_keys():
         said = " ".join(wm.guard(role, GOOD))
         assert "BN_PROVIDER_REAL_ENABLED must be 0" in said and "OPENAI_API_KEY" in said
     for change, word in (({"BN_GENERATION_WORKER_ENABLED": ""}, "off by default"), ({"BN_ENV": ""}, "BN_ENV=dev"),
-                         ({"BN_ENV": "staging"}, "BN_ENV=dev"), ({"BN_ENV": "production"}, "BN_ENV=dev"),
                          ({"BN_ENV": "test"}, "BN_ENV=dev"), ({"BN_PROVIDER_REAL_ENABLED": "0"}, "BN_PROVIDER_REAL_ENABLED=1"),
                          (dict.fromkeys(KEYS, ""), "at least one of"), ({"BN_LIVE_PUBLISHING": "1"}, "BN_LIVE_PUBLISHING"),
                          ({"BN_YOUTUBE_TOKEN_KEY": "x"}, "BN_YOUTUBE_TOKEN_KEY"),
@@ -65,6 +64,25 @@ def test_only_the_generation_worker_may_hold_provider_keys():
     assert wm.check_registration("core", [G.WORKFLOW_NAME], [G.ACTIVITY_NAME])
     assert wm.check_registration("generation", ["AutomationRunWorkflow"], ["production_execute_run"])
     assert wm.check_registration("generation", [G.WORKFLOW_NAME], [G.ACTIVITY_NAME]) == []
+
+
+@pytest.mark.parametrize("name", ["staging", "production"])
+def test_on_a_server_only_a_complete_generation_worker_starts_and_no_other_worker_holds_a_key(name):
+    """PROPOSED ADR-0078: the worker may run on a server before two people opened it. That it then orders nothing is proved with a confirmed
+    piece in ``test_m45_client_spending_db.test_a_worker_on_a_server_that_nobody_opened_orders_nothing``."""
+    server = {**GOOD, "BN_ENV": name, "BN_TEMPORAL_TARGET": "temporal:7233", "BN_TEMPORAL_NAMESPACE": "bn", **dict.fromkeys(wm.TLS_FILES, "/run/x")}
+    assert wm.guard("generation", server) == []
+    one_less = [{k: ""} for k in ("BN_TEMPORAL_TARGET", "BN_TEMPORAL_NAMESPACE", wm.TLS_FILES[0], "BN_GENERATION_WORKER_ENABLED", "BN_PROVIDER_REAL_ENABLED")]
+    held = [{k: "x"} for k in ("BN_YOUTUBE_TOKEN_KEY", "META_APP_SECRET", "POSTGRES_PASSWORD", "CLOUDINARY_API_SECRET", "BN_SANDBOX_TOKEN")]
+    for change in (*one_less, *held, dict.fromkeys(KEYS, ""), {"BN_LIVE_PUBLISHING": "1"}):
+        said = " ".join(wm.guard("generation", {**server, **change}))
+        assert said and (next(iter(change)) in said), change
+    for role in ("core", "media", "publisher"):
+        said = " ".join(wm.guard(role, server))
+        assert "BN_PROVIDER_REAL_ENABLED must be 0" in said
+        for k in KEYS:  # one key alone is refused as well, also with the real switch off
+            alone = {**server, **dict.fromkeys(KEYS, ""), "BN_PROVIDER_REAL_ENABLED": "0", k: "x"}
+            assert f"credentials are not allowed in a worker: {k}" in " ".join(wm.guard(role, alone)), (role, k)
 
 
 def test_it_takes_only_the_named_settings_from_the_env_file(tmp_path):

@@ -309,20 +309,37 @@ def test_the_approval_ends_by_itself(paid):
     assert timedelta(days=1, hours=23) < left < timedelta(days=2) and b["human_name"] == NAMES["boss"]
 
 
-@needs_renderer
-def test_a_server_that_two_people_opened_makes_a_real_piece_and_stops_when_one_of_them_ends_it(paid, admin_engine, db, settings, monkeypatch):
-    """The rules of a server, with stand-in providers: no terminal code, one person may allow a budget and start a piece within it."""
+def as_server(monkeypatch):
+    """``BN_ENV=staging`` for everything about money and people. The test has no workflow server with certificates and no separate core worker:
+    only the hand-over to them stays that of a test."""
     from brain_nexus.config import settings as cfg
     from brain_nexus.workflows import worker
 
-    x = paid("srv")
-    page = server_people(monkeypatch, db, settings)
-    # the test has no workflow server with certificates and no separate core worker: only the hand-over to them stays that of a test
     here, workers = cfg.load_runtime_config(), cfg.load_worker_config()
     for m in (cfg, worker):
         monkeypatch.setattr(m, "load_runtime_config", lambda sources=None: here)
     monkeypatch.setattr(cfg, "load_worker_config", lambda *a, **k: workers)
     monkeypatch.setenv("BN_ENV", "staging")
+
+
+@needs_renderer
+def test_a_worker_on_a_server_that_nobody_opened_orders_nothing(paid, admin_engine, monkeypatch):
+    """Everything else is there: the switches, the keys, the client's budget and a piece a person confirmed. Only the two people are missing."""
+    x = paid("nob")
+    x.allow()
+    v = x.pay()
+    as_server(monkeypatch)
+    x.work(v["run_id"])
+    assert "ACTIVATION_MISSING" in x.get_run(v["run_id"])["ai"]["real_gate_refusals"][0]["code"]
+    assert not x.fake.calls and ledger(admin_engine, x.tn) == []
+
+
+@needs_renderer
+def test_a_server_that_two_people_opened_makes_a_real_piece_and_stops_when_one_of_them_ends_it(paid, admin_engine, db, settings, monkeypatch):
+    """The rules of a server, with stand-in providers: no terminal code, one person may allow a budget and start a piece within it."""
+    x = paid("srv")
+    page = server_people(monkeypatch, db, settings)
+    as_server(monkeypatch)
     assert x.missing(x.offer(x.piece())) >= {"ACTIVATION_MISSING"}  # nobody opened this server
     assert x.allow(code=None, status=409)["error_code"] == "ACTIVATION_MISSING"
     page.approve()

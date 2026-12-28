@@ -90,7 +90,7 @@ function Prices({ d }: { d: GenerationActivationOut }) {
           <tbody>
             {d.prices.map((p) => (
               <tr key={`${p.provider_id}-${p.model}`}>
-                <td><a href={p.page} target="_blank" rel="noopener noreferrer">{providerName(p.provider_id)}<span className="sr-only">: official price page, opens in a new tab</span></a></td>
+                <td><a href={p.page} target="_blank" rel="noopener noreferrer" aria-label={`${providerName(p.provider_id)}: official price page, opens in a new tab`}>{providerName(p.provider_id)}</a></td>
                 <td>{p.model}</td><td>{p.unit}</td><td>{p.usd_in ?? "not known"}</td><td>{p.usd_out ?? "not known"}</td>
               </tr>
             ))}
