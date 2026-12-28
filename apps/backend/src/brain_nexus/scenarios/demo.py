@@ -138,6 +138,7 @@ def seed_demo(settings: Any, db: Any, cfg: DemoBrand, *, allow_persistent_sandbo
     """Idempotent, additive-only seed of the demo brand (never updates, deletes or resets anything)."""
     from brain_nexus.agents.central_brain import seed_knowledge as seed
     from brain_nexus.core.authz import Principal
+    from brain_nexus.core.commercial import work_exceptions
     from brain_nexus.core.contracts import Scope
     from brain_nexus.memory.brand_memory import BrandMemory
     from brain_nexus.memory.intelligence import MemoryIntelligence
@@ -150,6 +151,7 @@ def seed_demo(settings: Any, db: Any, cfg: DemoBrand, *, allow_persistent_sandbo
             before = _counts(c, cfg)
             c.execute(text("INSERT INTO tenants (tenant_id, name) VALUES (:t, :n) ON CONFLICT (tenant_id) DO NOTHING"),
                       {"t": cfg.tenant_id, "n": cfg.tenant_name})
+            work_exceptions.seeded(c, cfg.tenant_id)
             c.execute(text("INSERT INTO brands (brand_id, tenant_id, name) VALUES (:b, :t, :n)"
                            " ON CONFLICT (brand_id) DO NOTHING"),
                       {"b": cfg.brand_id, "t": cfg.tenant_id, "n": cfg.brand_name})

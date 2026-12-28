@@ -28,6 +28,8 @@ from typing import Any
 
 from sqlalchemy import Connection, text
 
+from brain_nexus.core.check_words import said
+
 LABELS = {"words": "Words", "title": "Title", "description": "Text under the piece", "media": "Picture or video",
           "thumbnail": "Cover picture", "voice": "Voice", "captions": "Captions", "sources": "Sources",
           "claims": "Statements and their proof", "rights": "Rights to the files", "ai_disclosure": "Note about AI",
@@ -392,7 +394,7 @@ def _checks(conn: Connection, tenant: str, run: _Run, live: Live, w: dict[str, A
     elif not part["media"]["present"]:
         out.append(check("picture", "fail", "There is no finished picture or video."))
     elif holds:
-        out.append(check("picture", "fail", *(h.split(": ", 1)[-1] for h in holds)))
+        out.append(check("picture", "fail", *(said(h.split(": ", 1)[-1]) for h in holds)))
     elif "holds" not in run.design:
         out.append(check("picture", "open", "No automatic picture check is recorded. Look at the piece yourself.", *([LISTEN] if speaks else [])))
     elif speaks:

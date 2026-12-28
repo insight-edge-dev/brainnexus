@@ -86,6 +86,7 @@ EXPLAIN = {
     "SUBSCRIPTION_NOT_STARTED": "the client's subscription waits for its first payment",
     "SUBSCRIPTION_SUSPENDED": "the client's subscription is suspended; nothing new starts until it is paid or restored",
     "SUBSCRIPTION_ENDED": "the client's subscription has ended; nothing new starts",
+    "SUBSCRIPTION_MISSING": "the client has no subscription; nothing new starts until the platform team starts one or allows work without one",
     "PLAN_KIND_NOT_INCLUDED": "the client's plan does not include this kind of content",
     "PLAN_PLATFORM_NOT_INCLUDED": "the client's plan does not include this platform",
     "CREDIT_PRICE_UNKNOWN": "no credits are agreed for this kind of content",

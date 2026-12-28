@@ -350,14 +350,19 @@ FOR_THE_BRAND = "A question to the audience and the news of a day belong to the 
 FOR_ANOTHER = "This overview joins pieces that do not belong to your property. Somebody who works for the whole brand makes and changes it."
 
 
+def properties_of(conn: Connection, tenant: str, brand: str, ids: Iterable[str]) -> dict[str, frozenset[str | None]]:
+    """The properties of the runs of each of these pieces; ``None`` among them: the whole brand."""
+    runs = {i: [r["run_id"] for r in runs_of(conn, tenant, brand, i)] for i in set(ids)}
+    of = {r: prop for r, prop in conn.execute(text("SELECT execution_id::text, property_id FROM brain_executions WHERE tenant_id = :t AND execution_id = ANY(:r)"),
+                                              {"t": tenant, "r": [uuid.UUID(r) for x in runs.values() for r in x]}).all()}
+    return {i: frozenset({of.get(r) for r in x} or {None}) for i, x in runs.items()}
+
+
 def of_others(conn: Connection, p: Principal, tenant: str, brand: str, ids: Iterable[str]) -> set[str]:
     """Those of these pieces that do not belong to the property this person is limited to; for people of the whole brand none."""
     if property_in_scope(p, None):
         return set()
-    runs = {i: [r["run_id"] for r in runs_of(conn, tenant, brand, i)] for i in set(ids)}
-    of = {r: prop for r, prop in conn.execute(text("SELECT execution_id::text, property_id FROM brain_executions WHERE tenant_id = :t AND execution_id = ANY(:r)"),
-                                              {"t": tenant, "r": [uuid.UUID(r) for x in runs.values() for r in x]}).all()}
-    return {i for i, x in runs.items() if not x or not all(property_in_scope(p, of.get(r)) for r in x)}
+    return {i for i, props in properties_of(conn, tenant, brand, ids).items() if not all(property_in_scope(p, x) for x in props)}
 
 
 def not_yours(p: Principal, others: set[str], fmt: str, ids: Iterable[str]) -> str | None:

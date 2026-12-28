@@ -56,10 +56,10 @@ export function FilterSelect({ label, value, options, onChange, testId }: { labe
 export type Column<T> = { id: string; head: string; cell: (row: T) => ReactNode; num?: boolean; /** hidden on a phone */ wide?: boolean };
 
 /** A table with a caption; on a phone every row is a card with the column names in front of the values. The first column is the name of the row. */
-export function DataTable<T>({ caption, columns, rows, rowKey, onOpen, openLabel = "Open", none, testId = "table" }: { caption: string; columns: Column<T>[]; rows: T[]; rowKey: (r: T) => string; onOpen?: (r: T) => void; openLabel?: string; none: ReactNode; testId?: string }) {
+export function DataTable<T>({ caption, columns, rows, rowKey, onOpen, openLabel = "Open", none, fits, testId = "table" }: { /** it stands in a narrow box: cards there as well */ fits?: boolean; caption: string; columns: Column<T>[]; rows: T[]; rowKey: (r: T) => string; onOpen?: (r: T) => void; openLabel?: string; none: ReactNode; testId?: string }) {
   if (rows.length === 0) return <div className="card-body">{none}</div>;
   return (
-    <div className="table-wrap">
+    <div className={fits ? "table-wrap fits" : "table-wrap"}>
       <table className="data-table" data-testid={testId}>
         <caption className="sr-only">{caption}</caption>
         <thead>

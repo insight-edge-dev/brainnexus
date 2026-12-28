@@ -128,8 +128,8 @@ export function PassportPanel({ mode, contentId, tenant, stamp }: { mode: ApiMod
                 <h3 className="small" style={{ margin: 0 }}>Checks</h3>
                 <CheckList checks={d.checks} testId="passport-checks" />
                 <h3 className="small" style={{ margin: 0 }}>What it consists of</h3>
-                <div className="table-wrap">
-                  <table className="compact" data-testid="passport-components">
+                <div className="table-wrap fits">
+                  <table className="compact data-table" data-testid="passport-components">
                     <thead>
                       <tr>
                         <th scope="col">Part</th>
@@ -141,8 +141,8 @@ export function PassportPanel({ mode, contentId, tenant, stamp }: { mode: ApiMod
                       {d.components.map((c) => (
                         <tr key={c.key} data-part={c.key} data-present={c.present}>
                           <th scope="row">{c.label}</th>
-                          <td>{c.present ? c.summary : <span className="muted">{c.summary}</span>}</td>
-                          <td className="mono" title={c.sha256}>{shortId(c.sha256, 8)}</td>
+                          <td data-label="Now"><span className={c.present ? undefined : "muted"}>{c.summary}</span></td>
+                          <td data-label="Fingerprint" title={c.sha256}><span className="mono">{shortId(c.sha256, 8)}</span></td>
                         </tr>
                       ))}
                     </tbody>

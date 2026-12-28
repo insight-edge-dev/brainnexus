@@ -389,6 +389,7 @@ const BACKEND_LABEL: Record<LifecycleListResponse["store_backend"], string> = {
   local: "Local content-addressed store",
   s3: "S3-compatible object store",
   cloudinary: "Cloudinary managed media store",
+  managed: "Managed media storage", // what a client reads: which service it is, is for the platform
 };
 const STORAGE_OFFLINE: StoreResult<LifecycleListResponse> = { state: "UNAVAILABLE", reason: "not available in Offline Demo Mode" };
 const NO_BRAND_STORAGE: StoreResult<LifecycleListResponse> = { state: "UNAVAILABLE", reason: "no brand in scope" };
@@ -459,7 +460,7 @@ function StorageSummary({ d }: { d: LifecycleListResponse }) {
         </dl>
       ) : (
         <p className="small muted" style={{ margin: 0 }} data-testid="media-storage-usage" data-state="NONE">
-          No Cloudinary usage recorded for this brand.
+          No usage of the managed media storage recorded for this brand.
         </p>
       )}
       {objs.length > 0 && (

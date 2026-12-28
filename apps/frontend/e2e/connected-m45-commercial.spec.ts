@@ -4,7 +4,7 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 import { usable } from "./fixtures/a11y";
-import type { BrandLimitList, ClientMessageAddress, ClientMessageAddresses, ClientsCommercial, ClientsData, CostReport, CostSum, CreditRunResult, CreditWalletOut, DeletionPreview, GrowthReport, InterfaceKeys, InvoiceList, InvoiceOut, MessageAddresses, MyData, MyPlan, OperationReport, OrderOut, PlansWithTerms, PriceVersion, PriceVersions, SignupOffer, SignupQueue, SubscriptionOut, SupplierInvoices, WalletOut } from "../src/contracts/generated";
+import type { BrandLimitList, ClientMessageAddress, ClientMessageAddresses, ClientsCommercial, ClientsData, CostReport, CostSum, CreditRunResult, CreditWalletOut, DeletionPreview, GrowthReport, InterfaceKeys, InvoiceList, InvoiceOut, MessageAddresses, MyData, MyPlan, OperationReport, OrderOut, PlansWithTerms, PriceVersion, PriceVersions, SignupOffer, SignupQueue, SubscriptionOut, SubscriptionView, SupplierInvoices, WalletOut } from "../src/contracts/generated";
 import { CTX_ADMIN, CTX_EDITOR, CTX_VIEWER, client, err, installM37, m37Gets, posts } from "./fixtures/m37-backend";
 import { portalMe } from "./fixtures/m41-backend";
 import { MOCK_USAGE_CONTROLS } from "../src/mock/usage";
@@ -233,7 +233,7 @@ const PAPER: InvoiceOut = {
 
 test("credits given by hand: a repeat after a lost answer carries the same key, and the page shows the stored balance", async ({ page }) => {
   let tries = 0;
-  const log = await installM37(page, { ...m37Gets(CTX_ADMIN), [`${P}/clients`]: { items: [{ tenant_id: CLIENT, name: "Fixture client", client_status: "active", state: "active", plan_name: "Example plan", period_end: LATER, works: true, available_microcredits: 54 * M, held_microcredits: 6 * M, used_this_period_microcredits: 0, draft_documents: 0, unpaid_documents: 0 }] } satisfies ClientsCommercial, [`${P}/clients/${CLIENT}/subscription`]: { subscription: SUB, history: [] }, [`${P}/clients/${CLIENT}/credits`]: wallet(54), [`${P}/clients/${CLIENT}/brand-limits`]: LIMITS, [`${P}/clients/${CLIENT}/invoices`]: { items: [] } satisfies InvoiceList }, (c) =>
+  const log = await installM37(page, { ...m37Gets(CTX_ADMIN), [`${P}/clients`]: { items: [{ tenant_id: CLIENT, name: "Fixture client", client_status: "active", state: "active", plan_name: "Example plan", period_end: LATER, works: true, available_microcredits: 54 * M, held_microcredits: 6 * M, used_this_period_microcredits: 0, draft_documents: 0, unpaid_documents: 0 }] } satisfies ClientsCommercial, [`${P}/clients/${CLIENT}/subscription`]: { subscription: SUB, history: [], may_work: true, exception: null }, [`${P}/clients/${CLIENT}/credits`]: wallet(54), [`${P}/clients/${CLIENT}/brand-limits`]: LIMITS, [`${P}/clients/${CLIENT}/invoices`]: { items: [] } satisfies InvoiceList }, (c) =>
     c.path.endsWith("/credits/give") ? (++tries === 1 ? err(503, "UNAVAILABLE", "Not reachable at the moment.") : { body: wallet(64) }) : undefined,
   );
   await page.goto(`/platform/commercial/clients/${CLIENT}`);
@@ -261,7 +261,7 @@ test("credits given by hand: a repeat after a lost answer carries the same key, 
 test("a limit of credits for one brand: what is left is shown, empty takes it away, and another person's change is not overwritten", async ({ page }) => {
   let tries = 0;
   const path = `${P}/clients/${CLIENT}/brand-limits/fx-brand-a`;
-  const log = await installM37(page, { ...m37Gets(CTX_ADMIN), [`${P}/clients/${CLIENT}/subscription`]: { subscription: SUB, history: [] }, [`${P}/clients/${CLIENT}/credits`]: wallet(54), [`${P}/clients/${CLIENT}/brand-limits`]: LIMITS, [`${P}/clients/${CLIENT}/invoices`]: { items: [] } satisfies InvoiceList }, (c) =>
+  const log = await installM37(page, { ...m37Gets(CTX_ADMIN), [`${P}/clients/${CLIENT}/subscription`]: { subscription: SUB, history: [], may_work: true, exception: null }, [`${P}/clients/${CLIENT}/credits`]: wallet(54), [`${P}/clients/${CLIENT}/brand-limits`]: LIMITS, [`${P}/clients/${CLIENT}/invoices`]: { items: [] } satisfies InvoiceList }, (c) =>
     c.path !== path || c.method !== "PUT" ? undefined : ++tries === 1 ? err(409, "VERSION_CONFLICT", "Somebody changed this limit.") : { body: { ...LIMITS, items: [{ ...LIMITS.items[0], month_microcredits: null, left_microcredits: null, version: 2 }, LIMITS.items[1]] } },
   );
   await page.goto(`/platform/commercial/clients/${CLIENT}`);
@@ -283,9 +283,54 @@ test("a limit of credits for one brand: what is left is shown, empty takes it aw
 });
 
 const PLAN: MyPlan = {
-  subscription: SUB, history: [], limits: [{ limit: "max_brands", text: "brands", allowed: 2, in_use: 1 }], credits: wallet(54), sees_documents: true, own_brands_only: false, monthly_credit_limit_microcredits: null,
+  subscription: SUB, history: [], may_work: true, exception: null, limits: [{ limit: "max_brands", text: "brands", allowed: 2, in_use: 1 }], credits: wallet(54), sees_documents: true, own_brands_only: false, monthly_credit_limit_microcredits: null,
   credit_price: { version: 1, currency: "INR", micropaisa: 900 * M, status: "EXAMPLE" }, payments_on: false,
 };
+
+test("without a subscription: the client reads why nothing new starts and what to do, and until when an exception lasts", async ({ page }) => {
+  const without = { ...PLAN, subscription: null, credits: { ...PLAN.credits, exists: false } };
+  const rest = { "my-plan/brand-limits": LIMITS, "my-plan/invoices": { items: [] } satisfies InvoiceList };
+  await installM37(page, { ...m37Gets(CTX_EDITOR), "my-plan": { ...without, may_work: false } satisfies MyPlan, ...rest });
+  await page.goto("/plan");
+  await expect(page.getByTestId("plan-stopped")).toContainText("there is no subscription");
+  await expect(page.getByTestId("plan-stopped")).toContainText("Ask the platform team to start one, or to allow work without one for a while");
+  await sizes(page, "my-plan-none");
+  await page.unrouteAll();
+  await installM37(page, { ...m37Gets(CTX_EDITOR), "my-plan": { ...without, exception: { state: "in_force", origin: "person", valid_until: LATER, recorded_at: T, reason: null, actor_id: null } } satisfies MyPlan, ...rest });
+  await page.goto("/plan");
+  await expect(page.getByTestId("no-subscription")).toContainText("allows you to work without one until");
+  await expect(page.getByTestId("plan-stopped")).toHaveCount(0);
+});
+
+test("a platform administrator allows work without a subscription with a reason and an end, and withdraws it", async ({ page }) => {
+  const at = `${P}/clients/${CLIENT}/work-exception`;
+  const none: SubscriptionView = { subscription: null, history: [], may_work: false, exception: null };
+  const given: SubscriptionView = { ...none, may_work: true, exception: { state: "in_force", origin: "person", valid_until: LATER, recorded_at: T, reason: "a trial was agreed", actor_id: "fx-admin" } };
+  const log = await installM37(page, { ...m37Gets(CTX_ADMIN), [`${P}/clients/${CLIENT}/subscription`]: none, [`${P}/clients/${CLIENT}/credits`]: wallet(0), [`${P}/clients/${CLIENT}/brand-limits`]: LIMITS, [`${P}/clients/${CLIENT}/invoices`]: { items: [] } satisfies InvoiceList }, (c) =>
+    c.method !== "POST" ? undefined : c.path === at ? { status: 201, body: given } : c.path === `${at}/withdraw` ? { body: { ...none, exception: { ...given.exception!, state: "withdrawn", valid_until: null, reason: "the trial is over" } } } : undefined,
+  );
+  await page.goto(`/platform/commercial/clients/${CLIENT}`);
+  const card = page.getByTestId("work-exception");
+  await expect(card).toContainText("not allowed");
+  await page.getByTestId("exception-give").click();
+  await page.getByTestId("exception-dialog-days").fill("0");
+  await page.getByTestId("exception-dialog-reason").fill("a trial was agreed");
+  await page.getByTestId("exception-dialog-submit").click();
+  await expect(page.getByTestId("exception-dialog-days-wrong")).toBeVisible();
+  await page.getByTestId("exception-dialog-days").fill("28");
+  await page.getByTestId("exception-dialog-submit").click();
+  await expect(card).toContainText("given by fx-admin. Reason: a trial was agreed");
+  const sent = posts(log.calls, at)[0].body as { reason: string; valid_until: string };
+  expect(sent.reason).toBe("a trial was agreed");
+  expect(Math.round((Date.parse(sent.valid_until) - Date.now()) / 86_400_000)).toBe(28);
+  await sizes(page, "client-exception");
+  await page.getByTestId("exception-withdraw").click();
+  await page.getByTestId("exception-dialog-reason").fill("the trial is over");
+  await page.getByTestId("exception-dialog-submit").click();
+  await expect(card).toContainText("was withdrawn");
+  await expect(page.getByTestId("no-subscription")).toContainText("No new paid work can start");
+  expect(posts(log.calls, `${at}/withdraw`)[0].body).toEqual({ reason: "the trial is over" });
+});
 
 test("a client's own plan: an example price says so, a stopped plan says so, and a viewer sees no document", async ({ page }) => {
   await installM37(page, { ...m37Gets(CTX_EDITOR), "my-plan": { ...PLAN, subscription: { ...SUB, state: "suspended", works: false } }, "my-plan/brand-limits": LIMITS, "my-plan/invoices": { items: [PAPER] } satisfies InvoiceList });

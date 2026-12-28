@@ -7,6 +7,7 @@ import type { Zone } from "../../lib/calendar-view";
 import { humanize, platformLabel } from "../../lib/format";
 import { withKind } from "../../lib/property-kind";
 import { MediaBadge } from "../m44/MediaBadge";
+import { LifecycleBadge } from "../m44/LifecycleBadge";
 import { ProgressBadge } from "../m44/ProgressBadge";
 import { Icon } from "../ui/Icon";
 import { StatusBadge } from "../ui/primitives";
@@ -51,7 +52,7 @@ export function CalendarList({ rows, zone, config, labels, selected, onSelect, s
                     </span>
                   </button>
                   <span className="row" style={{ flexWrap: "wrap" }}>
-                    <StatusBadge value={e.status} label={labels[e.status] ?? humanize(e.status)} />
+                    {e.stopped ? <LifecycleBadge status={e.stopped.status} label={e.stopped.label} /> : <StatusBadge value={e.status} label={labels[e.status] ?? humanize(e.status)} />}
                     {e.media_status ? <MediaBadge of={e} /> : null}
                     <ProgressBadge p={e.publication_progress} />
                     <EntryWarnings e={e} />

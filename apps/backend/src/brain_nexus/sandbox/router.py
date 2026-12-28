@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Header, Request, Response
 from fastapi.responses import JSONResponse
 
 from brain_nexus.core.build_info import running_build
-from brain_nexus.core.client_read import client_scope
+from brain_nexus.core.client_read import client_scope, whole_client_scope
 from brain_nexus.publishing import urgent
 from brain_nexus.sandbox import models as m
 from brain_nexus.sandbox.models import ApprovalDecisionRequest, BrainObjectiveCreate, ContentRequestCreate
@@ -101,7 +101,9 @@ def build_router(svc: SandboxService) -> APIRouter:
         lim = _int_param(limit, "limit", 50, 1, 100)
         return _page(items, request, lim, cursor, {"synthetic": True})
 
-    @r.get("/approvals", response_model=m.ApprovalList)
+    # Mission 46: a platform administrator reads the queue of the client they name (core.client_read: GET only, audited).
+    # The decision knows the same parameter only to refuse it by name.
+    @r.get("/approvals", response_model=m.ApprovalList, dependencies=[Depends(whole_client_scope)])
     def approvals(request: Request, limit: str | None = None, cursor: str | None = None,
                   group: Literal["content", "draft", "working_step"] | None = None,
                   decision: Literal["PENDING", "GO", "REJECTED", "REVOKED"] | None = None,
@@ -113,6 +115,8 @@ def build_router(svc: SandboxService) -> APIRouter:
         items = [i for i in rows if (group is None or i["group"] == group)
                  and not (hide_working_steps and i["group"] == "working_step")]
         counts = {"working_steps": sum(1 for i in rows if i["group"] == "working_step"),
+                  "drafts": sum(1 for i in items if i["group"] == "draft" and i["decision"] == "PENDING"),
+                  "stopped": svc.stopped_approvals(p, items),
                   **{k: sum(1 for i in items if i["decision"] == d) for k, d in (
                       ("pending", "PENDING"), ("approved", "GO"), ("rejected", "REJECTED"), ("revoked", "REVOKED"))}}
         items = [i for i in items if decision is None or i["decision"] == decision]
@@ -123,7 +127,7 @@ def build_router(svc: SandboxService) -> APIRouter:
         page["deciding"] = svc.approval_rights(p, page["items"])
         return page
 
-    @r.post("/approvals/{approval_id}/decision", response_model=m.ApprovalDecisionResponse)
+    @r.post("/approvals/{approval_id}/decision", response_model=m.ApprovalDecisionResponse, dependencies=[Depends(whole_client_scope)])
     def decide(approval_id: str, body: ApprovalDecisionRequest, request: Request,
                authorization: str | None = Header(default=None),
                idempotency_key: str | None = Header(default=None, alias="Idempotency-Key")):
