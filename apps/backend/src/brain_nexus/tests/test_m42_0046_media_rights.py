@@ -8,6 +8,7 @@ cleared only while every real source is, for the platforms they share (revocatio
 
 from __future__ import annotations
 
+import itertools
 import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -29,6 +30,7 @@ from brain_nexus.tests.test_m40r_migration_0040 import _alembic
 
 PREV, HEAD = "0045_rc4_governance", "0046_media_rights_decisions"
 TN, BR, BR2 = "tenant-m42-rights", "brand-m42-rights", "brand-m42-rights2"
+_PITCH = itertools.count(200)  # every file of its own pitch: equal bytes would be one asset, with the decisions of the other
 
 
 def drop_rights_rows(engine, tenants: list[str]) -> None:
@@ -60,7 +62,7 @@ def add(db, world, tmp_path):
     def make(*, derived=(), source="provider_generated", by="m42-maker", **prov) -> str:
         extra = {"provider_id": "openai", "request_id": f"r-{secrets.token_hex(4)}"} \
             if source == "provider_generated" else {}
-        rec = store.put(TN, BR, wav_bytes(0.2, freq=200 + secrets.randbelow(4000)),
+        rec = store.put(TN, BR, wav_bytes(0.2, freq=next(_PITCH)),
                         Provenance(**{"source": source, "derived_from": tuple(derived), **extra, **prov}), label="m42")
         mj.register_outputs(db, store, TN, BR, [rec.sha256], actor_id=by, actor_human=True)
         return rec.sha256
