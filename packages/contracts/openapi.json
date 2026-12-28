@@ -4230,6 +4230,7 @@
               {
                 "enum": [
                   "ROLE",
+                  "OTHER_PROPERTY",
                   "OWN_WORK",
                   "TAKEN_OVER",
                   "SIGNED",
@@ -4249,6 +4250,7 @@
               {
                 "enum": [
                   "ROLE",
+                  "OTHER_PROPERTY",
                   "OWN_WORK",
                   "TAKEN_OVER",
                   "SIGNED",
@@ -5618,7 +5620,8 @@
                   "OWN_WORK",
                   "STARTED_REPAIR",
                   "NOT_CONNECTED",
-                  "NOT_READY"
+                  "NOT_READY",
+                  "OTHER_PROPERTY"
                 ],
                 "type": "string"
               },
@@ -5626,7 +5629,7 @@
                 "type": "null"
               }
             ],
-            "description": "why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY)",
+            "description": "why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY), it does not belong to the property this person is limited to (OTHER_PROPERTY)",
             "title": "Why Not"
           }
         },
@@ -21970,6 +21973,7 @@
               {
                 "enum": [
                   "ROLE",
+                  "OTHER_PROPERTY",
                   "OWN_WORK",
                   "TAKEN_OVER",
                   "SIGNED",
@@ -28008,6 +28012,18 @@
                 "type": "null"
               }
             ]
+          },
+          "limited_to_property": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the property this person is limited to; null: the whole brand or client",
+            "title": "Limited To Property"
           },
           "roles": {
             "items": {
@@ -36086,6 +36102,29 @@
             "title": "Folders",
             "type": "integer"
           },
+          "loss_confirmed": {
+            "title": "Loss Confirmed",
+            "type": "boolean"
+          },
+          "loss_stated": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LossSaid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "one person said that these files are lost for good; a second one has to confirm it"
+          },
+          "missing": {
+            "description": "places that should hold files of the client and show none of them",
+            "items": {
+              "$ref": "#/components/schemas/MissingFiles"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
           "problems": {
             "items": {
               "$ref": "#/components/schemas/Problem"
@@ -36123,6 +36162,9 @@
           "undecided",
           "files_elsewhere",
           "folders",
+          "missing",
+          "loss_stated",
+          "loss_confirmed",
           "problems"
         ],
         "title": "DeletionPreview",
@@ -37223,7 +37265,8 @@
                   "OWN_WORK",
                   "STARTED_REPAIR",
                   "NOT_CONNECTED",
-                  "NOT_READY"
+                  "NOT_READY",
+                  "OTHER_PROPERTY"
                 ],
                 "type": "string"
               },
@@ -37231,7 +37274,7 @@
                 "type": "null"
               }
             ],
-            "description": "why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY)",
+            "description": "why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY), it does not belong to the property this person is limited to (OTHER_PROPERTY)",
             "title": "Why Not"
           }
         },
@@ -43940,6 +43983,29 @@
           "confidence_text"
         ],
         "title": "FigureDifference",
+        "type": "object"
+      },
+      "FilesLost": {
+        "additionalProperties": false,
+        "properties": {
+          "person_name": {
+            "maxLength": 120,
+            "minLength": 3,
+            "title": "Person Name",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 5,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "person_name",
+          "reason"
+        ],
+        "title": "FilesLost",
         "type": "object"
       },
       "FinancialReviewIn": {
@@ -55526,7 +55592,8 @@
                   "OWN_WORK",
                   "STARTED_REPAIR",
                   "NOT_CONNECTED",
-                  "NOT_READY"
+                  "NOT_READY",
+                  "OTHER_PROPERTY"
                 ],
                 "type": "string"
               },
@@ -55534,7 +55601,7 @@
                 "type": "null"
               }
             ],
-            "description": "why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY)",
+            "description": "why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY), it does not belong to the property this person is limited to (OTHER_PROPERTY)",
             "title": "Why Not"
           }
         },
@@ -57185,7 +57252,8 @@
                   "OWN_WORK",
                   "STARTED_REPAIR",
                   "NOT_CONNECTED",
-                  "NOT_READY"
+                  "NOT_READY",
+                  "OTHER_PROPERTY"
                 ],
                 "type": "string"
               },
@@ -57193,7 +57261,7 @@
                 "type": "null"
               }
             ],
-            "description": "why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY)",
+            "description": "why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY), it does not belong to the property this person is limited to (OTHER_PROPERTY)",
             "title": "Why Not"
           }
         },
@@ -62678,7 +62746,8 @@
                   "OWN_WORK",
                   "STARTED_REPAIR",
                   "NOT_CONNECTED",
-                  "NOT_READY"
+                  "NOT_READY",
+                  "OTHER_PROPERTY"
                 ],
                 "type": "string"
               },
@@ -62686,7 +62755,7 @@
                 "type": "null"
               }
             ],
-            "description": "why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY)",
+            "description": "why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY), it does not belong to the property this person is limited to (OTHER_PROPERTY)",
             "title": "Why Not"
           }
         },
@@ -63289,6 +63358,18 @@
             "title": "Metrics",
             "type": "object"
           },
+          "not_yours": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why this person may not write it: the piece belongs to another property",
+            "title": "Not Yours"
+          },
           "period_end": {
             "title": "Period End",
             "type": "string"
@@ -63650,6 +63731,34 @@
           "waiting"
         ],
         "title": "LookBackView",
+        "type": "object"
+      },
+      "LossSaid": {
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "title": "By",
+            "type": "string"
+          },
+          "person_name": {
+            "title": "Person Name",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "by",
+          "person_name",
+          "reason",
+          "at"
+        ],
+        "title": "LossSaid",
         "type": "object"
       },
       "MadeFigure": {
@@ -67922,6 +68031,36 @@
         "title": "MetricDefinitionOut",
         "type": "object"
       },
+      "MissingFiles": {
+        "properties": {
+          "bytes_not_found": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bytes Not Found"
+          },
+          "place": {
+            "title": "Place",
+            "type": "string"
+          },
+          "records": {
+            "title": "Records",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "place",
+          "records",
+          "bytes_not_found"
+        ],
+        "title": "MissingFiles",
+        "type": "object"
+      },
       "ModalityEvalCreate": {
         "additionalProperties": false,
         "description": "Home lane A: mock-only modality evaluation (text, image, embedding, speech) through the gateway.",
@@ -69682,6 +69821,7 @@
               {
                 "enum": [
                   "ROLE",
+                  "OTHER_PROPERTY",
                   "OWN_WORK",
                   "TAKEN_OVER",
                   "SIGNED",
@@ -69701,6 +69841,7 @@
               {
                 "enum": [
                   "ROLE",
+                  "OTHER_PROPERTY",
                   "OWN_WORK",
                   "TAKEN_OVER",
                   "SIGNED",
@@ -73510,7 +73651,8 @@
                   "OWN_WORK",
                   "STARTED_REPAIR",
                   "NOT_CONNECTED",
-                  "NOT_READY"
+                  "NOT_READY",
+                  "OTHER_PROPERTY"
                 ],
                 "type": "string"
               },
@@ -73518,7 +73660,7 @@
                 "type": "null"
               }
             ],
-            "description": "why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY)",
+            "description": "why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY), it does not belong to the property this person is limited to (OTHER_PROPERTY)",
             "title": "Why Not"
           }
         },
@@ -74027,6 +74169,18 @@
             "title": "News",
             "type": "array"
           },
+          "not_yours": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why somebody limited to a property may not change it",
+            "title": "Not Yours"
+          },
           "note": {
             "anyOf": [
               {
@@ -74197,6 +74351,18 @@
           "brand_id": {
             "title": "Brand Id",
             "type": "string"
+          },
+          "brand_only": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why somebody limited to a property makes no question and no news of a day",
+            "title": "Brand Only"
           },
           "can_change": {
             "title": "Can Change",
@@ -84438,7 +84604,8 @@
                   "OWN_WORK",
                   "STARTED_REPAIR",
                   "NOT_CONNECTED",
-                  "NOT_READY"
+                  "NOT_READY",
+                  "OTHER_PROPERTY"
                 ],
                 "type": "string"
               },
@@ -84446,7 +84613,7 @@
                 "type": "null"
               }
             ],
-            "description": "why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY)",
+            "description": "why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY), it does not belong to the property this person is limited to (OTHER_PROPERTY)",
             "title": "Why Not"
           }
         },
@@ -94621,7 +94788,8 @@
                   "OWN_WORK",
                   "STARTED_REPAIR",
                   "NOT_CONNECTED",
-                  "NOT_READY"
+                  "NOT_READY",
+                  "OTHER_PROPERTY"
                 ],
                 "type": "string"
               },
@@ -94629,7 +94797,7 @@
                 "type": "null"
               }
             ],
-            "description": "why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY)",
+            "description": "why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY), it does not belong to the property this person is limited to (OTHER_PROPERTY)",
             "title": "Why Not"
           }
         },
@@ -95021,7 +95189,8 @@
                   "OWN_WORK",
                   "STARTED_REPAIR",
                   "NOT_CONNECTED",
-                  "NOT_READY"
+                  "NOT_READY",
+                  "OTHER_PROPERTY"
                 ],
                 "type": "string"
               },
@@ -95029,7 +95198,7 @@
                 "type": "null"
               }
             ],
-            "description": "why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY)",
+            "description": "why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY), it does not belong to the property this person is limited to (OTHER_PROPERTY)",
             "title": "Why Not"
           }
         },
@@ -102683,7 +102852,8 @@
                   "OWN_WORK",
                   "STARTED_REPAIR",
                   "NOT_CONNECTED",
-                  "NOT_READY"
+                  "NOT_READY",
+                  "OTHER_PROPERTY"
                 ],
                 "type": "string"
               },
@@ -102691,7 +102861,7 @@
                 "type": "null"
               }
             ],
-            "description": "why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY)",
+            "description": "why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY), it does not belong to the property this person is limited to (OTHER_PROPERTY)",
             "title": "Why Not"
           }
         },
@@ -111496,7 +111666,8 @@
                   "OWN_WORK",
                   "STARTED_REPAIR",
                   "NOT_CONNECTED",
-                  "NOT_READY"
+                  "NOT_READY",
+                  "OTHER_PROPERTY"
                 ],
                 "type": "string"
               },
@@ -111504,7 +111675,7 @@
                 "type": "null"
               }
             ],
-            "description": "why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY)",
+            "description": "why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY), it does not belong to the property this person is limited to (OTHER_PROPERTY)",
             "title": "Why Not"
           }
         },
@@ -120752,7 +120923,8 @@
                   "OWN_WORK",
                   "STARTED_REPAIR",
                   "NOT_CONNECTED",
-                  "NOT_READY"
+                  "NOT_READY",
+                  "OTHER_PROPERTY"
                 ],
                 "type": "string"
               },
@@ -120760,7 +120932,7 @@
                 "type": "null"
               }
             ],
-            "description": "why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY)",
+            "description": "why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY), it does not belong to the property this person is limited to (OTHER_PROPERTY)",
             "title": "Why Not"
           }
         },
@@ -126350,7 +126522,8 @@
                   "OWN_WORK",
                   "STARTED_REPAIR",
                   "NOT_CONNECTED",
-                  "NOT_READY"
+                  "NOT_READY",
+                  "OTHER_PROPERTY"
                 ],
                 "type": "string"
               },
@@ -126358,7 +126531,7 @@
                 "type": "null"
               }
             ],
-            "description": "why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY)",
+            "description": "why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY), it does not belong to the property this person is limited to (OTHER_PROPERTY)",
             "title": "Why Not"
           }
         },
@@ -223252,6 +223425,154 @@
           }
         },
         "summary": "Carry Out Deletion",
+        "tags": [
+          "commercial"
+        ]
+      }
+    },
+    "/sandbox/v1/platform/commercial/clients/{tenant_id}/deletion/{request_id}/files-lost": {
+      "post": {
+        "description": "The first call says it, the call of a second person confirms it.",
+        "operationId": "say_files_are_lost_sandbox_v1_platform_commercial_clients__tenant_id__deletion__request_id__files_lost_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "title": "Request Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FilesLost"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientsData"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Say Files Are Lost",
         "tags": [
           "commercial"
         ]

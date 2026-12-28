@@ -38,8 +38,8 @@ def empty(c, admin_engine):
     with admin_engine.begin() as x:
         x.execute(text("SET LOCAL session_replication_role = replica"))
         x.execute(text("DELETE FROM property_destinations WHERE brand_id = ANY(:b)"), {"b": [S.A, S.B2]})
-        x.execute(text("DELETE FROM registry_reviews WHERE entry_id IN (SELECT entry_id FROM registry_entries WHERE brand_id = :b AND registry = 'destination')"), {"b": S.A})
-        x.execute(text("DELETE FROM registry_entries WHERE brand_id = :b AND registry = 'destination'"), {"b": S.A})
+        x.execute(text("DELETE FROM registry_reviews WHERE entry_id IN (SELECT entry_id FROM registry_entries WHERE brand_id = :b AND registry IN ('destination', 'next_step'))"), {"b": S.A})
+        x.execute(text("DELETE FROM registry_entries WHERE brand_id = :b AND registry IN ('destination', 'next_step')"), {"b": S.A})
         for t in ("content_correction_items", "content_corrections", "native_versions"):
             x.execute(text(f"DELETE FROM {t} WHERE brand_id = :b"), {"b": S.A})
         x.execute(text("DELETE FROM publication_jobs WHERE brand_id = :b"), {"b": S.A})
@@ -73,6 +73,88 @@ def register(c, url, purpose=None, **more):
 def overview(c, *pieces, who="maker", week=WEEK, code=200, error=None, **kw):
     picks = [x if "content_id" in x else {"content_id": x["id"]} for x in pieces]
     return S.call(c, who, "content/posts/overview", {"brand_id": S.A, "week": week.isoformat(), "picks": picks, **kw}, code=code, error=error)
+
+
+def test_somebody_limited_to_a_property_makes_and_changes_only_posts_that_are_all_of_that_property(c, admin_engine):
+    mine, also, other = public(admin_engine, "Set the limit first"), public(admin_engine, "Look every week"), public(admin_engine, "Another page", prop=S.PROP2)
+    seen = S.call(c, "mate", "content/posts", brand_id=S.A)
+    assert {x["content_id"]: x["blocked"] for x in seen["pieces"]} == {mine["id"]: None, also["id"]: None, other["id"]: "It does not belong to your property."}
+    assert seen["can_change"] and "belong to the whole brand" in seen["brand_only"]
+    whole = S.call(c, "maker", "content/posts", brand_id=S.A)
+    assert whole["brand_only"] is None and all(x["blocked"] is None for x in whole["pieces"])
+    no = {"code": 403, "error": "SCOPE_DENIED"}
+    overview(c, mine, other, who="mate", **no)
+    S.call(c, "mate", "content/posts/question", poll(), **no)
+    S.call(c, "mate", "content/posts/digest", {"brand_id": S.A, "day": NOW.date().isoformat(), "picks": [{"run_id": str(uuid.uuid4()), "signal_id": "s1"}]}, **no)
+    assert S.call(c, "maker", "content/posts", brand_id=S.A)["posts"] == []  # a refusal stored nothing
+    post, = overview(c, mine, also, who="mate")["posts"]
+    assert post["not_yours"] is None
+    at = lambda x: {"brand_id": S.A, "revision": x["revision"]}  # noqa: E731
+    url = lambda x, what: f"content/posts/{x['native_id']}/{what}"  # noqa: E731
+    S.call(c, "mate", f"content/posts/overview/{post['native_id']}", {**at(post), "picks": [{"content_id": mine["id"]}, {"content_id": other["id"]}]}, **no)
+    post, = ask(c, post, who="mate")["posts"]
+    S.call(c, "mate", url(post, "withdraw"), {**at(post), "note": "not needed"})
+    mixed = next(x for x in overview(c, mine, other)["posts"] if not x["withdrawn"])  # for people of the whole brand nothing changes
+    question = next(x for x in S.call(c, "maker", "content/posts/question", poll())["posts"] if x["format"] == "poll")
+    said = {x["native_id"]: x["not_yours"] for x in S.call(c, "mate", "content/posts", brand_id=S.A)["posts"]}
+    assert "do not belong to your property" in said[mixed["native_id"]] and "whole brand" in said[question["native_id"]] and said[post["native_id"]] is None
+    S.call(c, "mate", f"content/posts/overview/{mixed['native_id']}", {**at(mixed), "picks": [{"content_id": mine["id"]}]}, **no)
+    S.call(c, "mate", f"content/posts/question/{question['native_id']}", {**poll(question="What next?"), "revision": 1}, **no)
+    for x in (mixed, question):
+        ask(c, x, who="mate", **no)
+        S.call(c, "mate", url(x, "withdraw"), {**at(x), "note": "not needed"}, **no)
+        ask(c, x)
+
+
+def test_somebody_limited_to_a_property_decides_only_what_is_all_of_that_property(c, db, admin_engine):
+    """Mission 46: an approval without a property is that of its piece. What is about the whole brand or another property stays readable, says
+    why it cannot be decided, and is decided by somebody of the whole brand."""
+    pieces = {"mine": S.finished(admin_engine, "Set the limit first"), "derived": S.finished(admin_engine, "Look every week"),
+              "other": S.finished(admin_engine, "Another page", prop=S.PROP2), "brand": S.finished(admin_engine, "All of us", prop=None),
+              "derived_other": S.finished(admin_engine, "One more page", prop=S.PROP2)}
+    ids = {k: x["approval"] for k, x in pieces.items()}
+    out = [public(admin_engine, t, prop=q) for t, q in (("Start small", S.PROP), ("Write it down", S.PROP), ("Not ours", S.PROP2))]
+    seen = {x["native_id"] for x in S.call(c, "maker", "content/posts", brand_id=S.A)["posts"]}
+    posts = {"overview": overview(c, *out[:2]), "mixed": overview(c, *out[1:]), "poll": S.call(c, "maker", "content/posts/question", poll())}
+    for k, v in posts.items():
+        post = next(x for x in v["posts"] if x["native_id"] not in seen)
+        seen |= {x["native_id"] for x in v["posts"]}
+        posts[k] = next(x for x in ask(c, post)["posts"] if x["native_id"] == post["native_id"])
+        ids[k] = posts[k]["approval"]["approval_id"]
+    with admin_engine.begin() as x:
+        x.execute(text("SET LOCAL session_replication_role = replica"))
+        for k in ("derived", "derived_other"):  # their approval names no property, their run does
+            x.execute(text("UPDATE approvals SET property_id = NULL WHERE approval_id = CAST(:a AS uuid)"), {"a": ids[k]})
+        assert x.execute(text("SELECT count(*) FROM approvals WHERE property_id IS NOT NULL AND approval_id::text = ANY(:a)"), {"a": list(ids.values())}).scalar() == 2
+    may = {"mine", "derived", "overview"}
+    said = {x["approval_id"]: x["why_not"] for x in S.call(c, "checker", "approvals", limit=100, order="newest")["items"]}
+    assert {k: said.get(a, "not listed") for k, a in ids.items()} == {k: "not listed" if k == "other" else None if k in may else "OTHER_PROPERTY" for k in ids}
+    whole = {x["approval_id"]: x["why_not"] for x in S.call(c, "approver", "approvals", limit=100, order="newest")["items"]}
+    assert {whole[a] for a in ids.values()} == {None}  # nothing changes for people of the whole brand
+    mine = {x["native_id"]: x["approval"] for x in S.call(c, "checker", "content/posts", brand_id=S.A)["posts"]}
+    assert {k: mine[posts[k]["native_id"]]["why_not"] for k in posts} == {"overview": None, "mixed": "OTHER_PROPERTY", "poll": "OTHER_PROPERTY"}
+    brand = S.call(c, "checker", f"content/items/{pieces['brand']['id']}")
+    assert not brand["actions"]["approve"]["allowed"] and "whole brand decides" in brand["actions"]["approve"]["reason"] and brand["may_decide"] is False
+    assert brand["actions"]["why_not_publish"] == "OTHER_PROPERTY" and S.call(c, "checker", f"content/items/{pieces['mine']['id']}")["actions"]["approve"]["allowed"]
+    no = {"code": 403, "error": "SCOPE_DENIED"}
+    S.approve(c, "checker", pieces["brand"], **no)
+    for k, a in ids.items():
+        with admin_engine.connect() as x:
+            sha = x.execute(text("SELECT asset_sha256 FROM approvals WHERE approval_id = CAST(:a AS uuid)"), {"a": a}).scalar_one()
+        for what in ("approve", "reject") if k not in may else ():
+            S.call(c, "checker", f"approvals/{a}/decision", {"decision": what, "asset_hash": sha}, **no)
+        with admin_engine.connect() as x:
+            assert x.execute(text("SELECT decision FROM approvals WHERE approval_id = CAST(:a AS uuid)"), {"a": a}).scalar_one() == "PENDING"
+            assert x.execute(text("SELECT count(*) FROM approval_signoffs WHERE approval_id = CAST(:a AS uuid)"), {"a": a}).scalar_one() == 0
+        assert S.call(c, "checker" if k in may else "approver", f"approvals/{a}/decision", {"decision": "reject", "asset_hash": sha})["decision"] == "REJECTED", k
+
+
+def test_what_a_piece_asks_for_is_written_by_people_of_its_property(c, admin_engine):
+    mine, other = public(admin_engine, "Set the limit first"), public(admin_engine, "Another page", prop=S.PROP2)
+    body = lambda x: {"subject_key": x["id"], "value": {"purpose": "none", "need": "Wants to know what comes first."}}  # noqa: E731
+    S.call(c, "mate", "registries/next_step/entries", body(other), code=403, error="SCOPE_DENIED")
+    S.call(c, "mate", "registries/next_step/entries", body(mine), code=201)
+    S.call(c, "maker", "registries/next_step/entries", body(other), code=201)
 
 
 def checks(post):

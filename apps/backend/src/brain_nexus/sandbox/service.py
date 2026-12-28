@@ -416,7 +416,7 @@ class SandboxService:
                     scopes.append(Scope(tenant_id=p.scope.tenant_id, brand_id=b["brand_id"], property_id=None))
         if not scopes:
             scopes.append(p.scope)
-        return {"actor_id": p.actor_id, "roles": sorted(p.roles), "scopes": scopes, "build": running_build(), "synthetic": True}
+        return {"actor_id": p.actor_id, "roles": sorted(p.roles), "scopes": scopes, "limited_to_property": p.scope.property_id, "build": running_build(), "synthetic": True}
 
     def brands(self, p: Principal) -> list[dict[str, Any]]:
         out = []
@@ -562,6 +562,10 @@ class SandboxService:
             if row is None:
                 raise SandboxError(404, "NOT_FOUND", "approval not found")
             self._require_scope(p, row["tenant_id"], row["brand_id"], row["property_id"])
+            from brain_nexus.core import approval_decision as AD
+
+            if AD.of_others(conn, p, row["tenant_id"], [row["approval_id"]]):  # Mission 46: limited to one property
+                raise _DecisionRefusedAudited(dict(row), AD.DecisionRefused(*AD.OTHER_PROPERTY))
             subject = row["subject_ref"] or ""
             if row["decision"] == "REVOKED":
                 raise SandboxError(409, "APPROVAL_REVOKED", "this approval was withdrawn: a newer version replaces it, the"
@@ -614,8 +618,6 @@ class SandboxService:
             # Mission 39 lane H: the single deterministic decision function (core.approval_decision) records the
             # individual sign-off and decides GO only when the independent-approval requirement is satisfied
             # (dual_independent = two distinct humans; financial reviewer; expiry; content version binding).
-            from brain_nexus.core import approval_decision as AD
-
             try:
                 out = AD.decide(conn, p, dict(row), body.decision, asset_hash=body.asset_hash,
                                 content_version=body.content_version, note=body.note,
