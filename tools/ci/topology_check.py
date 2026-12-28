@@ -39,6 +39,8 @@ staging and production templates, then checks statically:
       its profile, every switch 0 in the template, a way out of its own that no other service joins, no network shared with
       backend/frontend/proxy, the three provider keys loaded by it alone; with keys and switches filled in it is still
       refused without the signed gate record
+  P18 uploads by the application (Mission 47, PROPOSED; compose.youtube-publish.yml): off by default; the publisher worker alone has the
+      network with a way out, reads the videos without changing them, and passes its guard with keys and switches filled in
   P10 production application host: the backend (API Temporal client) and both workers carry Temporal mTLS settings
       (Mission 39 lane I; compose.workers-mtls.yml)
   D1  Dockerfiles: digest-pinned bases, final-stage non-root USER, HEALTHCHECK, package managers removed
@@ -77,12 +79,14 @@ EXCEPTIONS: dict[str, dict[str, str]] = {
 }
 # with or without a registry address in front (ghcr.io/<owner>/brain-nexus-backend@sha256:...)
 OWN_IMAGES = re.compile(r"^(?:[a-z0-9.-]+(?::\d+)?/)?(?:[a-z0-9._-]+/)*brain-nexus-(backend|frontend|media)@sha256:")
+PUBLISHER_EGRESS = "publisher-egress"  # the way out of worker-publisher, of nobody else (compose.youtube-publish.yml only)
 GENERATION_EGRESS = "generation-egress"  # the way out of worker-generation, of nobody else (compose.generation.yml only)
 MEDIA_EGRESS = "media-egress"  # the one network with a way out that a worker may join (compose.media-egress.yml only)
 GUARDIAN_EGRESS = "guardian-egress"  # the way out of the core worker for its checks (compose.guardian-egress.yml only)
 GUARDIAN_SWITCHES = ("BN_DESTINATION_CHECKS_ENABLED", "BN_ALERT_DELIVERY_ENABLED")
 # the switch for connecting a channel and the key for the stored grants: the API alone (compose.youtube-connect.yml)
 CONNECT_ONLY = ("BN_YOUTUBE_CONNECT_ENABLED", "BN_YOUTUBE_TOKEN_KEY")
+PUBLISH_SWITCH = "BN_YOUTUBE_PUBLISH_ENABLED"
 SECRET_NAME = re.compile(r"(PASSWORD|PASSWD|SECRET|TOKEN|PRIVATE_KEY|API_KEY|HMAC_KEY|_PWD)$")
 SECRET_NAME_OK = re.compile(r"(_FILE|_KEY_ID|_DIR|_REF)$")
 LOOPBACK = {"127.0.0.1", "::1", "localhost"}
@@ -115,7 +119,7 @@ def _exc(name: str, check: str) -> bool:
 
 def check_project(cfg: dict[str, Any], *, kind: str, mesh_addr: str | None = None,
                   env_name: str = "staging", media_egress: bool = False, connect: bool = False,
-                  guardian: bool | None = None) -> list[str]:
+                  guardian: bool | None = None, publish: bool | None = None) -> list[str]:
     """Pure invariant check of one rendered compose project (``docker compose config --format json``).
 
     ``kind``: ``app`` (application host: compose.yml + overlays), ``media-host`` or ``watchdog-host``."""
@@ -248,13 +252,31 @@ def check_project(cfg: dict[str, Any], *, kind: str, mesh_addr: str | None = Non
         for other in ("backend", "frontend", "proxy"):
             if other in services and pnets & _nets(services[other]):
                 v.append(f"P11 worker-publisher shares network(s) {sorted(pnets & _nets(services[other]))} with {other}")
-        if pnets - internal:
+        if pnets - internal != (set() if publish is None else {PUBLISHER_EGRESS}):
             v.append(f"P11 worker-publisher is on non-internal network(s) {sorted(pnets - internal)} (egress)")
         if "publisher" not in (pub.get("profiles") or []):
             v.append("P11 worker-publisher is not behind the profile 'publisher'")
         for k in ("BN_YOUTUBE_REAL_TRANSPORT", "BN_LIVE_PUBLISHING"):
             if str(penv.get(k)) != "0":
                 v.append(f"P11 worker-publisher does not pin {k}=0")
+    # P18 uploads by the application (Mission 47, PROPOSED). ``publish``: None = without the overlay, else switched on or off
+    joined = sorted(n for n, s in services.items() if PUBLISHER_EGRESS in _nets(s))
+    if joined != ([] if publish is None else ["worker-publisher"]) or (publish is None and PUBLISHER_EGRESS in networks):
+        v.append(f"P18 {PUBLISHER_EGRESS} belongs to the publisher worker in its own overlay, found {joined}")
+    for name, svc in sorted(services.items()):
+        senv = svc.get("environment") or {}
+        if PUBLISH_SWITCH in senv and (publish is None or name not in ("backend", "worker-publisher")):
+            v.append(f"P18 {name} receives {PUBLISH_SWITCH}")
+        elif PUBLISH_SWITCH in senv and str(senv[PUBLISH_SWITCH]) != ("1" if publish else "0"):
+            v.append(f"P18 {name}: uploads by the application are not off by default")
+    if publish is not None and pub is not None:
+        for k in ("BN_YOUTUBE_REAL_TRANSPORT", "BN_LIVE_PUBLISHING", "BN_PROVIDER_REAL_ENABLED"):
+            for name in ("backend", "worker-publisher"):
+                if str(((services.get(name) or {}).get("environment") or {}).get(k)) != "0":
+                    v.append(f"P18 {name} does not pin {k}=0 beside the upload switch")
+        for vol in pub.get("volumes") or []:
+            if isinstance(vol, dict) and str(vol.get("target")).startswith("/var/lib/brainnexus/media") and not vol.get("read_only"):
+                v.append("P18 worker-publisher can change the finished videos (mount them read-only)")
     # P16 the worker for real AI content (Mission 45, PROPOSED)
     gen = services.get("worker-generation")
     if gen is not None:
@@ -509,6 +531,30 @@ def run_all() -> dict[str, Any]:
             report["combinations"].append({"name": f"{label} ({env_name})", "services": sorted(cfg["services"]),
                                            "violations": found})
             report["violations"] += [f"[{label} ({env_name})] {x}" for x in found]
+            # uploads by the application (opt-in overlay, PROPOSED), together with connecting: off as rendered, then on with its keys filled in
+            for on in (False, True):
+                label = f"app: compose + workers + YouTube uploads (opt-in, {'on' if on else 'off'})"
+                penv, text = tmp / f"pub-{env_name}.env", env.read_text(encoding="utf-8")
+                for var, tpl in (("BN_PUBLISHER_SECRETS_FILE", "publisher.env.example"), ("BN_YOUTUBE_CONNECT_SECRETS_FILE", "youtube-connect.env.example")):
+                    names = re.findall(r"^([A-Z][A-Z0-9_]+)=$", (DEPLOY / "secrets" / tpl).read_text(encoding="utf-8"), re.M)
+                    keys = tmp / f"{var}.uploads"
+                    keys.write_text("".join(f"{n}={'x' * 40}\n" for n in names) if on else "", encoding="utf-8")
+                    text += f"{var}={keys.as_posix()}\n"
+                penv.write_text(text + ("BN_YOUTUBE_CONNECT_ENABLED=1\nBN_YOUTUBE_PUBLISH_ENABLED=1\nBN_PUBLISHER_WORKER_ENABLED=1\n" if on else ""), encoding="utf-8")
+                pfiles = [base, workers, *mtls, TOPO / "compose.publisher.yml", TOPO / "compose.youtube-connect.yml", TOPO / "compose.youtube-publish.yml"]
+                cfg = compose_config(pfiles, penv, [*profiles, "publisher"])
+                # P6 looks for values written into the compose files; these come from their own files
+                found = [x for x in check_project(cfg, kind="app", env_name=env_name, connect=on, publish=on)
+                         if not (x.startswith("P6 ") and any(f"secret-like {n} " in x for n in names))]
+                got = {n: cfg["services"].get(n, {}).get("environment") or {} for n in ("backend", "worker-publisher")}
+                found += [f"P18 {n} does not get the switch" for n, e in got.items() if PUBLISH_SWITCH not in e]
+                found += [f"P18 worker-publisher does not receive {n}" for n in names if on and not got["worker-publisher"].get(n)]
+                if on:
+                    found += [f"P18 worker-publisher guard: {g}" for g in worker_main.guard("publisher", {k: str(x) for k, x in got["worker-publisher"].items()})]
+                if "worker-publisher" in compose_config(pfiles, penv, profiles)["services"]:
+                    found.append("P18 worker-publisher starts without its profile")
+                report["combinations"].append({"name": f"{label} ({env_name})", "services": sorted(cfg["services"]), "violations": found})
+                report["violations"] += [f"[{label} ({env_name})] {x}" for x in found]
             # the worker for real AI content (Mission 45, PROPOSED): its profile is in no default command
             label = "app: compose + workers + generation (profile)"
             gfiles = [base, workers, *mtls, TOPO / "compose.generation.yml"]
