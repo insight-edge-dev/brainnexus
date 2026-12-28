@@ -26,9 +26,10 @@ SECRET = "throwaway-value-that-must-not-be-printed"
 # Mission 47 keeps it: ``client_spending.py`` only asks another place before an order whether the wording of a notice may be used (the approved
 # notices, 0126), and refuses one case more (words only, about money). Prices, ceilings, budgets, reservations and the way to stop, which are what
 # the two people confirmed (``CHECKS``), are the same. The budgets of the Super Admin (0128, PROPOSED ADR-0079) are asked as well: they only
-# refuse more, never allow more than what the two people confirmed.
-# The money for the AI agents that check a piece is set aside before the piece starts: more is held back inside the same limits, nothing more is allowed.
-SAFEGUARDS, DIGEST = 1, "0b6acffcec714f0b4a92b6144ee0c505350313f04b5ae50dcf285e09e8871641"
+# refuse more, never allow more than what the two people confirmed. ``provider_prices.py`` says on the page that a key was withdrawn (display only). Articles
+# count under the same budgets as every other piece.
+# The money for the AI agents that check a piece is set aside before it starts: more is held back inside the same limits, nothing more is allowed.
+SAFEGUARDS, DIGEST = 1, "9c63f55f61cf1b832686470a00ad6315604995cfffb813fa3fb7b75900b0e3dc"
 
 
 def test_nobody_changes_the_rules_about_money_without_deciding_whether_people_look_again():

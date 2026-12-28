@@ -5,6 +5,8 @@ picture shows. The approved knowledge is the only source: each part names the it
 them and any promise, signal or advice stops the task (``claim_gate`` financial). An answer that breaks a rule of form is
 sent back once, with what exactly is wrong; after that the piece is held. There is no other text to use instead (``production_script``).
 
+Since 1.4.0 an article (C065) is written the same way: sections with headings, words only, for a person to review.
+
 Since 1.2.0 (creative correction) every picture is a scene in the category's own world (``media.creative.category``): one
 place for the whole piece, no metaphor from another trade; and every scene says what carries it (``scenes``: the presenter, a
 diagram or the place). An answer recorded before that has neither and is still read.
@@ -31,7 +33,7 @@ from brain_nexus.connectors.provider_types import Complexity, Operation
 TASK = "brain_script_writing"
 PURPOSE = "script_writing"
 TEMPLATE = (
-    "cb.script_writing", "1.3.0",
+    "cb.script_writing", "1.4.0",
     "Task: write the finished script of one piece for the format, language and platform parameters, like an experienced "
     "editor of its subject: concrete, warm, in plain spoken sentences, one thought per point, no filler, no repeated sentence, "
     "no greeting. The words are shown and, in a video, spoken as written. hook: one line that makes a beginner curious, a "
@@ -61,7 +63,10 @@ TEMPLATE = (
     "three to twelve plain English words for what it shows, without figures or prices (for example: price falls to the stop level "
     "and the trade closes); otherwise an empty text. title: at most title_words_max words. For the format youtube_thumbnail the title is the one line that "
     "stands large on the cover and is read in half a second: a whole, natural question or contrast with a real tension for a "
-    "beginner, three to five short words, true to the evidence; never the name of the topic, never a fragment, no promise.")
+    "beginner, three to five short words, true to the evidence; never the name of the topic, never a fragment, no promise. "
+    "The format article is a page to read, not to hear: hook and key_message are its introduction, every point is one section with "
+    "its heading and one full paragraph of several connected sentences that explains its thought to the end, and the closing sums up. "
+    "Its title says in plain words what the reader will find.")
 BRAIN_TEMPLATES.setdefault(TASK, TEMPLATE)
 TASK_INSTRUCTIONS.setdefault(TASK, f"{_BRAIN_COMMON} {TEMPLATE[2]}")
 
@@ -87,7 +92,8 @@ SHAPES: dict[str, Shape] = {
     "longform_education": Shape((6, 8), (330, 620), 70),
     "carousel": Shape((3, 4), (50, 120), 24, False), "educational_graphic": Shape((3, 4), (30, 90), 14, False),
     "social_static": Shape((3, 4), (30, 90), 14, False), "financial_infographic": Shape((3, 4), (30, 90), 14, False),
-    "youtube_thumbnail": Shape((3, 3), (25, 80), 14, False, title=5)}
+    "youtube_thumbnail": Shape((3, 3), (25, 80), 14, False, title=5),
+    "article": Shape((5, 8), (330, 680), 85, False, title=10)}  # C065; words only: its pictures are never ordered
 
 
 class ScriptIn(SkillModel):

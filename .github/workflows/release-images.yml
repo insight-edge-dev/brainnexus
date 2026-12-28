@@ -1,7 +1,10 @@
-# Release images (deployment gap A10): build the three images from one commit of main whose CI passed, check them, push them to
-# this repository's private GitHub registry and print the three digests for deploy.env and the release ledger.
-# It deploys nothing and approves nothing: production stays on HOLD (T19 -> T47 -> T50 -> T51).
-# Off until the owner sets the repository variable BN_RELEASE_IMAGES_ENABLED=true; it only ever starts by hand.
+# Releases (deployment gap A10; Mission 47, PROPOSED ADR-0082): build the three images from one commit of main whose CI passed, check them, try exactly
+# these images on throwaway machines (installation, update, way back, backup, restore, real content, automatic release and automatic return), and push them
+# to this repository's registry. At the end the results are written into one file, GitHub signs it for this workflow (artifact attestation, no key of ours),
+# and the servers fetch it. It deploys nothing and approves nothing: a server installs a release only when a person orders it, or within a standing
+# authorization after the amendment is accepted (T19 -> T47 -> T50 -> T51).
+# Off until the owner sets the repository variable BN_RELEASE_IMAGES_ENABLED=true. The attestation is public and permanent, as this repository is public.
+# The names of the jobs are read by core/release_gate.py; a test compares them.
 name: Release images
 on:
   workflow_dispatch:
@@ -10,6 +13,10 @@ on:
         description: Full commit SHA already verified on main
         type: string
         required: true
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
 
 permissions:
   contents: read
@@ -20,7 +27,11 @@ concurrency:
 
 jobs:
   images:
-    if: ${{ vars.BN_RELEASE_IMAGES_ENABLED == 'true' }}
+    name: release images
+    if: >-
+      vars.BN_RELEASE_IMAGES_ENABLED == 'true' && (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success'
+      && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main'
+      && github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     permissions:
@@ -29,28 +40,38 @@ jobs:
       packages: write
     env:
       GH_TOKEN: ${{ github.token }}
-      CANDIDATE: ${{ inputs.commit }}
+      CANDIDATE: ${{ inputs.commit || github.event.workflow_run.head_sha }}
+    outputs:
+      backend: ${{ steps.push.outputs.backend }}
+      frontend: ${{ steps.push.outputs.frontend }}
+      media: ${{ steps.push.outputs.media }}
+      ci: ${{ steps.ci.outputs.run }}
     steps:
       - name: Require the current main revision with a completely successful CI run
+        id: ci
         shell: bash
         run: |
           set -euo pipefail
           test "$GITHUB_REF" = refs/heads/main
           test "$CANDIDATE" = "$GITHUB_SHA"
-          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&branch=main&event=push&per_page=1" \
-            --jq '.workflow_runs[0] | select(.conclusion=="success") | .id' | grep -Eq '^[0-9]+$'
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&branch=main&event=push&per_page=1" \
+            --jq '.workflow_runs[0] | select(.conclusion=="success") | .id')
+          grep -Eq '^[0-9]+$' <<<"$run"
+          echo "run=$run" >>"$GITHUB_OUTPUT"
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
       - name: Build from the repository root (allowlist build context)
         run: |
-          docker build -f apps/backend/Dockerfile -t brain-nexus-backend:rc .
-          docker build -f apps/backend/Dockerfile --target media --build-arg BUILD_JOBS=4 -t brain-nexus-media:rc .
-          docker build -f apps/frontend/Dockerfile -t brain-nexus-frontend:rc .
+          l="--label org.opencontainers.image.revision=$GITHUB_SHA --label org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          docker build $l -f apps/backend/Dockerfile -t brain-nexus-backend:rc .
+          docker build $l -f apps/backend/Dockerfile --target media --build-arg BUILD_JOBS=4 -t brain-nexus-media:rc .
+          docker build $l -f apps/frontend/Dockerfile -t brain-nexus-frontend:rc .
       - name: Check the images that will be pushed (development sign-in impossible; vulnerabilities)
         run: |
           tools/ci/image_auth_check.sh brain-nexus-frontend:rc brain-nexus-backend:rc
           tools/ci/media_image_check.sh brain-nexus-media:rc
           tools/ci/image_scan.sh brain-nexus-backend:rc brain-nexus-frontend:rc brain-nexus-media:rc
       - name: Push and print the digests
+        id: push
         shell: bash
         run: |
           set -euo pipefail
@@ -61,6 +82,80 @@ jobs:
             docker tag "brain-nexus-$app:rc" "$ref"
             docker push --quiet "$ref"
             name="BN_${app^^}_IMAGE"; [ "$app" = media ] && name=BN_MEDIA_WORKER_IMAGE
-            echo "$name=$(docker image inspect -f '{{index .RepoDigests 0}}' "$ref")" | tee -a "$GITHUB_STEP_SUMMARY"
+            digest="$(docker image inspect -f '{{index .RepoDigests 0}}' "$ref")"
+            echo "$app=$digest" >>"$GITHUB_OUTPUT"; echo "$name=$digest" | tee -a "$GITHUB_STEP_SUMMARY"
           done
+          docker logout ghcr.io
+
+  rehearsal:
+    name: release rehearsal (${{ matrix.part }})
+    needs: images
+    strategy:
+      fail-fast: false
+      matrix: { part: [operate, recover, live, promote, release] }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BN_WALK_IMAGES: ${{ needs.images.outputs.backend }} ${{ needs.images.outputs.media }} ${{ needs.images.outputs.frontend }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - name: Exactly these three images
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for x in $BN_WALK_IMAGES; do docker pull --quiet "$x"; done
+          docker logout ghcr.io
+      - name: The installation, step by step
+        run: sudo -E env -u GH_TOKEN bash tools/ci/install_walk.sh ${{ matrix.part }}
+
+  package:
+    name: release package
+    needs: [images, rehearsal]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+      id-token: write       # the signature of GitHub for this run
+      attestations: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CI_RUN: ${{ needs.images.outputs.ci }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
+        with: { python-version: "3.12" }
+      - name: The results of every job of the two runs, from GitHub itself
+        run: |
+          python -m pip install "uv==0.13.17" && (cd apps/backend && uv sync --frozen --no-dev)
+          mkdir -p "$RUNNER_TEMP/p"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$CI_RUN/jobs?filter=latest&per_page=100" --jq '.jobs[]' >"$RUNNER_TEMP/ci.jobs"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" --jq '.jobs[]' >"$RUNNER_TEMP/own.jobs"
+          (cd apps/backend && uv run --frozen --no-dev python ../../tools/release/package.py --ci "$RUNNER_TEMP/ci.jobs" --own "$RUNNER_TEMP/own.jobs" \
+            --backend "${{ needs.images.outputs.backend }}" --frontend "${{ needs.images.outputs.frontend }}" --media "${{ needs.images.outputs.media }}" \
+            --out "$RUNNER_TEMP/p/release-package.json")
+      - name: GitHub signs exactly this file for exactly this workflow
+        id: sign
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
+        with: { subject-path: "${{ runner.temp }}/p/release-package.json" }
+      - name: The servers must be able to trust it, else it is not offered to them
+        run: |
+          cp "${{ steps.sign.outputs.bundle-path }}" "$RUNNER_TEMP/p/bundle.json"
+          python - "$RUNNER_TEMP/p" <<'P' | (cd apps/backend && uv run --frozen --no-dev python -m brain_nexus.core.release_provenance)
+          import json, pathlib, sys
+          d = pathlib.Path(sys.argv[1])
+          print(json.dumps({"package": (d / "release-package.json").read_bytes().decode(), "bundle": json.loads((d / "bundle.json").read_text())}))
+          P
+        env: { PYTHONPATH: src }
+      - name: Offer it to the servers
+        run: |
+          ref="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/brain-nexus-release"
+          printf 'FROM scratch\nCOPY release-package.json bundle.json /\n' >"$RUNNER_TEMP/p/Dockerfile"
+          docker build -q -t "$ref:$GITHUB_SHA" -t "$ref:newest" "$RUNNER_TEMP/p"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push --quiet "$ref:$GITHUB_SHA"; docker push --quiet "$ref:newest"
           docker logout ghcr.io

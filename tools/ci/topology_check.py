@@ -451,11 +451,13 @@ def filled_secrets_violations(files: list[Path], env_file: Path, profiles: list[
     text = (DEPLOY / "secrets" / "app.env.example").read_text(encoding="utf-8")
     names = sorted(set(re.findall(r"^#? ?([A-Z][A-Z0-9_]+)=$", text, re.M)))
     app, conf = tmp / "BN_APP_SECRETS_FILE.placeholder", tmp / "BN_BACKEND_CONFIG_FILE.placeholder"
+    web = tmp / "BN_WEB_SECRETS_FILE.placeholder"  # the API's own file: a worker that got it would fail its guard below
     v: list[str] = [] if len(names) >= 10 else [f"P13 app.env.example names not recognised ({len(names)})"]
     try:
         for store, other in (("s3", "CLOUDINARY_"), ("cloudinary", "BN_MEDIA_S3_")):
             held = [n for n in names if not n.startswith(other)]
             app.write_text("".join(f"{n}={'x' * 40}\n" for n in held), encoding="utf-8")
+            web.write_text(f"{worker_main.WEB_KEYBOX}={'x' * 40}\n", encoding="utf-8")
             conf.write_text(f"BN_MEDIA_STORE_BACKEND={store}\nBN_MEDIA_ARTIFACT_STORE_SCOPE=media-artifacts\n",
                             encoding="utf-8")
             services = compose_config(files, env_file, profiles)["services"]
@@ -470,9 +472,9 @@ def filled_secrets_violations(files: list[Path], env_file: Path, profiles: list[
                     env.update({worker_main.PUBLISHER_ENABLED_ENV: "1", worker_main.VAULT_KEY: "x" * 40})
                 v += [f"P13 {name} ({store}, secrets filled in): {g}" for g in worker_main.guard(role, env)]
             api = services["backend"].get("environment") or {}
-            v += [f"P13 backend does not receive {n}" for n in held if not api.get(n)]
+            v += [f"P13 backend does not receive {n}" for n in (*held, worker_main.WEB_KEYBOX) if not api.get(n)]
     finally:
-        for f in (app, conf):
+        for f in (app, conf, web):
             f.write_text("", encoding="utf-8")
     return v
 

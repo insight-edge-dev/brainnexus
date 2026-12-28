@@ -31,7 +31,7 @@ Scope = Literal["global", "provider", "client", "brand", "property", "automation
 Period = Literal["day", "week", "month"]
 BudgetPeriod = Literal["day", "week", "month", "custom", "once"]
 Provider = Literal["openai", "elevenlabs", "heygen", "cloudinary"]
-Kind = Literal["whatsapp", "shorts", "longform", "static", "carousel"]
+Kind = Literal["whatsapp", "shorts", "longform", "static", "carousel", "article"]
 MOST = 1_500_000_000  # the database refuses more (0128)
 
 

@@ -102,6 +102,14 @@ def test_policy_fails_on_runtime_flags_only_and_review_needs_a_named_reviewer(tm
     assert pol["ok"] and {r["name"] for r in pol["rows"] if r["verdict"] == "ACCEPTED"} == {"gpl", "nolicence"}
 
 
+def test_a_package_without_a_licence_field_is_mit_only_word_for_word():
+    m = _sbom()
+    text = "MIT License\n\nCopyright (c) 2025 Somebody\n\nP" + m._MIT[1:]
+    assert m.is_mit([text]) and m.is_mit(["P" + m._MIT[1:]])
+    for bad in ([], [text, text], [text + " Not for commercial use."], ["Only for friends. " + text], [text.replace("sublicense", "read")], [""]):
+        assert not m.is_mit(bad), bad
+
+
 def test_committed_review_file_accepts_nothing():
     entries = json.loads((TOOLS / "license_review.json").read_text(encoding="utf-8"))["entries"]
     assert not [e for e in entries if e.get("decision") == "accepted"]

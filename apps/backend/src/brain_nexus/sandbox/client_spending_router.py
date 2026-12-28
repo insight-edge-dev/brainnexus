@@ -87,7 +87,7 @@ class PaidPiece(_In):
     language: Literal["en", "hi"] | None = None
     studio: StudioRun | None = None
     design: DesignAsk | None = None
-    text_only: bool = Field(default=False, description="a WhatsApp update of words only: no picture is ordered")
+    text_only: bool = Field(default=False, description="a WhatsApp update of words only: no picture is ordered. An article is always words only")
 
     def run(self) -> ProductionRunCreate:
         fields = self.model_dump(exclude_none=True, exclude={"confirm", "max_microcredits", "code"})

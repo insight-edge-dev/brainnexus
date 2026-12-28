@@ -102,6 +102,10 @@ services:
     env_file:
       - ${BN_BACKEND_CONFIG_FILE:?path to the non-secret backend config env file (outside the repo)}
       - ${BN_APP_SECRETS_FILE:?path to the app secrets env file (outside the repo)}
+      # Opens what a Super Admin entered on the page Providers for the API itself (PROPOSED ADR-0085; rule P16: no worker gets it).
+      # Not there = the installer of this release has not run yet: the API starts, and what was entered stays closed.
+      - path: ${BN_WEB_SECRETS_FILE:-/etc/brain-nexus/secrets/web.env}
+        required: false
     volumes:
       - watchdog-state:/var/lib/brainnexus/watchdog:ro
       - tombstones:/var/lib/brainnexus/tombstones

@@ -230,7 +230,8 @@ class PieceControl:
     @staticmethod
     def _not_finished(cur: Any, ctx: dict[str, Any]) -> str | None:
         by = {s["index"]: s["status"] for s in ctx["stages"]}
-        if cur.prun is None or not ctx["state"].get("approval_id") or by.get(14) != "PASS" or any(
+        words_only = bool(((cur.prun or {}).get("objective") or {}).get("text_only"))  # it has no files, so none of them can be missing
+        if cur.prun is None or not ctx["state"].get("approval_id") or by.get(14) not in (("PASS", "NOT_APPLICABLE") if words_only else ("PASS",)) or any(
                 by.get(i) in ("PENDING", "RUNNING", "WAITING", "FAILED", None) for i in range(1, 16)):
             return "The piece is not finished yet. Its words can be changed when all its files are made and checked."
         return None
@@ -309,7 +310,8 @@ class PieceControl:
         from brain_nexus.agents.central_brain.production_package import _limits
 
         lim = _limits()
-        return int(lim["youtube_description_max" if fmt in ("shorts", "longform") else "whatsapp_text_max"])
+        return int(lim["youtube_description_max" if fmt in ("shorts", "longform") else "article_text_max" if fmt == "article"
+                       else "whatsapp_text_max"])
 
     # ---- writing ------------------------------------------------------------------------------------------------------
     def _mine(self, p: Principal, cid: str, expected: int | None) -> tuple[Any, list[Any], dict[str, Any], dict[str, Any]]:
@@ -482,7 +484,8 @@ class PieceControl:
                      post_text: str, cta: str, note: str | None, before: dict[str, Any], n: int) -> tuple[str, dict[str, Any]]:
         """The result of the new version: the stages of the earlier one, with a check of the new words and an open decision."""
         from brain_nexus.agents.central_brain.compliance import FINANCE_DISCLAIMER
-        from brain_nexus.agents.central_brain.production_script import description, notice_in, piece_sha, text_of
+        from brain_nexus.agents.central_brain.production_package import build_package
+        from brain_nexus.agents.central_brain.production_script import description, notice_in, piece_sha, search_view, text_of
         from brain_nexus.core.policy import PolicyStore
         from brain_nexus.media.creative.language import for_brand, used
         from brain_nexus.scenarios.runner import is_financial
@@ -521,7 +524,9 @@ class PieceControl:
         if script:
             st["script"] = {**script, **words, "notice": words["notice"], "sha256": sha, "edited_by": whom}
         if isinstance(st.get("package"), dict):
-            st["package"] = self._package(st["package"], title, whole, self._limit(fmt), financial)
+            st["package"] = self._package(st["package"], title, whole, self._limit(fmt), financial) if fmt != "article" else {
+                **st["package"], **build_package("article", title=title, text=out, metadata=search_view({"key_message": post_text, **(script or {}), **words}),
+                                                 financial=financial, text_only=True)}
         stages, stamp = [], format_utc(datetime.now(timezone.utc))
         for x in res.get("stages") or []:
             x = {**x, "cost": {}, "provenance": {k: v for k, v in (x.get("provenance") or {}).items()
@@ -540,7 +545,8 @@ class PieceControl:
                          reason="another person of the team looks at the edited piece and approves or rejects exactly these words"
                                 " and files", evidence={"approval_id": aid, "decision": "PENDING", "asset_hash": bound})
             if i > 16:
-                x.update(status="NOT_APPLICABLE", reason="a person plans when an edited piece goes out", started_at=None,
+                x.update(status="NOT_APPLICABLE", reason="an article is not published: the website is switched off" if fmt == "article"
+                         else "a person plans when an edited piece goes out", started_at=None,
                          finished_at=None, duration_ms=None, error=None, artifacts=[], outputs=[], evidence={},
                          provenance={"kind": "deterministic", "origin": "deterministic"})
             stages.append(x)

@@ -114,7 +114,7 @@ To end it, a Super Admin gives the own name and types RELEASE.
   as it was stated; nobody checks it there. It counts at once. "Withdraw the approval" also holds finished pieces that are not published yet.
 - **Other words for a notice**, for every client or for one brand: "Write a new version" on the same page saves a draft. A second person
   approves it; then it replaces the one before. No update of the software is needed.
-- **Finished media also at Cloudinary.** Keys and `BN_CLOUDINARY_ENABLED=1` in the form, then "Connect" on the page **Media Storage**, once:
+- **Finished media also at Cloudinary.** `BN_CLOUDINARY_ENABLED=1` in the form, the keys there or on **Guardian, Providers**, then "Connect" on the page **Media Storage**, once:
   [Cloudinary](PROVIDER_CONFIGURATION_GUIDE.md#cloudinary-private-media-storage).
 
 ## What this does not do yet
@@ -124,7 +124,6 @@ To end it, a Super Admin gives the own name and types RELEASE.
 | Hindi pieces with a calculated example (a return over years): the note under the figures exists in English only. A server refuses such a piece before anything is ordered | development, then the approval of the wording |
 | A filter that lets the worker reach only the three providers. Docker cannot do it | the owner's decision, then development |
 | A second provider when one fails | the HeyGen voice exists, but its price is not confirmed |
-| Role `billing_approver` at sign-in | development. Until then the Super Admin approves budgets |
 | Publishing | see [PUBLISHING_ACTIVATION_GUIDE.md](PUBLISHING_ACTIVATION_GUIDE.md) |
 
 Tried on a fresh machine with invented people and throwaway keys, with the way to the providers blocked: section 1 without the reviewer's account; the approval and the confirmation through the program's own code,

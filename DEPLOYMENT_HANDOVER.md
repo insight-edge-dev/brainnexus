@@ -215,12 +215,17 @@ password and code.
 e-mail; without an e-mail service the page shows a password that works once, to the Super Admin only. The invitation link is shown once: send it to that person. The independent
 reviewer of the platform is invited on **People & Access** itself.
 
+**Billing approver.** Without one, an order at a provider whose cost is unclear stays reserved for good: a Super Admin cannot settle it, another person looks at the bill. Orders belong
+to one organization, so the Super Admin invites this person on the team page of **each client** with real orders, and on **People & Access** for the platform's own. It is given alone, without another role and for all brands. The
+person signs in for that client (`/sign-in?client=…`) and settles under **Spending Approvals**.
+
 | Role in the invitation | Group the application gives in Keycloak | May | Authenticator |
 |---|---|---|---|
 | platform administrator: not by invitation, see above | `bn-platform-admins` | run the platform: clients, plans, health. No approval of a client's content | required |
 | Administrator | `bn-client-admins` | run one client: people, brands, settings | required |
 | Approver | `bn-client-approvers` | approve content | required |
 | Financial reviewer | `bn-financial-reviewers` | review financial content | required |
+| Billing approver: only the Super Admin gives it | `bn-billing-approvers` | settle orders whose cost is unclear and allow spending, for the organization of the invitation only | required |
 | Editor | `bn-client-editors` | make and edit content | if set up |
 | Publisher | `bn-client-publishers` | plan publications | if set up |
 | Reviewer | `bn-client-reviewers` | review | if set up |
@@ -364,6 +369,9 @@ or paid after the backup is held until a person has compared it. Workflows that 
 
 ## 10. Update and rollback
 
+**The normal way after the first installation** is the page **Releases**: the Super Admin confirms a release once, and the server does the rest and goes back by itself when
+something fails. It is switched on once: [handover/RELEASES.md](handover/RELEASES.md). The commands below stay for a server where it is off, and for repairs.
+
 **Update** to a newer `main`:
 
 ```bash
@@ -409,8 +417,9 @@ $I files /root/brain-nexus-setup/server.env && sudo bn up -d --force-recreate --
 | Uploads to YouTube by the application | built, switched off (PROPOSED). `BN_LIVE_PUBLISHING` stays refused everywhere | a security review, `BN_YOUTUBE_PUBLISH_ENABLED=1` in the form, the recorded **T19** and **T47** and a GO (**T50**), then **T51** one single private upload. [Publishing guide](handover/PUBLISHING_ACTIVATION_GUIDE.md) |
 | Posting by hand (WhatsApp, YouTube) | built, switched off | the gates above and `BN_MANUAL_RELEASE_ENABLED=1` (same guide, section 9) |
 | Connecting YouTube channels | built, switched off | a security review, then `BN_YOUTUBE_CONNECT_ENABLED=1` in the form |
-| Cloudinary | the server keeps media on its own disk | the three keys and `BN_CLOUDINARY_ENABLED=1` in the form, `install.sh files`, `check`, `start`, then once the Super Admin connects it on the page "Media Storage" (or one person at the terminal: `install.sh cloudinary`). Works with and without real AI content: [Cloudinary](handover/PROVIDER_CONFIGURATION_GUIDE.md#cloudinary-private-media-storage) |
+| Cloudinary | the server keeps media on its own disk | `BN_CLOUDINARY_ENABLED=1` in the form, the three keys there or on the page Guardian, Providers, `install.sh files`, `check`, `start`, then once the Super Admin connects it on the page "Media Storage" (or one person at the terminal: `install.sh cloudinary`). Works with and without real AI content: [Cloudinary](handover/PROVIDER_CONFIGURATION_GUIDE.md#cloudinary-private-media-storage) |
 | Alerts to people | need a way out and a receiver | `topology/compose.guardian-egress.yml`; monitoring: [docs/operations/MONITORING.md](docs/operations/MONITORING.md) |
+| Releases that start without a person | the page **Releases** says so; until then a person orders each release there | the proposed amendment of the specification, accepted by the people it names, then a Super Admin on the page |
 | The media image outside the project | the H.264 licence question (**D-9**) is not decided | the owner, with legal advice |
 
 A key in the form opens none of these. Do not change a check, a compose rule or a database constraint to get past a refusal: each needs a person's decision.

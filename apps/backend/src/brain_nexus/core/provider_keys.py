@@ -4,9 +4,10 @@ The web backend can only write: it seals a new key for the worker that needs it 
 last four characters, the version, who and when. It cannot open what it stored, and no answer, log or audit record holds a key. The
 worker (``connectors.keyring``) opens it, asks the provider one free question and says what came out.
 
-The platform's own app at Google and Meta (its id and secret) stands on the same page. The web backend itself and the publisher worker need it,
-so it is sealed for these two, once for each; both read it through ``connectors.app_secrets``. It counts at once: Google is asked before it is
-stored when this server may reach Google, else the page says that nobody checked it. The tokens of single accounts are not here.
+The platform's own app at Google and Meta (its id and secret) and its account at Cloudinary stand on the same page. The web backend itself and
+one worker need them (the publisher worker the app, the generation worker the account), so they are sealed for these two, once for each; both
+read them through ``connectors.app_secrets``. They count at once: the provider is asked before they are stored when this server may reach it, else
+the page says that nobody checked them. The tokens of single accounts are not here.
 
 Which key counts (``standing``): the newest version that passed its check. A newer one that did not pass yet changes nothing. A withdrawn
 key closes the provider: the file of the server counts again only after a person says so.
@@ -43,7 +44,8 @@ class Kind:
     name: str
     receivers: tuple[str, ...]
     fields: tuple[Field, ...]
-    app: bool = False
+    app: bool = False  # read by the web backend itself: it counts at once
+    what: str = "key"  # what the page calls it: key | app | keys
 
 
 _ANY = r"[\x21-\x7e]{16,1024}"
@@ -53,9 +55,13 @@ KINDS: dict[str, Kind] = {
         Field("GOOGLE_PROJECT_ID", "Project ID", r"[a-z][a-z0-9-]{4,28}[a-z0-9]", secret=False),
         Field("GOOGLE_CLIENT_ID", "Client ID", r"\d{6,}-[a-z0-9]{8,}\.apps\.googleusercontent\.com", secret=False, hint="It ends in .apps.googleusercontent.com"),
         Field("GOOGLE_CLIENT_SECRET", "Client secret", _ANY),
-        Field("YOUTUBE_API_KEY", "API key", _ANY, required=False, hint="May stay empty: nothing in the application uses it yet")), app=True),
+        Field("YOUTUBE_API_KEY", "API key", _ANY, required=False, hint="May stay empty: nothing in the application uses it yet")), app=True, what="app"),
     "meta": Kind("Meta (Instagram and Facebook)", ("web", "publisher"), (
-        Field("META_APP_ID", "App ID", r"\d{8,20}", secret=False), Field("META_APP_SECRET", "App secret", r"[0-9a-f]{32}")), app=True),
+        Field("META_APP_ID", "App ID", r"\d{8,20}", secret=False), Field("META_APP_SECRET", "App secret", r"[0-9a-f]{32}")), app=True, what="app"),
+    "cloudinary": Kind("Cloudinary", ("web", "generation"), (
+        Field("CLOUDINARY_CLOUD_NAME", "Cloud name", r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}", secret=False),
+        Field("CLOUDINARY_API_KEY", "API key", r"\d{10,20}", secret=False, hint="Digits only"),
+        Field("CLOUDINARY_API_SECRET", "API secret", _ANY)), app=True, what="keys"),
 }
 APP_FIELDS = {f.name: p for p, k in KINDS.items() if k.app for f in k.fields}
 # Lane DESTINATIONS takes "meta" out of here when its connection reads ``app_secrets.value("META_APP_ID")``. Until then the page offers no field.
@@ -64,7 +70,6 @@ UNCHECKED = "TAKEN_UNCHECKED"
 NO_ANSWER_AFTER = timedelta(minutes=2)
 # Shown without a field to type into: no program of this release would read a key entered here.
 NOT_YET = (
-    ("cloudinary", "Cloudinary", "Its key stays in the settings file of the server."),
     ("whatsapp", "WhatsApp", "There is no integration that uses a key yet."),
     ("market_data", "Market data", "There is no integration that uses a key yet."),
 )
@@ -175,15 +180,51 @@ def ask_google(db: Any, values: dict[str, str]) -> Any:
     return Checked(False, "ANSWER_NOT_READABLE")
 
 
+def ask_cloudinary(_db: Any, values: dict[str, str]) -> Any:
+    """Does Cloudinary know this account? One free ``GET /ping`` that reads and changes nothing. ``None``: not from this server (the switch for
+    storing media there, an AI or test session)."""
+    from brain_nexus.connectors.key_check import Checked
+    from brain_nexus.core.human_session import is_agent_session
+    from brain_nexus.media import cloudinary_store as cs
+
+    if not cs.on_server() or is_agent_session(os.environ):
+        return None
+    try:
+        status = cs.admin_ping(cs.CloudinaryCredentials.of(values))["http_status"]
+    except cs.CloudinaryNotConfigured:
+        return Checked(False, "KEY_REJECTED")
+    except cs.CloudinaryError:
+        return Checked(False, "PROVIDER_NOT_REACHED")
+    code = {200: "OK", 401: "KEY_REJECTED", 404: "KEY_REJECTED", 403: "NOT_PERMITTED", 420: "RATE_LIMITED", 429: "RATE_LIMITED"}.get(status, "PROVIDER_ERROR")
+    return Checked(code == "OK", code)
+
+
+def _google_on() -> bool:
+    from brain_nexus.publishing.youtube.config import load_youtube_config
+    from brain_nexus.publishing.youtube.transport import connect_allowed
+
+    return connect_allowed(load_youtube_config().connect_flag)[0]
+
+
+def _cloudinary_on() -> bool:
+    from brain_nexus.media.cloudinary_store import on_server
+
+    return on_server()
+
+
+# May this server speak to the provider at all? Its own switch says it: connecting accounts, storing media.
+SWITCHED_ON = {"google": _google_on, "cloudinary": _cloudinary_on}
+
+
 class ProviderKeys:
-    """``checks``: how the app of a platform is checked by this program; a test gives its own."""
+    """``checks``: how what this program reads itself is checked; a test gives its own."""
 
     def __init__(self, svc: Any, checks: dict[str, Any] | None = None):
         from brain_nexus.core.clients import ClientStore
 
         self.db, self.settings = svc.db, svc.settings
         self._clients = ClientStore(svc.db, svc.settings)
-        self._checks = {"google": lambda db, v: ask_google(db, v)} if checks is None else checks
+        self._checks = {"google": lambda db, v: ask_google(db, v), "cloudinary": lambda db, v: ask_cloudinary(db, v)} if checks is None else checks
 
     # ---- who -------------------------------------------------------------------------------------------------------------------
     @staticmethod
@@ -215,7 +256,7 @@ class ProviderKeys:
             rec = read(conn)
         now, there = datetime.now(timezone.utc), offered()
         return {"can_store": all(self._public(r) is not None for k in there.values() for r in k.receivers), "worker_running": generation_ready(),
-                "connecting_on": self._opens(), "items": [self._item(k, there[k], rec, now) for k in there],
+                "items": [self._item(k, there[k], rec, now) for k in there],
                 "not_yet": [*({"provider_id": k, "name": KINDS[k].name, "text": "Accounts of it cannot be connected yet."} for k in sorted(WAITS_FOR_READER)),
                             *({"provider_id": k, "name": n, "text": t} for k, n, t in NOT_YET)]}
 
@@ -228,15 +269,9 @@ class ProviderKeys:
         except keybox.KeyboxError:
             return None
 
-    @staticmethod
-    def _opens() -> bool:
-        """Has this program its own half? Only then it can connect an account of a platform with what stands here."""
-        from brain_nexus.connectors import keybox
-
-        try:
-            return keybox.secret_half(os.environ, "web") is not None
-        except keybox.KeyboxError:
-            return False
+    def _can_ask(self, provider: str, kind: Kind) -> bool:
+        """The key of an AI service is checked by the worker, whatever is switched on here."""
+        return not kind.app or (provider in self._checks and SWITCHED_ON[provider]())
 
     @staticmethod
     def _version(v: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -263,16 +298,17 @@ class ProviderKeys:
         in_use = None if s.source == "closed" else rec.results.get((provider, s.use["seq"] if s.use else None))
         if in_use is not None and s.source == "file" and s.since is not None and in_use["created_at"] < s.since:
             in_use = None  # the check was before the file was chosen again
+        can_ask = self._can_ask(provider, kind)
         in_use, new = self._check(in_use), self._check(rec.results.get((provider, s.waiting["seq"]))) if s.waiting else None
         open_since = ask["created_at"] if ask else s.waiting["created_at"] if s.waiting and new is None else None
         state = "closed" if s.source == "closed" else "no_key" if s.source == "file" and has is False else \
             "not_checked" if in_use is None else "works" if in_use["ok"] else "problem"
-        return {"provider_id": provider, "name": kind.name, "app": kind.app,
+        return {"provider_id": provider, "name": kind.name, "app": kind.app, "what": kind.what, "can_ask": can_ask,
                 "fields": [{"name": f.name, "label": f.label, "secret": f.secret, "required": f.required, "hint": f.hint} for f in kind.fields],
                 "source": s.source, "state": state, "file_has_key": has, "in_use": self._version(s.use), "check": in_use,
                 "waiting": self._version(s.waiting), "waiting_check": new, "open_since": open_since,
                 "no_answer": open_since is not None and now - open_since > NO_ANSWER_AFTER,
-                "may_check": s.source == "page" and provider in self._checks and self._opens() if kind.app else
+                "may_check": s.source == "page" and can_ask if kind.app else
                 s.waiting is not None or s.source == "page" or (s.source == "file" and has is not False),
                 "may_revoke": s.source != "closed" or s.waiting is not None, "may_use_file": s.source != "file" or s.waiting is not None,
                 "history": [{"kind": v["kind"], "version": v["version"], "last4": v["last4"], "by": v["actor_id"], "at": v["created_at"], "reason": v["reason"],
@@ -342,7 +378,7 @@ class ProviderKeys:
             ask = self._checks.get(provider)
             result = ask(self.db, got) if ask else None
             if result is not None and result.code == "KEY_REJECTED":
-                raise ClientError(422, "PROVIDER_APP_REFUSED", f"{kind.name} does not know this pair of ID and secret. Nothing was stored, the one before stays in use")
+                raise ClientError(422, "PROVIDER_APP_REFUSED", f"{kind.name} does not know what was entered. Nothing was stored; what was there before stays in use")
             if result is None or not result.ok:
                 result = Checked(True, UNCHECKED)
         return self._add(p, provider, "set", values=got, result=result, kind="SET")
@@ -381,8 +417,8 @@ class ProviderKeys:
         from brain_nexus.core.clients import ClientError, operator_tenant
 
         ask = self._checks.get(provider)
-        if seq is None or ask is None or not self._opens():
-            raise ClientError(409, "PROVIDER_CHECK_OFF", "this server cannot check it: connecting accounts is switched off, or it stands in the settings file")
+        if seq is None or ask is None or not self._can_ask(provider, KINDS[provider]):
+            raise ClientError(409, "PROVIDER_CHECK_OFF", "this server cannot check it: this provider is switched off here, or it stands in the settings file")
         values = AppSecrets(self.db, self.settings, "web", os.environ).current(provider)
         result = ask(self.db, values) if values else Checked(False, "KEY_NOT_READABLE")
         if result is None:

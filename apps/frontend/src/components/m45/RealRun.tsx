@@ -28,7 +28,7 @@ export type Paid<P> = { offer: (piece: P) => Promise<PaidOffer>; start: (body: P
  * `piece`: gives the piece as it stands now; it is called once for the offer, and exactly that piece is started.
  * `signature`: changes with anything the offer depends on, so an old offer is never confirmed for another piece.
  */
-export function RealRun<P extends { topic?: string | null }>({ api, contentId, piece, signature, disabled, tenant, onStarted, heading = "Make it for real", intro = "Real AI providers make it and charge money for it. First look at what it may cost at most. Looking costs nothing." }: { api: Paid<P>; contentId?: string | null; heading?: string; intro?: string; piece: () => Promise<{ piece: P; people: string | null }>; signature: string; disabled: boolean; tenant: string | null; onStarted?: () => void }) {
+export function RealRun<P extends { topic?: string | null }>({ api, contentId, piece, signature, disabled, tenant, onStarted, review = "Review, approve and schedule it", heading = "Make it for real", intro = "Real AI providers make it and charge money for it. First look at what it may cost at most. Looking costs nothing." }: { api: Paid<P>; contentId?: string | null; heading?: string; intro?: string; review?: string; piece: () => Promise<{ piece: P; people: string | null }>; signature: string; disabled: boolean; tenant: string | null; onStarted?: () => void }) {
   const [seen, setSeen] = useState<{ offer: PaidOffer; piece: P; people: string | null; signature: string } | null>(null);
   const [asking, setAsking] = useState(false);
   const [code, setCode] = useState("");
@@ -106,7 +106,7 @@ export function RealRun<P extends { topic?: string | null }>({ api, contentId, p
             Follow the run
           </Link>
           <Link className="btn" href={contentHref(contentId ?? `pr-${started}`, tenant)}>
-            Review, approve and schedule it
+            {review}
           </Link>
         </span>
       ) : null}

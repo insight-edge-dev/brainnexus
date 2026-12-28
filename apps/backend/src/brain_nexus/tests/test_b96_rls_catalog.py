@@ -116,6 +116,9 @@ POLICY_EXCEPTIONS = {
     # Mission 47 (0129): whether a part of the amendment is in force is asked for every client. Owner-role only SELECT, switched on solely
     # inside the SECURITY DEFINER function amendment_accepted, which returns the acceptance and no person.
     ("amendment_acceptances", "amendment_acceptances_installation"): ("SELECT", "{" + OWNER_ROLE + "}", "app.amendments"),
+    # Mission 47 (0131; PROPOSED ADR-0082): an open critical incident of any client holds the releases of the whole server. Owner-role only SELECT used
+    # solely inside the SECURITY DEFINER function release_incidents: it returns whether one is open and when the newest began, never a row or a client.
+    ("guardian_incidents", "guardian_incidents_release"): ("SELECT", "{" + OWNER_ROLE + "}", "app.release_look"),
     # Mission 47 (0128; PROPOSED ADR-0079): the budgets of the Super Admin count every real order of the installation. Owner-role only SELECTs used solely
     # inside SECURITY DEFINER functions: refusal codes for everybody; sums only for the platform's own organization; never rows.
     **{(t, f"{t}_installation"): ("SELECT", "{" + OWNER_ROLE + "}", "app.development_total") for t in ("spend_reservations", "spend_ledger", "spending_budgets",

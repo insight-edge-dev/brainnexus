@@ -55,7 +55,7 @@ OPERATOR = "(tenant_id = current_setting('app.tenant_id', true) AND current_sett
 SAFE = "SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp"
 ON, OFF = (f"PERFORM set_config('app.development_total', '{x}', true);" for x in ("on", ""))
 SERVER = "(coalesce(current_setting('app.generation_server', true), '') <> '' OR current_database() ~ '_(staging|production)$')"
-KINDS = "'whatsapp', 'shorts', 'longform', 'static', 'carousel'"
+KINDS = "'whatsapp', 'shorts', 'longform', 'static', 'carousel', 'article'"
 START = "date_trunc({0}, clock_timestamp() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'"
 PROVIDERS = "'openai', 'elevenlabs', 'heygen', 'cloudinary'"
 # a person of the platform who decides; what lets more money out also needs a proof and typed words

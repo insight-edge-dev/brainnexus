@@ -60,14 +60,14 @@ def decided(store: Any, tid: str, limit: int = SWEEP_LIMIT) -> list[str]:
 def _heard(conn: Any, svc: Any, tid: str, run: dict[str, Any], aid: str) -> bool:
     """Mission 47 (PROPOSED ADR-0080): somebody listened to this open spoken piece, and nothing else stands in its way as a routine piece."""
     from brain_nexus.core import ai_governance as AG
-    from brain_nexus.core.content_items import FORMAT_PLATFORM
+    from brain_nexus.core.content_items import PIECE_PLATFORM
 
     a = conn.execute(text("SELECT a.property_id, a.asset_sha256, (SELECT e.objective->>'pipeline' FROM ai_review_cases c JOIN brain_executions e ON"
                           " e.execution_id=c.production_run_id AND e.tenant_id=c.tenant_id WHERE c.tenant_id=a.tenant_id AND c.approval_id=a.approval_id ORDER BY c.seq DESC LIMIT 1)"
                           " AS pipeline FROM approvals a WHERE a.tenant_id=:t AND a.approval_id=:a"), {"t": tid, "a": uuid.UUID(aid)}).mappings().first()
     return (a is not None and AG.heard(conn, tid, aid, a["asset_sha256"]) is not None and AG.routine_release(
         conn, tenant_id=tid, brand_id=run["brand_id"], property_id=a["property_id"], approval_id=aid, asset_sha256=a["asset_sha256"],
-        platform=str(FORMAT_PLATFORM.get(a["pipeline"]) or "unknown"), regulated_slugs=svc.settings.regulated_properties).passed)
+        platform=str(PIECE_PLATFORM.get(a["pipeline"]) or "unknown"), regulated_slugs=svc.settings.regulated_properties).passed)
 
 
 def sweep(svc: Any, app: Any, store: Any, tid: str) -> list[dict[str, Any]]:

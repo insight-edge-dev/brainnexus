@@ -9,7 +9,7 @@ import { SandboxApiError, sandboxGet, sandboxPost } from "./sandbox-client";
 
 export type { ProductionRecoveryOut, ProductionRecoveryRequest, ProductionRunActivity, ProductionRunCreate, ProductionRunList, ProductionRunOut, ProductionRunSummary, ProductionStageModel, StageOut };
 export type ProductionPipeline = ProductionRunCreate["pipeline"];
-export const PRODUCTION_PIPELINES: ProductionPipeline[] = ["whatsapp", "shorts", "longform", "static", "carousel"];
+export const PRODUCTION_PIPELINES: ProductionPipeline[] = ["whatsapp", "shorts", "longform", "static", "carousel", "article"];
 /** This page starts only these AI modes; a real piece is started and confirmed under "Create content" (`m45/RealRun`). */
 export const CONSOLE_AI_MODES = ["mock", "deterministic"] as const satisfies readonly NonNullable<ProductionRunCreate["ai_mode"]>[];
 export const REAL_MODE_REASON = "is started under Create content, where a person confirms its highest cost; the money is allowed under Spending approvals";

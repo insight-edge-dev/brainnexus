@@ -74,6 +74,7 @@ const PIPELINE_TEXT: Record<ProductionPipeline, string> = {
   longform: "Long-form video",
   static: "Static creative",
   carousel: "Carousel",
+  article: "Article",
 };
 
 function Header({ onRefresh }: { onRefresh?: () => void }) {
@@ -296,12 +297,13 @@ function StartForm({ brand, disabledReason, onStarted }: { brand: string; disabl
   const [started, setStarted] = useState(0);
   const t = topic.trim();
   const words = wordsOnly && pipeline === "whatsapp";
+  const article = pipeline === "article"; // always words only: the server says so too
   const reason = disabledReason ?? (!brand ? "Choose a brand first" : t && (t.length < 3 || t.length > 200) ? "A topic needs 3 to 200 characters" : null);
   async function start() {
     setBusy(true);
     setError(null);
     try {
-      onStarted(await productionApi.start({ brand_id: brand, pipeline, ai_mode: aiMode, ...(t ? { topic: t } : {}), ...(words ? { text_only: true } : background !== "auto" ? { design: { background } } : {}) }, newKey()));
+      onStarted(await productionApi.start({ brand_id: brand, pipeline, ai_mode: aiMode, ...(t ? { topic: t } : {}), ...(words ? { text_only: true } : background !== "auto" && !article ? { design: { background } } : {}) }, newKey()));
       setStarted((n) => n + 1);
     } catch (e) {
       setError(errText(e));
@@ -348,12 +350,17 @@ function StartForm({ brand, disabledReason, onStarted }: { brand: string; disabl
               Words only: an update without a picture
             </label>
           )}
-          {!words && <BackgroundField value={background} onChange={setBackground} disabled={busy || !!disabledReason} testId="production-background" />}
+          {!words && !article && <BackgroundField value={background} onChange={setBackground} disabled={busy || !!disabledReason} testId="production-background" />}
           <div className="field span-2">
             <label htmlFor={`${id}-t`}>Topic (optional, 3–200 characters; the system uses its default otherwise)</label>
             <input id={`${id}-t`} className="input" maxLength={200} value={topic} disabled={busy || !!disabledReason} onChange={(e) => setTopic(e.target.value)} data-testid="production-topic" />
           </div>
         </div>
+        {article && (
+          <p className="small muted" style={{ margin: 0 }} data-testid="production-article-note">
+            An article is words only. It has no day in the calendar, and it is not posted: publishing on a website is switched off.
+          </p>
+        )}
         <PieceCredits key={started} pipeline={pipeline} />
         <div className="btn-row">
           <button type="button" className="btn btn-primary" disabled={dis} title={reason ?? ""} onClick={start} data-testid="production-submit">

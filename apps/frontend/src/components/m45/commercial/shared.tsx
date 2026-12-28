@@ -10,7 +10,7 @@ import { KpiCard } from "../../ui/primitives";
 import { DataTable, Example } from "./kit";
 import { StateBadge } from "./ClientsCreditsView";
 
-export const KIND: Record<string, string> = { whatsapp: "WhatsApp message", static: "Picture", carousel: "Carousel", shorts: "Short video", longform: "Long video" };
+export const KIND: Record<string, string> = { whatsapp: "WhatsApp message", static: "Picture", carousel: "Carousel", shorts: "Short video", longform: "Long video", article: "Article" };
 
 const PAPER_EVENT: Record<string, string> = {
   drafted: "Draft made",

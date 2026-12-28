@@ -1,0 +1,15 @@
+# systemd unit TEMPLATE: installs releases on this server (release_updater.example.py). Written to /etc/systemd/system only by its own command "enable";
+# install.example.sh does not touch it. Runs as root because it uses the same commands as a person: git, docker, install.example.sh.
+[Unit]
+Description=BRAIN NEXUS releases
+Wants=network-online.target docker.service
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/brain-nexus-release run
+Environment=HOME=/root
+Nice=5
+NoNewPrivileges=true
+# a trial lasts up to four hours, a backup and its check as long as the data is large
+TimeoutStartSec=infinity

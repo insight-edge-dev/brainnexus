@@ -61,6 +61,7 @@ WHY = {
     "FIRST_ON_THIS_ROUTE": "No person has finished the first trial for exactly this place yet.", "TWO_PEOPLE_DECIDE": "This brand asks for more than one person, or for a named one.",
     "TAKEN_OVER": "A person took this piece or brand over.", "PASSPORT_OPEN": "A question about facts, rights or files of the piece is still open.",
     "NOBODY_LISTENED": "The piece speaks, and nobody has listened to it yet. Level, length and timing were measured; whether names and figures are said right, only a person hears.",
+    "WEBSITE_OFF": "Publishing on a website is switched off, so an article never goes on by itself. A person decides about it.",
     "NO_APPROVAL_RECORD": "There is no decision record for this piece."}
 for _k in KINDS:
     WHY |= {f"{_k}_MISSING": f"{TITLES[_k]}: missing.", f"{_k}_HOLD": f"{TITLES[_k]}: something is open. A person looks at it.",
@@ -149,6 +150,8 @@ def routine_release(conn: Connection, *, tenant_id: str, brand_id: str, property
     req = AD.requirement(conn, a, regulated_slugs=regulated_slugs, run=run)
     if req.regulated_content or req.financial_required:
         codes.append("REGULATED")
+    if platform == "website":
+        codes.append("WEBSITE_OFF")
     if req.min_signers > 1 or req.human_required:
         codes.append("TWO_PEOPLE_DECIDE")
     if piece_control.held_by(conn, tenant_id, approval_id=str(a["approval_id"])) is not None or (run is not None and TK.is_stale(conn, tenant_id, brand_id, run)):
@@ -342,10 +345,10 @@ class AiGovernance:
             c = cases[0]
             got = {r["kind"]: dict(r) for r in conn.execute(text("SELECT * FROM ai_verdicts WHERE case_id = :c"), {"c": c["case_id"]}).mappings()}
             let = conn.execute(text("SELECT rehearsal FROM ai_routine_releases WHERE case_id = :c"), {"c": c["case_id"]}).scalar()
-            from brain_nexus.core.content_items import FORMAT_PLATFORM
+            from brain_nexus.core.content_items import PIECE_PLATFORM
 
             ans = routine_release(conn, tenant_id=tid, brand_id=e["brand_id"], property_id=c["property_id"], approval_id=c["approval_id"],
-                                  asset_sha256=c["asset_sha256"], platform=str(FORMAT_PLATFORM.get(e["pipeline"]) or "unknown"),
+                                  asset_sha256=c["asset_sha256"], platform=str(PIECE_PLATFORM.get(e["pipeline"]) or "unknown"),
                                   regulated_slugs=self.settings.regulated_properties)
             ear = heard(conn, tid, c["approval_id"], c["asset_sha256"])
         checks = []

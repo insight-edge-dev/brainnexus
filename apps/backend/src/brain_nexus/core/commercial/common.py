@@ -27,8 +27,10 @@ MICROPAISA_PER_INR = 100 * MICRO
 # the five ways the application makes a piece, in the words of the pages
 PIPELINES = {"whatsapp": "WhatsApp message", "static": "Picture", "carousel": "Carousel", "shorts": "Short video",
              "longform": "Long video"}
-# work outside a finished piece, each with its own unit (T34); an entry of the credit price may leave them out: then nobody can order it
-WORK_UNITS = {"picture": "Single picture", "picture_large": "Single large picture (over 2 megapixels)", "voice_text": "Voice, 1,000 characters",
+# work outside a finished piece, each with its own unit (T34); an entry of the credit price may leave them out: then nobody can order it.
+# An article (C065) is a piece whose price may be left out in the same way: prices from before it stay complete
+ARTICLE = {"article": "Article"}
+WORK_UNITS = {**ARTICLE, "picture": "Single picture", "picture_large": "Single large picture (over 2 megapixels)", "voice_text": "Voice, 1,000 characters",
               "presenter_second": "Presenter, one second", "clip_second": "Generated scene, one second", "film_minute": "Film from a media job, one minute",
               "media_job": "Other media job"}
 EXTRA = "extra_percent"  # how much more than its own credits a piece may use for extra work, in percent

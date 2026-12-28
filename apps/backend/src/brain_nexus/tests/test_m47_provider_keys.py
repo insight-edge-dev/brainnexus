@@ -127,7 +127,8 @@ def test_every_program_holds_its_own_half_and_refuses_the_one_of_another():
             said = " ".join(wm.guard(role, pair(owner)))
             assert (KB.SECRET_ENV[owner] in said) == (role != owner) and half.hex() not in said, (role, owner)
     assert KB.PUBLIC_ENV["publisher"] in " ".join(wm.guard("publisher", {KB.SECRET_ENV["publisher"]: half.hex()}))
-    assert all(set(k.receivers) == ({"web", "publisher"} if k.app else {"generation"}) for k in pk.KINDS.values())
+    assert {n: set(k.receivers) for n, k in pk.KINDS.items() if k.app} == {"google": {"web", "publisher"}, "meta": {"web", "publisher"}, "cloudinary": {"web", "generation"}}
+    assert all(k.receivers == ("generation",) for k in pk.KINDS.values() if not k.app)
 
 
 def test_the_api_starts_for_connecting_with_the_box_in_place_of_a_client_in_its_file():
@@ -151,7 +152,7 @@ def test_the_log_hides_a_key_that_came_after_the_start():
 def test_the_installer_makes_the_box_once_and_gives_each_side_its_half(form):  # noqa: F811
     from brain_nexus.config.environment import parse_env_file
 
-    file = {"generation": "generation.env", "web": "youtube-connect.env", "publisher": "publisher.env"}
+    file = {"generation": "generation.env", "web": "web.env", "publisher": "publisher.env"}
     look = lambda: {r: (parse_env_file(form.root / "backend.config.env")[KB.PUBLIC_ENV[r]],  # noqa: E731
                         parse_env_file(form.root / "secrets" / f)[KB.SECRET_ENV[r]]) for r, f in file.items()}
     a = form.dir / "activation"
@@ -166,3 +167,61 @@ def test_the_installer_makes_the_box_once_and_gives_each_side_its_half(form):  #
         assert KB.public_of(bytes.fromhex(secret)).hex() == public and secret not in out
         assert [p.name for p in form.root.rglob("*") if p.is_file() and secret in p.read_text(encoding="utf-8")] == [file[who]]
     assert form()[0] == 0 and look() == first  # an update keeps them: what is stored can still be opened
+
+
+def test_the_backend_loads_its_half_whatever_is_switched_on_and_starts_without_it():
+    import yaml
+
+    from brain_nexus.tests.test_m45_generation_activation import REPO
+
+    d = REPO / "infra/deploy"
+    app = yaml.safe_load((d / "compose.yml").read_text(encoding="utf-8"))["services"]
+    assert {"path": "${BN_WEB_SECRETS_FILE:-/etc/brain-nexus/secrets/web.env}", "required": False} in app["backend"]["env_file"]
+    others = {n: s for f in (d / "compose.yml", *(d / "topology").glob("compose*.yml")) for n, s in
+              yaml.safe_load(f.read_text(encoding="utf-8").replace("!reset", "").replace("!override", "")).get("services", {}).items() if n != "backend"}
+    assert "worker-generation" in others and "BN_WEB_SECRETS_FILE" not in str(others)
+    assert [f.name for f in (d / "secrets").glob("*.example") if KB.SECRET_ENV["web"] in f.read_text(encoding="utf-8")] == ["web.env.example"]
+
+
+def test_the_cloudinary_keys_are_in_the_form_as_a_whole_or_not_at_all(form):  # noqa: F811
+    from brain_nexus.config.environment import parse_env_file
+
+    file = lambda: parse_env_file(form.root / "secrets" / "media.env")  # noqa: E731
+    said = form(BN_CLOUDINARY_ENABLED="1", CLOUDINARY_CLOUD_NAME="bn-test")[0]
+    assert "CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET" in said and "CLOUDINARY_CLOUD_NAME" not in said
+    rc, env, out = form(BN_CLOUDINARY_ENABLED="1", CLOUDINARY_CLOUD_NAME="")
+    assert rc == 0 and "a Super Admin enters them in the application" in out and not any(file().values())
+    three = {"CLOUDINARY_CLOUD_NAME": "bn-test", "CLOUDINARY_API_KEY": "0" * 15, "CLOUDINARY_API_SECRET": KEY}
+    rc, env, out = form(BN_CLOUDINARY_ENABLED="1", **three)  # as before: keys that are in the form keep working
+    assert rc == 0 and file() == three and "enters them in the application" not in out and KEY not in out
+
+
+@pytest.mark.parametrize("status, code", [(200, "OK"), (401, "KEY_REJECTED"), (404, "KEY_REJECTED"), (403, "NOT_PERMITTED"), (420, "RATE_LIMITED"), (429, "RATE_LIMITED"),
+                                          (500, "PROVIDER_ERROR"), (None, "PROVIDER_NOT_REACHED")])
+def test_the_question_to_cloudinary_only_reads_and_never_leaves_a_server_that_is_switched_off(status, code, monkeypatch):
+    import httpx
+
+    from brain_nexus.core.human_session import AGENT_MARKERS
+    from brain_nexus.media import cloudinary_store as cs
+
+    seen = []
+
+    def net(request):
+        seen.append((request.method, str(request.url), request.content))
+        if status is None:
+            raise httpx.ConnectError("no way")
+        return httpx.Response(status, json={"status": "ok"})
+
+    monkeypatch.setattr(cs, "_shared_transport", lambda: httpx.MockTransport(net))
+    for k in AGENT_MARKERS:
+        monkeypatch.delenv(k, raising=False)
+    v = {"CLOUDINARY_CLOUD_NAME": "bn-test", "CLOUDINARY_API_KEY": "0" * 15, "CLOUDINARY_API_SECRET": KEY}
+    monkeypatch.setenv("BN_ENV", "staging")
+    monkeypatch.setenv("BN_CLOUDINARY_ENABLED", "0")
+    assert pk.ask_cloudinary(None, v) is None
+    monkeypatch.setenv("BN_CLOUDINARY_ENABLED", "1")
+    monkeypatch.setenv(AGENT_MARKERS[0], "1")
+    assert pk.ask_cloudinary(None, v) is None and seen == []
+    monkeypatch.delenv(AGENT_MARKERS[0])
+    assert pk.ask_cloudinary(None, v) == KC.Checked(code == "OK", code)
+    assert seen == [("GET", f"{cs.API_BASE}/bn-test/ping", b"")]

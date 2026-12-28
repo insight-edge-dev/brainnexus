@@ -9,6 +9,7 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
+import httpx
 import pytest
 from sqlalchemy import text
 
@@ -21,6 +22,9 @@ from brain_nexus.connectors.key_check import Checked
 from brain_nexus.core import provider_keys as pk
 from brain_nexus.core.clients import operator_tenant
 from brain_nexus.infra import bootstrap
+from brain_nexus.media import cloudinary_store as cs
+from brain_nexus.media import store_activation
+from brain_nexus.media.media_jobs import job_store
 from brain_nexus.scenarios import inprocess
 from brain_nexus.tests.conftest import T1, principal
 from brain_nexus.tests.m44_support import drop_m44_rows
@@ -178,7 +182,10 @@ def app(page, db, settings, monkeypatch):
     """The two programs that read the app: the web backend and the publisher worker, each with its own half only."""
     page.google = []
     page.answer = GOOD
+    page.on = True
     monkeypatch.setattr(pk, "ask_google", lambda _db, v: page.google.append(v) or page.answer)
+    monkeypatch.setitem(pk.SWITCHED_ON, "google", lambda: page.on)
+    monkeypatch.setenv(KB.SECRET_ENV["web"], page.halves["web"].hex())  # as on every server: the backend holds its half
     page.reader = {k: AS.AppSecrets(db, settings, k, {KB.SECRET_ENV[k]: page.halves[k].hex()}) for k in ("web", "publisher")}
     page.send = lambda v, provider="google", **kw: page.call("POST", f"/{provider}", {"values": v}, **kw)
     AS.install(page.reader["web"])
@@ -213,22 +220,21 @@ def test_the_app_counts_at_once_and_without_a_restart_for_the_two_programs_that_
     assert not [v for v in (one, two) if v["GOOGLE_CLIENT_SECRET"] in out]
 
 
-def test_a_refused_app_is_not_stored_and_one_that_nobody_checked_says_so(app, monkeypatch):
+def test_a_refused_app_is_not_stored_and_one_that_nobody_checked_says_so(app):
     one = _google("1")
     app.send(one)
     app.answer = Checked(False, "KEY_REJECTED")
     r = app.send(_google("2"), status=422)
     assert r["error_code"] == "PROVIDER_APP_REFUSED" and AS.value("GOOGLE_CLIENT_ID") == one["GOOGLE_CLIENT_ID"]
     assert app.sql("SELECT count(*) FROM provider_credentials")[0][0] == 1
-    app.answer = None  # this server may not reach Google
+    app.answer, app.on = None, False  # connecting is switched off: this server may not reach Google
     three = _google("3")
     app.send(three)
     s = app.see("google")
     assert (s["source"], s["state"], s["check"]) == ("page", "not_checked", None) and AS.value("GOOGLE_CLIENT_ID") == three["GOOGLE_CLIENT_ID"]
-    assert s["may_check"] is False and app.do("check", "google", status=409)["error_code"] == "PROVIDER_CHECK_OFF"
-    monkeypatch.setenv(KB.SECRET_ENV["web"], app.halves["web"].hex())  # connecting is switched on: now it can be asked
-    app.answer = GOOD
-    assert app.see("google")["may_check"] and app.call()["connecting_on"]
+    assert (s["may_check"], s["can_ask"], s["what"]) == (False, False, "app") and app.do("check", "google", status=409)["error_code"] == "PROVIDER_CHECK_OFF"
+    app.answer, app.on = GOOD, True  # connecting is switched on: now it can be asked
+    assert app.see("google")["may_check"] and app.see("google")["can_ask"]
     app.do("check", "google")
     assert app.see("google")["state"] == "works" and app.google[-1] == three
     for bad in ({**one, "GOOGLE_CLIENT_ID": "x"}, {k: v for k, v in one.items() if k != "GOOGLE_CLIENT_SECRET"}, {**one, "GOOGLE_CLIENT_SECRET": "a b"}):
@@ -274,6 +280,83 @@ def test_the_question_to_google_is_a_grant_that_cannot_exist(db, monkeypatch):
     monkeypatch.setattr("brain_nexus.core.human_session.is_agent_session", lambda _e: True)
     n = len(seen)
     assert pk.ask_google(db, v) is None and len(seen) == n
+
+
+# ---- the account at Cloudinary -------------------------------------------------------------------------------------------------
+def _cloud(n: str = "1") -> dict[str, str]:
+    return {"CLOUDINARY_CLOUD_NAME": f"bn-test-{n}", "CLOUDINARY_API_KEY": n * 15, "CLOUDINARY_API_SECRET": _key("c")}
+
+
+@pytest.fixture
+def media(page, db, settings, monkeypatch, tmp_path):
+    """A server that stores finished media there too (compose.cloudinary.yml), with an older account in its settings file."""
+    page.seen, page.status = [], 200
+
+    def net(request):
+        page.seen.append((request.method, str(request.url)))
+        return httpx.Response(page.status, json={"status": "ok"})
+
+    monkeypatch.setattr(cs, "_shared_transport", lambda: httpx.MockTransport(net))
+    for k, v in {"BN_ENV": "staging", "BN_CLOUDINARY_ENABLED": "1", "BN_MEDIA_STORE_BACKEND": "cloudinary", "BN_MEDIA_ARTIFACT_STORE_SCOPE": "media-artifacts",
+                 "BN_MEDIA_STORE_DIR": str(tmp_path / "media"), KB.SECRET_ENV["web"]: page.halves["web"].hex(),
+                 "CLOUDINARY_CLOUD_NAME": "of-the-file", "CLOUDINARY_API_KEY": "0" * 15, "CLOUDINARY_API_SECRET": page.file}.items():
+        monkeypatch.setenv(k, v)
+    page.reader = {k: AS.AppSecrets(db, settings, k, {KB.SECRET_ENV[k]: page.halves[k].hex()}) for k in KB.PUBLIC_ENV}
+    page.send = lambda v, **kw: page.call("POST", "/cloudinary", {"values": v}, **kw)
+    AS.install(page.reader["web"])
+    return page
+
+
+def test_the_account_counts_at_once_for_the_backend_and_the_generation_worker(media, db):
+    given = lambda: cs.CloudinaryCredentials.given(os.environ)  # noqa: E731
+    managed = lambda: type(job_store(db=db).managed).__name__  # noqa: E731
+    s = media.see("cloudinary")
+    assert (s["source"], s["what"], s["can_ask"], s["may_check"]) == ("file", "keys", True, False)
+    assert given()["CLOUDINARY_CLOUD_NAME"] == "of-the-file" and managed() == "CloudinaryAssetStore"  # the keys of the file work as before
+    of_file = store_activation.here()
+    one, two, again = _cloud("1"), _cloud("2"), {**_cloud("1"), "CLOUDINARY_API_KEY": "3" * 15}
+    media.send(one)
+    s = media.see("cloudinary")
+    assert (s["source"], s["state"], s["in_use"]["label"], s["in_use"]["last4"]) == ("page", "works", "bn-test-1", one["CLOUDINARY_API_SECRET"][-4:])
+    assert media.seen == [("GET", f"{cs.API_BASE}/bn-test-1/ping")] and given() == one
+    first = store_activation.here()
+    assert first[0] and first != of_file  # another account: a person connects the store once more
+    media.send(again)
+    assert store_activation.here() == first and given() == again  # another key of the same account: what was connected stays connected
+    media.send(two)
+    AS.install(media.reader["generation"])  # the other program, without a restart
+    assert given() == two and managed() == "CloudinaryAssetStore"
+    assert set(media.sql("SELECT sealed FROM provider_credentials ORDER BY seq DESC LIMIT 1")[0][0]) == {"web", "generation"}
+    assert media.reader["publisher"].current("cloudinary") == {}
+    media.do("revoke", "cloudinary")
+    for who in ("web", "generation"):
+        AS.install(media.reader[who])
+        assert not any(given().values()) and managed() == "CloudinaryIndexView" and store_activation.here() == (True, None)  # this server's own disk goes on
+    assert media.sql("SELECT count(*) FROM provider_credentials WHERE sealed <> '{}'")[0][0] == 0
+    media.do("use-file", "cloudinary")
+    assert given()["CLOUDINARY_CLOUD_NAME"] == "of-the-file" and store_activation.here() == of_file
+    out = "\n".join(media.logs)
+    assert not [v for v in (one, two, again) if v["CLOUDINARY_API_SECRET"] in out] and media.file not in out
+
+
+def test_a_refused_account_is_not_stored_and_a_switched_off_server_asks_nobody(media, monkeypatch):
+    one = _cloud("1")
+    media.send(one)
+    media.status = 401
+    assert media.send(_cloud("2"), status=422)["error_code"] == "PROVIDER_APP_REFUSED"
+    assert cs.CloudinaryCredentials.given(os.environ) == one and media.sql("SELECT count(*) FROM provider_credentials")[0][0] == 1
+    media.status = 403
+    media.do("check", "cloudinary")
+    s = media.see("cloudinary")
+    assert (s["state"], s["check"]["code"]) == ("problem", "NOT_PERMITTED")
+    monkeypatch.setenv("BN_CLOUDINARY_ENABLED", "0")
+    n = len(media.seen)
+    media.send(_cloud("4"))
+    s = media.see("cloudinary")
+    assert (s["source"], s["state"], s["can_ask"], s["may_check"]) == ("page", "not_checked", False, False)
+    assert media.do("check", "cloudinary", status=409)["error_code"] == "PROVIDER_CHECK_OFF" and len(media.seen) == n
+    for bad in ({**one, "CLOUDINARY_API_KEY": "not a number"}, {**one, "CLOUDINARY_CLOUD_NAME": "a/b"}, {k: v for k, v in one.items() if k != "CLOUDINARY_API_SECRET"}):
+        assert media.send(bad, status=422)["error_code"] == "PROVIDER_KEY_FORM"
 
 
 # ---- orders --------------------------------------------------------------------------------------------------------------------
@@ -332,12 +415,12 @@ def test_what_is_no_key_is_refused_without_repeating_it(page, monkeypatch):
             ({"values": {"HEYGEN_API_KEY": wrong}}, "heygen", 422, "PROVIDER_KEY_OF_ANOTHER"), (O(wrong + "x" * 2000), "openai", 422, "PROVIDER_KEY_FORM"),
             ({"values": {**O(_key())["values"], "HEYGEN_API_KEY": wrong}}, "openai", 422, "PROVIDER_KEY_FORM"),
             ({"key": wrong}, "openai", 422, "VALIDATION_FAILED"), (O([wrong]), "openai", 422, "VALIDATION_FAILED"),
-            (O(_key()), "cloudinary", 404, "PROVIDER_KEY_NOT_SUPPORTED"), (O(_key()), "meta", 404, "PROVIDER_KEY_NOT_SUPPORTED")):
+            (O(_key()), "whatsapp", 404, "PROVIDER_KEY_NOT_SUPPORTED"), (O(_key()), "meta", 404, "PROVIDER_KEY_NOT_SUPPORTED")):
         r = page.call("POST", f"/{provider}", body, status=status)
         assert r["error_code"] == code and wrong not in str(r), body
     monkeypatch.delenv(KB.PUBLIC_ENV["generation"])
     assert page.put(_key(), status=409)["error_code"] == "KEYBOX_MISSING" and page.call()["can_store"] is False
-    assert {n["provider_id"] for n in page.call()["not_yet"]} == {"cloudinary", "meta", "whatsapp", "market_data"}
+    assert {n["provider_id"] for n in page.call()["not_yet"]} == {"meta", "whatsapp", "market_data"}
 
 
 def test_no_answer_no_log_no_audit_record_and_no_column_holds_a_key(page, caplog):

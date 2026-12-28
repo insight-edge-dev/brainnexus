@@ -96,7 +96,7 @@ export function PricesView({ mode }: { mode: ApiMode }) {
               />
               <p className="card-body small muted">The difference is the price less our own cost of one credit. It is not a profit: overheads, taxes, fees and refunds are not in it.</p>
             </Card>
-            <Terms mode={mode} pipelines={r.pipelines} />
+            <Terms mode={mode} />
             {asking === "new" ? (
               <AskDialog
                 title="Enter a new price"
@@ -156,7 +156,7 @@ export function PricesView({ mode }: { mode: ApiMode }) {
 const LIMIT_WORD: Record<string, string> = { max_brands: "brands", max_accounts: "accounts", max_automations: "automations", max_concurrent_runs: "pieces at the same time" };
 const addOnText = (a: AddOn) => `${a.name}: ${a.kind === "credits" ? creditsText(a.amount) : `${a.amount} more ${LIMIT_WORD[a.kind] ?? a.kind}`}, ${rupeesOfPaisa(a.price_paisa)}`;
 
-function Terms({ mode, pipelines }: { mode: ApiMode; pipelines: Record<string, string> }) {
+function Terms({ mode }: { mode: ApiMode }) {
   const load = useCallback(() => commercialApi.plans(), []);
   const r = useSandbox<PlansWithTerms>(mode, load);
   const [newest, setNewest] = useState<PlansWithTerms | null>(null);
@@ -165,6 +165,7 @@ function Terms({ mode, pipelines }: { mode: ApiMode; pipelines: Record<string, s
   if (r.state.status === "error") return <ActionError error={r.state.error} testId="terms-error" />;
   const d = newest ?? r.state.data;
   if (!d) return <LoadingState label="Reading the plans…" rows={1} />;
+  const pipelines = d.pipelines; // what a plan can include; more than what every price has to name: an article may have none
   return (
     <Card
       title="What each plan contains"

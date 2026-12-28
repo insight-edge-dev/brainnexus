@@ -156,7 +156,8 @@ case "$step" in
         || say "LOOK  nothing goes to Cloudinary (media is kept on this server): the Super Admin connects it on the page Media Storage"
     else say "off   media at Cloudinary"; fi
     n="$(bn ps -a --format '{{.Service}} {{.Status}}' | grep -vE 'healthy\)' || true)"; [ -z "$n" ] && say "ok    every service healthy" || { say "NOT   healthy: $n"; bad=1; }
-    p="$(docker ps --format '{{.Ports}}' | grep -oE '(0\.0\.0\.0|\[::\]):[0-9]+->' | sort -u | tr '\n' ' ')"; say "open to the outside: $p"
+    # also a website on one fixed address of the server; only loopback is not "outside"
+    p="$(docker ps --format '{{.Ports}}' | { grep -oE '[^ ,]+:[0-9]+->' || true; } | { grep -vE '^(127\.|\[::1\])' || true; } | sort -u | tr '\n' ' ')"; say "open to the outside: ${p:-nothing}"
     [ "$bad" = 0 ] || die "not healthy" ;;
   read-accounts)
     real || die "BN_REAL_CONTENT_ENABLED is 0"; new=/run/brain-nexus/accounts-new

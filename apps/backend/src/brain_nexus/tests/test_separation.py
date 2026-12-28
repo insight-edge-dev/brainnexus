@@ -183,7 +183,8 @@ def _copies(engine, hole: tuple[str, str] | None = None):
                     if needed:
                         conn.execute(text(f'ALTER TABLE sep."{t}" ALTER COLUMN "{c}" DROP NOT NULL'))
                 for tenant, brand in ((A, A1), (A, A2), (B, B1)):
-                    row = {"tenant_id": tenant, **({"brand_id": brand} if "brand_id" in names else {})}
+                    # for_tenant: the row belongs to the platform and is about one client (empty: for everybody); here it is always about one
+                    row = {"tenant_id": tenant, **({"brand_id": brand} if "brand_id" in names else {}), **({"for_tenant": tenant} if "for_tenant" in names else {})}
                     conn.execute(text(f'INSERT INTO sep."{t}" ({", ".join(row)}) VALUES ({", ".join(":" + k for k in row)})'), row)
                 conn.execute(text(f'ALTER TABLE sep."{t}" ENABLE ROW LEVEL SECURITY; ALTER TABLE sep."{t}" FORCE ROW LEVEL SECURITY;'
                                   f' GRANT USAGE ON SCHEMA sep TO "{APP_ROLE}"; GRANT SELECT, INSERT, UPDATE, DELETE ON sep."{t}" TO "{APP_ROLE}"'))

@@ -31,7 +31,7 @@ The owner keeps the existing keys (no rotation). None is needed to install, and 
 | `ELEVENLABS_API_KEY` | ElevenLabs: narration | O | generation | yes | owner, existing | provider key | `REPLACE_ME` | no real voice, also after the gate |
 | `HEYGEN_API_KEY` | HeyGen: presenter clips, Video 1, HyperFrames | O | generation | yes | owner, existing | provider key | `REPLACE_ME` | no real presenter clip, also after the gate |
 | `HEYGEN_WEBHOOK_SECRET` | checks the signature of HeyGen notices | O | app | yes | owner, existing | secret text from HeyGen | `REPLACE_ME` | HeyGen notices are refused; clips are polled |
-| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | private store for finished media | O | `media.env`: the API and, with real content, the generation worker; no other program | yes | owner; an environment of its own for this server | cloud name, digits, secret | `demo-cloud, 000000000000000, REPLACE_ME` | the local media volume is used (group 6) |
+| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | private store for finished media | O | `media.env`: the API and, with real content, the generation worker; no other program. May stay empty: entered on Guardian, Providers | yes | owner; an environment of its own for this server | cloud name, digits, secret | `demo-cloud, 000000000000000, REPLACE_ME` | the local media volume is used (group 6) |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | OAuth client that connects YouTube channels | O | youtube-connect | yes | owner, existing web client | `….apps.googleusercontent.com`, client secret | `REPLACE_ME.apps.googleusercontent.com, REPLACE_ME` | YouTube cannot be connected (group 7) |
 | `YOUTUBE_API_KEY` | meant for public YouTube reads; uploads never use it | O | app | yes | owner, existing | Google API key | `REPLACE_ME` | nothing today: no server function depends on it |
 
@@ -82,7 +82,7 @@ Backup: group 5. Monitoring names are in `infra/deploy/monitoring/monitoring.env
 | `BN_FRONTEND_HOST_PORT` | local port of the web application | O | deploy | no | template | port | `3000` | `3000` |
 | `BN_FRONTEND_IMAGE`, `BN_BACKEND_IMAGE` | the two application images | R | deploy | no | release workflow | `registry/name@sha256:…` | `ghcr.io/owner/brain-nexus-backend@sha256:REPLACE_WITH_DIGEST` | compose stops |
 | `BN_AUTH_ALLOWED_ORIGINS` | pages that may send signed-in changes | O | config | no | from the domain | `["https://<host>"]` | `["https://console.example.com"]` | taken from `BN_OIDC_REDIRECT_ALLOWLIST` |
-| `BN_BACKEND_CONFIG_FILE`, `BN_APP_SECRETS_FILE`, `BN_MIGRATION_SECRETS_FILE`, `BN_FRONTEND_SECRETS_FILE`, `BN_DB_SERVER_SECRETS_FILE`, `BN_TEMPORAL_SECRETS_FILE` | where compose finds the files | R | deploy | no | template | paths of the files above | `/etc/brain-nexus/secrets/app.env` | compose stops |
+| `BN_BACKEND_CONFIG_FILE`, `BN_APP_SECRETS_FILE`, `BN_WEB_SECRETS_FILE`, `BN_MIGRATION_SECRETS_FILE`, `BN_FRONTEND_SECRETS_FILE`, `BN_DB_SERVER_SECRETS_FILE`, `BN_TEMPORAL_SECRETS_FILE` | where compose finds the files | R | deploy | no | template | paths of the files above | `/etc/brain-nexus/secrets/app.env` | compose stops |
 
 Addresses to register elsewhere (`<host>` = `BN_PUBLIC_HOST`):
 
@@ -174,7 +174,7 @@ The templates are the authority if a name differs. Steps: [SUPER_ADMIN_SETUP.md]
 | `BN_MEDIA_ARTIFACT_STORE_SCOPE` | says that the store key is for media only | only with `s3` or `cloudinary` | config | no | template | `media-artifacts` | `media-artifacts` | workers refuse to start with the store keys |
 | `BN_MEDIA_STORE_BACKEND` | which media store is used | OFF today | config | no | leave out | absent; later `s3` or `cloudinary` | (leave out) | correct: the local volume shared by API and workers. The workers have no route to an outside store |
 | `BN_MEDIA_S3_ENDPOINT`, `BN_MEDIA_S3_BUCKET`, `BN_MEDIA_S3_REGION`, `BN_MEDIA_S3_PREFIX` | S3-type media store | only with `s3` | config | no | storage provider | https address, names | `https://s3.example.com, REPLACE_ME` | the s3 store is refused |
-| `BN_CLOUDINARY_ENABLED` | finished media is also kept at Cloudinary | O | form | no | owner | `1` with the three keys | `0` | then the Super Admin connects it once on the page "Media Storage" (limits). `BN_MEDIA_CLOUDINARY_CONFIG` belongs to a development computer only |
+| `BN_CLOUDINARY_ENABLED` | finished media is also kept at Cloudinary | O | form | no | owner | `1`; the three keys in the form, or entered by a Super Admin on Guardian, Providers | `0` | then the Super Admin connects it once on the page "Media Storage" (limits). `BN_MEDIA_CLOUDINARY_CONFIG` belongs to a development computer only |
 | `BN_MEDIA_SECRETS_FILE` | the file with the Cloudinary keys | O | deploy | no | installer | path of `media.env` | (leave out) | written by `install.sh files` when the switch is `1` |
 
 ## 7. YouTube OAuth
@@ -184,7 +184,7 @@ The templates are the authority if a name differs. Steps: [SUPER_ADMIN_SETUP.md]
 | `GOOGLE_PROJECT_ID` | Google Cloud project | O | config | no | Google Cloud console | project id | `my-project-id` | shown as not configured |
 | `GOOGLE_REDIRECT_URI` | page to which Google returns | O | config | no | from the domain | exactly `https://<host>/oauth/youtube/callback`, same in the Google client | `https://console.example.com/oauth/youtube/callback` | connecting is refused |
 | `BN_YOUTUBE_REDIRECT_URIS` | further allowed return pages | O | config | no | leave out | more allowed addresses, comma-separated | (leave out) | only `GOOGLE_REDIRECT_URI` is allowed |
-| `BN_WEB_KEYBOX_SECRET`, `BN_PUBLISHER_KEYBOX_SECRET` | open the platform's own app at Google and Meta | R | youtube-connect, publisher | yes | installer, once | exactly 64 hex each | `REPLACE_ME` | the app has to be entered again |
+| `BN_WEB_KEYBOX_SECRET`, `BN_PUBLISHER_KEYBOX_SECRET` | open what a Super Admin entered on Guardian, Providers: the platform's own app at Google and Meta, the account at Cloudinary | R | web, publisher | yes | installer, once | exactly 64 hex each | `REPLACE_ME` | these have to be entered again |
 | `BN_PROVIDER_KEYBOX_PUBLIC`, `BN_WEB_KEYBOX_PUBLIC`, `BN_PUBLISHER_KEYBOX_PUBLIC` | the public halves: the web backend seals with them | R | config | no | installer | 64 hex each | made by the installer | keys cannot be entered in the application |
 | `BN_YOUTUBE_TOKEN_KEY_ID` | name of the grant key | O | config | no | installer | short name | `yt-token-k1` | `yt-token-k1` |
 | `BN_YOUTUBE_DAILY_UNITS`, `BN_YOUTUBE_DAILY_UPLOADS` | daily quota of the Google project | O | config | no | quota page of the project | numbers | `10000, 100` | `10000`, `100` |

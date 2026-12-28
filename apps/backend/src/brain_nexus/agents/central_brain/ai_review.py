@@ -233,7 +233,7 @@ class Look:
 
 def of_piece(ctx: Any) -> dict[str, Any] | None:
     """Check the piece of this run if its brand asks for it. ``None``: it does not. What went on without a person is recorded here."""
-    from brain_nexus.core.content_items import FORMAT_PLATFORM
+    from brain_nexus.core.content_items import PIECE_PLATFORM
 
     t, b = ctx.p.scope.tenant_id, ctx.runner.brand_id
     with ctx.co.svc.db.scoped(t, b) as conn:
@@ -246,7 +246,7 @@ def of_piece(ctx: Any) -> dict[str, Any] | None:
     for kind in AG.KINDS:
         if kind not in got:
             got[kind] = look.check(kind, case, got.get("REVIEW"))
-    platform = str(FORMAT_PLATFORM.get(ctx.spec.key) or "unknown")
+    platform = str(PIECE_PLATFORM.get(ctx.spec.key) or "unknown")
     with ctx.co.svc.db.scoped(t, b) as conn:
         ans = AG.routine_release(conn, tenant_id=t, brand_id=b, property_id=case["property_id"], approval_id=case["approval_id"], asset_sha256=look.asset,
                                  platform=platform, regulated_slugs=ctx.co.svc.settings.regulated_properties)

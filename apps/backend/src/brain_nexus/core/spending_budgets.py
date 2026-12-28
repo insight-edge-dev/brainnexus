@@ -38,7 +38,8 @@ PERIODS = ("day", "week", "month")  # these begin again by themselves; "custom" 
 PROVIDERS = ("openai", "elevenlabs", "heygen", "cloudinary")
 TARGETS = ("provider_id", "client_id", "client_brand_id", "client_property_id", "automation_id", "workflow_kind", "task_id")
 MOSTS = ("per_piece_max_microcredits", "per_video_max_microcredits", "per_run_max_microcredits")
-KINDS = {"whatsapp": "WhatsApp updates", "shorts": "Short videos", "longform": "Long videos", "static": "Pictures", "carousel": "Carousels"}
+KINDS = {"whatsapp": "WhatsApp updates", "shorts": "Short videos", "longform": "Long videos", "static": "Pictures", "carousel": "Carousels",
+         "article": "Articles"}
 EACH = {"day": "each day", "week": "each week", "month": "each month", "custom": "from its first to its last day", "once": "for this piece"}
 WAIT = "BUDGET_WAIT"
 WAITING = ("This piece waits because a spending limit is reached. It goes on by itself when a new period begins or when somebody raises the limit. "

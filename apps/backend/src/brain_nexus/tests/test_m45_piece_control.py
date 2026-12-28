@@ -177,6 +177,22 @@ def test_a_person_takes_over_edits_and_an_independent_person_decides_about_the_n
     assert data.status_code == 200
 
 
+def test_an_edited_article_has_the_limit_and_the_checks_of_an_article_and_is_never_planned(c):
+    """Mission 47 (C065): far longer than a message; after the decision its way ends, because the website is switched off."""
+    run = ok(c.post("/sandbox/v1/production/runs", headers=H("author"), json={"brand_id": BA, "property_id": PA, "pipeline": "article"}), 202)
+    assert run["run_status"] == "AWAITING_APPROVAL", [(s["key"], s["status"], s["reason"][:90]) for s in run["stages"]]
+    cid = f"pr-{run['run_id']}"
+    it = item(c, cid)
+    assert (it["format_label"], it["platform"], it["destination"]["label"]) == ("Article", "website", "Website")
+    assert ok(take(c, cid))["limits"]["text"] == 8000
+    body = "\n\n".join(f"Part {n}\n" + "Write the plan down before you begin. " * 14 for n in ("one", "two", "three"))
+    refused(edit(c, cid, body=body * 6), 422, "WORDS_REFUSED")
+    assert ok(edit(c, cid, body=body))["version"] == 2
+    ok(back(c, cid))
+    done = ok(approve(c, item(c, cid)))["item"]
+    assert (done["status"], done["required_action"]) == ("approved", None) and "switched off" in done["status_reason"]
+
+
 def test_other_clients_and_readers_do_nothing(c):
     cid = make(c, 402, "Spread costs for beginners")
     for call in (take(c, cid, who="other"), c.get(f"{P}/{cid}", headers=H("other")), back(c, cid, who="other")):

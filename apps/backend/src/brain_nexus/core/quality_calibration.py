@@ -21,7 +21,7 @@ from sqlalchemy.exc import IntegrityError
 
 from brain_nexus.core.authz import WHOLE_BRAND, Principal, property_in_scope, why_not_property
 from brain_nexus.core.clients import row
-from brain_nexus.core.content_items import FORMAT_LABELS, FORMAT_PLATFORM, LANGUAGES, ContentError
+from brain_nexus.core.content_items import FORMAT_LABELS, LANGUAGES, PIECE_PLATFORM, ContentError
 from brain_nexus.core.contracts import format_utc
 from brain_nexus.core.piece_store import TEAM, PieceStore
 
@@ -36,7 +36,7 @@ _HEARD = [("opening", "The first seconds hold", "Would you keep watching after t
           ("sound", "Voice and rhythm", "Do voice, picture and captions fit together?", "Out of step or monotone", "Natural and in step")]
 PROPOSED: dict[str, list[tuple[str, str, str, str, str]]] = {
     "shorts": [*_HEARD[:1], *_COMMON, *_SEEN, *_HEARD[1:]], "longform": [*_HEARD[:1], *_COMMON, *_SEEN, *_HEARD[1:]],
-    "whatsapp": [*_COMMON, *_SEEN], "static": [*_COMMON, *_SEEN], "carousel": [*_COMMON, *_SEEN]}
+    "whatsapp": [*_COMMON, *_SEEN], "static": [*_COMMON, *_SEEN], "carousel": [*_COMMON, *_SEEN], "article": _COMMON}
 NOT_PERSONAL = "Only a person signed in with an own account can do this."
 
 
@@ -124,7 +124,7 @@ class Calibration(PieceStore):
             cid = CP.content_id_of(conn, tid, dict(r))
             if cid not in out:
                 fmt = str((r["objective"] or {}).get("pipeline") or "piece")
-                out[cid] = {"content_id": cid, "content_type": fmt, "platform": FORMAT_PLATFORM.get(fmt, "unknown"), "by": r["actor_id"], "made_at": format_utc(r["created_at"]),
+                out[cid] = {"content_id": cid, "content_type": fmt, "platform": PIECE_PLATFORM.get(fmt, "unknown"), "by": r["actor_id"], "made_at": format_utc(r["created_at"]),
                             "property_id": r["property_id"],
                             **CP.judged(dict(r))}
         return [x for x in out.values() if x["files"] or x["text"]]
@@ -164,7 +164,7 @@ class Calibration(PieceStore):
                                "set_by_name": th["set_by_name"], "set_at": row(th)["created_at"], "version": th["version"]})
         manage = self.may(p, frozenset({"tenant_admin", "brand_editor"})) or (None if me.startswith("user:") else NOT_PERSONAL) or (
             None if property_in_scope(p, None) else WHOLE_BRAND)
-        return {"brand_id": brand, "types": [{"content_type": t, "label": FORMAT_LABELS.get(t, t), "platform": FORMAT_PLATFORM.get(t, "unknown"),
+        return {"brand_id": brand, "types": [{"content_type": t, "label": FORMAT_LABELS.get(t, t), "platform": PIECE_PLATFORM.get(t, "unknown"),
                                               "rubric": rubrics[t], "proposal": proposed(t)} for t in types],
                 "to_rate": to_rate[:50], "results": results[:50], "examples": [{**e, "title": name.get(e["content_id"]) or "A piece"} for e in examples],
                 "limits": limits, "pieces": [{"content_id": x["content_id"], "title": x["title"] or "Untitled", "content_type": x["content_type"],
@@ -261,7 +261,7 @@ class Calibration(PieceStore):
         """Set a limit, or lift it (``min_scores`` is ``None``). It applies to every later look at a passport."""
         self._manage(p)
         tid, brand = self.brand(p, brand_id)
-        if platform != FORMAT_PLATFORM.get(content_type) or language not in LANGUAGES:
+        if platform != PIECE_PLATFORM.get(content_type) or language not in LANGUAGES:
             raise ContentError(422, "VALIDATION_FAILED", "This kind of content does not exist for this platform or language.")
         with self.db.scoped(tid, brand) as conn:
             me = self._person(conn, tid, p)

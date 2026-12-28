@@ -253,8 +253,8 @@ def test_down_and_up_again_and_a_record_stops_the_way_down(settings, admin_engin
                 assert accepted(conn, 2) and accepted(conn, 1) is None
             conftest._GUARD_OF_0129["on"] = True
             with pytest.raises(Exception, match="AMENDMENT_PRESENT"):
-                _alembic("downgrade", "0128_spending_budgets")
-        _alembic("downgrade", "0128_spending_budgets")
+                _alembic("downgrade", "0131_release_automation")
+        _alembic("downgrade", "0131_release_automation")
         with admin_engine.connect() as c:
             assert c.execute(text("SELECT to_regclass('amendment_acceptances')")).scalar() is None
             assert c.execute(text("SELECT count(*) FROM pg_proc WHERE proname LIKE 'amendment%'")).scalar_one() == 0

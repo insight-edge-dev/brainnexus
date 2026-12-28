@@ -33,7 +33,7 @@ from typing import Any
 
 FORMAT = {"shorts": ("faceless_short", "youtube", "9:16"), "longform": ("longform_education", "youtube", "16:9"),
           "static": ("educational_graphic", "whatsapp", "1:1"), "whatsapp": ("social_static", "whatsapp", "1:1"),
-          "carousel": ("carousel", "whatsapp", "1:1")}
+          "carousel": ("carousel", "whatsapp", "1:1"), "article": ("article", "website", "1:1")}  # an article is words only
 PLACEHOLDER_HOLDS = frozenset({"P-NARRATION", "P-PRESENTER"})  # mock voice / presenter: not repairable, not a defect
 STAND_IN = "V-PLACEHOLDER"  # the piece contains a stand-in: it holds a real run and marks a simulated one
 NEVER = "test fixture, never publishable"
@@ -47,7 +47,7 @@ MAX_POINTS = 8
 REAL_PIECE: dict[str, int] = {
     "educational_graphic": 100_000, "social_static": 100_000, "financial_infographic": 100_000, "youtube_thumbnail": 100_000,
     "carousel": 500_000, "faceless_short": 700_000, "motion_graphic": 1_000_000, "presenter_short": 5_500_000,
-    "hybrid_short": 7_500_000, "longform_education": 1_600_000}
+    "hybrid_short": 7_500_000, "longform_education": 1_600_000, "article": 0}
 BUSY_WAIT_S, BUSY_PAUSE_S = 900.0, 5.0
 ALSO = {"youtube_thumbnail": ("youtube", "16:9"), "social_static": ("whatsapp", "1:1"), "educational_graphic": ("whatsapp", "1:1"),
         "financial_infographic": ("whatsapp", "4:5"), "motion_graphic": ("youtube", "9:16"), "presenter_short": ("youtube", "9:16"),

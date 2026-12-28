@@ -113,6 +113,8 @@ def step_refusal(conn: Connection, tenant: str, brand: str, subject: str, v: Map
         return "PIECE_NOT_FOUND", "this piece does not exist for this brand"
     if v["purpose"] == "none":
         return None
+    if run["format"] == "article":
+        return "WEBSITE_OFF", "an article is not published: the website is switched off, so it has no next step yet"
     platform = platform_of(run["format"])
     if v["where"] not in PLACES[platform]:
         return "PLACE_NOT_POSSIBLE", f"{WHERE[v['where']].lower()} is not a place of a {'YouTube' if platform == 'youtube' else 'WhatsApp'} piece"

@@ -123,7 +123,26 @@ def _venv_license(name: str) -> tuple[str | None, str]:
     mapped = [m for m in mapped if m]
     if mapped:
         return " OR ".join(sorted(set(mapped))), "classifier"
+    if is_mit([f.read_text(encoding="utf-8") or "" for f in metadata.files(name) or [] if f.name in (md.get_all("License-File") or []) and ".dist-info" in str(f)]):
+        return "MIT", "license-file"
     return None, "no-license-metadata"
+
+
+_MIT = ("permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"software\"), to deal in the "
+        "software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the "
+        "software, and to permit persons to whom the software is furnished to do so, subject to the following conditions: the above copyright notice and this permission "
+        "notice shall be included in all copies or substantial portions of the software. the software is provided \"as is\", without warranty of any kind, express or "
+        "implied, including but not limited to the warranties of merchantability, fitness for a particular purpose and noninfringement. in no event shall the authors or "
+        "copyright holders be liable for any claim, damages or other liability, whether in an action of contract, tort or otherwise, arising from, out of or in connection "
+        "with the software or the use or other dealings in the software.")
+
+
+def is_mit(texts: list[str]) -> bool:
+    """A package without a licence field that ships exactly one licence file, and that file is the MIT licence word for word: a title, copyright lines, the text."""
+    if len(texts) != 1:
+        return False
+    head, sep, rest = " ".join(texts[0].lower().split()).partition("permission is hereby granted")
+    return re.fullmatch(r"(?:(?:the )?mit license )?(?:copyright .{1,200} )?", head) is not None and sep + rest == _MIT
 
 
 # ---- backend (uv.lock) -------------------------------------------------------------------------------------------

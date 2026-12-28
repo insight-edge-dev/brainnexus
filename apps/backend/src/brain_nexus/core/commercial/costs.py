@@ -18,7 +18,7 @@ from sqlalchemy import Connection, text
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import ClientError, ClientStore, require_platform_admin
 from brain_nexus.core.commercial import orders
-from brain_nexus.core.commercial.common import GATEWAY_CURRENCY, PIPELINES, half_up, words
+from brain_nexus.core.commercial.common import ARTICLE, GATEWAY_CURRENCY, PIPELINES, half_up, words
 from brain_nexus.core.contracts import format_utc
 
 CLASSES = ("reconciled", "measured", "estimated", "unknown", "not_charged", "simulated")
@@ -158,7 +158,7 @@ class Orders:
             i = listed.get(x["content_id"])
             if i:
                 x |= {"platform": i["platform"], "format": i["format"] or x["format"], "title": i["title"] or x["title"]}
-            x["format"] = PIPELINES.get(x["format"] or "", x["format"])
+            x["format"] = (PIPELINES | ARTICLE).get(x["format"] or "", x["format"])
         return out
 
     def all(self, start: datetime, end: datetime, tenant: str | None = None) -> list[dict[str, Any]]:

@@ -63,7 +63,7 @@ from brain_nexus.core.authz import why_not_property
 from brain_nexus.media.provider_pipeline import PipelineOverride
 from brain_nexus.scenarios.api import ApiError, Identity
 from brain_nexus.scenarios.records import StageRecord, StageStatus
-from brain_nexus.scenarios.runner import SCENARIOS, ScenarioRunner, ScenarioSpec, _Held, is_financial
+from brain_nexus.scenarios.runner import ARTICLE, SCENARIOS, ScenarioRunner, ScenarioSpec, _Held, is_financial
 from brain_nexus.workflows import step_slots
 
 log = logging.getLogger(__name__)
@@ -93,7 +93,8 @@ STAGES: tuple[tuple[int, str, str], ...] = (
 )
 StageState = Literal["PENDING", "PASS", "HELD", "BLOCKED", "FAILED", "WAITING", "NOT_APPLICABLE"]
 FINAL = frozenset({"PASS", "HELD", "BLOCKED", "FAILED", "NOT_APPLICABLE"})
-Pipeline = Literal["whatsapp", "shorts", "longform", "static", "carousel"]
+Pipeline = Literal["whatsapp", "shorts", "longform", "static", "carousel", "article"]
+SPECS: dict[str, ScenarioSpec] = {**SCENARIOS, "article": ARTICLE}  # what a production run makes
 RunStatus = Literal["QUEUED", "RUNNING", "AWAITING_APPROVAL", "AWAITING_EVIDENCE", "AWAITING_REVIEW", "COMPLETED",
                     "COMPLETED_WITH_HOLDS", "REJECTED", "FAILED"]
 DETERMINISTIC = {"kind": "deterministic", "synthetic": True, "ai_generated": False}
@@ -190,17 +191,25 @@ class ProductionRunCreate(_In):
     ai_scope: Literal["all", "script"] = "all"
     # Mission 45: how the client would like the piece (untrusted; ``brand_voice``): wording, emphasis and order only
     wishes: str | None = Field(default=None, max_length=2000)
-    # Mission 45 (PROPOSED): an update for a WhatsApp channel that is words and no file; nothing is drawn, spoken or rendered
+    # Mission 45 (PROPOSED): an update for a WhatsApp channel that is words and no file; nothing is drawn, spoken or rendered.
+    # Mission 47 (C065, PROPOSED): an article is always words only; it is set here, whatever was sent
     text_only: bool = False
     # Mission 45 (C012, C097): the approved observation this piece is made from; what it says is read from the stored run
     from_signal: SignalRef | None = None
     # Mission 45 (T015): what this piece is for although one about nearly the same subject is planned; a person says it
     other_purpose: str | None = Field(default=None, min_length=3, max_length=300)
 
+    @model_validator(mode="before")
+    @classmethod
+    def _an_article_is_words(cls, v: Any) -> Any:
+        return {**v, "text_only": True} if isinstance(v, dict) and v.get("pipeline") == "article" else v
+
     @model_validator(mode="after")
     def _made_by_pipeline(self) -> "ProductionRunCreate":
-        if self.text_only and (self.pipeline != "whatsapp" or self.design or self.studio):
-            raise ValueError("only a WhatsApp update can be text only, and it has no design, presenter or voice")
+        if self.text_only and (self.pipeline not in ("whatsapp", "article") or self.design or self.studio):
+            raise ValueError("only a WhatsApp update or an article can be text only, and it has no design, presenter or voice")
+        if self.pipeline == "article" and (self.planned_date or self.slot_local):
+            raise ValueError("an article has no day in the calendar: publishing on the website is switched off")
         from brain_nexus.agents.central_brain.production_design import FORMAT, MAKES
 
         want = self.design.format if self.design else None
@@ -506,7 +515,7 @@ class ProductionStageModel(BaseModel):
 def stage_model() -> dict[str, Any]:
     return {"stages": [{"index": i, "key": k, "name": n} for i, k, n in STAGES],
             "pipelines": {k: {"title": s.title, "workflow_id": s.workflow_id, "platform": s.platform,
-                              "channel_no": s.channel_no, "format": s.fmt} for k, s in SCENARIOS.items()},
+                              "channel_no": s.channel_no, "format": s.fmt} for k, s in SPECS.items()},
             "statuses": ["PENDING", "PASS", "HELD", "BLOCKED", "FAILED", "WAITING", "NOT_APPLICABLE"],
             "provenance_kinds": ["deterministic", "mock", "real"], "synthetic": True}
 
@@ -630,6 +639,10 @@ def _run_stage(ctx: "_Ctx", s: _Stage, st: dict[str, Any], reuse_hold: str | Non
     if ctx.req.get("test") and s.key in AFTER_TEST:  # Mission 44
         s.status, s.reason = "NOT_APPLICABLE", "TEST_RUN: a draft test is never approved, scheduled or measured"
         s.provenance = dict(DETERMINISTIC)
+    elif ctx.req.get("pipeline") == "article" and s.key in AFTER_TEST and s.key != "approval":  # C065
+        s.status, s.reason = "NOT_APPLICABLE", ("WEBSITE_OFF: a person reviews the article; publishing on a website is switched off, so it is "
+                                                "not scheduled or measured")
+        s.provenance = dict(DETERMINISTIC)
     elif st.get("script") and s.key in AFTER_TEST and s.key != "approval":  # Mission 44: made by real providers
         s.status, s.reason = "NOT_APPLICABLE", ("PUBLISHING_OFF: a piece made by real providers is reviewed only; it is not "
                                                 "scheduled or measured while publishing is off")
@@ -720,7 +733,7 @@ class ProductionCoordinator:
         stages = res.get("stages") or [dataclasses.asdict(_Stage(i, k, n)) for i, k, n in STAGES]
         return {"run_id": str(row["execution_id"]), "status": row["status"],
                 "run_status": res.get("run_status", "RUNNING"), "pipeline": obj["pipeline"],
-                "workflow_id": SCENARIOS[obj["pipeline"]].workflow_id, "brand_id": row["brand_id"],
+                "workflow_id": SPECS[obj["pipeline"]].workflow_id, "brand_id": row["brand_id"],
                 "property_id": row["property_id"],
                 "topic": (res.get("state") or {}).get("selected_topic") or obj["topic"], "requested_topic": obj["topic"],
                 "topic_source": obj.get("topic_source") or "requested",
@@ -986,7 +999,7 @@ class ProductionCoordinator:
                         adv: ProductionAdvance | None) -> dict[str, Any]:
         res = dict(row.get("result") or {})
         stages = [_Stage(**s) for s in res.get("stages") or []] or [_Stage(i, k, n) for i, k, n in STAGES]
-        spec = SCENARIOS[req["pipeline"]]
+        spec = SPECS[req["pipeline"]]
         if req.get("slot_local"):
             spec = dataclasses.replace(spec, slot=req["slot_local"])
         rid = str(row["execution_id"])
@@ -1007,7 +1020,7 @@ class ProductionCoordinator:
         st: dict[str, Any] = {"spec": spec, "dir": out_dir / spec.key, **(res.get("state") or {})}
         st["pass"] = this
         (st["dir"] / "artifacts").mkdir(parents=True, exist_ok=True)
-        st.setdefault("channel", f"{row['brand_id']}-{spec.platform}-{spec.channel_no}")
+        st.setdefault("channel", f"{row['brand_id']}-website" if spec is ARTICLE else f"{row['brand_id']}-{spec.platform}-{spec.channel_no}")
         if st.get("selected_topic"):
             req = {**req, "topic": st["selected_topic"]}
             runner.topic = st["selected_topic"]
@@ -1405,7 +1418,7 @@ def activity(stages: list[dict[str, Any]], res: dict[str, Any], obj: dict[str, A
         "active_roles": ([{"step_id": r.get("step_id"), "role_id": r.get("role_id"),
                            "capability_id": r.get("capability_id"), "status": r.get("status")} for r in roles]
                          if cur is not None and cur["key"] in _ROLE_STAGES else []),
-        "workflow_id": SCENARIOS[obj["pipeline"]].workflow_id,
+        "workflow_id": SPECS[obj["pipeline"]].workflow_id,
         "workflow_execution_id": ((res.get("state") or {}).get("run") or {}).get("execution_id"),
         "latest_output": ({"stage_index": last["index"], "stage_key": last["key"], "status": last["status"],
                            "summary": str(last.get("reason") or "")[:400],
@@ -1603,7 +1616,7 @@ class _Ctx:
         """The run's own words that are not in the requested language."""
         lang, steps = self.req.get("language"), self._steps()
         said = [{"text": self.st.get("title") or ""}]
-        for cap in ("C096", "C036", "C021", "C058", "C027", "C026"):
+        for cap in ("C096", "C036", "C021", "C058", "C027", "C026", "C065"):
             out = (steps.get(cap) or {}).get("output") or {}
             said += [x for k in ("sentences", "beats") for x in out.get(k) or [] if isinstance(x, dict)]
             said += [{"text": s.get(k)} for s in out.get("slides") or [] for k in ("headline", "body", "alt_text")]
@@ -1828,6 +1841,29 @@ class _Ctx:
             self.runner.planned_date = self._free_day(rows, self.runner.planned_date, step=2)
         return None if near else next((str(r["topic"]) for r in rows if topic_choice.alike(str(r.get("topic") or ""), topic)), None)
 
+    def _free_article(self, rec: StageRecord) -> str | None:
+        """The same question for an article (C065). It is in no calendar, so the brand's other articles that wait for a person or
+        were approved are asked. Returns a similar one for the person who decides."""
+        from brain_nexus.agents.central_brain import topic_choice
+        from brain_nexus.core.plain_reasons import NEARLY_PLANNED
+
+        topic, why = self.runner.topic, self.req.get("other_purpose")
+        with self.co.svc.db.scoped(self.p.scope.tenant_id, self.runner.brand_id) as conn:
+            have = [str(x) for x in conn.execute(text(
+                "SELECT coalesce(e.result->'state'->>'selected_topic', e.objective->>'topic') FROM brain_executions e JOIN approvals a ON"
+                " a.tenant_id = e.tenant_id AND a.approval_id::text = e.result->'state'->>'approval_id' WHERE e.tenant_id = :t AND"
+                " e.brand_id = :b AND e.objective->>'kind' = :k AND e.objective->>'pipeline' = 'article' AND a.decision IN ('PENDING', 'GO')"
+                " AND e.execution_id <> CAST(:e AS uuid) ORDER BY e.created_at DESC"),
+                {"t": self.p.scope.tenant_id, "b": self.runner.brand_id, "k": KIND, "e": self.runner.out_dir.name}).scalars()]
+        near = next((x for x in have if topic_choice.same_topic(x, topic)), None)
+        if near:
+            rec.evidence["nearly_same_subject"] = {"planned": near, "other_purpose": why}
+            self.remember("near", rec.evidence["nearly_same_subject"])
+            if not why:
+                raise _Held(f"{NEARLY_PLANNED}: The brand already has an article on nearly the same subject: \"{near[:200]}\". Nothing was"
+                            " written yet.", {"topic": topic, **rec.evidence})
+        return None if near else next((x for x in have if topic_choice.alike(x, topic)), None)
+
     def _free_day(self, rows: list[dict[str, Any]], d: date, *, step: int = 1) -> date:
         slots = {(r.get("planned_date"), r.get("slot_local")) for r in rows}
         while (d.isoformat(), self.spec.slot) in slots:
@@ -1857,8 +1893,12 @@ class _Ctx:
         self._need_topic(rec)
         self._wording_exists(rec)
         similar = None
+        article = self.spec is ARTICLE
         if self.req.get("test"):  # in no calendar: it takes no slot or topic from the client
             pass
+        elif article:
+            similar = self._free_article(rec)
+            self.runner.article_refs = tuple(k["item_id"] for k in self._facts())
         elif self.st.get("planned_on"):  # Mission 44: this stage was interrupted; its own entry is not a conflict
             self.runner.planned_date = date.fromisoformat(self.st["planned_on"])
         else:
@@ -1866,14 +1906,15 @@ class _Ctx:
             self.remember("planned_on", self.runner.planned_date.isoformat())
         with self._plan_words(rec):
             self.runner._s3_plan(self.spec, self.st, rec)
-        rec.evidence["planned_date"] = self.runner.planned_date.isoformat()
+        rec.evidence["planned_date"] = None if article else self.runner.planned_date.isoformat()
         if self.st.get("near"):  # the record of the plan replaced what was noted before it
             rec.evidence["nearly_same_subject"] = self.st["near"]
         if similar:
             rec.evidence["similar_subject"] = similar
-            rec.reason = f"{rec.reason or ''}; a similar subject is planned on this channel: \"{similar[:200]}\"".lstrip("; ")
+            rec.reason = f"{rec.reason or ''}; a similar subject is planned {'as an article' if article else 'on this channel'}: \"{similar[:200]}\"".lstrip("; ")
         full = self.st["full"]
-        self.st["entry"] = {"entry_id": self.st["entry"]["entry_id"]}
+        if not article:
+            self.st["entry"] = {"entry_id": self.st["entry"]["entry_id"]}
         self.st["run"] = {"execution_id": full["execution_id"]}
         self.st["approval_id"] = full.get("approval_id")
         self.st["payload_sha256"] = (full.get("result") or {}).get("payload_sha256")
@@ -1888,7 +1929,7 @@ class _Ctx:
         """A real Hindi piece may rest on English facts: the language model writes its words later. The plan's own sample
         words come from templates and need knowledge in their language, so they are made in English and thrown away."""
         run = self.runner
-        if not (self._is_real() and self.req.get("language") == "hi" and not self._kn_full()):
+        if not (self._is_real() and self.req.get("language") == "hi" and (self.spec is ARTICLE or not self._kn_full())):
             yield
             return
         rows = wording.keep(self.co.svc.brain.memory.knowledge(self.p, run.brand_id, ("knowledge",), limit=200), "en")
@@ -2364,7 +2405,9 @@ class _Ctx:
                 meta = {**meta, "description": with_chapters(str(meta.get("description") or ""),
                                                              [(int(a), str(t)) for a, t in made["chapters"]])}
             script = self.st.get("script")
-            if script:  # a real piece is described with its own words, never with those of the simulated text
+            if self.spec is ARTICLE:
+                meta = production_script.search_view(script) if script else (self.st["full"].get("result") or {}).get("meta")
+            elif script:  # a real piece is described with its own words, never with those of the simulated text
                 meta = {**(meta or {}), "title": script["title"], "description": production_script.description(
                     script, [(int(a), str(t)) for a, t in made.get("chapters") or []])}
             text = caption if self.spec.key in ("static", "carousel") and caption and not script else self._payload()
@@ -2466,10 +2509,11 @@ class _Ctx:
         with self.co.svc.db.scoped(self.p.scope.tenant_id, self.runner.brand_id) as conn:
             made = conn.execute(text(
                 "INSERT INTO approvals (approval_id, tenant_id, brand_id, property_id, subject_ref, asset_sha256, author_id,"
-                " risk_class, level, decision, source, synthetic) SELECT CAST(:a AS uuid), tenant_id, brand_id, property_id, :s,"
+                " risk_class, level, decision, source, synthetic) SELECT CAST(:a AS uuid), tenant_id, brand_id, coalesce(property_id, :p), :s,"
                 " :h, author_id, risk_class, level, 'PENDING', source, synthetic FROM approvals"
                 " WHERE approval_id = CAST(:old AS uuid) ON CONFLICT (approval_id) DO NOTHING"),
-                {"a": aid, "s": f"brain:{rid}:{self.st.get('title') or self.req['topic']}"[:500], "h": sha, "old": sample})
+                {"a": aid, "s": f"brain:{rid}:{self.st.get('title') or self.req['topic']}"[:500], "h": sha, "old": sample,
+                 "p": self.runner.property_id})  # W11 makes its sample for the whole brand
             if made.rowcount:
                 takeover.revoke_pending(conn, sample, "system:real-run", "SAMPLE_WORDS: the real piece is decided on its own")
         self.remember("approval_id", aid)
