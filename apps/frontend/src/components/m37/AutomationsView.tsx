@@ -88,7 +88,7 @@ function List({ mode, scope, brandId }: { mode: ApiMode; scope: WorkspaceScope; 
       <div className="card-body">
         <RoleNote reason={block} testId="auto-role-note" />
       </div>
-      {creating ? <CreateFromTemplate mode={mode} tp={tp} brandId={brandId} /> : null}
+      {creating ? <CreateFromTemplate mode={mode} tp={tp} brandId={brandId} property={scope.property} /> : null}
       <div className="toolbar">
         <div className="field">
           <label htmlFor={ids.s}>Status</label>
@@ -161,18 +161,18 @@ function List({ mode, scope, brandId }: { mode: ApiMode; scope: WorkspaceScope; 
   );
 }
 
-function CreateFromTemplate({ mode, tp, brandId }: { mode: ApiMode; tp: string | null; brandId: string }) {
+function CreateFromTemplate({ mode, tp, brandId, property }: { mode: ApiMode; tp: string | null; brandId: string; property: string | null }) {
   const templates = useSandbox<{ items: Template[] }>(mode, automationsApi.templates);
   const [tpl, setTpl] = useState("");
   const [name, setName] = useState("");
   const [topic, setTopic] = useState("");
   const [accountIds, setAccountIds] = useState<string[]>([]);
-  const accounts = useBrandAccounts(mode, tp, brandId);
+  const accounts = useBrandAccounts(mode, tp, brandId, property);
   const format = templates.state.data?.items.find((t) => t.template_id === tpl)?.content_format ?? "";
   const a = useAction();
   const router = useRouter();
   const id = useId();
-  const errs = [!tpl ? "Choose a template" : null, !name.trim() ? "Name: required" : null, topic && topic.trim().length < 3 ? "Topic hint: at least 3 characters" : null].filter((x): x is string => !!x);
+  const errs = [!tpl ? "Choose a template" : null, !name.trim() ? "Name: required" : null, topic && topic.trim().length < 3 ? "Topic hint: at least 3 characters" : null, property && !accountIds.length ? "Choose an account of your property: an automation without one belongs to the whole brand" : null].filter((x): x is string => !!x);
   return (
     <form
       className="card-body stack"

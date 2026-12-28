@@ -69,7 +69,7 @@ const CLIENT: Layout = [
   // Mission 41 central merge: Lane D client pages (never the /platform taxonomy or shared-knowledge review pages)
   { label: "Subjects & knowledge", folded: true, items: ["/workspace/strategy", "/workspace/niches", "/intelligence", "/intelligence/center", "/intelligence/feed", "/intelligence/library", "/intelligence/sources", "/intelligence/guides", "/intelligence/competitors", "/intelligence/playground", "/intelligence/brain", "/intelligence/knowledge", "/intelligence/claims", "/intelligence/withdrawn", "/intelligence/why", "/intelligence/agents", "/intelligence/work", "/intelligence/feedback", "/learning", "/memory"] },
   // a fixed list: a new page of the console never gets into a client's menu by itself (Mission 45)
-  { label: "More tools", folded: true, items: ["/workspace/watch", "/client-studio", "/spending", "/studio", "/production", "/content/posts", "/content/playlists", "/content/corrections", "/quality", "/search-figures", "/creative/briefs", "/creative/qc", "/creative/references", "/creative/ratings", "/creative/dna", "/media", "/articles", "/research", "/policy", "/evidence", "/think-tank", "/onboarding", "/plan", "/my-data"] },
+  { label: "More tools", folded: true, items: ["/workspace/watch", "/client-studio", "/spending", "/credits", "/studio", "/production", "/pipeline", "/content/posts", "/content/playlists", "/content/corrections", "/quality", "/search-figures", "/creative/briefs", "/creative/qc", "/creative/references", "/creative/ratings", "/creative/dna", "/media", "/articles", "/research", "/policy", "/evidence", "/think-tank", "/onboarding", "/plan", "/my-data"] },
 ];
 
 /**

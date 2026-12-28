@@ -13,7 +13,7 @@ import { fileDigest } from "../../lib/release-client";
 import { ROLE_REQUIREMENTS, roleBlock } from "../../lib/roles";
 import { useSandbox } from "../../lib/use-sandbox";
 import { useClientRead } from "../ClientReadGate";
-import { newKey, useActorRoles } from "../forms/shared";
+import { newKey, useActorRoles, usePropertyLimit, WHOLE_BRAND } from "../forms/shared";
 import { ActionError, ActionStatus, RoleNote, useAction } from "../m37/common";
 import { Field } from "../m45/fields";
 import { RegistryReview } from "../m45/RegistryReview";
@@ -58,7 +58,8 @@ function Topic({ x, days, brandId, roles, onDone }: { x: RulesItem; days: number
   const reading = useClientRead();
   const [open, setOpen] = useState(false);
   const [f, setF] = useState(EMPTY);
-  const block = roleBlock(roles, ROLE_REQUIREMENTS.registryAuthor);
+  const limit = usePropertyLimit("connected-sandbox", WHOLE_BRAND);
+  const block = roleBlock(roles, ROLE_REQUIREMENTS.registryAuthor) ?? limit;
   const r = x.record;
   const s = x.seen;
   const ready = f.url.startsWith("https://") && !!f.on && /^[0-9a-f]{64}$/.test(f.sha) && f.follows.trim().length >= 20;

@@ -29,14 +29,17 @@ from brain_nexus.tests.conftest import B1, B2, P_B2, T1, TOKEN_TABLE, TOKENS, pr
 
 PUB = secrets.token_urlsafe(32)
 APPR = secrets.token_urlsafe(32)
+WHOLE = secrets.token_urlsafe(32)
 TABLE = {
     **TOKEN_TABLE,
     PUB: {"actor_id": "actor-cal-pub", "roles": ["publisher"], "tenant_id": T1, "brand_id": B2,
           "property_id": P_B2},
     APPR: {"actor_id": "actor-cal-approver", "roles": ["sandbox_approver"], "tenant_id": T1, "brand_id": B2,
            "property_id": None},
+    WHOLE: {"actor_id": "actor-cal-whole", "roles": ["publisher"], "tenant_id": T1, "brand_id": B2, "property_id": None},
 }
 H = {"Authorization": f"Bearer {PUB}"}
+H_WHOLE = {"Authorization": f"Bearer {WHOLE}"}  # the same role without a limit to one property
 H_APP = {"Authorization": f"Bearer {APPR}"}
 H1 = {"Authorization": f"Bearer {TOKENS['publisher']}"}        # T1 / B1
 H_T2 = {"Authorization": f"Bearer {TOKENS['publisher_t2']}"}   # T2 / B3
@@ -357,14 +360,17 @@ def test_channel_config(client):
     assert r.status_code == 200
     items = r.json()["items"]
     assert len(items) == 10 and {i["platform"] for i in items} == {"whatsapp", "youtube"}
-    r = client.put(f"{BASE}/config/{WA3}", headers=H, json={"timezone": "Asia/Kolkata", "posts_per_week": 5,
-                                                               "slots": ["08:00", "19:30"], "min_gap_minutes": 90})
+    body = {"timezone": "Asia/Kolkata", "posts_per_week": 5, "slots": ["08:00", "19:30"], "min_gap_minutes": 90}
+    no = client.put(f"{BASE}/config/{WA3}", headers=H, json=body)  # the times of a channel belong to the whole brand
+    assert no.status_code == 403 and no.json()["error_code"] == "SCOPE_DENIED", no.text
+    assert client.get(f"{BASE}/config", headers=H).json()["items"] == items
+    r = client.put(f"{BASE}/config/{WA3}", headers=H_WHOLE, json=body)
     assert r.status_code == 200, r.text
     assert r.json()["source"] == "configured" and r.json()["slots"] == ["08:00", "19:30"]
-    bad = client.put(f"{BASE}/config/{WA3}", headers=H, json={"timezone": "Mars/Base", "posts_per_week": 5,
+    bad = client.put(f"{BASE}/config/{WA3}", headers=H_WHOLE, json={"timezone": "Mars/Base", "posts_per_week": 5,
                                                                  "slots": ["08:00"]})
     assert bad.status_code == 422
-    off = client.put(f"{BASE}/config/{B2}-website", headers=H, json={"timezone": "UTC", "posts_per_week": 1,
+    off = client.put(f"{BASE}/config/{B2}-website", headers=H_WHOLE, json={"timezone": "UTC", "posts_per_week": 1,
                                                                         "slots": ["08:00"]})
     assert off.status_code == 403
 

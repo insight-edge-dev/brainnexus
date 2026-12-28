@@ -54,7 +54,7 @@ from sqlalchemy.exc import IntegrityError
 from brain_nexus.config.settings import Settings
 from brain_nexus.core import after_restore, audit, takeover
 from brain_nexus.core.approval_decision import human_key
-from brain_nexus.core.authz import Principal, account_in_scope, is_client
+from brain_nexus.core.authz import NOT_YOUR_PROPERTY, Principal, account_in_scope, is_client, property_in_scope
 from brain_nexus.core.contracts import (Decision, EventStatus, PublishMode, PublishRequest, Route, Scope,
                                         format_utc)
 from brain_nexus.core.guardian import connections
@@ -214,6 +214,9 @@ class PublishingEngine:
             raise EngineError(404, "NOT_FOUND", "publication job not found")
         if not account_in_scope(p, job["account_id"]):  # Mission 39 lane J: account-scoped members
             raise EngineError(403, "ACCOUNT_SCOPE_DENIED", "the job's account is outside the member's account scope")
+        if not property_in_scope(p, job["property_id"]):  # Mission 46: one of no property is for people of the whole brand
+            raise EngineError(403, "SCOPE_DENIED", "this publication does not belong to your property: somebody who works for the"
+                              " whole brand looks after it")
 
     def get(self, p: Principal, job_id: str) -> dict[str, Any]:
         self._internal(p)
@@ -234,6 +237,9 @@ class PublishingEngine:
         if p.accounts is not None:  # Mission 39 lane J: an account-scoped member lists only its accounts' jobs
             where.append("account_id = ANY(:accs)")
             args["accs"] = sorted(p.accounts)
+        if p.scope.property_id is not None:
+            where.append("property_id = :prop")
+            args["prop"] = p.scope.property_id
         with self.db.scoped(p.scope.tenant_id, b) as conn:
             return [job_view(r) for r in conn.execute(text(
                 f"SELECT {JOB_COLS} FROM publication_jobs WHERE {' AND '.join(where)} ORDER BY created_at DESC"
@@ -276,8 +282,8 @@ class PublishingEngine:
         if not account_in_scope(p, account_id):  # Mission 39 lane J
             raise EngineError(403, "ACCOUNT_SCOPE_DENIED", "destination account is outside the member's account scope")
         brand, platform = acct["brand_id"], acct["platform"]
-        if p.scope.property_id is not None and acct["property_id"] not in (None, p.scope.property_id):
-            raise EngineError(403, "SCOPE_DENIED", "destination property is outside the authenticated scope")
+        if not property_in_scope(p, acct["property_id"]):
+            raise EngineError(403, "SCOPE_DENIED", NOT_YOUR_PROPERTY)
         ad = self.adapter(platform)
         caps = ad.capabilities()
         if fmt not in caps.formats:

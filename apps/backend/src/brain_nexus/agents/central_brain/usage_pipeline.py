@@ -37,6 +37,7 @@ from brain_nexus.agents.central_brain.contracts import (
     ObjectiveRequest,
     Trust,
 )
+from brain_nexus.agents.central_brain.credit_ledger import BALANCE_COLS
 from brain_nexus.core.access_scope import READING
 from brain_nexus.core.commercial import second, wallet
 
@@ -99,9 +100,19 @@ def request_fact(req: ObjectiveRequest) -> dict[str, Any]:
             "basis_from": u.basis_from, "basis_measured_at": u.basis_measured_at}
 
 
+def _without_totals(v: Any) -> Any:
+    """A W30 record without the balances of the wallet: the record keeps them, only this reader is not told."""
+    if isinstance(v, dict):
+        return {k: None if k in BALANCE_COLS or k in ("reconciliation", "reconciliation_after", "reconciliation_state") else _without_totals(x)
+                for k, x in v.items()}
+    return [_without_totals(x) for x in v] if isinstance(v, (list, tuple)) else v
+
+
 def for_reader(view: dict[str, Any], p: Any) -> dict[str, Any]:
     """A W29 record as a person who does not see the whole client may read it: what the other brands weigh and carry is left
-    out (Mission 45)."""
+    out (Mission 45). A W30 record: a person of chosen brands is not told what the whole client has (like ``/my-plan``)."""
+    if view.get("spec_workflow_id") == "W30" and p.brands is not None:
+        return _without_totals(view)
     brand = p.scope.brand_id or (view.get("brand_id") if READING.get() is not None else None)
     if brand is None or view.get("spec_workflow_id") != "W29":
         return view

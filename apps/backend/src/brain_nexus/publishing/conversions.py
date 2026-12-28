@@ -42,7 +42,7 @@ from typing import Any
 from sqlalchemy import Connection, text
 from sqlalchemy.exc import IntegrityError
 
-from brain_nexus.core.authz import Principal
+from brain_nexus.core.authz import Principal, property_in_scope
 from brain_nexus.core.contracts import format_utc
 from brain_nexus.infra.db import Database
 from brain_nexus.memory import revocation
@@ -220,6 +220,12 @@ class Conversions:
         if "@" in evidence_ref or re.search(r"[0-9]{9,}", evidence_ref):
             raise ConversionError(422, "PERSONAL_DATA", "name the record, never a person: no e-mail address and no long number")
         t = p.scope.tenant_id
+        if not property_in_scope(p, None):  # a result belongs to the property of its publication, one without a journey to the whole brand
+            from brain_nexus.publishing.registries.store import NOT_YOURS, theirs
+
+            with self.db.scoped(t, brand) as conn:
+                if journey is None or not theirs(conn, p, brand, "journey", journey):
+                    raise ConversionError(403, "SCOPE_DENIED", NOT_YOURS)
         key = f"{journey}/{visit}/{kind}" if journey else "unknown/" + hashlib.sha256(json.dumps(  # the same result once
             [kind, format_utc(occurred_at) if occurred_at.tzinfo else "", evidence_ref.strip(), reverses]).encode()).hexdigest()
         return self._store(t, brand, journey=journey, visit=visit, kind=kind, at=occurred_at, reverses=reverses, via="person",
