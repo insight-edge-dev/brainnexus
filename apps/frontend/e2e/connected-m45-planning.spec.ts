@@ -122,3 +122,11 @@ test("the form names what is missing", () => {
   expect(planningErrors({ ...ok, dates: [{ from: "2027-01-02", to: "2027-01-01" }] })).toHaveLength(1);
   expect(planningErrors({ ...ok, lead_days: "x" })).toHaveLength(1);
 });
+
+test("somebody of one property reads the entries: they count for the whole brand", async ({ page }) => {
+  await open(page, answer(ITEMS, { can_approve: true }), { ...CTX_EDITOR, limited_to_property: "fx-prop-a" } as typeof CTX_EDITOR);
+  await expect(page.getByTestId("planning-limit")).toContainText("This belongs to the whole brand.");
+  await expect(page.getByTestId("planning-new")).toBeDisabled();
+  await expect(page.getByTestId("planning-approve").first()).toBeDisabled();
+  await expect(page.getByTestId("planning-withdraw")).toHaveCount(0);
+});

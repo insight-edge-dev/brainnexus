@@ -34,7 +34,7 @@ from sqlalchemy.exc import IntegrityError
 
 from brain_nexus.config.settings import Settings
 from brain_nexus.core import audit, brand_words, language_guides, limit_refusals
-from brain_nexus.core.authz import Principal, is_client
+from brain_nexus.core.authz import WHOLE_BRAND, Principal, is_client, property_in_scope
 from brain_nexus.core.contracts import EventStatus, format_utc
 from brain_nexus.infra.db import Database
 
@@ -120,6 +120,13 @@ def require_client_admin(p: Principal, tenant_id: str) -> None:
         raise ClientError(403, "CLIENT_ADMIN_REQUIRED", "a human 'tenant_admin' is required")
     if p.scope.brand_id is not None:
         raise ClientError(403, "ADMIN_SCOPE_REQUIRED", "client administration needs a tenant-wide membership")
+
+
+def require_whole_brand(p: Principal) -> None:
+    """Mission 46: what stops, starts, continues or sets something for a whole brand is for people of the whole brand or the platform.
+    Somebody limited to one property is refused; the refusal is in the audit chain (``access_refusals.Refusals.whole_brand``)."""
+    if not property_in_scope(p, None):
+        raise ClientError(403, "SCOPE_DENIED", WHOLE_BRAND)
 
 
 def target_tenant(p: Principal, tenant_id: str | None) -> str:
