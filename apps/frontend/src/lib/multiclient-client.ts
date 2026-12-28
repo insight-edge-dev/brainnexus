@@ -51,6 +51,7 @@ import type {
   ScheduleIn,
   ScheduleProposalOut,
   ScheduleOut,
+  SignInResult,
   RunTakenOver,
   TakeoverOut,
   TickOut,
@@ -64,7 +65,7 @@ export const ACTIVE_RUN_STATUSES = ["queued", "running", "starting", "in_progres
 export const CANCELLABLE_RUN_STATUSES = ["queued", "running", "awaiting_approval", "held"] as const;
 export const RETRYABLE_RUN_STATUSES = ["failed", "held"] as const;
 /** Client team roles a client administrator may grant (display only; the backend refuses others: ROLE_NOT_ALLOWED). */
-export const TEAM_ROLES = ["tenant_admin", "brand_editor", "publisher", "sandbox_approver", "financial_reviewer", "billing_approver", "client_viewer"] as const;
+export const TEAM_ROLES = ["tenant_admin", "brand_editor", "publisher", "sandbox_reviewer", "sandbox_approver", "financial_reviewer", "billing_approver", "client_viewer"] as const;
 /** BCP-47-ish language tag accepted by the automation settings (mirror of the backend pattern). */
 export const LANGUAGE_TAG = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/;
 export const APPROVAL_STAGES = ["content", "compliance", "final"] as const;
@@ -496,6 +497,9 @@ export function pauseCauseText(reason: string | null | undefined): string | null
 /** GET /automations/{id}/versions/{v} (assumed; not in lane A's list): one version with its definition, for diffs. */
 export type VersionDetail = VersionRow & { definition?: Definition | null };
 
+/** The answer to a change: also what the sign-in service did (Mission 47). */
+export type TeamMemberChanged = TeamMember & { sign_in?: SignInResult | null };
+
 export interface TeamMember {
   actor_id: string;
   display_name?: string | null;
@@ -646,7 +650,7 @@ export const clientsApi = {
   // Mission 38 lane E (hand-typed; PROPOSED beyond RC4).
   team: (tenantId: string) => sandboxGet<TeamList>(`clients/${seg(tenantId)}/team`),
   addMember: (tenantId: string, body: TeamCreate) => sandboxPost<TeamMember>(`clients/${seg(tenantId)}/team`, body, intentKey("team")),
-  updateMember: (tenantId: string, actorId: string, body: TeamPatch) => sandboxPatch<TeamMember>(`clients/${seg(tenantId)}/team/${seg(actorId)}`, body),
+  updateMember: (tenantId: string, actorId: string, body: TeamPatch) => sandboxPatch<TeamMemberChanged>(`clients/${seg(tenantId)}/team/${seg(actorId)}`, body),
   notifications: (tenantId: string, p: { limit?: number; offset?: number; unread?: boolean }) =>
     sandboxGet<NotificationList>(`clients/${seg(tenantId)}/notifications${qs({ limit: p.limit ?? 25, offset: p.offset ?? 0, unread: p.unread ? "true" : null })}`),
   markRead: (tenantId: string, id: string) => sandboxPost<NotificationRow>(`clients/${seg(tenantId)}/notifications/${seg(id)}/read`, {}, intentKey("notification-read")),
@@ -834,7 +838,7 @@ export const ERROR_TEXT: Record<string, string> = {
   SELF_ADMINISTRATION: "Nobody changes their own access: another administrator has to do this.",
   REQUEST_CLOSED: "This request was answered already or has expired. A new one can be made on the server.",
   MEMBERSHIP_INACTIVE: "This administrator was removed already.",
-  PLATFORM_ADMIN_NOT_IN_TEAM: "Platform administrators are managed under Administrators, not in a team list.",
+  PLATFORM_ADMIN_NOT_IN_TEAM: "Platform administrators are managed on the page People & access, not in a team list.",
   PLAN_CHANGE_NEEDS_CONFIRMATION: "A new plan changes the limits. Change it under Plan, where both are shown.",
   ALREADY_ACKNOWLEDGED: "Somebody acknowledged this incident already.",
   WATCHDOG_STATE_UNAVAILABLE: "The incidents cannot be read right now, so nothing was recorded. Try again later.",

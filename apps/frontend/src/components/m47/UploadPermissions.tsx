@@ -7,20 +7,20 @@
  */
 import { useCallback, useState } from "react";
 import type { UploadPermissionBody, UploadsView } from "../../contracts/generated";
-import { formatUtc } from "../../lib/format";
+import { formatUtc, humanize } from "../../lib/format";
 import { channelApi } from "../../lib/publishing-client";
 import { roleBlock } from "../../lib/roles";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ActionError, ActionStatus, RoleNote, useAction } from "../m37/common";
 import { Notice } from "../ui/primitives";
 
-const STAGE: Record<UploadsView["platform"], Record<UploadsView["stage"], string>> = {
-  youtube: {
-    closed: "The application does not upload to this channel yet.",
-    trial: "The first upload to this channel is a private trial. People release it, and look at it afterwards.",
-    open: "The trial is passed. A video goes out with the GO of a named person, or on a standing permission.",
+const STAGE: Record<"sends" | "by_hand", Record<UploadsView["stage"], string>> = {
+  sends: {
+    closed: "The application does not publish on this channel yet.",
+    trial: "The first post on this channel is a trial, as private as the platform allows. People release it, and look at it afterwards.",
+    open: "The trial is passed. A piece goes out with the GO of a named person, or on a standing permission.",
   },
-  whatsapp: {
+  by_hand: {
     closed: "Real posts to this channel are closed.",
     trial: "The first post to this channel is made with a review and a GO of its own.",
     open: "The first post is made. Finished updates can be handed over to the person who posts them.",
@@ -47,12 +47,14 @@ export function UploadPermissions({ accountId, roles, version }: { accountId: st
   const mayEnd = !roleBlock(roles, { anyOf: ["release_human", "release_reviewer", "publisher"], what: "Ending a permission" });
   const put = (k: keyof typeof EMPTY) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   const wa = v.platform === "whatsapp";
+  const format = v.formats.includes(f.format) ? f.format : v.formats[0];
+  const visibility = v.visibilities.includes(f.visibility) ? f.visibility : v.visibilities[0];
   const incomplete = !agreed || f.reason.trim().length < 3 || !(Number(f.per_day) >= 1) || (!!f.in_all && !(Number(f.in_all) >= Number(f.per_day)));
   const give = () =>
     act
       .run(async () => {
         await channelApi.permit(accountId, {
-          format: wa ? "channel_update" : (f.format as UploadPermissionBody["format"]), visibility: wa ? "public" : (f.visibility as UploadPermissionBody["visibility"]),
+          format, visibility: visibility as UploadPermissionBody["visibility"],
           per_day: Number(f.per_day), in_all: f.in_all ? Number(f.in_all) : null, expires_at: f.until ? new Date(f.until).toISOString() : null,
           automation_id: f.automation.trim() || null, reason: f.reason.trim(), confirmed: agreed,
         });
@@ -72,8 +74,8 @@ export function UploadPermissions({ accountId, roles, version }: { accountId: st
   );
   return (
     <section className="stack" data-testid="yt-uploads" data-stage={v.stage} aria-labelledby={`yt-up-${accountId}`}>
-      <h3 id={`yt-up-${accountId}`}>{wa ? "Hand-over without a GO for each" : "Uploads by the application"}</h3>
-      <p className="small">{STAGE[v.platform][v.stage]}</p>
+      <h3 id={`yt-up-${accountId}`}>{wa ? "Hand-over without a GO for each" : "Publishing by the application"}</h3>
+      <p className="small">{STAGE[wa ? "by_hand" : "sends"][v.stage]}</p>
       {v.missing.length ? (
         <ul className="small" data-testid="yt-uploads-missing">
           {v.missing.map((m) => (
@@ -88,7 +90,7 @@ export function UploadPermissions({ accountId, roles, version }: { accountId: st
           {v.authorizations.map((g) => (
             <li className="list-row stack" key={g.authorization_id} data-state={g.state} style={{ alignItems: "stretch" }}>
               <div className="small">
-                <strong>{FORMAT[g.format] ?? g.format}</strong>, {(SEEN[g.visibility] ?? g.visibility).toLowerCase()}: {STATE[g.state]}. {g.in_all ? `${g.used} of ${g.in_all} used` : `${g.used} used`}, at most {g.per_day} a day, {g.expires_at ? `until ${formatUtc(g.expires_at)}` : "until a person ends it"}.
+                <strong>{FORMAT[g.format] ?? humanize(g.format)}</strong>, {(SEEN[g.visibility] ?? g.visibility).toLowerCase()}: {STATE[g.state]}. {g.in_all ? `${g.used} of ${g.in_all} used` : `${g.used} used`}, at most {g.per_day} a day, {g.expires_at ? `until ${formatUtc(g.expires_at)}` : "until a person ends it"}.
                 {g.automation_id ? " Only for one automation." : ""}{g.category ? ` Category: ${g.category}.` : ""} Given by {g.given_by}: {g.reason}
                 {g.ended_at ? ` Ended by ${g.ended_by ?? "a person"}, ${formatUtc(g.ended_at)}: ${g.end_reason ?? ""}` : ""}
               </div>
@@ -114,12 +116,12 @@ export function UploadPermissions({ accountId, roles, version }: { accountId: st
               {v.without_a_person ? "Ordinary pieces that passed the AI review need no approval each." : "Every piece still needs the approval of a person."} Regulated content, paid promotion and content for children
               are never covered. {v.category ? `It counts for the category ${v.category}.` : "First a category has to be set for this brand."}
             </Notice>
-            {wa ? null : <>
+            {v.formats.length * v.visibilities.length < 2 ? null : <>
             <label className="field"><span>What</span>
-              <select className="input" value={f.format} data-testid="yt-permit-format" onChange={put("format")}>{Object.entries(FORMAT).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select>
+              <select className="input" value={format} data-testid="yt-permit-format" onChange={put("format")}>{v.formats.map((k) => <option key={k} value={k}>{FORMAT[k] ?? humanize(k)}</option>)}</select>
             </label>
-            <label className="field"><span>Who can see the videos</span>
-              <select className="input" value={f.visibility} data-testid="yt-permit-visibility" onChange={put("visibility")}>{Object.entries(SEEN).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select>
+            <label className="field"><span>Who can see it</span>
+              <select className="input" value={visibility} data-testid="yt-permit-visibility" onChange={put("visibility")}>{v.visibilities.map((k) => <option key={k} value={k}>{SEEN[k] ?? humanize(k)}</option>)}</select>
             </label>
             </>}
             {input("per_day", "At most on one day", { type: "number", min: 1, max: 20 })}

@@ -1,4 +1,4 @@
-"""Whether the application itself may upload one video to YouTube now (Mission 47; PROPOSED, beyond RC4; closed by default). Migration 0127.
+"""Whether the application itself may publish one piece now, for example a video on YouTube (Mission 47; PROPOSED, beyond RC4; closed by default). Migration 0127.
 
 This is the one supported way to a real upload. It adds nothing to what a release by hand asks for and takes nothing away. In this order:
 
@@ -9,10 +9,12 @@ This is the one supported way to a real upload. It adds nothing to what a releas
    one waits until a person recorded the trial as passed;
 4. a GO (T50) for exactly this file, text, channel, visibility and time, after an independent review: ``manual_release`` with the way
    ``application``, the same three people and roles. Or, after the trial, a standing authorization of a named person: one channel and format
-   (or one automation there), the category of the brand, a number per day and in all, one visibility, at most 92 days, and for every piece
+   (or one automation there), the category of the brand, a number per day, one visibility, if wanted a number in all and an end, and for every piece
    a passing, current AI verdict on exactly this version (``routine_verdict``; until that part is joined the answer is no). Whoever made, planned or automated the piece
    never gave it. Regulated or not clearly harmless content, paid promotion and content for children always need a GO of their own;
 5. everything ``manual_release`` checks about the piece itself, read again: approval, rights, words, files, links, takeover, switches.
+
+What differs from platform to platform stands in ``publishing.routes``; the examples above are those of YouTube.
 
 ``permission`` answers with a ``Permission`` or with the code of what is missing (``TEXT``: the words, and who can give it). The engine asks
 before an attempt, the gate asks again when it decides and right before every request that counts. ``claim`` writes the upload down before
@@ -35,6 +37,7 @@ from sqlalchemy.exc import IntegrityError
 
 from brain_nexus.config.environment import ConfigError, canonical_env
 from brain_nexus.core import approval_decision as AD
+from brain_nexus.core import trading_signals
 from brain_nexus.core.authz import Principal, account_in_scope, property_in_scope
 from brain_nexus.core.clients import operator_tenant
 from brain_nexus.core.content_items import AUTOMATION_PREFIX
@@ -43,26 +46,25 @@ from brain_nexus.core.release_records import clearances
 from brain_nexus.publishing import day_limit, near_repeat, platform_rules, policy, routine, routine_verdict
 from brain_nexus.publishing.engine.service import CLOSED, EXECUTABLE, PublishingEngine, _sha
 from brain_nexus.publishing.release_platforms import ReleaseError
-from brain_nexus.publishing.youtube.transport import publish_allowed
+from brain_nexus.publishing.routes import ROUTES
 
-PLATFORM, WAY, WHATSAPP = "youtube", "application", "whatsapp"
+WAY, WHATSAPP = "application", "whatsapp"  # posted by hand: WhatsApp has no official way in for programs
 LATE = timedelta(hours=4)
-MAYBE_SENT = ("UNCERTAIN", "COMPLETE")  # upload sessions after which a video may exist
 OWNER, REVIEWER, GO_GIVER, PUBLISHER, ADMIN, OPERATOR = (
     "the person who runs the server", "a release reviewer (not the maker, not the person who gives the GO)",
     "the named person who gives the GO", "a publisher", "a platform administrator", "a person who may connect channels")
 # code -> what is missing, and who can give it
 TEXT: dict[str, tuple[str, str]] = {
-    "LIVE_PUBLISHING_OFF": ("Uploads to YouTube by the application are switched off on this installation.", OWNER),
+    "LIVE_PUBLISHING_OFF": ("Publishing on this platform by the application is switched off on this installation.", OWNER),
     "UPLOADS_RUN_IN_WORKER": ("Only the publisher worker of the server uploads. It sends this by itself when everything is there.", OWNER),
     "PROPERTY_REQUIRED": ("The channel belongs to no property yet.", ADMIN),
-    "ACCOUNT_NOT_CONNECTED": ("No real YouTube channel is connected to this account.", OPERATOR),
+    "ACCOUNT_NOT_CONNECTED": ("No real channel is connected to this account.", OPERATOR),
     "RELEASE_NOT_CLEARED": ("The installed version is not cleared for this place: it needs the signature of the owner, the check on the test"
                             " server, the independent check, a launch check without a serious failure, and a started trial.",
                             "the named people of the release (page Releases)"),
-    "INCIDENT_OPEN": ("An incident is open for this client, this brand or YouTube.", "the people who repair and close incidents"),
+    "INCIDENT_OPEN": ("An incident is open for this client, this brand or the platform.", "the people who repair and close incidents"),
     "TRIAL_WAITS": ("The first upload of this place is made. The next one waits until the trial is recorded as passed.",
-                    "the person of the first check (page Releases), after looking at the video on YouTube"),
+                    "the person of the first check (page Releases), after looking at it on the platform"),
     "TRIAL_WITHOUT_UPLOAD": ("The trial of this version was passed without an upload by the application. A new trial has to be started for it.",
                              "the named people of the release (page Releases)"),
     "TRIAL_PRIVATE_ONLY": ("The first upload of a place is private. Plan it again as private.", PUBLISHER),
@@ -94,12 +96,15 @@ TEXT: dict[str, tuple[str, str]] = {
 CODES = frozenset(TEXT)
 
 
-COUNTRIES = "nobody has cleared this financial piece for the countries of this channel"
-STATEMENT = {
-    PLATFORM: ("I allow the application to publish ordinary pieces on this channel by itself, within these numbers, until I end it. None of them is made for"
-               " children or contains paid promotion, and each one is declared as made with AI. Regulated and unclear pieces still wait for a person."),
-    WHATSAPP: ("I allow the application to hand ordinary pieces of this channel to a publisher, who posts them, within these numbers, until I end it."
-               " Regulated and unclear pieces still wait for a person.")}
+BY_HAND = ("I allow the application to hand ordinary pieces of this channel to a publisher, who posts them, within these numbers, until I end it."
+           " Regulated and unclear pieces still wait for a person.")
+
+
+def allowed_on(platform: str) -> tuple[str, tuple[str, ...], tuple[str, ...]] | None:
+    """(what a person confirms, formats, visibilities) of a standing permission on this platform; ``None``: there is none."""
+    if platform == WHATSAPP:
+        return BY_HAND, ("channel_update",), ("public",)
+    return (r.statement, r.formats, r.visibilities) if (r := ROUTES.get(platform)) is not None else None
 
 
 def own_record(kind: str, **facts: Any) -> tuple[str, str]:
@@ -139,7 +144,8 @@ class _No(Exception):
 
 
 def visibility_of(job: Mapping[str, Any]) -> str:
-    return str(job["content"].get("privacy_status") or "private")
+    r = ROUTES.get(job["platform"])
+    return str(job["content"].get("privacy_status") or (r.visibilities[0] if r else "public"))
 
 
 def worker(job: Mapping[str, Any]) -> Principal:
@@ -159,22 +165,29 @@ class LiveUploads:
     clock: Callable[[], datetime] = field(default=lambda: datetime.now(timezone.utc))
 
     # ---- is it open here ---------------------------------------------------------------------------------
-    def on(self) -> bool:
-        env = os.environ if self.environ is None else self.environ
+    def env(self) -> Mapping[str, str]:
+        return os.environ if self.environ is None else self.environ
+
+    def on(self, platform: str) -> bool:
+        """This installation is a server, and its switch for this platform is on."""
         try:
-            same = canonical_env(env.get("BN_ENV")) == canonical_env(self.engine.settings.env)
+            here = canonical_env(self.env().get("BN_ENV"))
+            same = here == canonical_env(self.engine.settings.env) and here in ("staging", "production")
         except ConfigError:
             return False
-        return same and publish_allowed(self.config.publish_flag, env)[0] and self.transport.synthetic is False
+        return same and platform in ROUTES and ROUTES[platform].on(self)
 
-    def sends(self) -> bool:
-        return self.on() and getattr(self.transport, "uploads", False) is True
+    def sends(self, platform: str) -> bool:
+        return self.on(platform) and ROUTES[platform].sends(self)
+
+    def sends_any(self) -> bool:
+        return any(self.sends(x) for x in ROUTES)
 
     def concerns(self, job: Mapping[str, Any]) -> bool:
-        return job["platform"] == PLATFORM and self.on()
+        return self.on(job["platform"])
 
     # ---- the place ---------------------------------------------------------------------------------------
-    def _incident(self, conn: Connection, tenant: str, brand: str, platform: str = PLATFORM) -> bool:
+    def _incident(self, conn: Connection, tenant: str, brand: str, platform: str) -> bool:
         """An open incident of the client or the brand, or one of the platform or of everything, which stands with the operator."""
         q = "SELECT 1 FROM guardian_incidents WHERE tenant_id=:t AND state <> 'closed' AND (state = 'open' OR severity = 'critical') AND "
         if conn.execute(text(q + "(brand_id IS NULL OR brand_id=:b) LIMIT 1"), {"t": tenant, "b": brand}).first() is not None:
@@ -206,21 +219,20 @@ class LiveUploads:
         zone = day_limit.zone_of(conn.execute(text("SELECT timezone FROM social_accounts WHERE tenant_id=:t AND account_id=:a"), a).scalar())
         return Place(passed, False, link, zone)
 
-    def place(self, conn: Connection, tenant: str, brand: str, prop: str | None, account: str) -> Place | str:
-        """The cleared place of this YouTube account, or the code of what is missing."""
-        if not self.on():
+    def place(self, conn: Connection, tenant: str, brand: str, prop: str | None, account: str, platform: str) -> Place | str:
+        """The cleared place of this account, or the code of what is missing."""
+        if not self.on(platform):
             return "LIVE_PUBLISHING_OFF"
         if prop is None:
             return "PROPERTY_REQUIRED"
         a = {"t": tenant, "a": account}
-        channel = conn.execute(text("SELECT youtube_channel_id FROM youtube_connections WHERE tenant_id=:t AND account_id=:a AND NOT synthetic"
-                                    " AND status='connected'"), a).scalar()
+        channel = ROUTES[platform].channel(conn, tenant, account)
         if channel is None:
             return "ACCOUNT_NOT_CONNECTED"
-        found = clearances(conn, tenant, brand, prop, PLATFORM)
+        found = clearances(conn, tenant, brand, prop, platform)
         if not found:
             return "RELEASE_NOT_CLEARED"
-        if self._incident(conn, tenant, brand):
+        if self._incident(conn, tenant, brand, platform):
             return "INCIDENT_OPEN"
         zone = day_limit.zone_of(conn.execute(text("SELECT timezone FROM social_accounts WHERE tenant_id=:t AND account_id=:a"), a).scalar())
         done = set(conn.execute(text("SELECT record_id FROM application_uploads WHERE tenant_id=:t AND canary AND state='PUBLISHED' AND"
@@ -241,9 +253,9 @@ class LiveUploads:
     # ---- the decision ------------------------------------------------------------------------------------
     def permission(self, conn: Connection, job: dict[str, Any]) -> Permission | str:
         """May the publisher worker send this job now? ``conn`` is scoped to the client and brand of the job."""
-        if not self.on():
+        if not self.on(job["platform"]):
             return "LIVE_PUBLISHING_OFF"
-        if not self.sends():
+        if not self.sends(job["platform"]):
             return "UPLOADS_RUN_IN_WORKER"
         try:
             return self._permission(conn, job)
@@ -255,18 +267,18 @@ class LiveUploads:
     def missing(self, conn: Connection, job: dict[str, Any]) -> tuple[str, str, str] | None:
         """(code, what is missing, who can give it) as the pages say it; asked by programs that never send. ``None``: nothing is missing."""
         try:
-            if not self.on():
+            if not self.on(job["platform"]):
                 raise _No("LIVE_PUBLISHING_OFF")
             self._permission(conn, job)
             return None
         except _No as e:
             return e.code, *TEXT[e.code]
         except ReleaseError as e:
-            words = {**platform_rules.REAL_SENTENCE, **day_limit.SENTENCE, **near_repeat.SENTENCE, **policy.SENTENCE}.get(e.code, e.message)
+            words = {**platform_rules.REAL_SENTENCE, **day_limit.SENTENCE, **near_repeat.SENTENCE, **policy.SENTENCE, **trading_signals.GATE_SENTENCE}.get(e.code, e.message)
             return e.code, words[:1].upper() + words[1:] + ("" if words.endswith(".") else "."), "the team that made and planned this piece"
 
     def _permission(self, conn: Connection, job: dict[str, Any]) -> Permission:
-        place = self.place(conn, job["tenant_id"], job["brand_id"], job["property_id"], job["account_id"])
+        place = self.place(conn, job["tenant_id"], job["brand_id"], job["property_id"], job["account_id"], job["platform"])
         if isinstance(place, str):
             raise _No(place)
         mine, seen = self._row(conn, job), visibility_of(job)
@@ -275,7 +287,7 @@ class LiveUploads:
                                  " job_id <> :j"), {"t": job["tenant_id"], "r": place.record["release_id"], "j": uuid.UUID(str(job["job_id"]))}
                             ).first() is not None:
                 raise _No("TRIAL_WAITS")
-            if seen != "private":
+            if seen != ROUTES[job["platform"]].first:
                 raise _No("TRIAL_PRIVATE_ONLY")
         if mine is not None and mine["record_id"] != place.record["release_id"]:
             raise _No("PERMISSION_CHANGED")  # begun under another trial: ``tidy`` ends it when nothing can exist on YouTube
@@ -343,7 +355,7 @@ class LiveUploads:
         if r is None or r["expires_at"] <= self.clock():
             return "NEEDS_GO"
         same = (job["asset_sha256"], _sha(job["content"]), str(job["approval_id"]), job["account_id"], job["not_before"], seen,
-                f"https://www.youtube.com/channel/{place.channel}")
+                ROUTES[job["platform"]].link(place.channel))
         if same != (r["asset_sha256"], r["content_sha256"], str(r["approval_id"]), r["account_id"], r["planned_at"], r["visibility"], r["channel_url"]):
             return "GO_FOR_SOMETHING_ELSE"
         return dict(r) if r["state"] in ("GO", "PLACED") else "GO_PENDING"
@@ -375,7 +387,7 @@ class LiveUploads:
                          ).mappings().first()
         return r is not None and r["risk_class"] == "STANDARD" and r["slug"] not in self.engine.settings.regulated_properties \
             and r["said"] == "standard" and not str(r["level"] or "L4").startswith("L4") and (job["platform"] == WHATSAPP
-            or c.get("paid_promotion") is False and c.get("self_declared_made_for_kids") is False and isinstance(c.get("contains_synthetic_media"), bool))
+            or job["platform"] in ROUTES and ROUTES[job["platform"]].plain(c))
 
     def standing(self, conn: Connection, job: dict[str, Any], place: Place, seen: str, authors: set[str], mine: dict[str, Any] | None,
                  day: date) -> dict[str, Any]:
@@ -397,7 +409,7 @@ class LiveUploads:
             raise _No("NEEDS_OWN_GO")
         if policy.newest(conn, job["tenant_id"], job["account_id"]) is None:
             raise _No(policy.MISSING)
-        timed = job["platform"] == PLATFORM  # a hand-over happens when a person takes it, not at a time
+        timed = job["platform"] != WHATSAPP  # a hand-over happens when a person takes it, not at a time
         category = self._category(conn, job["tenant_id"], job["brand_id"])
         now, made = self.clock(), authors | people | self._keys(conn, job["tenant_id"], [job["created_by"]])
         why = "NEEDS_GO"
@@ -415,11 +427,11 @@ class LiveUploads:
     def at_the_gate(self, conn: Connection, req: PublishRequest) -> str | None:
         """Asked by ``PublishGate`` for every live request, when it decides and again right before each request that counts."""
         kind, _, ref = req.idempotency_key.partition(":")
-        if req.route.platform != PLATFORM or kind != "pub" or not self.sends():
+        if kind != "pub" or not self.sends(req.route.platform):
             return "LIVE_PUBLISHING_OFF"
         job = self.engine._job(conn, req.route.scope.tenant_id, ref.partition(":")[0])
-        if (job["asset_sha256"], job["account_id"], job["format"], job["approval_id"]) != (
-                req.asset_sha256, req.route.account_id, req.route.format, req.approval_id):
+        if (job["platform"], job["asset_sha256"], job["account_id"], job["format"], job["approval_id"]) != (
+                req.route.platform, req.asset_sha256, req.route.account_id, req.route.format, req.approval_id):
             return "GO_FOR_SOMETHING_ELSE"
         got = self.permission(conn, job)
         if isinstance(got, str):
@@ -449,7 +461,7 @@ class LiveUploads:
 
     def close(self, conn: Connection, job: dict[str, Any], actor: str) -> None:
         """Called with every change of a job's state: a job that is over ends its upload and its release. In any program."""
-        if job["platform"] != PLATFORM or job["state"] not in CLOSED:
+        if job["platform"] not in ROUTES or job["state"] not in CLOSED:
             return
         ref = str(job["platform_ref"] or "")
         self._end(conn, job, ref if job["state"] == "PUBLISHED" else None, (job["receipt"] or {}).get("privacy_status"))
@@ -466,7 +478,7 @@ class LiveUploads:
         if r is not None and r[0] is not None:
             conn.execute(text("UPDATE manual_releases SET state='CLOSED', outcome=:o, placement_url=:u WHERE tenant_id=:t AND release_id=:r AND"
                               " state='PLACED'"), {"o": "PUBLISHED" if video else "NOT_PLACED", "t": a["t"], "r": r[0],
-                                                  "u": f"https://www.youtube.com/watch?v={video}" if video else None})
+                                                  "u": ROUTES[job["platform"]].post_link(video) if video else None})
         return r is not None
 
     def tidy(self, conn: Connection, job: dict[str, Any], *, now: bool = False) -> bool:
@@ -475,8 +487,7 @@ class LiveUploads:
         mine = self._row(conn, job)
         if mine is None or mine["state"] != "SENDING" or job["state"] not in EXECUTABLE:
             return False
-        if conn.execute(text("SELECT 1 FROM youtube_upload_sessions WHERE tenant_id=:t AND job_id=:j AND state = ANY(:s)"),
-                        {"t": job["tenant_id"], "j": uuid.UUID(str(job["job_id"])), "s": list(MAYBE_SENT)}).first() is not None:
+        if ROUTES[job["platform"]].maybe_sent(conn, job["tenant_id"], uuid.UUID(str(job["job_id"]))):
             return False
         until = conn.execute(text("SELECT expires_at FROM manual_releases WHERE tenant_id=:t AND release_id=:r"),
                              {"t": job["tenant_id"], "r": mine["release_id"]}).scalar() if mine["basis"] == "GO" else mine["planned_at"] + LATE
@@ -488,7 +499,7 @@ class LiveUploads:
     def _account(self, conn: Connection, p: Principal, account_id: str) -> dict[str, Any]:
         r = conn.execute(text("SELECT account_id, brand_id, property_id, platform FROM social_accounts WHERE tenant_id=:t AND account_id=:a"),
                          {"t": p.scope.tenant_id, "a": account_id}).mappings().first()
-        if r is None or r["platform"] not in STATEMENT or p.scope.brand_id not in (None, r["brand_id"]):
+        if r is None or allowed_on(r["platform"]) is None or p.scope.brand_id not in (None, r["brand_id"]):
             raise ReleaseError(404, "NOT_FOUND", "this channel was not found")
         if not account_in_scope(p, account_id) or not property_in_scope(p, r["property_id"]):
             raise ReleaseError(403, "SCOPE_DENIED", "this account is outside your access")
@@ -496,7 +507,8 @@ class LiveUploads:
         return dict(r)
 
     def _place(self, conn: Connection, tenant: str, a: Mapping[str, Any]) -> Place | str:
-        return (self.place if a["platform"] == PLATFORM else self.by_hand)(conn, tenant, a["brand_id"], a["property_id"], a["account_id"])
+        where = (conn, tenant, a["brand_id"], a["property_id"], a["account_id"])
+        return self.by_hand(*where) if a["platform"] == WHATSAPP else self.place(*where, a["platform"])
 
     def authorize(self, p: Principal, account_id: str, *, fmt: str, visibility: str, per_day: int, reason: str, confirmed: bool, in_all: int | None = None,
                   expires_at: datetime | None = None, automation_id: str | None = None) -> dict[str, Any]:
@@ -505,14 +517,15 @@ class LiveUploads:
         now = self.clock()
         with self.engine.db.scoped(p.scope.tenant_id) as conn:
             a = self._account(conn, p, account_id)
-        key = self.release._person(p, "release_human", WAY if a["platform"] == PLATFORM else "by_hand")
+        key = self.release._person(p, "release_human", "by_hand" if a["platform"] == WHATSAPP else WAY)
+        statement, formats, visibilities = allowed_on(a["platform"]) or ("", (), ())
         if not confirmed:
             raise ReleaseError(422, "CONFIRMATION_REQUIRED", "read the sentence and confirm it")
         if expires_at is not None and (expires_at.tzinfo is None or expires_at <= now):
             raise ReleaseError(422, "VALIDATION_FAILED", "the end lies in the future; leave it empty for none")
         if in_all is not None and per_day > in_all:
             raise ReleaseError(422, "VALIDATION_FAILED", "the number for one day is not higher than the number in all")
-        if (a["platform"] == WHATSAPP) != (fmt == "channel_update") or (a["platform"] == WHATSAPP and visibility != "public"):
+        if fmt not in formats or visibility not in visibilities:
             raise ReleaseError(422, "VALIDATION_FAILED", "this channel has no such format or visibility")
         with self.engine.db.scoped(p.scope.tenant_id) as conn:
             a = self._account(conn, p, account_id)
@@ -533,7 +546,6 @@ class LiveUploads:
             category = self._category(conn, p.scope.tenant_id, a["brand_id"])
             if category is None:
                 raise ReleaseError(409, "CATEGORY_NOT_ON_RECORD", TEXT["CATEGORY_NOT_ON_RECORD"][0])
-            statement = STATEMENT[a["platform"]]
             ref, sha = own_record("standing authorization", statement=statement, person=key, session=p.session_id, account=account_id, channel=place.channel,
                                   format=fmt, visibility=visibility, per_day=per_day, in_all=in_all, automation=aid, category=category[0], ends=expires_at,
                                   reason=reason, at=now)
@@ -595,8 +607,9 @@ class LiveUploads:
                                     " application_uploads WHERE tenant_id=:t AND account_id=:a ORDER BY created_at DESC LIMIT 20"),
                                {"t": p.scope.tenant_id, "a": account_id}).mappings().all()
             category = self._category(conn, p.scope.tenant_id, a["brand_id"])
-            return {"account_id": account_id, "platform": a["platform"], "switched_on": self.on() if a["platform"] == PLATFORM else code != "BY_HAND_OFF",
-                    "stage": stage, "statement": STATEMENT[a["platform"]], "policy_version": (policy.newest(conn, p.scope.tenant_id, account_id) or {}).get("version", 0),
+            statement, formats, visibilities = allowed_on(a["platform"]) or ("", (), ())
+            return {"account_id": account_id, "platform": a["platform"], "switched_on": code != "BY_HAND_OFF" if a["platform"] == WHATSAPP else self.on(a["platform"]),
+                    "stage": stage, "statement": statement, "formats": list(formats), "visibilities": list(visibilities), "policy_version": (policy.newest(conn, p.scope.tenant_id, account_id) or {}).get("version", 0),
                     "without_a_person": routine_verdict.accepted(conn, routine.PART) is not None, "category": category[1] if category else None,
                     "missing": [{"code": code, "what": TEXT[code][0], "who": TEXT[code][1]}] if code else [],
                     "authorizations": self._view(conn, p.scope.tenant_id, account=account_id),
@@ -604,12 +617,12 @@ class LiveUploads:
 
     def of_job(self, conn: Connection, job: dict[str, Any]) -> dict[str, Any] | None:
         """What still stands between this job and its upload by the application; ``None`` where the application never uploads."""
-        if job["platform"] != PLATFORM:
+        if job["platform"] not in ROUTES:
             return None
         no = self.missing(conn, job) if job["state"] in EXECUTABLE else None
         mine = self._row(conn, job)
-        return {"switched_on": self.on(), "ready": job["state"] in EXECUTABLE and no is None, "basis": mine["basis"] if mine else None,
+        return {"switched_on": self.on(job["platform"]), "ready": job["state"] in EXECUTABLE and no is None, "basis": mine["basis"] if mine else None,
                 "missing": [{"code": no[0], "what": no[1], "who": no[2]}] if no else []}
 
 
-__all__ = ["CODES", "COUNTRIES", "LiveUploads", "Permission", "Place", "STATEMENT", "TEXT", "WAY", "own_record", "visibility_of"]
+__all__ = ["CODES", "LiveUploads", "Permission", "Place", "TEXT", "WAY", "allowed_on", "own_record", "visibility_of"]

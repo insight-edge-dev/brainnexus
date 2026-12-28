@@ -457,7 +457,7 @@ function Detail({ mode, at, sha, rights, onBack, onOpen }: { mode: ApiMode; at: 
                 Ask for permanent removal
               </button>
             ) : null,
-            rights.purge && (d.state === "PURGE_PENDING" || (d.state === "PURGED" && d.file_left)) && d.tier === "WORKING" && !d.on_hold ? (
+            rights.purge && (d.state === "PURGE_PENDING" || (d.state === "PURGED" && d.file_left)) && !d.on_hold ? (
               <button key="purge" type="button" className="btn btn-sm btn-danger" disabled={a.busy} onClick={() => setAsk("purge")} data-testid="library-purge">
                 {d.state === "PURGED" ? "Remove the file again" : "Remove permanently"}
               </button>
@@ -904,8 +904,13 @@ function Uploads({ mode, at, rights }: { mode: ApiMode; at: LibraryScope; rights
         <section className="card" aria-label="Comparison of records and files" data-testid="library-reconcile-result">
           <div className="card-body stack">
             <p style={{ margin: 0 }}>
-              {formatInt(check.records)} record(s) and {formatInt(check.files)} local file(s) were compared. {check.managed_not_checked ? `${formatInt(check.managed_not_checked)} file(s) in the managed store were not checked, because this comparison does not contact the provider.` : ""}
+              {formatInt(check.records)} record(s) and {formatInt(check.files)} local file(s) were compared. {check.managed_not_checked ? `${formatInt(check.managed_not_checked)} file(s) in the managed store were not checked${check.managed_state === "NOT_REACHED" ? ": it did not answer" : ", because this comparison does not contact the provider"}.` : ""}
             </p>
+            {check.managed_state === "COMPARED" || check.managed_state === "PARTLY" ? (
+              <p style={{ margin: 0 }} data-testid="library-reconcile-managed">
+                The managed store lists {formatInt(check.managed_files)} file(s){check.managed_state === "PARTLY" ? "; the list was too long to read to its end" : ""}. <strong>{formatInt(check.managed_missing_total)}</strong> recorded file(s) are missing there, <strong>{formatInt(check.managed_different_total)}</strong> differ from the record, <strong>{formatInt(check.managed_unregistered_total)}</strong> have no record.
+              </p>
+            ) : null}
             <p style={{ margin: 0 }}>
               <strong>{formatInt(check.missing_files_total)}</strong> recorded file(s) are missing on disk. <strong>{formatInt(check.unregistered_files_total)}</strong> file(s) on disk have no record.
             </p>

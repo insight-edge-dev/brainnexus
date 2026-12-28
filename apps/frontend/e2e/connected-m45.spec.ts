@@ -25,7 +25,7 @@ test.describe("platform administrators", () => {
       return { body: c.path.endsWith("/sessions/end") ? { revoked_sessions: 2 } : admins() };
     });
     await page.goto("/admin");
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Administrators");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("People & access");
     for (const gone of ["admin-memberships", "admin-sessions", "admin-denials", "padmins-only-one"]) await expect(page.getByTestId(gone)).toHaveCount(0);
     const me = page.locator('[data-testid="padmin-row"][data-actor="fx-admin"]');
     await expect(me.getByRole("button")).toHaveCount(0);

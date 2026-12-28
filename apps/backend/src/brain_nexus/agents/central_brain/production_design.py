@@ -291,10 +291,20 @@ def _brief(ctx: Any, item: dict[str, Any], run_id: str, *, whole: bool = False) 
 def _drafts(brief: dict[str, Any], lang: str | None) -> list[str]:
     """Names of the required sentences this piece shows in a wording that no named person has approved yet."""
     from brain_nexus.agents.central_brain.compliance import FINANCE_DISCLAIMER
-    from brain_nexus.media.creative.language import draft
+    from brain_nexus.media.creative.language import draft, for_brand
 
-    return [("finance_disclaimer" if d["text"] == FINANCE_DISCLAIMER else "notice") + f":{lang}"
-            for d in brief.get("disclaimers") or [] if lang and draft(lang, d["text"])]
+    with for_brand(brief.get("tenant_id"), brief.get("brand_id")):
+        return [("finance_disclaimer" if d["text"] == FINANCE_DISCLAIMER else "notice") + f":{lang}"
+                for d in brief.get("disclaimers") or [] if lang and draft(lang, d["text"])]
+
+
+def _notices(brief: dict[str, Any], lang: str | None, production: dict[str, Any]) -> list[str]:
+    """Digests of the approved notices the piece shows: when one of them ends, the release holds the piece."""
+    from brain_nexus.media.creative.language import for_brand, used
+
+    with for_brand(brief.get("tenant_id"), brief.get("brand_id")):
+        now = used(lang or "en", [d["text"] for d in brief.get("disclaimers") or []])
+    return sorted({*(str(n["sha256"]) for n in production.get("notices_used") or []), *(n.sha256 for n in now)})
 
 
 def _only_stand_ins(production: dict[str, Any]) -> bool:
@@ -567,6 +577,7 @@ def render(ctx: Any, rec: Any) -> dict[str, Any] | None:
               "placeholders": [c["check_id"] for c in (rep.get("qc") or {}).get("checks") or []
                                if not c.get("passed") and c.get("check_id") in PLACEHOLDER_HOLDS],
               "draft_wording": _drafts(brief, lang),
+              "notices_used": _notices(brief, lang, production),
               "main_sha256": [f["sha256"] for f in main], "repair": repaired, "points_left_out": brief["_points_left_out"] or [],
               "real_media": {k: v for k, v in real.items() if k != "provider_media"} if real else None,
               "media_job_id": (production.get("media_job") or {}).get("job_id"),

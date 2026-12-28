@@ -183,6 +183,8 @@ class Policies:
         return got[0]
 
     def _view(self, conn: Connection, a: Mapping[str, Any]) -> dict[str, Any]:
+        from brain_nexus.publishing.live_upload import allowed_on
+
         p = newest(conn, a["tenant_id"], a["account_id"])
         limits = day_limit.current(conn, a["tenant_id"], a["brand_id"], a["account_id"])
         hours = day_limit.posting_times(conn, a["tenant_id"], a["brand_id"], a["account_id"], a["platform"]) or {}
@@ -199,7 +201,7 @@ class Policies:
                 "reason": p["reason"] if p else None, "set_by": p["set_by"] if p else None, "set_at": format_utc(p["created_at"]) if p else None,
                 "limits": [{"format": f, "per_day": r["per_day"], "weekly_target": r["weekly_target"]} for (_, f), r in sorted(limits.items())],
                 "min_gap_minutes": hours.get("min_gap_minutes"), "quiet_from": hours.get("quiet_from"), "quiet_to": hours.get("quiet_to"),
-                "open_corrections": open_}
+                "open_corrections": open_, "publishes": allowed_on(a["platform"]) is not None}
 
     def view(self, p: Principal, brand: str | None) -> list[dict[str, Any]]:
         self.engine._internal(p)

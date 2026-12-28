@@ -116,9 +116,12 @@ def view(conn: Connection, job: Mapping[str, Any], practice: bool) -> dict[str, 
 
 
 def is_practice(conn: Connection, job: Mapping[str, Any]) -> bool:
-    """A job that people approved for publication is compared with real posts, also before its work order made it real."""
-    return bool(job["synthetic"]) and conn.execute(text("SELECT 1 FROM approvals WHERE approval_id=CAST(:a AS uuid) AND approver_kind='HUMAN_PUBLICATION'"),
-                                                   {"a": str(job["approval_id"]) if job["approval_id"] else None}).first() is None
+    """A job that people approved for publication, or that a standing authorization took over for its channel, is compared with real posts, also
+    before its work order made it real. The refusal compares it so; a person who is asked must see the same posts."""
+    return bool(job["synthetic"]) and conn.execute(text(
+        "SELECT 1 FROM approvals a WHERE a.approval_id=CAST(:a AS uuid) AND (a.approver_kind='HUMAN_PUBLICATION' OR EXISTS (SELECT 1 FROM routine_approvals r"
+        " WHERE r.tenant_id=a.tenant_id AND r.approval_id=a.approval_id AND r.asset_sha256=:h AND r.account_id=:c))"),
+        {"a": str(job["approval_id"]) if job["approval_id"] else None, "h": job["asset_sha256"], "c": job["account_id"]}).first() is None
 
 
 def confirm(engine: Any, p: Any, job_id: str, *, like: list[str], reason: str) -> dict[str, Any]:

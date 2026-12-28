@@ -102,7 +102,7 @@ What the switch starts: `topology/compose.publisher.yml` with `compose.youtube-p
 for the stored grants (`secrets/publisher.env`), and no key of another provider. It reads the finished videos and cannot change them. The API gets the switch to say what
 is missing; it never uploads.
 
-**Not together with Cloudinary yet.** The worker reads videos from the disk of the server. With `compose.media-egress.yml` it cannot read them, and the upload is held.
+**Together with Cloudinary.** The worker reads videos from the disk of the server, where every file stays also when finished media is kept at Cloudinary. It needs no Cloudinary key.
 
 ## 4. Connect the channel (channel owner)
 

@@ -41,7 +41,8 @@ from sqlalchemy.exc import IntegrityError
 
 from brain_nexus.config.environment import DEPLOYED, ConfigError, canonical_env
 from brain_nexus.core import approval_decision as AD
-from brain_nexus.core.authz import Principal, is_client
+from brain_nexus.core import trading_signals
+from brain_nexus.core.authz import Principal, account_in_scope, is_client, property_in_scope
 from brain_nexus.core.contracts import PublishMode, PublishRequest, Route, format_utc
 from brain_nexus.core.guardian import stop
 from brain_nexus.media import media_status, output_class
@@ -50,7 +51,9 @@ from brain_nexus.publishing import destinations, near_repeat, platform_rules, po
 from brain_nexus.publishing.day_limit import SENTENCE as WAITS, behind, zone_of
 from brain_nexus.publishing.engine.service import CLOSED, PublishingEngine, _sha
 from brain_nexus.publishing.release_platforms import ReleaseError, ReleasePath, WhatsAppPath, YouTubePath
-from brain_nexus.publishing.live_upload import COUNTRIES, TEXT, WAY, LiveUploads, _No, own_record, visibility_of
+from brain_nexus.publishing.live_upload import TEXT, WAY, LiveUploads, _No, own_record, visibility_of
+from brain_nexus.publishing.routes import ROUTES
+from brain_nexus.publishing.whatsapp import from_approved
 from brain_nexus.publishing.whatsapp.adapter import WhatsAppAdapter
 
 SWITCH = "BN_MANUAL_RELEASE_ENABLED"
@@ -106,7 +109,7 @@ class ManualRelease:
     live: LiveUploads | None = None  # Mission 47: the way ``application``
 
     def __post_init__(self) -> None:
-        self.paths: dict[str, ReleasePath] = {x.platform: x for x in (WhatsAppPath(self.whatsapp), YouTubePath())}
+        self.paths: dict[str, ReleasePath] = {x.platform: x for x in (WhatsAppPath(self.whatsapp), YouTubePath(), *(r.path for r in ROUTES.values() if r.path))}
 
     @property
     def db(self) -> Any:
@@ -200,8 +203,8 @@ class ManualRelease:
             refuse("FINANCIAL_REVIEW_REQUIRED", "regulated content needs the sign-off of a financial reviewer")
         if (way == WAY or standing) and (why := routine_verdict.eligible(
                 conn, tenant_id=tenant, brand_id=brand, property_id=job["property_id"], approval_id=job["approval_id"], account_id=job["account_id"],
-                platform=job["platform"], regulated=st.requirement.regulated_content, now=self.clock())):
-            refuse(why, COUNTRIES)  # a person who posts by hand keeps the signature of the financial reviewer asked for above
+                platform=job["platform"], regulated=st.requirement.regulated_content, asset_sha256=sha, content=job["content"] or {}, now=self.clock())):
+            refuse(*why)  # a person who posts by hand keeps the signature of the financial reviewer asked for above
         self.paths[job["platform"]].check(conn, job, way)
         if (why := media_status.publication_refusal(conn, tenant, brand, sha, job["approval_id"])):
             refuse(why, media_status.WHY.get(why, "nobody has approved exactly this version for publication"))
@@ -219,6 +222,8 @@ class ManualRelease:
             refuse(why, platform_rules.REAL_SENTENCE[why])
         if (why := near_repeat.refusal(conn, job, practice=False)):  # Mission 45 (G46-14)
             refuse(why, near_repeat.SENTENCE[why])
+        if (why := trading_signals.publish_refusal(conn, tenant, brand, job["platform"], sha)):  # Mission 47 (PROPOSED ADR-0081)
+            refuse(why, trading_signals.GATE_SENTENCE[why])
         if (why := policy.refusal(conn, self.db, job, now=self.clock(), asked=asked)):  # Mission 47: what may go out on this channel at all
             refuse(why, policy.SENTENCE[why])
         return sorted(authors), sorted({s["human_key"] for s in st.signers})
@@ -302,11 +307,12 @@ class ManualRelease:
     # ---- the steps ---------------------------------------------------------------------------------------
     def _for_upload(self, conn: Connection, job: dict[str, Any]) -> tuple[str, str]:
         """(channel link, visibility) of a release the application uploads itself. Refused before it takes the one place of the installation."""
-        if self.live is None or job["platform"] != "youtube":
-            raise ReleaseError(409, "NO_UPLOAD_HERE", "the application uploads to YouTube only")
-        place = self.live.place(conn, job["tenant_id"], job["brand_id"], job["property_id"], job["account_id"])
+        route = ROUTES.get(job["platform"])
+        if self.live is None or route is None:
+            raise ReleaseError(409, "NO_UPLOAD_HERE", "the application does not publish on this platform by itself")
+        place = self.live.place(conn, job["tenant_id"], job["brand_id"], job["property_id"], job["account_id"], route.platform)
         seen, now, at = visibility_of(job), self.clock(), job["not_before"]
-        no = place if isinstance(place, str) else "TRIAL_PRIVATE_ONLY" if place.canary and seen != "private" else "TIME_PASSED" \
+        no = place if isinstance(place, str) else "TRIAL_PRIVATE_ONLY" if place.canary and seen != route.first else "TIME_PASSED" \
             if at is not None and at <= now else None
         if no is None and place.canary and conn.execute(text(  # type: ignore[union-attr]
                 "SELECT 1 FROM application_uploads WHERE tenant_id=:t AND record_id=:r AND canary AND state <> 'NOT_SENT'"),
@@ -316,7 +322,7 @@ class ManualRelease:
             raise ReleaseError(409, no, TEXT[no][0])
         if at is not None and at > now + REVIEW_FOR - GO_FOR:
             raise ReleaseError(409, "TOO_EARLY", "a release is asked for at most 68 hours before the planned time")
-        return f"https://www.youtube.com/channel/{place.channel}", seen  # type: ignore[union-attr]
+        return route.link(place.channel), seen  # type: ignore[union-attr]
 
     def request(self, p: Principal, job_id: str, *, channel_url: str = "", reason: str, way: str = "by_hand") -> dict[str, Any]:
         key = self._person(p, PUBLISHER_ROLE, way)
@@ -441,7 +447,7 @@ class ManualRelease:
         dp, req = self._request(p, job, r["release_id"])
         out = self.engine.gate.open_manual_release(conn, dp, req, r["release_id"])
         if out.decision.value != "ALLOW":
-            raise ReleaseError(409, out.reason, {**WAITS, **platform_rules.REAL_SENTENCE, **near_repeat.SENTENCE}.get(out.reason, "the publish gate refuses this publication"))
+            raise ReleaseError(409, out.reason, {**WAITS, **platform_rules.REAL_SENTENCE, **near_repeat.SENTENCE, **trading_signals.GATE_SENTENCE}.get(out.reason, "the publish gate refuses this publication"))
         self._move(conn, r["release_id"], "PLACED", placed_by=p.actor_id, placer_key=key)
         job = self.engine._set(conn, job, p.actor_id, "RECONCILE_REQUIRED", "MANUAL_WORK_ORDER_ISSUED", "manual_work_order_opened", attempts=1,
                                gate_key=req.idempotency_key, synthetic=False, detail={"release_id": str(r["release_id"])})
@@ -531,9 +537,9 @@ class ManualRelease:
                 raise ReleaseError(409, "PERMISSION_CHANGED", "the standing permission changed or is used up; look at it again") from None
             raise ReleaseError(409, "ALREADY_PUBLISHED", "this file or text was already posted to this channel") from None
 
-    def receipt(self, p: Principal, release_id: str, *, placement_url: str, observed_at: datetime, asset_sha256: str,
-                note: str, visibility: str | None = None) -> dict[str, Any]:
-        """The person who posted records the link of the post. What counts as one is the platform's to say; a link that was
+    def receipt(self, p: Principal, release_id: str, *, placement_url: str, asset_sha256: str, observed_at: datetime | None = None,
+                note: str = "", visibility: str | None = None) -> dict[str, Any]:
+        """The person who posted records the link of the post; without a time it counts as seen now. What counts as one is the platform's to say; a link that was
         recorded anywhere in the installation counts for nothing."""
         key = self._person(p, PUBLISHER_ROLE)
         try:

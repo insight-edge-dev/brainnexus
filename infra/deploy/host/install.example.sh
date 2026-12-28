@@ -16,6 +16,8 @@
 #   install.sh health      what a person would look at; ends with an error if anything is not right
 #   install.sh read-accounts   only by hand, a person at a terminal: plan, voices, presenters and balance of the provider accounts. Free reads.
 #                          Normally not needed: the worker for real content does it by itself once a day while real content is open
+#   install.sh cloudinary      only with BN_CLOUDINARY_ENABLED=1, by ONE person at a terminal, once: asks for name and limits. From then on
+#                          finished media is also kept at Cloudinary; the page Media Storage does the same. `cloudinary-stop` ends every new upload, `cloudinary-status` only looks
 # Afterwards `bn` is the command for everything else: bn ps, bn logs --tail 100 backend, bn stop proxy. Never: bn down -v
 set -euo pipefail
 E=/etc/brain-nexus
@@ -60,9 +62,12 @@ if [ "$step" = files ]; then
   if [ "$(val BN_GENERATION_WORKER_ENABLED)" = 1 ]; then more+=" -f $D/topology/compose.generation.yml --profile generation"
   else old="$(docker ps -aq --filter "label=com.docker.compose.project=brain-nexus-$env" --filter label=com.docker.compose.service=worker-generation 2>/dev/null || true)"
     [ -z "$old" ] || { docker rm -f $old >/dev/null; say "the worker for real content is stopped and removed; its files stay"; }; fi
+  if [ "$(val BN_CLOUDINARY_ENABLED)" = 1 ]; then more+=" -f $D/topology/compose.cloudinary.yml"  # behind compose.generation.yml
+    [ "$(val BN_GENERATION_WORKER_ENABLED)" != 1 ] || more+=" -f $D/topology/compose.cloudinary-generation.yml"; fi
   cat >/usr/local/sbin/bn <<B
 #!/usr/bin/env bash
 # Docker Compose for Brain Nexus with all its files (written by install.sh). Never: bn down -v
+unset BN_DEPLOY_ENV   # deploy.env says which installation this is; an exported value would win and reach the other one
 exec docker compose -f $D/compose.yml -f $D/topology/compose.workers.yml -f $D/topology/compose.workers-mtls.yml -f $D/topology/compose.db-tls.yml \\
   -f $D/topology/compose.proxy.yml -f $D/topology/compose.idp.yml$more --env-file $E/deploy.env --profile bundled-db --profile bundled-temporal "\$@"
 B
@@ -77,6 +82,7 @@ psql_in() { bn exec -T postgres sh -c 'psql -q -X -v ON_ERROR_STOP=1 -U "$POSTGR
 has() { [ "$(printf '%s' "$1" | bn exec -T postgres sh -c 'psql -X -At -U "$POSTGRES_USER" -d postgres')" = 1 ]; }
 real() { [ "$(val BN_GENERATION_WORKER_ENABLED)" = 1 ]; }
 publishes() { [ "$(val BN_YOUTUBE_PUBLISH_ENABLED)" = 1 ]; }
+store() { bn run --rm --no-deps -T backend python scripts/cloudinary_tool.py server-status; }
 py() { bn exec -T "$1" python -c "import urllib.request as u; print(u.urlopen('$2', timeout=5).read().decode()[:400])"; }
 
 case "$step" in
@@ -125,6 +131,9 @@ case "$step" in
       || die "the tables do not belong to this release. Newer release: backup, then migrate. Older release: only a restore helps (DEPLOYMENT_HANDOVER.md, Rollback)"
     m=/var/lib/brain-nexus/data-move
     [ ! -s "$m" ] || grep -q '^finished ' "$m" || die "moved data waits for its last step: move_data.sh finish"
+    p=/var/lib/brain-nexus/promotion   # promote.sh: from staging to production rules, or the way back
+    [ ! -s "$p" ] || grep -q '^finished ' "$p" || die "the switch of this server is not ended: move_data.sh restore and finish, or promote.sh back --confirm staging"
+    [ ! -s "$p" ] || echo "started $(date -u +%Y-%m-%dT%H:%M:%SZ)" >>"$p"
     bn up -d --wait --wait-timeout 420 idp; /usr/local/sbin/idp_admin.sh setup
     # files that people replaced under the same name are read only by a new container
     ! real || bn up -d --no-deps --force-recreate backend worker-core worker-generation
@@ -143,6 +152,9 @@ case "$step" in
     else say "off   real AI content"; fi
     if publishes; then py worker-publisher http://127.0.0.1:8091/status | grep -q polling && say "ok    worker publisher takes work" || { say "NOT   worker publisher"; bad=1; }
     else say "off   uploads to YouTube by the application"; fi
+    if [ "$(val BN_CLOUDINARY_ENABLED)" = 1 ]; then store >/dev/null 2>&1 && say "ok    finished media also goes to Cloudinary" \
+        || say "LOOK  nothing goes to Cloudinary (media is kept on this server): the Super Admin connects it on the page Media Storage"
+    else say "off   media at Cloudinary"; fi
     n="$(bn ps -a --format '{{.Service}} {{.Status}}' | grep -vE 'healthy\)' || true)"; [ -z "$n" ] && say "ok    every service healthy" || { say "NOT   healthy: $n"; bad=1; }
     p="$(docker ps --format '{{.Ports}}' | grep -oE '(0\.0\.0\.0|\[::\]):[0-9]+->' | sort -u | tr '\n' ' ')"; say "open to the outside: $p"
     [ "$bad" = 0 ] || die "not healthy" ;;
@@ -151,6 +163,12 @@ case "$step" in
     # the program itself refuses to do this for anybody but a person at a terminal
     bn run --rm --no-deps -v "$E/generation/accounts:$new" -e BN_PROVIDER_ACCOUNTS=$new/provider_accounts.json -e BN_HEYGEN_CATALOG=$new/heygen_catalog.json \
       worker-generation python scripts/activate_benchmark.py --read-accounts ;;
-  *) sed -n '6,19p' "$0" >&2; exit 2 ;;
+  cloudinary|cloudinary-stop)
+    # the program refuses anybody but a person at a terminal. No request to Cloudinary, no cost: it is one record with limits
+    [ "$step" = cloudinary-stop ] || [ "$(val BN_CLOUDINARY_ENABLED)" = 1 ] || die "BN_CLOUDINARY_ENABLED is 0 in the form"
+    w=activate; [ "$step" = cloudinary ] || w=stop
+    bn run --rm --no-deps backend python scripts/cloudinary_tool.py "server-$w" "${@:2}" ;;
+  cloudinary-status) store || true ;;
+  *) sed -n '6,20p' "$0" >&2; exit 2 ;;
 esac
 say "$step done"

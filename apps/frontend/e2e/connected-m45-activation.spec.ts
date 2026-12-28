@@ -92,6 +92,22 @@ test("the reviewer sees only this section, checks every point and confirms; a re
   expect(log.calls.filter((c) => c.path.startsWith("client-spending"))).toEqual([]); // nothing of a client is asked for
 });
 
+test("while the server has not said that this is its reviewer, nothing of a client is shown or asked for", async ({ page }) => {
+  const now = activation({ you: "reviewer", missing: [unconfirmed], waiting: record(), may_confirm: true, may_end: true });
+  const log = await installM37(page, m37Gets(CTX_REVIEWER), (c) => (c.path === "generation-activation" ? { body: now } : undefined));
+  let answer = () => {};
+  const slow = new Promise<void>((r) => (answer = r));
+  await page.route("**/api/sandbox/generation-activation", async (route) => (await slow, route.fallback()));
+  await page.goto("/spending");
+  await expect(page.getByText("Loading the spending approvals…")).toBeVisible();
+  await page.waitForLoadState("load");
+  await page.waitForTimeout(1500); // everything else has been answered long ago
+  await expect(page.getByTestId("spending-scope")).toHaveCount(0);
+  answer();
+  await expect(page.getByTestId("review-submit")).toBeVisible();
+  expect(log.calls.filter((c) => c.path.startsWith("client-spending"))).toEqual([]);
+});
+
 test("either of them ends it at once, with a reason", async ({ page }) => {
   let now = activation({ open: true, in_force: record({ confirmed_by: "Rita Reviewer", confirmed_at: T }), may_approve: true, may_end: true, accounts_read_at: T, accounts_fresh: true });
   const log = await installM37(page, m37Gets(CTX_ADMIN), (c) => {

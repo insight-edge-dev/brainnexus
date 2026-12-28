@@ -106,11 +106,36 @@ selected; the default is the application's own engine. Figures in it come only f
 ### Cloudinary: private media storage
 
 - Keys `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`. Use an environment of its own: the secret covers all of it.
-- `./dev.sh cloudinary prepare-config --tenant <client>` writes a switched-off settings file. Files are stored as `authenticated`:
-  nothing opens without a signature, and people get the media through the application, never by a permanent Cloudinary address.
-- Selected with `BN_MEDIA_STORE_BACKEND=cloudinary`, plus the activation of section 4. Free check by a person: `./dev.sh cloudinary check`.
-- **Do not select it on a server today.** It is refused while real calls are off, and there is no silent fallback. The local media volume
-  works and is in the backup. The way out for the media worker (`compose.media-egress.yml`) needs a named security review first.
+- Files are stored as `authenticated`: nothing opens without a signature, and people get the media through the application, never by a
+  permanent Cloudinary address.
+
+**On a server** (built in M47, never tried with the real service from a server). `install.sh` is the installer of
+[DEPLOYMENT_HANDOVER.md](../DEPLOYMENT_HANDOVER.md):
+
+1. Write the three keys into section 7 of the form and `BN_CLOUDINARY_ENABLED=1` into section 6. Then `install.sh files`, `check`, `start`.
+2. **Once:** the Super Admin opens **Platform, Media Storage** and presses "Connect": the number of uploads, the space, the largest file and the
+   reason. The person states that the plan of this account costs nothing extra; a plan that can charge is not supported. It counts until somebody
+   stops it. The same page shows what is used, sets new limits and stops new uploads.
+3. The same at the terminal, for whoever runs the server: `install.sh cloudinary`, `cloudinary-status`, `cloudinary-stop`.
+
+What to know:
+
+- **Every file stays on the server's disk.** Cloudinary is a second, private place for finished media. It frees no disk space.
+- **It works by itself.** Within minutes the finished files of every real piece are stored there, also while the piece waits for its approval. Nobody
+  confirms a file, and storing approves nothing. Pieces of the last 30 days that were made before the connection follow too; for older approved ones
+  use the media library, tab "Uploads and checks", button "Collect approved files and upload".
+- **An upload that failed goes on by itself**: ten minutes later, then after longer waits, up to forty times. After that a person has to ask again.
+- **"Compare records with files"** on that tab also asks Cloudinary what it holds and names what is missing there. It repairs nothing.
+- **One file for good**: delete it in the media library, ask for removal, then "Remove permanently". On a server it goes from both places. After the
+  retention time a file is no longer shown, but nothing is erased by itself.
+- **Switching on or off loses nothing.** After switching off, everything is read from the disk. A file that is missing or damaged on the disk is
+  read from Cloudinary while the store is on, and written back. There is no command that brings everything back.
+- **The nightly backup holds the disk, not Cloudinary.** It says how many files are also there and how many have no copy on the disk.
+- **Deleting a client** deletes its files in both places. While the store is switched off, such a deletion waits and says so.
+- The keys are in the API and, with real content, in the generation worker. No other program has them.
+
+**On a development computer:** `./dev.sh cloudinary prepare-config --tenant <client>` writes a switched-off settings file, selected with
+`BN_MEDIA_STORE_BACKEND=cloudinary` and activated as in section 4. Free check by a person: `./dev.sh cloudinary check`.
 
 ### YouTube Analytics
 
@@ -138,7 +163,7 @@ Read on the official pages on 2026-12-25; no legal advice. Sources: `docs/approv
 | ElevenLabs, paid plan | commercial use allowed | nothing said about use in another provider's avatar |
 | HeyGen, API balance, stock presenter | HeyGen's explanation says yes; not exclusive | its terms do not name the API balance: get a written answer before the first real publication |
 | AI disclosure | a piece with an artificial voice or presenter must say so; the application checks it | |
-| Hindi risk notice | draft | a financial reviewer must approve it |
+| Hindi wording of the compliance notices | draft | a qualified person approves it on the page "Compliance Notices" |
 | FFmpeg in the media image | built without GPL parts, H.264 by OpenH264 | licence decision D-9 of the owner |
 
 Every provider file starts as "rights not decided". An approver who did not create it records the decision before any design can be cleared.

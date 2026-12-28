@@ -9,6 +9,8 @@
 #     PostgreSQL. It shares no network with the API, the website, the workers or Temporal;
 #   - a second https name at the proxy (proxy/auth.caddy.example): only the paths a sign-in needs. The administration
 #     console, the `master` realm and the metrics are not among them;
+#   - a third address of the proxy, port 8443, never published: the API manages the accounts of people there with an account
+#     of its own (ADR-0086, PROPOSED). Its secret goes to the API and to the provider, to nobody else;
 #   - the console on 127.0.0.1 of the server only:  ssh -L 18080:127.0.0.1:18080 ops@server , then http://localhost:18080/admin/
 # The realm (idp/realm.json) is imported once, at the first start, and holds no password and no real address. Accounts,
 # e-mail settings, first administrator: host/idp_admin.example.sh.
@@ -71,6 +73,14 @@ services:
     deploy:
       resources:
         limits: { cpus: "1.0", memory: "${BN_IDP_MEMORY:-1g}", pids: 512 }
+
+  backend:
+    env_file:
+      - ${BN_IDP_PEOPLE_SECRETS_FILE:?path to the secret of the account that manages people (outside the repo)}
+    environment:
+      BN_IDP_PEOPLE_URL: https://${BN_AUTH_HOST:?}:8443
+      # only whether e-mail is there: a one-time link by e-mail, or a one-time password on the page
+      BN_IDP_SMTP_HOST: ${BN_IDP_SMTP_HOST:-}
 
   postgres:
     networks: [idp-db]

@@ -64,7 +64,8 @@ KEYS = ("OPENAI_API_KEY", "ELEVENLABS_API_KEY", "HEYGEN_API_KEY", "HEYGEN_WEBHOO
         "CLOUDINARY_CLOUD_NAME", "CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET")
 
 
-SWITCHES = ("BN_REAL_CONTENT_ENABLED", "BN_CLIENT_SPENDING_ENABLED", "BN_MANUAL_RELEASE_ENABLED", "BN_YOUTUBE_CONNECT_ENABLED", "BN_YOUTUBE_PUBLISH_ENABLED")
+SWITCHES = ("BN_REAL_CONTENT_ENABLED", "BN_CLIENT_SPENDING_ENABLED", "BN_MANUAL_RELEASE_ENABLED", "BN_YOUTUBE_CONNECT_ENABLED", "BN_YOUTUBE_PUBLISH_ENABLED",
+            "BN_CLOUDINARY_ENABLED")
 # For real AI content, neither of them secret: the price list that people compare with the pages of the providers, and which providers are used
 ACTIVATION = ("providers.json", "provider_gateway.json")
 MANIFEST = ("release-manifest.json", "release-manifest.json.sig")   # for publishing and for the checks of a release on production
@@ -144,6 +145,8 @@ def main(form):
         raise SystemExit("BN_YOUTUBE_PUBLISH_ENABLED=1 needs BN_YOUTUBE_CONNECT_ENABLED=1: only a connected channel can receive a video")
     if on["BN_REAL_CONTENT_ENABLED"] == "1" and not any(o.get(k) for k in ("OPENAI_API_KEY", "ELEVENLABS_API_KEY", "HEYGEN_API_KEY")):
         raise SystemExit("BN_REAL_CONTENT_ENABLED=1 needs at least one of OPENAI_API_KEY, ELEVENLABS_API_KEY, HEYGEN_API_KEY")
+    if on["BN_CLOUDINARY_ENABLED"] == "1" and (gone := [k for k in ("CLOUDINARY_CLOUD_NAME", "CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET") if not o.get(k)]):
+        raise SystemExit("BN_CLOUDINARY_ENABLED=1 needs " + ", ".join(gone))
     os.umask(0o077)
     staging, root = env == "staging", ov.parent / env
     out = root / "etc-brain-nexus"
@@ -156,7 +159,8 @@ def main(form):
     f = root / "internal-secrets.env"
     s = read(f)
     want = ["BN_PROTO_APP_PASSWORD", "BN_PROTO_AUDIT_HMAC_KEY", "BN_MEDIA_ACCESS_SIGNING_KEY", "BN_METRICS_TOKEN", "POSTGRES_PASSWORD",
-            "POSTGRES_PWD", "KC_DB_PASSWORD", "KC_BOOTSTRAP_ADMIN_CLIENT_SECRET", "BN_IDP_CLIENT_SECRET_VALUE", "BN_YOUTUBE_TOKEN_KEY"]
+            "POSTGRES_PWD", "KC_DB_PASSWORD", "KC_BOOTSTRAP_ADMIN_CLIENT_SECRET", "BN_IDP_CLIENT_SECRET_VALUE", "BN_YOUTUBE_TOKEN_KEY",
+            "BN_IDP_PEOPLE_SECRET"]
     for k in ("BN_PROTO_AUDIT_HMAC_KEY", "BN_YOUTUBE_TOKEN_KEY"):
         if o.get(k) and not re.fullmatch(r"(?:[0-9a-fA-F]{2}){32,}", o[k]):
             raise SystemExit(f"{k} must be 64 or more hexadecimal characters")
@@ -172,7 +176,8 @@ def main(form):
                 h.write(f"{k}={s[k]}\n")
         f.chmod(0o600)
     s.update({k: o[k] for k in want if o.get(k)})
-    audit_id = o.get("BN_PROTO_AUDIT_KEY_ID") or f"audit-{env}-2026-12"
+    # promote.example.sh: the key id of the staging installation goes along, or nobody could check its audit trail
+    audit_id = o.get("BN_PROTO_AUDIT_KEY_ID") or s.get("BN_PROTO_AUDIT_KEY_ID") or f"audit-{env}-2026-12"
 
     missing = []
 
@@ -204,6 +209,7 @@ def main(form):
         "BN_GENERATION_WORKER_ENABLED": on["BN_REAL_CONTENT_ENABLED"], "BN_GENERATION_REAL_ENABLED": on["BN_REAL_CONTENT_ENABLED"],
         "BN_CLIENT_SPENDING_ENABLED": on["BN_CLIENT_SPENDING_ENABLED"], "BN_YOUTUBE_CONNECT_ENABLED": on["BN_YOUTUBE_CONNECT_ENABLED"],
         "BN_YOUTUBE_PUBLISH_ENABLED": on["BN_YOUTUBE_PUBLISH_ENABLED"], "BN_PUBLISHER_WORKER_ENABLED": on["BN_YOUTUBE_PUBLISH_ENABLED"],
+        "BN_CLOUDINARY_ENABLED": on["BN_CLOUDINARY_ENABLED"],
         **({"BN_RELEASE_MANIFEST": "/run/brain-nexus/release-manifest.json",
             "BN_RELEASE_MANIFEST_FILE": "/etc/brain-nexus/generation/release-manifest.json"} if manifest else {}),
         **({"BN_RELEASE_MANIFEST_SIG_FILE": "/etc/brain-nexus/generation/release-manifest.json.sig"} if signature else {}),
@@ -233,8 +239,9 @@ def main(form):
         "secrets/migration.env": fill(template("secrets/migration.env.example"), pg, add=False),
         "secrets/temporal.env": fill(template("secrets/temporal.env.example"), {"DB": "postgres12", "DB_PORT": "5432", "POSTGRES_USER": "temporal",
                                      "POSTGRES_PWD": s["POSTGRES_PWD"], "POSTGRES_SEEDS": "postgres"}, add=False),
-        "secrets/idp.env": fill(template("secrets/idp.env.example"), {**{k: s[k] for k in ("KC_DB_PASSWORD", "KC_BOOTSTRAP_ADMIN_CLIENT_SECRET", "BN_IDP_CLIENT_SECRET_VALUE")},
+        "secrets/idp.env": fill(template("secrets/idp.env.example"), {**{k: s[k] for k in ("KC_DB_PASSWORD", "KC_BOOTSTRAP_ADMIN_CLIENT_SECRET", "BN_IDP_CLIENT_SECRET_VALUE", "BN_IDP_PEOPLE_SECRET")},
                                 **given("BN_IDP_SMTP_USER", "BN_IDP_SMTP_PASSWORD")}, add=False),
+        "secrets/people.env": fill(template("secrets/people.env.example"), {"BN_IDP_PEOPLE_SECRET": s["BN_IDP_PEOPLE_SECRET"]}, add=False),
         "secrets/frontend.env": template("secrets/frontend.env.example"),  # stays without values on purpose
         "secrets/metrics-token": s["BN_METRICS_TOKEN"] + "\n",
         # read by nothing until their gates are open and their overlay is added to `bn`
