@@ -321,7 +321,7 @@ export function useWorkspaceScope(mode: ApiMode) {
   const unchosen = admin && !tenantParam && !brandId;
   const ready = settled && !unchosen;
   const choose = settled && unchosen && client.state.status !== "loading";
-  return { ctx, admin, settled, ready, choose, clientsError, options, tenantId, tenantParam, client, brands: allowedBrands, brandId, select, roles: ctx.state.data?.roles ?? null, actorId: ctx.state.data?.actor_id ?? null };
+  return { ctx, admin, settled, ready, choose, clientsError, options, tenantId, tenantParam, client, brands: allowedBrands, brandId, select, roles: ctx.state.data?.roles ?? null, property: ctx.state.data?.limited_to_property ?? null, actorId: ctx.state.data?.actor_id ?? null };
 }
 
 /** Selects a client for the workspace pages from outside them (a client's own page linking to its workspace). */
@@ -344,13 +344,14 @@ export function ChooseClient({ children, testId = "choose-client" }: { children?
   );
 }
 
-export function ScopeBar({ scope, testId = "scope-bar" }: { scope: WorkspaceScope; testId?: string }) {
+/** `clientOnly`: the page below has its own chooser for the brands of the own organization. */
+export function ScopeBar({ scope, testId = "scope-bar", clientOnly = false }: { scope: WorkspaceScope; testId?: string; clientOnly?: boolean }) {
   const ids = { t: useId(), b: useId() };
   // Mission 42: "No membership" / "No brand" are claims about loaded data, never shown while it is loading or failed.
   const ctxStatus = scope.ctx.state.status;
   const noTenant = ctxStatus === "ok" ? "No membership" : ctxStatus === "error" ? "Not available" : "Loading…";
   const clientStatus = scope.client.state.status;
-  // The operator's own organization has no brands: for an administrator it stands for "no client chosen yet".
+  // While the operator's own organization has no brand, it stands for "no client chosen yet" for an administrator.
   const own = (o: ScopeOption) => scope.admin && scope.options.length > 1 && scope.ctx.state.data?.scopes.some((s) => s.tenant_id === o.tenant_id);
   const noBrand = ctxStatus === "ok" && !scope.tenantId ? "No brand" : clientStatus === "error" ? "Not available" : scope.client.state.data ? "No brand" : "Loading…";
   // Mission 45: with one organization and one brand there is nothing to choose, so nothing looks like a choice
@@ -373,12 +374,13 @@ export function ScopeBar({ scope, testId = "scope-bar" }: { scope: WorkspaceScop
           {scope.options.length === 0 ? <option value="">{noTenant}</option> : null}
           {scope.options.map((o) => (
             <option key={`${o.tenant_id}|${o.brand_id ?? ""}`} value={o.tenant_id}>
-              {own(o) ? "Choose a client…" : o.label}
+              {!own(o) ? o.label : o.tenant_id === scope.tenantId && scope.brands.length ? "The platform's own organization" : "Choose a client…"}
             </option>
           ))}
         </select>
       </div>
       )}
+      {clientOnly ? null : (
       <div className="field">
         <label htmlFor={ids.b}>Brand</label>
         <select
@@ -397,6 +399,7 @@ export function ScopeBar({ scope, testId = "scope-bar" }: { scope: WorkspaceScop
           ))}
         </select>
       </div>
+      )}
       {scope.admin ? (
         <p className="small muted" style={{ alignSelf: "end", margin: 0 }}>
           Each look into a client is recorded.

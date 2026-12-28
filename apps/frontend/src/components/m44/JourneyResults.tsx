@@ -13,7 +13,7 @@ import { formatUtc, humanize } from "../../lib/format";
 import { intentKey } from "../../lib/multiclient-client";
 import { ROLE_REQUIREMENTS, roleBlock } from "../../lib/roles";
 import { useSandbox } from "../../lib/use-sandbox";
-import { useActorRoles } from "../forms/shared";
+import { useActorRoles, usePropertyLimit, YOUR_PROPERTY } from "../forms/shared";
 import { ActionError, ActionStatus, RoleNote, useAction } from "../m37/common";
 import { platformLabel } from "../../lib/format";
 import { ChannelGrowth } from "../m45/ChannelGrowth";
@@ -116,13 +116,13 @@ function Suggestions({ brandId }: { brandId: string }) {
 
 const day = (iso: string) => formatUtc(`${iso}T00:00:00.000Z`).replace(/,? 00:00.*$/, "");
 
-/** The next four weeks, apart from every counted figure: with its range, its assumption and how the one before turned out, or "too few". */
+/** The next four weeks, apart from every counted figure: with its range, its assumption and how the one before turned out, or why there is none. */
 function Estimates({ r }: { r: ConversionReport }) {
-  if (!r.estimates.length) return null;
   return (
     <section className="stack" aria-labelledby="journey-estimate-h" data-testid="journey-estimates" style={{ gap: 6, overflowWrap: "anywhere" }}>
       <h3 id="journey-estimate-h" style={{ margin: 0 }}>Estimate for the next four weeks</h3>
-      <p className="small muted" style={{ margin: 0 }}>An estimate, not a result. It is in none of the figures, it is no promise, and it does not say which piece brings the results.</p>
+      {r.estimates.length ? <p className="small muted" style={{ margin: 0 }}>An estimate, not a result. It is in none of the figures, it is no promise, and it does not say which piece brings the results.</p>
+        : <p className="small" style={{ margin: 0 }} data-testid="journey-estimate-none">There is no estimate yet, because no click or result of a published piece has been counted for this brand; it takes eight full weeks of counting with enough results in them.</p>}
       {r.estimates.map((e) => (
         <div key={e.how} className="stack small" style={{ gap: 4 }} data-testid="journey-estimate" data-how={e.how} data-state={e.state}>
           <span><strong>{HOW[e.how].title}</strong>{e.state === "estimated" ? `, ${day(e.start)} to ${day(e.end)}` : ""}: {e.text}</span>
@@ -287,6 +287,7 @@ function UnknownOrigin({ u, brandId }: { u: ConversionReport["unknown"]; brandId
 function RecordEvent({ r, brandId, onDone }: { r: ConversionReport; brandId: string; onDone: () => void }) {
   const open = r.journeys.filter((j) => !j.stopped);
   const block = roleBlock(useActorRoles("connected-sandbox"), ROLE_REQUIREMENTS.registryAuthor);
+  const limit = usePropertyLimit("connected-sandbox", YOUR_PROPERTY);
   const act = useAction();
   const [f, setF] = useState({ journey: "", kind: "click" as keyof typeof KIND, before: "", at: "", evidence: "" });
   const [visit, setVisit] = useState(newVisit);
@@ -364,7 +365,7 @@ function RecordEvent({ r, brandId, onDone }: { r: ConversionReport; brandId: str
         <div className="btn-row">
           <button type="submit" className="btn btn-sm btn-primary" disabled={missing || !!block || act.busy} data-testid="journey-record-go">Record this event</button>
         </div>
-        <RoleNote reason={block} testId="journey-record-role" />
+        <RoleNote reason={block ?? limit} testId="journey-record-role" />
         <ActionStatus a={act} testId="journey-record" />
       </form>
     </details>

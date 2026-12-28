@@ -8,6 +8,7 @@ import { formatUtc, shortId } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
 import { useSandbox } from "../../lib/use-sandbox";
 import { LevelBadge, SyntheticMark, ToneBadge } from "../m41ld/common";
+import { AiWaits } from "./AiUse";
 import { Evaluate } from "./RoleExamples";
 
 export function ContextPassports({ mode, tenantId, brandId, executionId }: { mode: ApiMode; tenantId: string | null; brandId: string; executionId: string }) {
@@ -119,6 +120,7 @@ function Card({ p, brand, run, say }: { p: Passport; brand: string; run: string;
             On its list, but nothing was stored: {p.missing.join(", ")}.
           </p>
         ) : null}
+        <AiWaits n={p.market_waiting ?? 0} testId="passport-waiting" />
         <dl className="kv">
           <dt>Knowledge read</dt>
           <dd>{formatUtc(p.read_at)}</dd>

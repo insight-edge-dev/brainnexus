@@ -1,7 +1,10 @@
 /** Mission 45: the platforms page asks in form fields, never in code; what it sends is what the platform endpoints take. */
 import { expect, test } from "@playwright/test";
 import { usable } from "./fixtures/a11y";
-import { CTX_EDITOR, CTX_VIEWER, err, installM37, m37Gets, posts } from "./fixtures/m37-backend";
+import { CTX_ADMIN, CTX_EDITOR, CTX_VIEWER, err, installM37, m37Gets, posts } from "./fixtures/m37-backend";
+import { m41Gets, portalMe } from "./fixtures/m41-backend";
+import { baseFixtures } from "./fixtures/connected-backend";
+import type { WebsiteContractView } from "../src/contracts/generated";
 
 const channel = (id: string, platform: "youtube" | "whatsapp", name: string) => ({
   channel_id: id, configured: true, credential_refs: [], display_name: name, label: name, live_enabled: false, manual_daily_capacity: null, oauth_redirect_uri: null, oauth_scopes: [],
@@ -106,4 +109,73 @@ test("the checks read words; YouTube is connected in one place; a viewer changes
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `${width}px scrolls sideways`).toBeLessThanOrEqual(1);
   }
   await usable(page, "platforms");
+});
+
+test("a client's editor finds on the channel page where each step is done, and no practice form", async ({ page }) => {
+  await installM37(page, m41Gets("editor"));
+  await page.goto("/platforms");
+  const tasks = page.getByTestId("channel-tasks");
+  const where = { account: "/workspace?tab=accounts", times: "/calendar", deliver: "/content?status=approved", deliveries: "/workspace?tab=publishing", figures: "/analytics" };
+  for (const [key, href] of Object.entries(where)) await expect(tasks.getByTestId(`channel-task-${key}`)).toHaveAttribute("href", href);
+  await expect(tasks.getByTestId("channel-task-comments")).toContainText("Real comments of readers cannot be entered yet");
+  await expect(page.getByTestId("platform-ops")).toHaveCount(0);
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `${width}px scrolls sideways`).toBeLessThanOrEqual(1);
+  }
+  await usable(page, "channels of a client");
+  for (const key of ["accounts", "publishing"]) { // the section behind the link opens for this account
+    await page.goto("/platforms");
+    await page.getByTestId(key === "accounts" ? "channel-task-account" : "channel-task-deliveries").click();
+    await expect(page.getByTestId(`ws-tab-${key}`)).toHaveAttribute("aria-selected", "true");
+  }
+});
+
+test("a Super Admin who reads a client is told that the forms here are practice, and can store nothing", async ({ page }) => {
+  const log = await installM37(page, { ...GETS(CTX_ADMIN), "portal/me": portalMe("admin") });
+  await page.goto("/platforms?tenant=fx-client-a&brand=fx-brand-a");
+  await expect(page.getByTestId("platform-practice-note")).toContainText("real publishing does not read them");
+  await expect(page.getByTestId("platform-practice-note")).toContainText("Real comments cannot be entered yet");
+  await page.getByText("Technical state, format limits, manual delivery and figures entered by hand").click();
+  await expect(page.getByTestId("platform-config-save")).toHaveCount(2);
+  for (const id of ["platform-config-save", "work-order-create", "platform-import-create"]) for (const b of await page.getByTestId(id).all()) await expect(b, id).toBeDisabled();
+  const asked = log.calls.filter((c) => c.path.startsWith("platforms/channels"));
+  expect(asked.length).toBeGreaterThan(0);
+  for (const c of asked) expect(new URLSearchParams(c.search).get("tenant_id")).toBe("fx-client-a");
+  expect(log.calls.filter((c) => c.method !== "GET")).toEqual([]);
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `${width}px scrolls sideways`).toBeLessThanOrEqual(1);
+  }
+});
+
+const part = (...keys: string[]) => Object.fromEntries(keys.map((k) => [k, {}]));
+const CONTRACT: WebsiteContractView = {
+  contract: "1", format: "web_page", on: false, tried_with: "stand-in", synthetic: true,
+  missing: [{ code: "SITE_NOT_NAMED", text: "the real website and who runs it" }, { code: "BUILDER_SOURCE_MISSING", text: "the program that builds it" }, { code: "SITE_KEY_MISSING", text: "the key it accepts pages with" }],
+  page_schema: { properties: { ...part("site", "path", "expected_version", "language", "search"), blocks: { items: { discriminator: { mapping: part("heading", "list", "paragraph", "picture", "quote") } } }, ...part("claims", "links", "needs") } },
+  receipt_schema: { properties: part("ref", "key", "digest", "version", "state", "address", "before_version", "before_digest", "at", "synthetic") },
+};
+
+test("the website: what is agreed with a builder, what is missing and which version, read only", async ({ page }) => {
+  const channels = baseFixtures().channels as { items: Record<string, unknown>[] };
+  const website = { ...channels.items[2], channel_id: "fx-brand-a-website", platform: "website", label: "Website", state: "PENDING_OWNER_DECISION" };
+  const log = await installM37(page, { ...GETS(CTX_ADMIN), "portal/me": portalMe("admin"), channels: { ...channels, items: [...channels.items, website] }, "publishing/website-contract": CONTRACT });
+  await page.goto("/platforms?tenant=fx-client-a&brand=fx-brand-a");
+  const card = page.getByTestId("website-contract");
+  await expect(card.getByTestId("website-contract-version")).toContainText("Version 1 of the agreement");
+  await expect(card.getByTestId("website-contract-state")).toHaveText("Switched off");
+  await expect(card.getByTestId("website-contract-missing").getByRole("listitem")).toHaveText(["the real website and who runs it", "the program that builds it", "the key it accepts pages with"]);
+  await card.locator("summary").click();
+  await expect(card.getByTestId("website-contract-page").getByRole("listitem")).toHaveCount(9);
+  await expect(card.getByTestId("website-contract-page")).toContainText("headings, lists, paragraphs, pictures with a description, quotes");
+  await expect(card.getByTestId("website-contract-builder")).toContainText("Put an earlier version back");
+  await expect(card.getByTestId("website-contract-builder")).toContainText("the fingerprint of the page before");
+  await expect(card.locator("button, input, textarea, select")).toHaveCount(0);
+  expect(log.calls.filter((c) => c.method !== "GET")).toEqual([]);
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `${width}px scrolls sideways`).toBeLessThanOrEqual(1);
+  }
+  await usable(page, "website contract");
 });

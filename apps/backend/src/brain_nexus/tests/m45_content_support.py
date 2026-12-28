@@ -27,6 +27,7 @@ MAKER = ["publisher", "brand_editor"]
 SPECS: dict[str, dict[str, Any]] = {
     "maker": {"actor_id": "m45c-maker", "roles": MAKER, "tenant_id": T1, "brand_id": A},
     "editor": {"actor_id": "m45c-editor", "roles": MAKER, "tenant_id": T1, "brand_id": A},
+    "mate": {"actor_id": "m45c-mate", "roles": MAKER, "tenant_id": T1, "brand_id": A, "property_id": PROP},  # limited to one property
     "approver": {"actor_id": "m45c-approver", "roles": ["sandbox_approver"], "tenant_id": T1, "brand_id": A},
     "boss": {"actor_id": "m45c-boss", "roles": ["tenant_admin", "sandbox_approver"], "tenant_id": T1},  # no brand of its own
     "partner": {"actor_id": "m45c-partner", "roles": ["brand_editor"], "tenant_id": T1},  # for the whole client, like boss
@@ -148,6 +149,21 @@ def finished(engine, title: str = "Position size in three steps", *, pipeline: s
              "o": json.dumps({"kind": "production_run_b9c", "pipeline": pipeline, "topic": topic or title, "language": (s or {}).get("language", "en")}),
              "r": json.dumps(result)})
     return {"id": f"pr-{eid}", "run": eid, "approval": str(aid), "asset": sha, "main": main, "cover": cover, "script": s}
+
+
+def approved_news(engine, *, brand: str = A, tenant: str = T1, mark: str = "m45c") -> str:
+    """The run of an observation that a second person approved; an update names it in ``from_signal``."""
+    eid, aid = uuid.uuid4(), uuid.uuid4()
+    with engine.begin() as c:
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        c.execute(text("INSERT INTO approvals (approval_id, tenant_id, brand_id, subject_ref, asset_sha256, author_id, approver_id, approver_role, approver_human,"
+                       " approver_kind, risk_class, level, decision, source, synthetic) VALUES (:a, :t, :b, :s, :h, 'agent:A06', :w, 'sandbox_approver', true,"
+                       " 'SANDBOX_SYNTHETIC', 'standard', 'sandbox_review', 'GO', 'SYNTHETIC', true)"),
+                  {"a": aid, "t": tenant, "b": brand, "s": f"brain:{eid}:news", "h": "1" * 64, "w": f"{mark}-approver"})
+        c.execute(text("INSERT INTO brain_executions (execution_id, tenant_id, brand_id, actor_id, correlation_id, idempotency_key, request_sha256,"
+                       " temporal_workflow_id, spec_workflow_id, status, objective, result, approval_id) VALUES (:e, :t, :b, 'agent:run', 'c', :k, :h, :k, 'W03',"
+                       " 'AWAITING_APPROVAL', '{}', '{}', :a)"), {"e": eid, "t": tenant, "b": brand, "k": f"{mark}-{eid}", "h": "0" * 64, "a": aid})
+    return str(eid)
 
 
 def change(engine, piece: dict[str, Any], **state) -> None:

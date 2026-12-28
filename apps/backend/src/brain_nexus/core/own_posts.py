@@ -15,15 +15,17 @@ from __future__ import annotations
 import json
 import re
 import uuid
+from collections.abc import Iterable
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy import Connection, text
 
+from brain_nexus.agents.central_brain import signal_piece
 from brain_nexus.core import day_digest
-from brain_nexus.core.authz import Principal
+from brain_nexus.core.authz import Principal, property_in_scope
 from brain_nexus.core.content_items import ContentError
-from brain_nexus.core.piece_store import NATIVE_ID, PieceStore, approvals_of, uid
+from brain_nexus.core.piece_store import NATIVE_ID, PieceStore, approvals_of, runs_of, uid
 from brain_nexus.publishing.platforms.formats import LIMIT
 
 MAX_ENTRIES, MAX_LOOKED_AT = 10, 80
@@ -315,7 +317,7 @@ def live(conn: Connection, tenant: str, n: dict[str, Any]) -> Any:
     elif corrections.open_for(conn, tenant, n["brand_id"], cid):
         checks = [*checks[:-1], CP.check("delivery", "fail", "A correction is open for this post.")]
     return CP.Live(cid, f.platform, f.key, n["brand_id"], n["property_id"], None, parts, checks, ended=gone[0] if gone else None,
-                   ended_code=CP.TAKEN_BACK if gone and gone[1] else CP.ENDED)
+                   ended_code=signal_piece.TAKEN_BACK if gone and gone[1] else CP.ENDED)
 
 
 def origin(n: dict[str, Any]) -> str:
@@ -344,6 +346,29 @@ def _monday(week: str) -> date:
     return d
 
 
+FOR_THE_BRAND = "A question to the audience and the news of a day belong to the whole brand. Somebody who works for the whole brand makes and changes them."
+FOR_ANOTHER = "This overview joins pieces that do not belong to your property. Somebody who works for the whole brand makes and changes it."
+
+
+def of_others(conn: Connection, p: Principal, tenant: str, brand: str, ids: Iterable[str]) -> set[str]:
+    """Those of these pieces that do not belong to the property this person is limited to; for people of the whole brand none."""
+    if property_in_scope(p, None):
+        return set()
+    runs = {i: [r["run_id"] for r in runs_of(conn, tenant, brand, i)] for i in set(ids)}
+    of = {r: prop for r, prop in conn.execute(text("SELECT execution_id::text, property_id FROM brain_executions WHERE tenant_id = :t AND execution_id = ANY(:r)"),
+                                              {"t": tenant, "r": [uuid.UUID(r) for x in runs.values() for r in x]}).all()}
+    return {i for i, x in runs.items() if not x or not all(property_in_scope(p, of.get(r)) for r in x)}
+
+
+def not_yours(p: Principal, others: set[str], fmt: str, ids: Iterable[str]) -> str | None:
+    """Why somebody limited to a property may not make or change this post: every piece in it has to belong to that property."""
+    if property_in_scope(p, None):
+        return None
+    if fmt != "roundup":
+        return FOR_THE_BRAND
+    return FOR_ANOTHER if others & set(ids) else None
+
+
 class OwnPosts(PieceStore):
     def view(self, p: Principal, brand_id: str | None, tenant_id: str | None = None) -> dict[str, Any]:
         tid, brand = self.brand(p, brand_id, tenant_id)
@@ -361,23 +386,32 @@ class OwnPosts(PieceStore):
             n = latest(conn, tid, i)
             assert n is not None
             b = n["body"]
-            posts.append({**NativeVersions(self.db, self.settings)._one(conn, tid, n), "content_id": n["content_id"], "week": b.get("week"),
+            posts.append({**NativeVersions(self.db, self.settings)._one(conn, p, tid, n), "content_id": n["content_id"], "week": b.get("week"),
                           "intro": b.get("intro"), "closing": b.get("closing"), "purpose": b.get("purpose"), "poll_multiple": bool(b.get("poll_multiple")),
                           "poll_ends_on": b.get("poll_ends_on"), "pages": b.get("pages") or [],
                           "day": b.get("day"), "news": b.get("news") or [],
                           "entries": [{k: e[k] for k in ("content_id", "title", "line", "link", "kind", "by_person")} for e in b.get("entries") or []]})
         why = self.may(p)
         found = published(conn, tid, brand)
+        others = of_others(conn, p, tid, brand, [*found, *(e["content_id"] for x in posts for e in x["entries"])])
+        for x in posts:
+            x["not_yours"] = not_yours(p, others, x["format"], [e["content_id"] for e in x["entries"]])
         return {"brand_id": brand, "posts": posts, "languages": [{"key": k, "label": v} for k, v in LANGUAGES.items()],
                 "pieces": [{"content_id": x["content_id"], "title": x["title"], "line": x["line"], "link": x["link"], "platform": x["platform"],
-                            "language": x["language"], "day": x["day"].isoformat(), "blocked": "A correction is open for it." if x["correction"] else None}
+                            "language": x["language"], "day": x["day"].isoformat(), "blocked": "It does not belong to your property." if x["content_id"] in others
+                            else "A correction is open for it." if x["correction"] else None}
                            for x in sorted(found.values(), key=lambda x: x["day"], reverse=True)],
                 "pages": useful_pages(conn, tid, brand), "most_pages": MAX_PAGES,
                 "news": day_digest.offered(conn, tid, brand), "today": day_digest.today(conn, tid, brand).isoformat(),
                 "poll_places": [{"platform": d.platform, "label": d.label, "available": (on := (d.platform, "poll") in FORMATS),
                                  "reason": None if on else "Questions are not made for this platform.", "several": on and d.platform != "youtube",
                                  "rules": rules_of(d.platform) if on else None} for d in DESCRIPTORS.values()],
-                "can_change": why is None, "why_not": why}
+                "can_change": why is None, "why_not": why, "brand_only": not_yours(p, others, "poll", ())}
+
+    @staticmethod
+    def _only_theirs(conn: Connection, p: Principal, tid: str, brand: str, fmt: str, ids: list[str]) -> None:
+        if (why := not_yours(p, of_others(conn, p, tid, brand, ids), fmt, ids)) is not None:
+            raise ContentError(403, "SCOPE_DENIED", why)
 
     # ---- the overview
     def _week_body(self, conn: Connection, tid: str, brand: str, week: str, picks: list[dict[str, Any]], intro: str | None,
@@ -420,6 +454,7 @@ class OwnPosts(PieceStore):
         self.require(p)
         tid, brand = self.brand(p, brand_id)
         with self.db.scoped(tid, brand) as conn:
+            self._only_theirs(conn, p, tid, brand, "roundup", [x["content_id"] for x in picks])
             conn.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"), {"k": f"overview:{tid}:{brand}"})
             body = self._week_body(conn, tid, brand, week, picks, intro, closing, pages)
             for r in conn.execute(text("SELECT DISTINCT ON (native_id) body, withdrawn FROM native_versions WHERE tenant_id = :t AND brand_id = :b AND"
@@ -437,6 +472,7 @@ class OwnPosts(PieceStore):
         self.require(p)
         tid, brand = self.brand(p, brand_id)
         with self.db.scoped(tid, brand) as conn:
+            self._only_theirs(conn, p, tid, brand, day_digest.FORMAT, [])
             conn.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"), {"k": f"digest:{tid}:{brand}"})
             have = conn.execute(text("SELECT DISTINCT ON (native_id) body, withdrawn FROM native_versions WHERE tenant_id = :t AND brand_id = :b AND format = :f"
                                      " ORDER BY native_id, revision DESC"), {"t": tid, "b": brand, "f": day_digest.FORMAT}).mappings().all()
@@ -462,6 +498,7 @@ class OwnPosts(PieceStore):
         tid, brand = self.brand(p, brand_id)
         body = self._poll_body(d, platform)
         with self.db.scoped(tid, brand) as conn:
+            self._only_theirs(conn, p, tid, brand, "poll", [])
             self._store(conn, p, tid, brand, uuid.uuid4(), 1, platform, "poll", body)
             return self._view(conn, p, tid, brand)
 
@@ -479,7 +516,7 @@ class OwnPosts(PieceStore):
                                 "bo": json.dumps(body, ensure_ascii=False), "bs": digest(body), "ref": ref, "w": withdrawn, "no": note, "by": p.actor_id})
         self.audit(conn, p, tid, brand, "content.own_post", f"nv-{native_id}", {"format": fmt, "revision": revision, "withdrawn": withdrawn})
 
-    def _have(self, conn: Connection, tid: str, brand: str, native_id: str, revision: int) -> dict[str, Any]:
+    def _have(self, conn: Connection, p: Principal, tid: str, brand: str, native_id: str, revision: int, new: Iterable[str] = ()) -> dict[str, Any]:
         from brain_nexus.core.native_versions import latest
 
         m = NATIVE_ID.match(native_id)
@@ -488,6 +525,7 @@ class OwnPosts(PieceStore):
         n = latest(conn, tid, i)
         if n is None or n["brand_id"] != brand or not own(n):
             raise ContentError(404, "NOT_FOUND", "this post was not found")
+        self._only_theirs(conn, p, tid, brand, n["format"], [*(e["content_id"] for e in n["body"].get("entries") or []), *new])
         if n["revision"] != revision or n["withdrawn"]:
             raise ContentError(409, "VERSION_CHANGED", "Somebody changed this post. Open it again.")
         return n
@@ -500,7 +538,7 @@ class OwnPosts(PieceStore):
         self.require(p)
         tid, brand = self.brand(p, brand_id)
         with self.db.scoped(tid, brand) as conn:
-            n = self._have(conn, tid, brand, native_id, revision)
+            n = self._have(conn, p, tid, brand, native_id, revision, [x["content_id"] for x in (overview or {}).get("picks", ())])
             if {"poll": question, "roundup": overview, day_digest.FORMAT: digest}[n["format"]] is None:
                 raise ContentError(422, "VALIDATION_FAILED", "This is another kind of post.")
             if digest is not None:  # two people at the same time: an item is told once
@@ -520,7 +558,7 @@ class OwnPosts(PieceStore):
         self.require(p)
         tid, brand = self.brand(p, brand_id)
         with self.db.scoped(tid, brand) as conn:
-            n = self._have(conn, tid, brand, native_id, revision)
+            n = self._have(conn, p, tid, brand, native_id, revision)
             end_approvals(conn, tid, n, f"WITHDRAWN: {note}")
             self._store(conn, p, tid, brand, n["native_id"], revision + 1, n["platform"], n["format"], n["body"], withdrawn=True, note=note.strip())
             return self._view(conn, p, tid, brand)
@@ -533,7 +571,7 @@ class OwnPosts(PieceStore):
         self.require(p)
         tid, brand = self.brand(p, brand_id)
         with self.db.scoped(tid, brand) as conn:
-            n = self._have(conn, tid, brand, native_id, revision)
+            n = self._have(conn, p, tid, brand, native_id, revision)
             strict = regulated(conn, tid, brand)
             made = conn.execute(text(
                 "INSERT INTO approvals (approval_id, tenant_id, brand_id, subject_ref, asset_sha256, author_id, risk_class, level, decision, source,"

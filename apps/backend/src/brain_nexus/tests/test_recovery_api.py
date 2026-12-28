@@ -385,6 +385,34 @@ def test_resume_holds_when_the_watchdog_is_missing(client, store, monkeypatch):
     assert out["resume_allowed"] is False and any("watchdog state MISSING" in r for r in out["refusals"])
 
 
+def test_the_checks_of_one_run_say_what_it_was_continued_as(client, store, monkeypatch):
+    """Mission 45: the page of a failed run asks for its own checks. The run that was started instead is found by the
+    plan's stored key, so it is still there after a reload; another run and another brand see nothing of it."""
+    sid, other = _subject(store), _subject(store)
+
+    def checks(subject=sid, headers=H, **q):
+        r = client.get(f"{REC}/events", headers=headers, params={"subject_execution_id": subject, **q})
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    first = checks()
+    assert first["items"] == [] and first["may_continue_now"] is True
+    out = _post(client, subject_execution_id=sid, trigger="worker_failure", requested_action="resume").json()
+    waits = checks()["items"]
+    assert [(i["execution_id"], i["approval_decision"], i["resumed_execution_id"]) for i in waits] == [
+        (out["execution_id"], "PENDING", None)]
+    assert _decide(client, out["approval_id"], H_APP).status_code == 200
+    new = _resume(client, out["execution_id"]).json()["resumed_execution_id"]
+    done = checks()["items"]
+    assert [(i["execution_id"], i["approval_decision"], i["resumed_execution_id"]) for i in done] == [
+        (out["execution_id"], "GO", new)]
+    whole = client.get(f"{REC}/events", headers=H).json()["items"]  # the list of the brand says the same
+    assert next(i for i in whole if i["execution_id"] == out["execution_id"])["resumed_execution_id"] == new
+    assert checks(other)["items"] == [] and checks(headers=H1)["items"] == []
+    monkeypatch.delenv(recovery_pipeline.WATCHDOG_ENV, raising=False)
+    assert checks()["may_continue_now"] is False
+
+
 def test_approved_resume_is_refused_when_the_watchdog_becomes_missing(client, store, monkeypatch):
     sid = _subject(store)
     out = _post(client, headers=H, subject_execution_id=sid, trigger="worker_failure", requested_action="resume").json()

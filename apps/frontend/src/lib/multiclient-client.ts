@@ -43,6 +43,7 @@ import type {
   PlanList,
   PlanOut,
   PlatformOverview,
+  PropertyOut,
   ReviewIn,
   ReviewOut,
   RunList,
@@ -245,16 +246,25 @@ export interface VersionRow {
   created_at?: string;
   approved_by?: string | null;
   approved_at?: string | null;
+  /** Mission 46: may this signed-in person approve it, and why not (the server asks what its decision asks). */
+  may_decide?: boolean;
+  why_not?: PropertyOut["why_not"];
 }
 export type AutomationDetail = AutomationOut & {
   versions?: VersionRow[];
   latest_definition?: Definition;
   schedules?: ScheduleRow[];
   mandatory_controls?: string[];
+  /** Mission 45: how many subjects it can still make, from its list or the client's own notes (null: it is given one each time). */
+  subjects?: { source: "list" | "notes"; left: number; held_back: number } | null;
   created_by?: string;
   updated_at?: string;
   /** Mission 40 PB: the brand's, else the client's, approval_policy that the content approvals of the runs meet. */
   approval_policy?: { policy: string; source: "brand" | "client" | "default" | string; required_signers: number } | null;
+  /** Mission 46: why somebody limited to one property may not change it (null: the property is no reason). */
+  not_yours?: string | null;
+  /** Whether a version names accounts. Without one, a schedule or a run for an account of the own property is still theirs. */
+  names_accounts?: boolean;
 };
 export type AutomationRow = AutomationOut & { runs?: number; last_run_at?: string | null; updated_at?: string; created_at?: string };
 /** Mission 40 PB: start delay vs the nominal slot and run duration, in seconds (null = not reported, never 0). */
@@ -277,6 +287,7 @@ export type RunRow = Omit<RunOut, "timing"> & {
   created_by?: string;
   detail?: Record<string, unknown>;
   timing?: RunTiming | null;
+  not_yours?: string | null;
 };
 export type AccountRow = AccountOut & {
   publishing_method?: string;
@@ -316,6 +327,7 @@ export type ScheduleRow = ScheduleOut & {
   status_reason?: string | null;
   temporal_state?: string | null;
   consecutive_failures?: number | null;
+  not_yours?: string | null;
 };
 /** Mission 40 PB: fire timing (seconds; null = not reported). */
 export interface FireTiming {
@@ -602,6 +614,8 @@ export interface KnowledgeChunk {
   trust?: string;
   created_at?: string;
   review_decision?: string | null;
+  may_decide?: boolean;
+  why_not?: PropertyOut["why_not"];
 }
 
 const T = (tenantId: string | null | undefined) => (tenantId ? { tenant_id: tenantId } : {});
@@ -732,6 +746,8 @@ export function monthValid(m: string): boolean {
 
 /** Plain-language explanation of the backend refusal codes this surface returns (the backend message is shown too). */
 export const ERROR_TEXT: Record<string, string> = {
+  NO_APPROVED_FACTS: "Nothing approved that AI may read says anything about this subject, so nothing was written.",
+  NO_KNOWLEDGE_TOPIC: "No subject could be chosen from the client's approved notes, so nothing was made.",
   CLIENT_SUSPENDED: "This client is suspended: nothing new can be created or run until a platform administrator reactivates it.",
   CLIENT_ARCHIVED: "This client is archived: it is read-only.",
   PLAN_LIMITS_CHANGED: "The plan was edited while you were reading it. The limits are shown again: check them and confirm once more.",
@@ -781,6 +797,7 @@ export const ERROR_TEXT: Record<string, string> = {
   // Mission 38 (lanes A and E)
   // Mission 45: properties, routes and access per person
   PROPERTY_SWITCH_OFF: "This function is switched off for the property. An administrator can switch it on under Launch a client.",
+  DATE_PASSED: "Its time passed while nothing could be sent. It does not go out by itself any more: a person chooses a new time or starts it again.",
   PROPERTY_NOT_ACTIVE: "The property is not active yet. Finish its steps under Launch a client and ask for activation.",
   PROPERTY_NOT_FOUND: "This brand has no property that can do this. Add one under Launch a client.",
   PROPERTY_ARCHIVED: "This property is archived: it can only be read.",
@@ -798,7 +815,10 @@ export const ERROR_TEXT: Record<string, string> = {
   NOTHING_ASKED: "There is no open request any more. If the property was changed in the meantime, it has to be asked again.",
   ROUTE_COLLISION: "This account does this for another property already.",
   ACCOUNT_OF_OTHER_PROPERTY: "This account belongs to another property.",
-  ACCOUNT_NOT_CONNECTED: "Connect the account first, in the workspace under Connected accounts.",
+  PUBLICATION_WAITS: "Not changed: a publication of this account still waits. Finish or cancel it under Publishing first.",
+  OTHER_PROPERTY_USES_ACCOUNT: "Not changed: another property still works through this account.",
+  ACCOUNT_MOVED: "This account was given to another property in the meantime. Check the publication again.",
+  ACCOUNT_NOT_CONNECTED: "Connect the account first, in the workspace where the accounts of the brand stand.",
   APPROVER_UNKNOWN: "One of the approvers is not in the team of this client, or cannot approve.",
   BRAND_REQUIRED: "Choose the brand first: this is done for one brand at a time.",
   ANALYST_REQUIRED: "Your access here is to look only. Figures and downloads need the right to analyse.",

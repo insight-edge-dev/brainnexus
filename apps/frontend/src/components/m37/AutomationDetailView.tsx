@@ -45,6 +45,7 @@ import { issueText } from "../../lib/editor-issues";
 import { roleBlock, ROLE_REQUIREMENTS } from "../../lib/roles";
 import { accountIneligible } from "../../lib/automation-settings";
 import { WEEKDAYS, describeSpec, scheduleErrors } from "../../lib/schedule-form";
+import { useClientAudience } from "../../lib/use-audience";
 import { useSandbox } from "../../lib/use-sandbox";
 import { useTrail } from "../shell/Trail";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
@@ -111,7 +112,7 @@ function Connected({ mode, automationId }: { mode: ApiMode; automationId: string
 function Body({ mode, scope, a, refresh }: { mode: ApiMode; scope: WorkspaceScope; a: AutomationDetail; refresh: () => void }) {
   const tp = scope.tenantParam;
   const roles = scope.roles;
-  const author = roleBlock(roles, ROLE_REQUIREMENTS.automationAuthor);
+  const author = roleBlock(roles, ROLE_REQUIREMENTS.automationAuthor) ?? a.not_yours ?? null;
   const [confirm, setConfirm] = useState<"active" | "paused" | "archived" | null>(null);
   const [cloning, setCloning] = useState(false);
   const st = useAction();
@@ -122,7 +123,7 @@ function Body({ mode, scope, a, refresh }: { mode: ApiMode; scope: WorkspaceScop
   const accLoad = useCallback(() => accountsApi.list(tp, { brand_id: a.brand_id, limit: 100 }), [tp, a.brand_id]);
   const accounts = useSandbox(mode, accLoad);
   const format = a.latest_definition?.settings?.content_format ?? null;
-  const eligible = (accounts.state.data?.items ?? []).filter((x) => !accountIneligible(x, a.brand_id, format));
+  const eligible = (accounts.state.data?.items ?? []).filter((x) => (!scope.property || x.property_id === scope.property) && !accountIneligible(x, a.brand_id, format));
   const refreshAll = () => {
     refresh();
     runs.refresh();
@@ -271,8 +272,8 @@ function Versions({ scope, a, onChanged }: { scope: WorkspaceScope; a: Automatio
   const act = useAction();
   const [result, setResult] = useState<{ v: number; r: ValidationOut } | null>(null);
   const [approving, setApproving] = useState<number | null>(null);
-  const author = roleBlock(scope.roles, ROLE_REQUIREMENTS.automationAuthor);
-  const approver = roleBlock(scope.roles, ROLE_REQUIREMENTS.automationApprover);
+  const author = roleBlock(scope.roles, ROLE_REQUIREMENTS.automationAuthor) ?? a.not_yours ?? null;
+  const approver = roleBlock(scope.roles, ROLE_REQUIREMENTS.automationApprover) ?? a.not_yours ?? null;
   const versions = a.versions ?? [];
   return (
     <section className="card mt-2" aria-labelledby="ver-h" data-testid="auto-versions">
@@ -298,7 +299,7 @@ function Versions({ scope, a, onChanged }: { scope: WorkspaceScope; a: Automatio
             </thead>
             <tbody>
               {versions.map((v) => {
-                const self = !!scope.actorId && v.created_by === scope.actorId;
+                const self = v.why_not === "OWN_WORK";
                 return (
                   <tr key={v.version} data-testid="ver-row" data-version={v.version} data-state={v.state}>
                     <th scope="row" title={`Fingerprint ${shortId(v.definition_sha256, 12)}`}>v{v.version}</th>
@@ -341,14 +342,15 @@ function Versions({ scope, a, onChanged }: { scope: WorkspaceScope; a: Automatio
                             type="button"
                             className="btn btn-sm btn-success"
                             data-testid="ver-approve"
-                            disabled={!!approver || self || act.busy}
+                            disabled={!v.may_decide || act.busy}
                             title={self ? ERROR_TEXT.SELF_APPROVAL : approver ?? undefined}
                             onClick={() => setApproving(v.version)}
                           >
                             Approve
                           </button>
                         ) : null}
-                        {v.state === "VALIDATED" && self ? (
+                        {v.why_not === "ROLE" && !approver ? <span className="small muted" data-testid="ver-role">An approver of this client approves it.</span> : null}
+                        {self ? (
                           <span className="small muted" data-testid="ver-self">
                             You authored this version: an independent approver must approve it.
                           </span>
@@ -409,6 +411,16 @@ function Versions({ scope, a, onChanged }: { scope: WorkspaceScope; a: Automatio
   );
 }
 
+/** An automation of the whole brand: somebody limited to one property can still use it for an account of that property. */
+function OwnAccountHint({ show, any }: { show: boolean; any: boolean }) {
+  if (!show) return null;
+  return (
+    <p className="small muted" data-testid="own-account-hint">
+      {any ? "Choose an account of your property above to use it for that account alone." : "No account of your property can be used with it."}
+    </p>
+  );
+}
+
 export function Schedules({ mode, scope, a, accounts, onChanged }: { mode: ApiMode; scope: WorkspaceScope; a: AutomationDetail; accounts: { account_id: string; display_name: string }[]; onChanged: () => void }) {
   const [open, setOpen] = useState<string | null>(null);
   const id = useId();
@@ -423,6 +435,7 @@ export function Schedules({ mode, scope, a, accounts, onChanged }: { mode: ApiMo
   const [account, setAccount] = useState("");
   const act = useAction();
   const block = roleBlock(scope.roles, ROLE_REQUIREMENTS.automationAuthor);
+  const newBlock = block ?? (account && !a.names_accounts ? null : a.not_yours ?? null); // with an account of their own property the schedule is theirs
   // The account's (else the brand's) local time and posting frequency; only an author may ask for it.
   const propose = useCallback(() => (block ? Promise.resolve(null) : automationsApi.scheduleProposal(tp, a.brand_id, account || undefined)), [tp, a.brand_id, account, block]);
   const p = useSandbox<ScheduleProposalOut | null>(mode, propose).state.data;
@@ -446,6 +459,22 @@ export function Schedules({ mode, scope, a, accounts, onChanged }: { mode: ApiMo
         <h2 id={`${id}-h`}>Schedules</h2>
       </div>
       <div className="card-body stack">
+        {a.status === "active" && a.subjects && a.subjects.left <= 2 ? (
+          <div className="notice warn small" data-testid="auto-subjects" data-left={a.subjects.left}>
+            <div>
+              {a.subjects.left === 0 ? "No new subject is left" : a.subjects.left === 1 ? "Only 1 new subject is left" : "Only 2 new subjects are left"}
+              {a.subjects.source === "list" ? " in the list of this automation. " : " in the approved notes of this client. "}
+              {a.subjects.left === 0 ? "A run that finds none stops. " : "When none is left, its runs stop. "}
+              {a.subjects.held_back ? (
+                <>
+                  {a.subjects.held_back === 1 ? "1 approved note waits" : `${a.subjects.held_back} approved notes wait`} for an answer: <Link href="/intelligence/sources#ai-use-h">May AI read it?</Link>{" "}
+                </>
+              ) : null}
+              {a.subjects.source === "notes" ? <Link href="/intelligence/feed">Add notes</Link> : null}
+              {a.subjects.source === "notes" ? " or enter a list of subjects in the settings." : "Add subjects in the settings."}
+            </div>
+          </div>
+        ) : null}
         {schedules.length === 0 ? (
           <p className="muted" data-testid="sched-empty">
             No schedules.
@@ -477,13 +506,14 @@ export function Schedules({ mode, scope, a, accounts, onChanged }: { mode: ApiMo
                       Paused by a person: it resumes only when someone resumes it.
                     </div>
                   ) : null}
+                  {!block && s.not_yours ? <div className="cell-sub" data-testid="sched-not-yours">{s.not_yours}</div> : null}
                 </div>
                 {s.status === "paused" && (s.status_reason ?? "").startsWith("CASCADE:") ? (
                   <button
                     type="button"
                     className="btn btn-sm btn-ghost"
                     data-testid="sched-keep-paused"
-                    disabled={!!block || act.busy}
+                    disabled={!!(block ?? s.not_yours) || act.busy}
                     title="Make this a human pause: it will not resume when the cause clears"
                     onClick={() =>
                       void act.run(async () => {
@@ -511,7 +541,7 @@ export function Schedules({ mode, scope, a, accounts, onChanged }: { mode: ApiMo
                     type="button"
                     className="btn btn-sm"
                     data-testid={s.status === "active" ? "sched-pause" : "sched-resume"}
-                    disabled={!!block || act.busy}
+                    disabled={!!(block ?? s.not_yours) || act.busy}
                     onClick={() =>
                       void act.run(async () => {
                         const r = await automationsApi.setScheduleStatus(tp, s.schedule_id, s.status === "active" ? "paused" : "active", s.version);
@@ -527,7 +557,7 @@ export function Schedules({ mode, scope, a, accounts, onChanged }: { mode: ApiMo
               {open === s.schedule_id ? (
                 <li id={`sched-panel-${s.schedule_id}`} className="list-row" data-testid="sched-panel">
                   <div className="grow">
-                    <SchedulePanel mode={mode} tp={tp} automationId={a.automation_id} scheduleId={s.schedule_id} block={block} onChanged={onChanged} />
+                    <SchedulePanel mode={mode} tp={tp} automationId={a.automation_id} scheduleId={s.schedule_id} block={block ?? s.not_yours ?? null} onChanged={onChanged} />
                   </div>
                 </li>
               ) : null}
@@ -540,7 +570,7 @@ export function Schedules({ mode, scope, a, accounts, onChanged }: { mode: ApiMo
           data-testid="sched-form"
           onSubmit={(e) => {
             e.preventDefault();
-            if (errs.length || block) return;
+            if (errs.length || newBlock) return;
             const spec: Record<string, unknown> =
               kind === "interval"
                 ? { every_minutes: every, anchor }
@@ -628,7 +658,7 @@ export function Schedules({ mode, scope, a, accounts, onChanged }: { mode: ApiMo
           </div>
           {p ? (
             <div className="btn-row" data-testid="sched-proposal">
-              <button type="button" className="btn btn-sm" data-testid="sched-suggest" disabled={!p.spec || !!block} onClick={applyProposal}>
+              <button type="button" className="btn btn-sm" data-testid="sched-suggest" disabled={!p.spec || !!newBlock} onClick={applyProposal}>
                 Use the proposed times
               </button>
               <span className="small muted">
@@ -648,9 +678,10 @@ export function Schedules({ mode, scope, a, accounts, onChanged }: { mode: ApiMo
               This automation has one fixed topic, so only its first run makes something; every later run is held because the topic is already planned. In the settings, list several topics or choose &ldquo;The brand&rsquo;s approved knowledge&rdquo;.
             </Notice>
           )}
-          <RoleNote reason={block} />
+          <RoleNote reason={newBlock} testId="sched-note" />
+          <OwnAccountHint show={!block && !!newBlock && !a.names_accounts} any={accounts.length > 0} />
           <div>
-            <button type="submit" className="btn btn-primary" data-testid="sched-submit" disabled={act.busy || errs.length > 0 || !!block || a.status === "archived"}>
+            <button type="submit" className="btn btn-primary" data-testid="sched-submit" disabled={act.busy || errs.length > 0 || !!newBlock || a.status === "archived"}>
               Add schedule
             </button>
           </div>
@@ -669,7 +700,8 @@ function RunNow({ scope, a, accounts, onStarted }: { scope: WorkspaceScope; a: A
   const act = useAction();
   // One Idempotency-Key per intent: retrying the same click after a network failure reuses it (no duplicate run).
   const keys = useRef<Record<string, string>>({});
-  const author = roleBlock(scope.roles, ROLE_REQUIREMENTS.automationAuthor);
+  const role = roleBlock(scope.roles, ROLE_REQUIREMENTS.automationAuthor);
+  const author = role ?? (account && !a.names_accounts ? null : a.not_yours ?? null);
   const runner = roleBlock(scope.roles, ROLE_REQUIREMENTS.automationRunner);
   const latest = (a.versions ?? []).find((v) => v.version === a.latest_version);
   const start = (trigger: "manual" | "test") =>
@@ -720,7 +752,8 @@ function RunNow({ scope, a, accounts, onStarted }: { scope: WorkspaceScope; a: A
             Start the runs that are due now
           </button>
         </div>
-        <RoleNote reason={author} />
+        <RoleNote reason={author} testId="run-note" />
+        <OwnAccountHint show={!role && !!author && !a.names_accounts} any={accounts.length > 0} />
         <RoleNote reason={runner} testId="runner-note" />
         <p className="small muted">Budgets and limits are checked before a run starts. Its result waits for the approval of an independent person, and nothing is published. A run that you start here is always simulated. Scheduled runs are made for real only with a <Link href="/spending" data-testid="auto-spending">standing approval</Link>.</p>
         <ActionStatus a={act} testId="run" />
@@ -730,6 +763,7 @@ function RunNow({ scope, a, accounts, onStarted }: { scope: WorkspaceScope; a: A
 }
 
 function Runs({ scope, a, runs, runsError, onChanged }: { scope: WorkspaceScope; a: AutomationDetail; runs: RunRow[] | null; runsError: string | null; onChanged: () => void }) {
+  const client = useClientAudience();
   const tp = scope.tenantParam;
   const act = useAction();
   const [cancelling, setCancelling] = useState<RunRow | null>(null);
@@ -796,7 +830,7 @@ function Runs({ scope, a, runs, runsError, onChanged }: { scope: WorkspaceScope;
                     </td>
                     <td className="small" data-label="Cost (credits)">
                       <span>
-                        at most {microcredits(r.estimated_cost_microcredits)} · used {microcredits(r.actual_cost_microcredits)}
+                        at most {microcredits(r.estimated_cost_microcredits)}{client ? null : ` · used ${microcredits(r.actual_cost_microcredits)}`}
                       </span>
                     </td>
                     <td className="small" data-label="When">
@@ -813,7 +847,7 @@ function Runs({ scope, a, runs, runsError, onChanged }: { scope: WorkspaceScope;
                     <td>
                       <div className="btn-row">
                         {r.status === "queued" || r.status === "running" || r.status === "awaiting_approval" || r.status === "held" ? (
-                          <button type="button" className="btn btn-sm btn-danger" data-testid="run-cancel" disabled={!!author || act.busy} onClick={() => setCancelling(r)}>
+                          <button type="button" className="btn btn-sm btn-danger" data-testid="run-cancel" title={r.not_yours ?? undefined} disabled={!!(author ?? r.not_yours) || act.busy} onClick={() => setCancelling(r)}>
                             Cancel
                           </button>
                         ) : null}
@@ -822,7 +856,8 @@ function Runs({ scope, a, runs, runsError, onChanged }: { scope: WorkspaceScope;
                             type="button"
                             className="btn btn-sm"
                             data-testid="run-retry"
-                            disabled={!!author || act.busy}
+                            title={r.not_yours ?? undefined}
+                            disabled={!!(author ?? r.not_yours) || act.busy}
                             onClick={() =>
                               void act.run(async () => {
                                 const x = await automationsApi.retryRun(tp, r.run_id);

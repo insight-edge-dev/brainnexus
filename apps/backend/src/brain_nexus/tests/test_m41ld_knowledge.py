@@ -66,7 +66,7 @@ def env(c):
                         "primary_node_id": nodes[S.FOREX_BEGINNERS]["node_id"]}))
     src = {}
     for key, path in (("fx", S.FOREX), ("fit", S.FITNESS)):
-        src[key] = _ok(c.post(f"{P}/knowledge/sources", headers=W.h("padmin1"), json={
+        src[key] = _ok(c.post(f"{P}/knowledge/sources", headers=W.h("padmin1"), json={"ai_use": "allowed",
             "node_id": nodes[path]["node_id"], "name": f"LD curated {key} notes (synthetic test source)",
             "collector": "manual", "permission_basis": "licensed", "compliance_notes": "test licence on file"}), 201)
     shared = {}
@@ -121,7 +121,7 @@ def test_shared_knowledge_is_curated_reviewed_independently_and_platform_only(c,
 @pytest.fixture(scope="module")
 def client_item(c, env):
     nodes = env["nodes"]
-    body = {"title": f"{A} audience note", "node_id": nodes[S.FOREX]["node_id"], "source_label": "A survey 2026",
+    body = {"title": f"{A} audience note", "node_id": nodes[S.FOREX]["node_id"], "source_label": "A survey 2026", "ai_use": "allowed",
             "content": f"Our {A} audience (contact ops@{A}.example.com, +1 415 555 0100) keeps asking how a pip "
                        f"value changes with the quote currency; see https://{A}.example.com/faq for details."}
     item = _ok(c.post(f"{C}/{A}/client-intelligence", headers=W.h(f"{A}:admin1"), json=body), 201)
@@ -137,7 +137,7 @@ def client_item(c, env):
 def test_client_intelligence_needs_an_explicit_brand_grant(c, db, env, client_item):
     nodes = env["nodes"]
     for key in (f"{A}-one:editor", f"{A}:viewer", f"{B}:admin1", f"{A}:approver"):
-        r = c.post(f"{C}/{A}/client-intelligence", headers=W.h(key), json={"title": "x", "content": "y"})
+        r = c.post(f"{C}/{A}/client-intelligence", headers=W.h(key), json={"ai_use": "allowed", "title": "x", "content": "y"})
         assert r.status_code == 403, (key, r.text)
     tenant_wide = _ok(c.get(f"{C}/{A}/client-intelligence", headers=W.h(f"{A}:admin1")))
     assert client_item in {i["item_id"] for i in tenant_wide["items"]} and tenant_wide["visibility"] == "tenant-wide"

@@ -9,8 +9,10 @@ import { useRetryAll } from "../../lib/use-sandbox";
 import { pickBrand, useConsoleResource } from "../../lib/use-workflow";
 import { formatUtc, humanize } from "../../lib/format";
 import { countText } from "../../lib/reported";
-import { OwnRecordsOnly } from "../ClientReadGate";
+import { PlatformStart, useClientRead } from "../ClientReadGate";
 import { ConnectionError } from "../ConnectionError";
+import { isPlatformAdmin } from "../m37/common";
+import { useShellStatus } from "../shell/ShellStatus";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
 import { EmptyState, KpiCard, LoadingState, Notice, PageHeader, StatusBadge } from "../ui/primitives";
@@ -99,6 +101,9 @@ function EventDetail({ e }: { e: CredentialEventResult }) {
 export function SecurityView({ mode }: { mode: ApiMode }) {
   const offline = mode === "offline-demo";
   const actorId = useActor(mode);
+  // an administrator of the platform records it for the client they are reading; the server decides and names them
+  const reading = useClientRead();
+  const forClient = isPlatformAdmin(useShellStatus().context.data) && !!reading;
   const brands = useConsoleResource<BrandList>(mode, sandboxApi.brands, MOCK_WORKFLOW_BRANDS);
   const controls = useConsoleResource<SecurityControlsOut>(mode, sandboxApi.securityControls, MOCK_SECURITY_CONTROLS);
   const [chosen, setChosen] = useState("");
@@ -161,7 +166,7 @@ export function SecurityView({ mode }: { mode: ApiMode }) {
           <KpiCard label="Denied or held" value={items.filter((i) => i.status === "HELD" || i.denied_attempt).length} note="Logged, never applied" icon="ban" />
         </div>
         <Notice tone="info">
-          Lifecycle events are submitted with a vault reference, never a secret (form below). {c.note}
+          Lifecycle events are submitted with a vault reference, never a secret. {c.note}
         </Notice>
         <section className="card" data-testid="w23-credentials">
           <div className="card-head">
@@ -220,7 +225,11 @@ export function SecurityView({ mode }: { mode: ApiMode }) {
             ))}
           </div>
         </section>
-        <OwnRecordsOnly><CredentialEventForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} /></OwnRecordsOnly>
+        {forClient ? (
+          <CredentialEventForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} forClient />
+        ) : (
+          <PlatformStart><CredentialEventForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} /></PlatformStart>
+        )}
         {items.length === 0 ? (
           <EmptyState icon="shield" title="No credential lifecycle events yet" testId="w23-empty">
             A raw secret, an out-of-scope reference or a refused operation is denied and logged before anything else runs.

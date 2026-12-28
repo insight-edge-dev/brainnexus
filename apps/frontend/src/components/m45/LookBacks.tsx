@@ -14,7 +14,7 @@ import { YT_METRIC_LABEL, youtubeApi } from "../../lib/publishing-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import { metricText } from "../m39/YouTubeAnalyticsPanel";
 import { useActorRoles } from "../forms/shared";
-import { ActionError, ActionStatus, useAction } from "../m37/common";
+import { ActionError, ActionStatus, RoleNote, useAction } from "../m37/common";
 
 const STEP: Record<LookBackItem["step"], { text: string; tone: string }> = {
   not_yet: { text: "Not yet", tone: "badge" },
@@ -24,7 +24,7 @@ const STEP: Record<LookBackItem["step"], { text: string; tone: string }> = {
   not_counted: { text: "Not counted", tone: "badge" },
 };
 
-/** Only the team writes and reads it; a client account does not ask for it. */
+/** The people who work on the brand read it, and a Super Admin who reads a client; an account that only reads does not ask for it. */
 export function LookBacks({ brandId }: { brandId: string }) {
   const roles = useActorRoles("connected-sandbox");
   return !roles || roles.some((r) => r.startsWith("client_")) ? null : <Team brandId={brandId} />;
@@ -107,7 +107,8 @@ function Item({ x, v, onDone }: { x: LookBackItem; v: LookBackView; onDone: () =
           <div className="stack">{x.earlier.map((r) => <Review key={r.version} r={r} />)}</div>
         </details>
       ) : null}
-      {v.may_write && (x.step === "to_write" || x.step === "written") && !open ? (
+      {v.may_write && x.not_yours && (x.step === "to_write" || x.step === "written") ? <RoleNote reason={x.not_yours} testId="look-back-not-yours" /> : null}
+      {v.may_write && !x.not_yours && (x.step === "to_write" || x.step === "written") && !open ? (
         <div className="btn-row">
           <button type="button" className="btn btn-sm" onClick={() => setOpen(true)} data-testid="look-back-open">{x.review ? "Correct it" : "Write the look back"}</button>
         </div>

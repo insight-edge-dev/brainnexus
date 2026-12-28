@@ -11,6 +11,7 @@
  * voice selection (EN/HI) is not an automation field in this build (provider pipeline config; reported as a gap).
  */
 import { CreditsInput } from "../m44/CreditsInput";
+import { useAccountsTab } from "../m45/accountsTab";
 import { useCallback, useId, useState } from "react";
 import type { ApiMode } from "../../lib/mode";
 import Link from "next/link";
@@ -30,12 +31,17 @@ import {
 import { humanize } from "../../lib/format";
 import { choiceName } from "../../lib/provider-selection-client";
 import { roleBlock, ROLE_REQUIREMENTS } from "../../lib/roles";
+import { useClientAudience } from "../../lib/use-audience";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ActionStatus, RoleNote, type Action, type WorkspaceScope } from "../m37/common";
 
 /** The brand's accounts for the picker (GET /accounts?brand_id); eligibility is decided per row. */
-export function useBrandAccounts(mode: ApiMode, tp: string | null, brandId: string) {
-  const load = useCallback(() => accountsApi.list(tp, { brand_id: brandId, limit: 100 }), [tp, brandId]);
+/** The accounts to choose from: for somebody limited to one property only those of that property. */
+export function useBrandAccounts(mode: ApiMode, tp: string | null, brandId: string, property: string | null) {
+  const load = useCallback(async () => {
+    const all = await accountsApi.list(tp, { brand_id: brandId, limit: 100 });
+    return property ? { ...all, items: all.items.filter((x) => x.property_id === property) } : all;
+  }, [tp, brandId, property]);
   return useSandbox(mode, load);
 }
 
@@ -66,6 +72,7 @@ export function AccountPicker({
   disabled?: boolean;
   testId?: string;
 }) {
+  const tab = useAccountsTab();
   if (accounts === null)
     return (
       <p className="small muted" role="status" data-testid={`${testId}-loading`}>
@@ -75,7 +82,7 @@ export function AccountPicker({
   if (accounts.length === 0)
     return (
       <p className="small muted" data-testid={`${testId}-empty`}>
-        This brand has no accounts yet. Add one in the client workspace (Connected accounts).
+        This brand has no accounts yet. Add one in the client workspace under {tab}.
       </p>
     );
   return (
@@ -130,6 +137,7 @@ export function SettingsFields({
   testIdPrefix?: string;
 }) {
   const id = useId();
+  const client = useClientAudience(); // the page of the providers is closed for a client: the words stay, without a link
   const p = testIdPrefix;
   const pp = s.provider_preferences ?? {};
   const ar = s.approval_requirements ?? {};
@@ -271,7 +279,7 @@ export function SettingsFields({
         </div>
         <p className="small muted">
           Which provider and voice each client, brand, language and content type uses is set in{" "}
-          <Link href="/platform/provider-selection">provider selection</Link> (platform administrators).
+          {client ? "provider selection" : <Link href="/platform/provider-selection">provider selection</Link>} (platform administrators).
         </p>
         <p className="small" data-testid={`${p}-provider-effective`} data-real={prefersReal(pp) ? "true" : "false"}>
           <span className="badge badge-hold">simulated: paid work is switched off</span>{" "}
@@ -404,8 +412,8 @@ export function SettingsCard({ mode, scope, a, act, onSaved }: { mode: ApiMode; 
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(a.name);
   const [s, setS] = useState<DefSettings | null>(def?.settings ?? null);
-  const block = roleBlock(scope.roles, ROLE_REQUIREMENTS.automationAuthor);
-  const accounts = useBrandAccounts(editing ? mode : "offline-demo", tp, a.brand_id);
+  const block = roleBlock(scope.roles, ROLE_REQUIREMENTS.automationAuthor) ?? a.not_yours ?? null;
+  const accounts = useBrandAccounts(editing ? mode : "offline-demo", tp, a.brand_id, scope.property);
   const errs = s ? settingsErrors(s, { spendLimit: scope.client.state.data?.entitlements?.spend_limit_microcredits ?? null }) : [];
   if (!name.trim()) errs.unshift("Name: required");
   return (
