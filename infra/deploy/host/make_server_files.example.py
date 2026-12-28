@@ -170,7 +170,8 @@ def main(form):
                 h.write(f"{k}={s[k]}\n")
         f.chmod(0o600)
     s.update({k: o[k] for k in want if o.get(k)})
-    audit_id = o.get("BN_PROTO_AUDIT_KEY_ID") or f"audit-{env}-2026-12"
+    # promote.example.sh: the key id of the staging installation goes along, or nobody could check its audit trail
+    audit_id = o.get("BN_PROTO_AUDIT_KEY_ID") or s.get("BN_PROTO_AUDIT_KEY_ID") or f"audit-{env}-2026-12"
 
     missing = []
 

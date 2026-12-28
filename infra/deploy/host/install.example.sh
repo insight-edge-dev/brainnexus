@@ -60,6 +60,7 @@ if [ "$step" = files ]; then
   cat >/usr/local/sbin/bn <<B
 #!/usr/bin/env bash
 # Docker Compose for Brain Nexus with all its files (written by install.sh). Never: bn down -v
+unset BN_DEPLOY_ENV   # deploy.env says which installation this is; an exported value would win and reach the other one
 exec docker compose -f $D/compose.yml -f $D/topology/compose.workers.yml -f $D/topology/compose.workers-mtls.yml -f $D/topology/compose.db-tls.yml \\
   -f $D/topology/compose.proxy.yml -f $D/topology/compose.idp.yml$more --env-file $E/deploy.env --profile bundled-db --profile bundled-temporal "\$@"
 B
@@ -119,6 +120,9 @@ case "$step" in
       || die "the tables do not belong to this release. Newer release: backup, then migrate. Older release: only a restore helps (DEPLOYMENT_HANDOVER.md, Rollback)"
     m=/var/lib/brain-nexus/data-move
     [ ! -s "$m" ] || grep -q '^finished ' "$m" || die "moved data waits for its last step: move_data.sh finish"
+    p=/var/lib/brain-nexus/promotion   # promote.sh: from staging to production rules, or the way back
+    [ ! -s "$p" ] || grep -q '^finished ' "$p" || die "the switch of this server is not ended: move_data.sh restore and finish, or promote.sh back --confirm staging"
+    [ ! -s "$p" ] || echo "started $(date -u +%Y-%m-%dT%H:%M:%SZ)" >>"$p"
     bn up -d --wait --wait-timeout 420 idp; /usr/local/sbin/idp_admin.sh setup
     # files that people replaced under the same name are read only by a new container
     ! real || bn up -d --no-deps --force-recreate backend worker-core worker-generation
