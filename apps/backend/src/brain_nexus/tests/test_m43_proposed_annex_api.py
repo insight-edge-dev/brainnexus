@@ -21,12 +21,14 @@ from brain_nexus.tests.conftest import B2, P_B2, T1, TOKEN_TABLE, TOKENS, princi
 from brain_nexus.tests.test_research_api import sig, src
 from brain_nexus.tests.wire_rules import wire_errors
 
-ED, CL = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+ED, ALL, CL = (secrets.token_urlsafe(32) for _ in range(3))
 TABLE = {**TOKEN_TABLE,
          ED: {"actor_id": "actor-m43an-ed", "roles": ["brand_editor", "publisher"], "tenant_id": T1, "brand_id": B2,
               "property_id": P_B2},
+         ALL: {"actor_id": "actor-m43an-all", "roles": ["brand_editor", "publisher"], "tenant_id": T1, "brand_id": B2},
          CL: {"actor_id": "actor-m43an-client", "roles": ["client_viewer"], "tenant_id": T1, "brand_id": B2}}
 H, H_CL = {"Authorization": f"Bearer {ED}"}, {"Authorization": f"Bearer {CL}"}
+H_ALL = {"Authorization": f"Bearer {ALL}"}  # the whole brand
 H1 = {"Authorization": f"Bearer {TOKENS['publisher']}"}  # T1 / another brand
 BASE = "/sandbox/v1/brain/proposed-annexes"
 ONE, LEDGER = "RA-A11-C007-W05", "RA-A08-C008-W05"
@@ -152,10 +154,11 @@ def test_scenes_and_a_look_are_put_beside_a_finished_piece_and_a_decision(client
     good = {"title": "Stop-loss and position size series",
             "summary": "Explain how a stop-loss order and position size limit the loss on a single trade."}
     journal = {"title": "Trading journal habit", "summary": "Keep a trade journal to review decisions and avoid emotional trades."}
-    ask_team = lambda: client.post("/sandbox/v1/think-tank/sessions", headers=_k(H), json={  # noqa: E731
+    ask_team = lambda who=H_ALL: client.post("/sandbox/v1/think-tank/sessions", headers=_k(who), json={  # noqa: E731
         "brand_id": B2, "question": "Which beginner series should lead next month's plan?", "trigger": "material_disagreement",
         "perspectives": ["growth", "editorial", "brand", "evidence"], "options": [good, journal],
         "outcome_criteria": ["beginner questions answered"], "target_platform": "youtube", "target_format": "short_video"})
+    assert ask_team(H).status_code == 403  # a question about the whole brand is not for somebody of one property
     bare = ask_team()
     style()
     t = ask_team()
