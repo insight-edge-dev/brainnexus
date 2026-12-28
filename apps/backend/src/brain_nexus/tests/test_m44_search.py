@@ -161,7 +161,7 @@ def c(db, settings, tmp_path_factory):
             A.ok(client.put(f"{C}/{cid}/brands/{cid}-one/niches", headers=admin, json={"node_ids": [node], "primary_node_id": node}))
             A.ok(client.post(f"{C}/{cid}/brands/{cid}-one/knowledge-grants", headers=admin, json={"node_id": node, "reason": "own notes"}), 201)
         for title, content in FACTS:
-            iid = A.ok(client.post(f"{C}/{ONE}/client-intelligence", headers=W.h(f"{ONE}:admin1"), json={
+            iid = A.ok(client.post(f"{C}/{ONE}/client-intelligence", headers=W.h(f"{ONE}:admin1"), json={"ai_use": "allowed",
                 "title": title, "content": content, "node_id": node, "source_label": "synthetic notes", "synthetic": True}), 201)["item_id"]
             A.ok(client.post(f"{C}/{ONE}/client-intelligence/{iid}/review", headers=W.h(f"{ONE}:admin2"),
                              json={"decision": "approve", "note": "checked"}))

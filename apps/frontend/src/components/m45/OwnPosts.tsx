@@ -97,6 +97,12 @@ function Posts({ mode }: { mode: ApiMode }) {
               ) : (
                 <EmptyState icon="calendar" title="Nothing here yet" testId="own-empty">
                   {d.pieces.length ? "Join the pieces of a week or the news of a day, or ask your audience a question." : "An overview needs a piece that is published. You can already prepare a question."}
+                  {!d.news.some((n) => n.day === d.today || n.day === plus(d.today, -1)) ? (
+                    <span data-testid="own-empty-news">
+                      {" "}The news of a day needs news of that day, or of the day before, that a second person approved.
+                      {d.can_change ? <> It is entered under <Link href="/research">Research</Link> and approved under <Link href="/approvals">Approvals</Link>.</> : null}
+                    </span>
+                  ) : null}
                 </EmptyState>
               )}
             </>
@@ -219,7 +225,7 @@ function DigestForm({ d, have, busy, onSave, onCancel }: { d: View; have?: OwnPo
         {own.length ? <p className="small" role="note">Not approved any more, so not in the next revision: {own.map((n) => n.topic).join(", ")}.</p> : null}
         {here.length === 0 ? (
           <p className="small muted" style={{ margin: 0 }} data-testid="own-no-news">
-            No news of this day is approved, so nothing is made. News is entered on the page <Link href="/research">Research</Link> and approved by a second person.
+            No news of this day is approved, so nothing is made. News is entered on the page <Link href="/research">Research</Link> and approved by a second person under <Link href="/approvals">Approvals</Link>.
           </p>
         ) : null}
         {here.map((n) => (

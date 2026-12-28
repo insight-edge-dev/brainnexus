@@ -73,7 +73,8 @@ class ClaimPath(PieceStore):
         if not number:
             return []
         rows = conn.execute(text(
-            "SELECT item_id, level, (array_agg(title ORDER BY created_at DESC))[1] AS title, (array_agg(source_label ORDER BY created_at DESC))[1] AS source,"
+            "SELECT item_id, level, (array_agg(title ORDER BY created_at DESC) FILTER (WHERE btrim(title) <> ''))[1] AS title,"
+            " (array_agg(source_label ORDER BY created_at DESC) FILTER (WHERE btrim(source_label) <> ''))[1] AS source,"
             " bool_or(usage = 'cited') AS cited, bool_or(synthetic) AS practice, array_agg(DISTINCT execution_id::text) AS runs FROM knowledge_references"
             " WHERE tenant_id = :t AND brand_id = :b AND execution_id = ANY(CAST(:e AS uuid[])) AND usage IN ('provided', 'cited') GROUP BY item_id, level"
             " ORDER BY 5 DESC, 3 LIMIT 100"), {"t": it.tid, "b": it.brand, "e": list(number)}).mappings().all()

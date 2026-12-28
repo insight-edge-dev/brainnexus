@@ -9,7 +9,7 @@ import { useRetryAll } from "../../lib/use-sandbox";
 import { pickBrand, useConsoleResource } from "../../lib/use-workflow";
 import { formatUtc, humanize } from "../../lib/format";
 import { countText } from "../../lib/reported";
-import { OwnRecordsOnly } from "../ClientReadGate";
+import { PlatformStart } from "../ClientReadGate";
 import { ConnectionError } from "../ConnectionError";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
@@ -161,7 +161,7 @@ export function SecurityView({ mode }: { mode: ApiMode }) {
           <KpiCard label="Denied or held" value={items.filter((i) => i.status === "HELD" || i.denied_attempt).length} note="Logged, never applied" icon="ban" />
         </div>
         <Notice tone="info">
-          Lifecycle events are submitted with a vault reference, never a secret (form below). {c.note}
+          Lifecycle events are submitted with a vault reference, never a secret. {c.note}
         </Notice>
         <section className="card" data-testid="w23-credentials">
           <div className="card-head">
@@ -220,7 +220,7 @@ export function SecurityView({ mode }: { mode: ApiMode }) {
             ))}
           </div>
         </section>
-        <OwnRecordsOnly><CredentialEventForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} /></OwnRecordsOnly>
+        <PlatformStart><CredentialEventForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} /></PlatformStart>
         {items.length === 0 ? (
           <EmptyState icon="shield" title="No credential lifecycle events yet" testId="w23-empty">
             A raw secret, an out-of-scope reference or a refused operation is denied and logged before anything else runs.

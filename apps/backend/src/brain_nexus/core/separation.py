@@ -10,6 +10,8 @@ and the case is reported at read time as ``AUTHOR_UNKNOWN`` (owner decision pend
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
+from dataclasses import replace
 from typing import Any
 
 SELF_APPROVAL = "SELF_APPROVAL"
@@ -39,6 +41,42 @@ def is_same_person(conn: Any, tenant_id: str, p: Any, *others: str | None) -> bo
     return any(human_key(conn, tenant_id, o) == me for o in ids)
 
 
+def own_accounts(conn: Any, tenant_id: str, p: Any, others: Iterable[str | None]) -> frozenset[str]:
+    """Which of ``others`` are this person: ``is_same_person`` for a whole page with one question to the database."""
+    ids = {o for o in others if o}
+    return among(p, ids, sign_ins(conn, tenant_id, ids | {p.actor_id})) if ids else frozenset()
+
+
+def sign_ins(conn: Any, tenant_id: str, actors: Iterable[str]) -> dict[str, str]:
+    """The person (sign-in) behind each of these accounts, as far as the team list of ``tenant_id`` or the platform's own knows it."""
+    from brain_nexus.core.approval_decision import sign_ins as listed
+
+    return listed(conn, tenant_id, actors)
+
+
+def among(p: Any, ids: Iterable[str], users: Mapping[str, str]) -> frozenset[str]:
+    """Which of ``ids`` are ``p``, with what ``sign_ins`` found."""
+    me = getattr(p, "user_id", None) or users.get(p.actor_id)
+    return frozenset(o for o in ids if o == p.actor_id or (me is not None and users.get(o) == str(me)))
+
+
+def verdict(why_not: str | None) -> dict[str, Any]:
+    """The two fields an answer carries about the second person's decision (``sandbox.second_person``)."""
+    return {"may_decide": why_not is None, "why_not": why_not}
+
+
+def signed_in(db: Any, p: Any) -> Any:
+    """The same person with the sign-in their own team list knows, when the session does not name it: an account of the platform
+    is not in the list of the client it decides about, so a comparison there would not find it."""
+    from brain_nexus.core.approval_decision import human_key
+
+    if getattr(p, "user_id", None):
+        return p
+    with db.scoped(p.scope.tenant_id) as conn:
+        key = human_key(conn, p.scope.tenant_id, p.actor_id) or ""
+    return replace(p, user_id=key.removeprefix("user:")) if key.startswith("user:") else p
+
+
 def separation_state(author_id: str | None, approver_id: str | None) -> str:
     """Read-time view of a stored approval row."""
     if not author_id:
@@ -49,4 +87,5 @@ def separation_state(author_id: str | None, approver_id: str | None) -> str:
 
 
 __all__ = ["SELF_APPROVAL", "SELF_APPROVAL_MESSAGE", "SOD_OK", "SOD_VIOLATED_LEGACY", "SOD_AUTHOR_UNKNOWN",
-           "is_same_person", "is_self_decision", "separation_state"]
+           "among", "is_same_person", "is_self_decision", "own_accounts", "separation_state", "sign_ins", "signed_in",
+           "verdict"]
