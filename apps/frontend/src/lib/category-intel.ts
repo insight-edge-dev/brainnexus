@@ -804,6 +804,7 @@ export const LD_ERROR_TEXT: Record<string, string> = {
   NOT_PROMOTABLE: "Only active, independently approved client items can be proposed for sharing.",
   ALREADY_PROPOSED: "This item already has an open promotion.",
   ALREADY_SHARED: "Identical shared knowledge already exists for this node.",
+  SHARED_BEFORE: "This text was shared before and its shared copy was taken back, so the same text cannot be offered a second time. To share it again, add it as a new text in new words, have it approved, and propose that one.",
   DUPLICATE: "The same knowledge already exists for this node.",
   INVALID_STATE: "The record is not in a state that allows this action.",
   PERMISSION_BASIS_REQUIRED: "A collected source needs a recorded permission basis.",

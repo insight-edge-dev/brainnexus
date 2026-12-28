@@ -35,10 +35,10 @@ export function MyDataView({ mode }: { mode: ApiMode }) {
         return (
           <>
             {r.on_hold ? <Notice tone="warn">Your data is under a legal hold. It cannot be deleted for now.</Notice> : null}
-            <Card title="Take your data along" note="One file with your brands, texts, plans, settings and decisions. Keys and secrets are never in it. Every file is named with the state of its licence; material of somebody else without a cleared licence is named, but not handed out." testId="export">
+            <Card title="Take your data along" note="One file with your brands, texts, plans, settings, decisions and your knowledge library with its versions, sources and licences. Keys and secrets are never in it. Every file is named with the state of its licence; material of somebody else without a cleared licence is named, but not handed out." testId="export">
               <div className="card-body stack">
                 <label className="check-row">
-                  <input type="checkbox" checked={files} disabled={a.busy} data-testid="export-files" onChange={(e) => setFiles(e.target.checked)} /> Also the pictures, sounds and films (larger, takes longer)
+                  <input type="checkbox" checked={files} disabled={a.busy} data-testid="export-files" onChange={(e) => setFiles(e.target.checked)} /> Also the pictures, sounds, films and the original files of your library (larger, takes longer)
                 </label>
                 <div>
                   <button

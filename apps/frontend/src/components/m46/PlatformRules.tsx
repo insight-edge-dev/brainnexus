@@ -91,7 +91,7 @@ function Topic({ x, days, brandId, roles, onDone }: { x: RulesItem; days: number
           <p className="muted" style={{ margin: 0 }}><a href={s.source_url} target="_blank" rel="noreferrer">{s.source_url}</a>. Read: {s.read}. {s.reviewed_by ? `Checked by ${s.reviewed_by}.` : "No person has checked it, so it does not count."}</p>
         </details>
       ) : null}
-      {r?.status === "PENDING_REVIEW" ? <RegistryReview registry="platform_rules" brandId={brandId} entry={{ entry_id: r.entry_id, author_id: r.recorded_by }} roles={roles} onDone={onDone} testId="rules" /> : null}
+      {r?.status === "PENDING_REVIEW" ? <RegistryReview registry="platform_rules" brandId={brandId} entry={r} roles={roles} onDone={onDone} testId="rules" /> : null}
       {reading ? null : block ? <RoleNote reason={block} testId="rules-role" /> : open ? (
         <form className="stack" data-testid="rules-form" onSubmit={(e) => { e.preventDefault(); if (ready && !act.busy) send("RECORD"); }}>
           {s?.looked_on && s.sha256 && s.follows ? <div><button type="button" className="btn btn-sm" data-testid="rules-take" onClick={() => setF({ url: s.source_url, on: s.looked_on as string, sha: s.sha256 as string, follows: s.follows as string, scope: "" })}>Start with what our AI saw on {s.looked_on}</button><p className="field-hint" style={{ margin: "0.35rem 0 0" }}>Open the page and check every sentence before you save.</p></div> : null}
