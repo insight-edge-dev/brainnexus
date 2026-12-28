@@ -37,7 +37,7 @@ const TEAM_ORDER = ["overview", "live", "decisions", "incidents", "brands", "act
 
 const CLIENT: Rule[] = [
   { id: "overview", label: "Overview", icon: "overview", pages: ["/"] },
-  { id: "content", label: "Content", icon: "inbox", pages: ["/content", "/approvals", "/calendar", "/media", "/automations", "/executions", "/operations", "/studio", "/production", "/creative", "/quality", "/client-studio", "/policy", "/evidence", "/think-tank"] },
+  { id: "content", label: "Content", icon: "inbox", pages: ["/content", "/approvals", "/calendar", "/media", "/automations", "/executions", "/operations", "/studio", "/production", "/pipeline", "/creative", "/quality", "/client-studio", "/policy", "/evidence", "/think-tank"] },
   { id: "performance", label: "Performance", icon: "analytics", pages: ["/analytics", "/cockpit", "/search-figures"] },
   { id: "universe", label: "Universe", icon: "globe", pages: ["/universe", "/workspace", "/platforms", "/settings/content", "/avatar-studio", "/onboarding", "/intelligence", "/learning", "/memory", "/research", "/articles"] },
   { id: "updates", label: "Updates", icon: "clock", pages: ["/activity"] },

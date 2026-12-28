@@ -305,11 +305,11 @@ class TestModeOut(BaseModel):
     ready: bool
     available_here: bool
     closed_because: str | None = None
-    providers: list[TestModeProvider]
-    total_limit_microcredits: int
-    total_spent_microcredits: int
-    total_reserved_microcredits: int
-    total_remaining_microcredits: int
+    providers: list[TestModeProvider] = Field(description="empty for the people of a client")
+    total_limit_microcredits: int | None = Field(description="for the people of a client: what this client was given, not the installation")
+    total_spent_microcredits: int | None
+    total_reserved_microcredits: int | None
+    total_remaining_microcredits: int | None
     stopped: TestModeStopped | None = None
     label: str
     rate_verification: str

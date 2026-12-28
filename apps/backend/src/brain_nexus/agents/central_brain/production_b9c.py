@@ -263,7 +263,7 @@ class ProductionPipelineStage(BaseModel):
     package_items: list[str]
     provider_requests: int
     estimated_upper_bound_units: int
-    real_spent_microcredits: int
+    real_spent_microcredits: int | None
     synthetic: bool = True  # False: a run in real mode
 
 
@@ -302,7 +302,7 @@ class ProductionCostEstimate(BaseModel):
     reserved_units: int
     estimated_upper_bound_units: int
     estimated_upper_bound_microcredits: int | None
-    real_spent_microcredits: int
+    real_spent_microcredits: int | None
     real_rate_status: str
     per_stage: list[dict[str, Any]]
     real_spend_authorized: bool = False
@@ -381,7 +381,7 @@ class ProductionActivityBudget(BaseModel):
     provider_requests: int
     mock_requests: int
     real_requests: int
-    real_spent_microcredits: int
+    real_spent_microcredits: int | None
     run_ceiling_microcredits: int | None
     real_spend_authorized: bool = False
 

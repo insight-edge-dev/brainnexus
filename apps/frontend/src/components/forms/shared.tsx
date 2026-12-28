@@ -155,3 +155,15 @@ export function useActorRoles(mode: ApiMode): string[] | null {
   const { state } = useSandbox<ContextResponse>(mode, sandboxApi.context);
   return useMemo(() => (reading ? ["platform_client_reader"] : (state.data?.roles ?? null)), [reading, state.data]);
 }
+
+/** For somebody limited to one property: why they only read what belongs to the whole brand. */
+export const WHOLE_BRAND = "This belongs to the whole brand. You work for one property, so you can read it. Somebody who works for the whole brand changes it.";
+/** For somebody limited to one property, on a page with things of several properties. */
+export const YOUR_PROPERTY = "You work for one property and change only what belongs to it. Somebody who works for the whole brand changes the rest.";
+
+/** `sentence` when this person is limited to one property, otherwise nothing. Display only: the backend decides (publishing/registries/store.py `theirs`). */
+export function usePropertyLimit(mode: ApiMode, sentence: string): string | null {
+  const reading = !!useClientRead();
+  const { state } = useSandbox<ContextResponse>(mode, sandboxApi.context);
+  return !reading && state.data?.limited_to_property ? sentence : null;
+}

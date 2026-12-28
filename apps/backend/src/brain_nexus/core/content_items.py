@@ -434,6 +434,11 @@ class _Tenant:
     why_not: dict[str, str | None] = field(default_factory=dict)  # open approval -> why the person who looks cannot decide it (Mission 46)
 
 
+def _outside(p: Principal) -> bool:
+    """Nobody signed in for a client is told which engines the platform uses, also not the client's own team."""
+    return is_client(p) or is_client_person(p)
+
+
 def _costs_visible(p: Principal) -> bool:
     return sees_supplier_costs(p)
 
@@ -609,7 +614,7 @@ class ContentCenter:
 
     def _mark_providers(self, p: Principal | None, tid: str, rows: list[dict[str, Any]]) -> None:
         """The engines the shown version ordered media from; ``None`` for a client: which engines are used is for operators."""
-        hidden = p is not None and is_client(p)
+        hidden = p is not None and _outside(p)
         for r in rows:
             r["providers"] = None if hidden else []
         if hidden:
@@ -849,7 +854,7 @@ class ContentCenter:
                 for s, n in per_status.items():
                     counts[s] += n
                 found += [(updated, cid, tid, brand) for updated, cid in page]
-        if is_client(p):
+        if _outside(p):
             facets["providers"] = {}
         found.sort(key=lambda f: (f[0], f[1]), reverse=True)
         shown = found[off:off + lim]
@@ -875,7 +880,7 @@ class ContentCenter:
         """What narrows a list or the board, after the checks that belong to it."""
         if p.scope.brand_id is not None and brand_id not in (None, p.scope.brand_id):
             raise ContentError(403, "SCOPE_DENIED", "brand is outside the authenticated scope")
-        if provider and is_client(p):
+        if provider and _outside(p):
             raise ContentError(403, "SCOPE_DENIED", "which providers are used is visible to operators only")
         return {"platform": platform or None, "destination": destination or None, "fmt": fmt or None,
                 "automation": automation_id or None, "origin": origin, "release": release,
@@ -955,7 +960,7 @@ class ContentCenter:
                     counts[k] += n
                 for k, updated, cid in rows:
                     found[k].append((updated, cid, tid, brand))
-        if is_client(p):
+        if _outside(p):
             facets["providers"] = {}
         shown = {k: sorted(v, key=lambda f: (f[0], f[1]), reverse=True)[:top] for k, v in found.items()}
         live = self._live(p, [f for v in shown.values() for f in v])

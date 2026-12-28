@@ -25,7 +25,7 @@ from typing import Any
 from sqlalchemy import Connection, text
 
 from brain_nexus.core import brand_places
-from brain_nexus.core.authz import Principal, is_client
+from brain_nexus.core.authz import Principal, is_client, property_in_scope
 from brain_nexus.core.clients import ClientError, ClientStore, row
 from brain_nexus.core.contracts import format_utc
 from brain_nexus.core.redaction import secret_kinds
@@ -43,6 +43,7 @@ CAPACITY_HOURS = 72
 PROMISE = re.compile(r"\b(guarant\w*|risk[- ]free|(?:will|must) (?:surely|certainly|definitely|always)|(?:always|never) (?:works?|fails?)|sure to|"
                      r"certain to|bound to|proven to|100 ?%)", re.I)
 NOT_WHY = "One piece differs from another in more than one thing. The figures show what happened, not why, and promise nothing for the next piece."
+NOT_YOURS = "This piece does not belong to your property. Somebody of its property or of the whole brand writes its look back."
 NO_PLATFORM = "This platform gives no figures here. Only counted visits and results can be shown."
 
 
@@ -141,6 +142,14 @@ class LookBack:
             raise ClientError(422, "VALIDATION_FAILED", "days: 7 or 30")
         return self._pieces(conn, tenant, brand, days)
 
+    @staticmethod
+    def _other(conn: Connection, p: Principal, tenant: str, brand: str) -> set[str]:
+        """The publications that do not belong to the property this person is limited to; for people of the whole brand none."""
+        if property_in_scope(p, None):
+            return set()
+        return {j for j, prop in conn.execute(text("SELECT job_id::text, property_id FROM publication_jobs WHERE tenant_id = :t AND brand_id = :b"),
+                                              {"t": tenant, "b": brand}).all() if not property_in_scope(p, prop)}
+
     def view(self, p: Principal, tenant: str, brand: str) -> dict[str, Any]:
         with self.db.scoped(tenant, brand) as conn:
             called, team = names(conn, tenant), people(conn, tenant, brand, WORK_ROLES)
@@ -152,14 +161,14 @@ class LookBack:
                 written.setdefault((x.pop("job_id"), x.pop("days")), []).append({
                     **x, "limits": list(x["limits"]), "do_by": str(r["do_by"]), "next_label": NEXT[x["next_step"]],
                     "person_name": called.get(x["person"], x["person"]), "written_by_name": called.get(x["written_by"], x["written_by"])})
-            items = []
+            items, other = [], self._other(conn, p, tenant, brand)
             for d in DAYS:
                 for x in self._pieces(conn, tenant, brand, d):
                     had = written.get((x["job_id"], d), [])
                     step = "written" if had else "not_counted" if x["state"] in ("withdrawn", "private") else "not_yet" if x["state"] == "running" else \
                         "figures_missing" if x["state"] == "not_fetched" else "to_write"
                     items.append({**x, "days": d, "step": step, "limits": limits_of(x), "review": had[0] if had else None, "earlier": had[1:],
-                                  "version": had[0]["version"] if had else 0})
+                                  "version": had[0]["version"] if had else 0, "not_yours": NOT_YOURS if x["job_id"] in other else None})
             capacity = capacity_of(conn, tenant, brand)
         items.sort(key=lambda x: (x["published_at"], x["days"]), reverse=True)
         no = None if p.human and p.roles & WRITE else "An editor, a publisher or an administrator of the client writes the look back."
@@ -181,6 +190,8 @@ class LookBack:
             x = next((x for x in self._pieces(conn, tenant, brand, days) if x["job_id"] == job_id), None)
             if x is None:
                 raise ClientError(404, "NOT_FOUND", "there is no confirmed publication of this brand with that number")
+            if job_id in self._other(conn, p, tenant, brand):
+                raise ClientError(403, "SCOPE_DENIED", NOT_YOURS)
             if x["state"] == "running":
                 raise ClientError(409, "TOO_EARLY", f"the {days} days are over on {x['due_on']}")
             if x["state"] == "not_fetched":

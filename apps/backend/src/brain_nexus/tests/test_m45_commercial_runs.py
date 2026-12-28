@@ -26,9 +26,9 @@ from brain_nexus.core.contracts import Scope, format_utc
 from brain_nexus.tests import test_gateway_db as gwt
 from brain_nexus.tests.conftest import B1, T1, TOKEN_TABLE, TOKENS
 from brain_nexus.tests.test_m45_client_ledger import api, head, record  # noqa: F401
-from brain_nexus.tests.test_m45_commercial_db import A, BOSS, B, M, _issued, fresh, world  # noqa: F401
+from brain_nexus.tests.test_m45_commercial_db import A, BOSS, B, M, CachedReal, _issued, fresh, world  # noqa: F401
 from brain_nexus.tests.test_m45_work_credits import ONE, end, hold, priced  # noqa: F401
-from brain_nexus.tests.test_staging_usage_db import FakeReal, gateway, limits, oreq, staging_auth  # noqa: F401
+from brain_nexus.tests.test_staging_usage_db import gateway, limits, oreq, staging_auth  # noqa: F401
 from brain_nexus.tests.wire_rules import wire_errors
 
 W27, W31, W32 = "/sandbox/v1/continuity/checks", "/sandbox/v1/subscriptions/runs", "/sandbox/v1/tenancy/runs"
@@ -196,7 +196,7 @@ def test_the_lines_of_real_orders_are_metered_without_a_price_of_a_supplier(db, 
     limits()
     since = datetime.now(timezone.utc).replace(microsecond=0)
     client = TestClient(create_app(settings=settings, db=db, authn=DevTokenAuthenticator(TOKEN_TABLE)))
-    fake = FakeReal()
+    fake = CachedReal()  # its input comes partly from the cache: one line more, and still one run without a doubt
     gw, _ = gateway(db, settings, fake)
     p, good, lost = gwt.P(), oreq(), oreq()
     assert gw.execute(p, p.scope, good).reason == "SUCCEEDED"

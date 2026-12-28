@@ -27,7 +27,7 @@ from brain_nexus.core import approval_subjects
 from brain_nexus.core.access_scope import ASKED, READING, whole_client
 from brain_nexus.core.authz import AuthError, DevTokenAuthenticator, Principal, require_role
 from brain_nexus.core.build_info import running_build
-from brain_nexus.core.clients import BRAND_REQUIRED, is_platform_admin, operator_tenant
+from brain_nexus.core.clients import BRAND_REQUIRED, is_client_person, is_platform_admin, operator_tenant
 from brain_nexus.core.contracts import EventStatus, Scope, format_utc, utc_now_ms
 from brain_nexus.core.separation import SELF_APPROVAL, SELF_APPROVAL_MESSAGE, is_self_decision, separation_state
 from brain_nexus.infra.db import Database
@@ -416,7 +416,7 @@ class SandboxService:
                     scopes.append(Scope(tenant_id=p.scope.tenant_id, brand_id=b["brand_id"], property_id=None))
         if not scopes:
             scopes.append(p.scope)
-        return {"actor_id": p.actor_id, "roles": sorted(p.roles), "scopes": scopes, "build": running_build(), "synthetic": True}
+        return {"actor_id": p.actor_id, "roles": sorted(p.roles), "scopes": scopes, "limited_to_property": p.scope.property_id, "build": running_build(), "synthetic": True}
 
     def brands(self, p: Principal) -> list[dict[str, Any]]:
         out = []
@@ -1081,25 +1081,32 @@ class SandboxService:
         created, view = self._brain_call(self.brain.submit, p, req, idem_key, correlation_id)
         return (202 if created else 200), view
 
-    def brain_list(self, p: Principal) -> list[dict[str, Any]]:
+    def _brain_view(self, p: Principal, row: dict[str, Any], **kw: Any) -> dict[str, Any]:
+        """A run as this person may read it. A test run of the paid services is stored as a run too: its own page tells the people of a
+        client no price, and neither does this way to it."""
         from brain_nexus.agents.central_brain.usage_pipeline import for_reader
+        from brain_nexus.media.benchmark.runner import KIND
+        from brain_nexus.sandbox.benchmark_router import stored_for_client
+
+        v = for_reader(self.brain.view(row, **kw), p)
+        return stored_for_client(v) if is_client_person(p) and (v["objective"] or {}).get("kind") == KIND else v
+
+    def brain_list(self, p: Principal) -> list[dict[str, Any]]:
 
         rows = self.brain.store.list(p.scope.tenant_id, p.scope.brand_id)
         # a line of the list, not the whole record: fifty records with everything inside were megabytes; GET .../{id} has it all
         def line(r: dict[str, Any]) -> dict[str, Any]:
-            v = for_reader(self.brain.view(r, include_events=False), p)
+            v = self._brain_view(p, r, include_events=False)
             name = (v["plan"] or {}).get("workflow_name")
             return {**v, "context": None, "plan": {"workflow_name": name} if name else None, "steps": [], "result": None}
 
         return [line(r) for r in rows]
 
     def brain_get(self, p: Principal, execution_id: str) -> dict[str, Any]:
-        from brain_nexus.agents.central_brain.usage_pipeline import for_reader
-
         row = self.brain.store.get(p.scope.tenant_id, p.scope.brand_id, execution_id)
         if row is None:
             raise SandboxError(404, "NOT_FOUND", "execution not found")
-        v = for_reader(self.brain.view(row), p)
+        v = self._brain_view(p, row)
         if isinstance(v["result"], dict):  # what a run keeps to be resumed is its own business: large, and no page reads it
             v["result"] = {k: x for k, x in v["result"].items() if k != "state"}
         return v

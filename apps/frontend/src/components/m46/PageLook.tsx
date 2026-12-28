@@ -10,7 +10,7 @@ import { registriesApi } from "../../lib/registries-client";
 import { ROLE_REQUIREMENTS, roleBlock } from "../../lib/roles";
 import { today } from "../../lib/guardian-ops-client";
 import { useClientRead } from "../ClientReadGate";
-import { newKey, useActorRoles } from "../forms/shared";
+import { newKey, useActorRoles, usePropertyLimit, WHOLE_BRAND } from "../forms/shared";
 import { ActionStatus, RoleNote, useAction } from "../m37/common";
 import { Field } from "../m45/fields";
 import { RegistryReview } from "../m45/RegistryReview";
@@ -34,11 +34,12 @@ export function PageLook({ link, client, onDone }: { link: GuardianLink; client:
   const act = useAction();
   const reading = useClientRead();
   const roles = useActorRoles("connected-sandbox");
+  const limit = usePropertyLimit("connected-sandbox", WHOLE_BRAND);
   const [open, setOpen] = useState(false);
   const [f, setF] = useState(EMPTY);
   const { look, look_sha256: digest, state } = link.content;
   if (state === "not_asked") return null;
-  const block = roleBlock(roles, ROLE_REQUIREMENTS.registryAuthor);
+  const block = roleBlock(roles, ROLE_REQUIREMENTS.registryAuthor) ?? limit;
   const fits = (f.form === "no_form") === (f.thanks === "no_form");
   const ready = !!digest && !!f.on && f.device.trim().length >= 3 && ASKED.every((a) => f[a.key]) && fits;
   const save = () =>

@@ -3,10 +3,10 @@
  * hermetic fixture backend. What the backend allows and stores is proved by test_m45_*.
  */
 import { expect, test, type Page } from "@playwright/test";
-import type { CorrectionList, DerivedVersion, DerivedView, PassportView, SearchView } from "../src/contracts/generated";
+import type { CorrectionList, DerivedVersion, DerivedView, NativeView, PassportView, SearchView } from "../src/contracts/generated";
 import { usable } from "./fixtures/a11y";
-import { installM37, posts } from "./fixtures/m37-backend";
-import { CID, m41Gets } from "./fixtures/m41-backend";
+import { CTX_EDITOR, installM37, posts } from "./fixtures/m37-backend";
+import { CID, m41Gets, portalMe } from "./fixtures/m41-backend";
 import { selections } from "./fixtures/selections";
 
 const T = "2026-12-26T09:00:00.000Z";
@@ -54,6 +54,38 @@ async function open(page: Page, tab: RegExp, over: Record<string, unknown>, hand
   await page.getByRole("tab", { name: tab }).click();
   return log;
 }
+
+test("settings for the whole brand are not offered to somebody limited to one property", async ({ page }) => {
+  const native = (property_id: string | null): NativeView => ({
+    can_change: true, why_not: null, content_id: CID, property_id, versions: [], off: [],
+    formats: [{ platform: "whatsapp", format: "text", label: "WhatsApp text", available: true, reason: null, note: null, settings: { max_title: null, max_text: null, points: "full", footer: null, tags: [] }, settings_from: "platform", limits: [] }],
+  });
+  const settings = async (limited: string | null, property: string | null) => {
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    const me = { "portal/me": { ...portalMe("editor"), property_id: limited }, context: { ...CTX_EDITOR, limited_to_property: limited } };
+    const log = await installM37(page, m41Gets("editor", { ...me, [`content/items/${CID}/native`]: native(property) }), (c) => (c.path.endsWith("/native-settings") ? { body: native(property) } : undefined));
+    await page.goto(`/content/${CID}?tab=platforms`);
+    await page.getByTestId("native-settings").click();
+    return log;
+  };
+  const whole = page.getByRole("checkbox", { name: /For the whole brand/ });
+  const log = await settings("fx-prop-a", "fx-prop-a");
+  await expect(page.getByTestId("native-settings-limit")).toContainText("for the place of this piece");
+  await expect(whole).toHaveCount(0);
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `at ${width}`).toBeLessThanOrEqual(1);
+  }
+  await page.getByTestId("native-settings-save").click();
+  await expect(page.getByTestId("native-settings-form")).toHaveCount(0);
+  expect(posts(log.calls, `content/items/${CID}/native-settings`)[0].body).toMatchObject({ whole_brand: false });
+  await settings("fx-prop-a", null); // a piece without a place: its settings are those of the brand
+  await expect(page.getByTestId("native-settings-limit")).toContainText("belongs to the whole brand");
+  await expect(page.getByTestId("native-settings-save")).toBeDisabled();
+  await settings(null, "fx-prop-a");
+  await expect(whole).toBeVisible();
+  await expect(page.getByTestId("native-settings-limit")).toHaveCount(0);
+});
 
 test("an address can name the part of the page to open", async ({ page }) => {
   await installM37(page, m41Gets("editor", { [D]: derived() }));
