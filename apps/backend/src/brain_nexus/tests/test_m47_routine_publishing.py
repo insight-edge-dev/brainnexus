@@ -6,6 +6,7 @@ force is made up here by one function of the test; the software as it is answers
 
 from __future__ import annotations
 
+import hashlib
 import json
 import uuid
 from dataclasses import dataclass
@@ -17,10 +18,12 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
+from brain_nexus.agents.central_brain.production_script import text_of
 from brain_nexus.app import create_app
 from brain_nexus.core.contracts import Scope
-from brain_nexus.publishing import policy, routine, routine_verdict
+from brain_nexus.publishing import near_repeat, policy, routine, routine_verdict
 from brain_nexus.publishing.engine import due
+from brain_nexus.publishing.engine.service import EngineError
 from brain_nexus.publishing.policy import Policies
 from brain_nexus.publishing.routes import ROUTES, add
 from brain_nexus.publishing.whatsapp import from_approved as FA
@@ -32,9 +35,10 @@ from brain_nexus.tests.conftest import T1
 from brain_nexus.tests.test_m44_manual_release import clean, who  # noqa: F401 (fixture)
 from brain_nexus.tests.test_m44_manual_release import env as release_env  # noqa: F401 (fixture)
 from brain_nexus.tests.test_m47_application_uploads import (CATEGORIES, NOW, W, begun, channel, code, env, held, job_of, planned, released,  # noqa: F401
-                                                            rules, server, soon, sql, standing, trial, uploads, yes)
+                                                            in_a_moment, rules, server, soon, sql, standing, trial, uploads, wait_for, yes)
 
 UTC = timezone.utc
+WORDS = F.script
 
 
 @dataclass(frozen=True)
@@ -77,6 +81,13 @@ def opened(admin_engine, aid: str) -> str:
 
 def jobs(admin_engine, aid: str) -> list[dict]:
     return sql(admin_engine, "SELECT job_id::text AS job_id, state, last_code, not_before, created_by, format FROM publication_jobs WHERE approval_id=:a", a=aid)
+
+
+def come(admin_engine, job: str) -> None:
+    """The time of this job comes, on both clocks: a job that is only not due yet would prove nothing."""
+    at = in_a_moment(admin_engine)
+    sql(admin_engine, "UPDATE publication_jobs SET not_before = :at WHERE job_id=:j", at=at, j=job)
+    wait_for(admin_engine, at)
 
 
 def open_channel(env, admin_engine, **limits) -> str:  # noqa: F811
@@ -201,7 +212,7 @@ def test_an_ordinary_piece_goes_from_finished_to_published_without_a_person(env,
     (j,) = jobs(admin_engine, aid)
     assert j["not_before"] > NOW() and not j["created_by"].startswith("m44rel")
     assert routine.plan_due(env["s"]) == {}  # once
-    sql(admin_engine, "UPDATE publication_jobs SET not_before = now() WHERE job_id=:j", j=j["job_id"])
+    come(admin_engine, j["job_id"])
     assert due.send_due(env["s"]) == {"PUBLISHED": 1}, jobs(admin_engine, aid)
     (r,) = sql(admin_engine, "SELECT * FROM routine_approvals WHERE approval_id=:a", a=aid)
     assert (r["verdict_ref"], r["amendment_seq"], r["amendment_sha256"], r["account_id"]) == ("verdict-for-tests", 1, "d" * 64, account)
@@ -220,14 +231,14 @@ def test_what_changes_before_the_upload_stops_it(env, admin_engine, amended, cha
     aid = video(env, admin_engine)
     assert routine.plan_due(env["s"]) == {"PLANNED": 1}
     (j,) = jobs(admin_engine, aid)
-    sql(admin_engine, "UPDATE publication_jobs SET not_before = now() WHERE job_id=:j", j=j["job_id"])
+    come(admin_engine, j["job_id"])
     if change == "withdrawn":
         amended.clear()
     elif change == "no verdict":
         env["s"].live.routine = routine_verdict.routine_release
     else:
         assert sql(admin_engine, change, **({"i": aid} if ":i" in change else {}))
-    due.send_due(env["s"])
+    assert "NOT_DUE" not in due.send_due(env["s"])
     got = env["s"].engine.get(who("publisher"), j["job_id"])
     assert got["state"] != "PUBLISHED" and begun(env) == 0, got["last_code"]
 
@@ -251,7 +262,7 @@ def test_the_first_upload_and_another_channel_stay_with_people(env, admin_engine
     aid = video(env, admin_engine)
     assert routine.plan_due(env["s"]) == {"PLANNED": 1}
     (j,) = jobs(admin_engine, aid)
-    sql(admin_engine, "UPDATE publication_jobs SET not_before = now() WHERE job_id=:j", j=j["job_id"])
+    come(admin_engine, j["job_id"])
     U.stage(admin_engine, "canary")  # a new place, or a new build: its first upload needs the GO of people
     sql(admin_engine, "UPDATE application_uploads SET record_id = gen_random_uuid() WHERE account_id=:a", a=account)
     assert held(env, j["job_id"]) == "NEEDS_GO"
@@ -294,8 +305,18 @@ def group(env, admin_engine, *, first: bool = True) -> str:  # noqa: F811
     return account
 
 
-def update(env, admin_engine, *, decision="PENDING") -> str:  # noqa: F811
-    aid, *_ = F.piece(env, admin_engine, decision=decision, state={"entry": {"entry_id": entry(admin_engine, "whatsapp")}})
+def own_words() -> dict:
+    """A script that says something else than every other one: an update that repeats an earlier one waits for a person."""
+    some = lambda n: " ".join(uuid.uuid4().hex[:7] for _ in range(n))  # noqa: E731
+    s = {**{k: v for k, v in WORDS().items() if k != "sha256"}, "title": some(3), "hook": some(6), "key_message": some(9),
+         "points": [{"heading": some(2), "text": some(12), "sources": ["k1"]}]}
+    return {**s, "sha256": hashlib.sha256(text_of(s).encode()).hexdigest()}
+
+
+def update(env, admin_engine, *, decision="PENDING", words=own_words) -> str:  # noqa: F811
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(F, "script", words)
+        aid, *_ = F.piece(env, admin_engine, decision=decision, state={"entry": {"entry_id": entry(admin_engine, "whatsapp")}})
     return opened(admin_engine, aid) if decision == "PENDING" else aid
 
 
@@ -324,6 +345,21 @@ def test_the_hand_over_is_one_step_and_one_receipt(env, admin_engine, amended): 
     assert (done["state"], done["outcome"], done["placement_url"]) == ("CLOSED", "PUBLISHED", link)
     assert job_of(env, r["job_id"])["receipt"]["source"] == "MANUAL_ADMIN_ATTESTED"  # never called automatic
     assert env["api"].live.overview(who("publisher"), account)["authorizations"][0]["used"] == 1
+
+
+def test_an_update_that_repeats_an_earlier_one_waits_for_another_person(env, admin_engine, amended):  # noqa: F811
+    account = group(env, admin_engine)
+    allow(env, account)
+    aid, rel = update(env, admin_engine, words=WORDS), env["api"].release
+    take = lambda: rel.hand_over(who("publisher"), approval_id=aid, account_id=account)  # noqa: E731
+    assert code(take) == code(take) == near_repeat.NEAR
+    (j,) = jobs(admin_engine, aid)  # one job, however often it is tried
+    with env["db"].scoped(T1) as conn:
+        like = [x["job_id"] for x in near_repeat.view(conn, env["api"].engine._job(conn, T1, j["job_id"]), False)["posts"]]
+    say = lambda name: near_repeat.confirm(env["api"].engine, who(name), j["job_id"], like=like, reason="other news")  # noqa: E731
+    with pytest.raises(EngineError, match="Another person"):
+        say("publisher")
+    assert say("reviewer")["confirmed"] and take()["state"] == "PLACED"
 
 
 def test_as_shipped_only_an_approved_update_is_handed_over(env, admin_engine):  # noqa: F811

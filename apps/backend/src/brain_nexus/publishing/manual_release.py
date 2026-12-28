@@ -41,7 +41,7 @@ from sqlalchemy.exc import IntegrityError
 
 from brain_nexus.config.environment import DEPLOYED, ConfigError, canonical_env
 from brain_nexus.core import approval_decision as AD
-from brain_nexus.core.authz import Principal, is_client
+from brain_nexus.core.authz import Principal, account_in_scope, is_client, property_in_scope
 from brain_nexus.core.contracts import PublishMode, PublishRequest, Route, format_utc
 from brain_nexus.core.guardian import stop
 from brain_nexus.media import media_status, output_class
@@ -52,6 +52,7 @@ from brain_nexus.publishing.engine.service import CLOSED, PublishingEngine, _sha
 from brain_nexus.publishing.release_platforms import ReleaseError, ReleasePath, WhatsAppPath, YouTubePath
 from brain_nexus.publishing.live_upload import COUNTRIES, TEXT, WAY, LiveUploads, _No, own_record, visibility_of
 from brain_nexus.publishing.routes import ROUTES
+from brain_nexus.publishing.whatsapp import from_approved
 from brain_nexus.publishing.whatsapp.adapter import WhatsAppAdapter
 
 SWITCH = "BN_MANUAL_RELEASE_ENABLED"

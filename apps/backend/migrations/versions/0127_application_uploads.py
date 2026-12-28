@@ -237,27 +237,27 @@ BEGIN
 END $$;
 
 CREATE FUNCTION {UPLOADS}_guard() RETURNS trigger LANGUAGE plpgsql AS $$
-DECLARE j publication_jobs%ROWTYPE; r release_records%ROWTYPE; no text; way jsonb;
+DECLARE j publication_jobs%ROWTYPE; r release_records%ROWTYPE; no text; rt jsonb;
 BEGIN
   SELECT * INTO j FROM publication_jobs WHERE job_id = NEW.job_id;
-  way := publishing_route(j.platform);
+  rt := publishing_route(j.platform);
   IF TG_OP = 'UPDATE' THEN
     IF OLD.state <> 'SENDING' OR NEW.state NOT IN ('PUBLISHED', 'NOT_SENT')
        OR (to_jsonb(NEW) - ARRAY['state', 'video_id', 'seen_visibility', 'ended_at'])
           IS DISTINCT FROM (to_jsonb(OLD) - ARRAY['state', 'video_id', 'seen_visibility', 'ended_at']) THEN
       RAISE EXCEPTION 'an upload is only closed, once' USING ERRCODE = 'check_violation';
     END IF;
-    IF NEW.video_id IS NOT NULL AND (NEW.video_id ~ (way->>'post')) IS NOT TRUE THEN
+    IF NEW.video_id IS NOT NULL AND (NEW.video_id ~ (rt->>'post')) IS NOT TRUE THEN
       RAISE EXCEPTION 'this is no post of the platform' USING ERRCODE = 'check_violation';
     END IF;
     RETURN NEW;
   END IF;
   PERFORM pg_advisory_xact_lock(hashtext('upload:' || coalesce(NEW.authorization_id, NEW.record_id)::text));
-  IF NEW.state <> 'SENDING' OR j.job_id IS NULL OR NOT {SENDS % 'j.platform'} OR (NEW.channel_id ~ (way->>'channel')) IS NOT TRUE
-     OR NOT way->'visibilities' ? NEW.visibility OR (NEW.canary AND NEW.visibility <> way->>'first') OR j.state NOT IN ('PENDING', 'HELD', 'FAILED_RETRYABLE')
+  IF NEW.state <> 'SENDING' OR j.job_id IS NULL OR NOT {SENDS % 'j.platform'} OR (NEW.channel_id ~ (rt->>'channel')) IS NOT TRUE
+     OR NOT rt->'visibilities' ? NEW.visibility OR (NEW.canary AND NEW.visibility <> rt->>'first') OR j.state NOT IN ('PENDING', 'HELD', 'FAILED_RETRYABLE')
      OR (j.tenant_id, j.brand_id, j.property_id, j.account_id, j.asset_sha256) IS DISTINCT FROM
         (NEW.tenant_id, NEW.brand_id, NEW.property_id, NEW.account_id, NEW.asset_sha256)
-     OR j.not_before IS DISTINCT FROM NEW.planned_at OR coalesce(j.content->>'privacy_status', way->'visibilities'->>0) <> NEW.visibility THEN
+     OR j.not_before IS DISTINCT FROM NEW.planned_at OR coalesce(j.content->>'privacy_status', rt->'visibilities'->>0) <> NEW.visibility THEN
     RAISE EXCEPTION 'an upload is for exactly its job' USING ERRCODE = 'check_violation';
   END IF;
   SELECT * INTO r FROM release_records WHERE release_id = NEW.record_id;
@@ -278,7 +278,7 @@ BEGIN
         AND m.expires_at > clock_timestamp() AND (m.tenant_id, m.brand_id, m.account_id, m.job_id, m.approval_id, m.asset_sha256,
           m.content_sha256, m.visibility, m.planned_at) IS NOT DISTINCT FROM (NEW.tenant_id, NEW.brand_id, NEW.account_id, NEW.job_id,
           j.approval_id, NEW.asset_sha256, NEW.content_sha256, NEW.visibility, NEW.planned_at)
-        AND m.channel_url = (way->>'link') || NEW.channel_id) THEN
+        AND m.channel_url = (rt->>'link') || NEW.channel_id) THEN
       RAISE EXCEPTION 'no GO names exactly this upload' USING ERRCODE = 'check_violation';
     END IF;
     IF (SELECT p.state FROM {POLICIES} p WHERE p.account_id = NEW.account_id ORDER BY p.version DESC LIMIT 1) = 'paused' THEN
