@@ -157,7 +157,7 @@ switch; move check "$run"; move restore "$run"; i backup; i migrate
 docker network connect --alias s3.bn.test brain-nexus-production-edge walk-s3
 move finish | tee $w/out; grep -q 'record of deletions outside: all 1 entries' $w/out || fail "the record of deletions did not leave the server"
 i start; i health; export BN_DEPLOY_ENV=production
-[ "$(bn exec -T backend printenv BN_ENV)" = production ] || fail "not production"; bn ps --format '{{.Image}}' | grep -c '^localhost:5000/brain-nexus-.*@sha256:' | grep -qx 5 || { bn ps --format '{{.Service}} {{.Image}}'; fail "images by digest"; }
+[ "$(bn exec -T backend python -c 'import os; print(os.environ["BN_ENV"])' </dev/null)" = production ] || fail "not production"; bn ps --format '{{.Image}}' | grep -c '^localhost:5000/brain-nexus-.*@sha256:' | grep -qx 5 || { bn ps --format '{{.Service}} {{.Image}}'; fail "images by digest"; }
 rows show | cmp - $w/rows || fail "rows in production"; [ "$(person)" = "$sub" ] || fail "the Super Admin is another person"
 first "$sub" >$w/refused 2>&1 && fail "a second first administrator"; grep -q 'already had its first platform administrator' $w/refused || { cat $w/refused; fail "wrong refusal"; }
 bn run --rm --no-deps -T migrate python scripts/deploy_db.py audit-verify >$w/out || fail "the audit trail"; grep -q walk-client $w/out || fail "no audit trail of the client"
@@ -169,7 +169,7 @@ say "the way back after a start"
 rows consent presenter-in-production >$w/rows2; cat $w/rows2; bn run --rm --no-deps -T backend python scripts/tombstone_ledger.py verify --min-records 2 || fail "the new entry is not outside"
 no 'still running' promote.example.sh back --confirm staging; bn stop; docker network disconnect brain-nexus-production-edge walk-s3
 pr back --confirm staging | tee $w/out; grep -q 'WHAT WAS MADE IN PRODUCTION SINCE THEN IS NOT IN STAGING' $w/out || fail "does not say what is lost"
-i start; i health; i backup; [ "$(bn exec -T backend printenv BN_ENV)" = staging ] || fail "not staging"
+i start; i health; i backup; [ "$(bn exec -T backend python -c 'import os; print(os.environ["BN_ENV"])' </dev/null)" = staging ] || fail "not staging"
 rows show | tee $w/out; cmp $w/out $w/rows2 || fail "a consent withdrawn in production is valid again"; [ "$(person)" = "$sub" ] || fail "Super Admin after the second way back"
 docker volume ls -q | grep -q '^brain-nexus-production-pgdata-back-' || fail "the data of production was not kept"; say "staging works again; what was withdrawn in production stays withdrawn"
 fi
