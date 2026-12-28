@@ -32,6 +32,7 @@ Deterministic rules for changes (never an agent):
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -52,7 +53,7 @@ TEAM_ROLES = frozenset({"tenant_admin", "brand_editor", "publisher", "sandbox_re
                         "billing_approver", "client_viewer",
                         "financial_reviewer"})  # Mission 39 lane H: financial/regulated sign-off (approval power)
 APPROVAL_POWERS = frozenset({"sandbox_approver", "billing_approver", "financial_reviewer"})
-ADMIN = "tenant_admin"
+ADMIN, MONEY = "tenant_admin", "billing_approver"
 _COLS = ("actor_id, display_name, roles, brand_id, account_ids, status, status_reason, version, created_at,"
          " updated_at, access_mode, include_new_brands, access_expires_at")
 # Mission 39 lane H: member lifecycle (invited -> active -> suspended -> removed; Mission 38 "disabled" stays valid).
@@ -107,6 +108,18 @@ def check_roles(roles: list[str] | frozenset[str], brand_id: str | None) -> list
         raise ClientError(422, "ADMIN_APPROVER_SEPARATION",
                           "one member cannot hold tenant administration and an approval power")
     return sorted(rs)
+
+
+def money_role(p: Principal, roles: Iterable[str], brand: str | None) -> None:
+    """Mission 47: a billing approver decides about money the platform pays, so an administrator of the client cannot appoint one;
+    taking the role away stays open to them. It counts for a whole client only (``access_grants.for_whole_client``), so it is given
+    alone: with a brand or beside other roles it would look given and do nothing."""
+    if MONEY not in roles:
+        return
+    if not is_platform_admin(p):
+        raise ClientError(403, "ROLE_BY_PLATFORM", "only the platform administrator makes somebody a billing approver")
+    if set(roles) != {MONEY} or brand is not None:
+        raise ClientError(422, "ROLE_ALONE", "a billing approver has no other role and is there for the whole client: choose this role alone, and all brands")
 
 
 def overlay(db: Database, p: Principal, asked: Asked | None = None) -> Principal:
@@ -200,6 +213,7 @@ class TeamStore:
         require_client_admin(p, tid)
         brand = body.get("brand_id")
         roles = check_roles(body["roles"], brand)
+        money_role(p, roles, brand)
         if body["actor_id"] == p.actor_id and not is_platform_admin(p) and not set(roles) <= p.roles:
             raise ClientError(403, "SELF_ESCALATION", "a member cannot grant itself roles it does not hold")
         with self.db.scoped(tid) as conn:
@@ -233,7 +247,7 @@ class TeamStore:
         """Mission 45: a new person for "all brands" gets the brands there are now; a later brand stays closed. An
         administrator works for the whole client, and the record says that new brands are included. ``closed``: the person
         starts with no brand at all, until somebody chooses them."""
-        if ADMIN not in roles and brand is None:
+        if not access_grants.for_whole_client(roles) and brand is None:
             access_grants.start_all_of_today(conn, tid, actor_id, by, closed=closed)
 
     def status_of(self, tenant_id: str, actor_id: str) -> str:
@@ -259,7 +273,7 @@ class TeamStore:
 
         rows = conn.execute(text("SELECT membership_id, user_id, brand_id, property_id, roles FROM tenant_memberships WHERE tenant_id=:t AND"
                                  " actor_id=:a AND active FOR UPDATE"), {"t": tid, "a": actor_id}).mappings().all()
-        whole = ADMIN in roles  # an administrator is there for the whole client
+        whole = access_grants.for_whole_client(roles)
         scopes = {(None, None)} if whole and rows else {(r["brand_id"], r["property_id"]) for r in rows}
         if all(sorted(r["roles"]) == roles for r in rows) and scopes == {(r["brand_id"], r["property_id"]) for r in rows}:
             return 0
@@ -304,6 +318,8 @@ class TeamStore:
             widened = (cur["brand_id"] is not None and brand != cur["brand_id"]) or (
                 cur["account_ids"] is not None and (accts is None or not set(accts) <= set(cur["account_ids"])))
             reactivated = cur["status"] != "active" and status == "active"
+            if added or widened:
+                money_role(p, roles, brand)
             if client_status == "suspended" and (added or widened or reactivated):
                 raise ClientError(403, "CLIENT_SUSPENDED",
                                   "a suspended client can only narrow or disable team access")
@@ -320,8 +336,9 @@ class TeamStore:
                 raise ClientError(409, "LAST_ADMIN", "the last active tenant_admin cannot be removed or demoted")
             chosen = cur["access_mode"] == "selected"
             # one brand or the whole client is a rule by itself; from there to "all brands" means the brands of today
-            starts = brand is None and ADMIN not in roles and not chosen and (cur["brand_id"] is not None or ADMIN in cur["roles"])
-            mode, all_new = (access_grants.first_mode(roles, brand) if starts or brand is not None or ADMIN in roles else
+            whole = access_grants.for_whole_client(roles)
+            starts = brand is None and not whole and not chosen and (cur["brand_id"] is not None or access_grants.for_whole_client(cur["roles"]))
+            mode, all_new = (access_grants.first_mode(roles, brand) if starts or brand is not None or whole else
                              (cur["access_mode"], cur["include_new_brands"]))
             conn.execute(text("UPDATE client_team_members SET roles=:r, brand_id=:b, account_ids=:acc, status=:s,"
                               " access_mode=:m, include_new_brands=:all, include_role = CASE WHEN :m = 'all' THEN NULL ELSE"
@@ -330,7 +347,7 @@ class TeamStore:
                               " actor_id=:a"),
                          {"r": roles, "b": brand, "acc": accts, "s": status, "by": p.actor_id, "t": tid,
                           "a": actor_id, "m": mode, "all": all_new})
-            if chosen and (brand is not None or ADMIN in roles):  # Mission 45: one brand, or the whole client, instead
+            if chosen and (brand is not None or whole):  # Mission 45: one brand, or the whole client, instead
                 access_grants.withdraw_all(conn, tid, actor_id, p.actor_id, "access changed in the team list")
             if starts:
                 self.first_access(conn, tid, actor_id, roles, None, p.actor_id)
@@ -429,4 +446,4 @@ class TeamStore:
         return {"items": items, "total": len(items)}
 
 
-__all__ = ["TeamStore", "TEAM_ROLES", "LIFECYCLE", "overlay", "check_roles", "check_accounts"]
+__all__ = ["TeamStore", "TEAM_ROLES", "LIFECYCLE", "overlay", "money_role", "check_roles", "check_accounts"]

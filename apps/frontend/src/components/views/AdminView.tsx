@@ -106,14 +106,14 @@ export function AdminView({ mode }: { mode: ApiMode }) {
   );
 }
 
-/** The platform's organization has no brands and no content: its people are administrators (above) and independent reviewers. */
-const PLATFORM_ROLES = ["financial_reviewer"] as const;
+/** The platform's organization has no brands and no content: its people are administrators (above), independent reviewers and billing approvers. */
+const PLATFORM_ROLES = ["financial_reviewer", "billing_approver"] as const;
 
 function PlatformPeople({ mode, tenantId, actorId, roles }: { mode: ApiMode; tenantId: string; actorId: string; roles: string[] | null | undefined }) {
   const scope = useMemo<TeamScope>(() => ({ tenantId, actorId, roles: roles ?? [], client: { state: { data: null } } }), [tenantId, actorId, roles]);
   return (
-    <section className="stack" aria-label="Reviewers of the platform" data-testid="platform-people">
-      <TeamTab mode={mode} scope={scope} offer={PLATFORM_ROLES} title="Reviewers of the platform" />
+    <section className="stack" aria-label="Reviewers and billing approvers of the platform" data-testid="platform-people">
+      <TeamTab mode={mode} scope={scope} offer={PLATFORM_ROLES} title="Reviewers and billing approvers of the platform" />
     </section>
   );
 }

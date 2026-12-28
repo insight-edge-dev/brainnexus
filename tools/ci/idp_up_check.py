@@ -430,6 +430,21 @@ def app_invite(name: str, tenant: str, role: str, by: str = "owner") -> None:
     save()
 
 
+def app_refused(by: str, tenant: str, role: str, code: str) -> None:
+    r = api(by, "POST", f"sandbox/clients/{tenant}/invitations", {"actor_id": "nobody", "display_name": "nobody", "roles": [role], "email": "nobody@bn.test"},
+            **{"Idempotency-Key": secrets.token_hex(12)})
+    check(r.status_code == 403 and r.json()["error_code"] == code, f"{by} cannot give {role} in {tenant} ({r.status_code} {r.json().get('error_code')})")
+
+
+def app_orders(name: str, tenant: str, other: str) -> None:
+    """Orders whose cost is unclear: this person may settle those of this organization (there is none here), somebody else may not."""
+    def ask(who: str, at: str) -> int:
+        return api(who, "POST", f"sandbox/guardian/open-orders/00000000-0000-4000-8000-000000000001/settle", {"tenant_id": at, "charged_usd": None, "evidence": "bill, line 1"},
+                   **{"Idempotency-Key": secrets.token_hex(12)}).status_code
+    got = (api(name, "GET", "sandbox/guardian/open-orders").status_code, ask(name, tenant), ask(name, "client-b"), ask(other, tenant), ask("owner", tenant))
+    check(got[:4] == (200, 404, 403, 403) and got[4] in (403, 404), f"{name} may settle unclear orders of {tenant} and no other organization's; {other} may not {got}")
+
+
 def app_first(name: str) -> None:
     pages: list[str] = []
     cl = real_claims(name, pages=pages)

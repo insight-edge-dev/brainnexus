@@ -22,7 +22,7 @@ from brain_nexus.publishing.whatsapp import from_approved as FA
 from brain_nexus.publishing.whatsapp.mock_transport import MockGatewayTransport
 from brain_nexus.tests import m45_content_support as S
 from brain_nexus.tests import test_m39_wa_api as WA
-from brain_nexus.tests.conftest import T1
+from brain_nexus.tests.conftest import B3, T1, T2
 from brain_nexus.tests.m44_support import cleared_build
 from brain_nexus.tests.test_m44_manual_release import CHANNEL, EV, OPEN_ENV
 from brain_nexus.tests.test_m45_own_posts import ask, c, decide, empty, overview, public  # noqa: F401
@@ -72,8 +72,8 @@ def approved(c, admin_engine) -> str:  # noqa: F811
     return aid
 
 
-def channel(admin_engine, prop, brand=S.A) -> str:
-    return WA._wa_account(admin_engine, f"m47bp-{uuid.uuid4().hex[:8]}", brand=brand, prop=prop)
+def channel(admin_engine, prop, brand=S.A, tenant=T1) -> str:
+    return WA._wa_account(admin_engine, f"m47bp-{uuid.uuid4().hex[:8]}", tenant=tenant, brand=brand, prop=prop)
 
 
 def plan(server, aid: str, account: str) -> dict:
@@ -146,6 +146,20 @@ def test_another_brand_and_a_piece_of_another_property_never_use_it(c, server, a
     refused("WRONG_CHANNEL", plan, server, aid, channel(admin_engine, "prop-m45c-n", brand=S.B2))
     piece = S.finished(admin_engine, "A piece of one property", prop=S.PROP)
     refused("WRONG_CHANNEL", plan, server, piece["approval"], channel(admin_engine, S.PROP2))
+    assert jobs(admin_engine) == before
+
+
+def test_the_channel_of_another_client_is_never_used(c, server, admin_engine):  # noqa: F811
+    aid, before = approved(c, admin_engine), jobs(admin_engine)
+    foreign = channel(admin_engine, None, brand=B3, tenant=T2)
+    said = refused("WRONG_CHANNEL", plan, server, aid, foreign)
+    assert said == refused("WRONG_CHANNEL", plan, server, aid, "m47bp-nobody")  # not even that it exists is told
+    with admin_engine.begin() as x:  # also not when a row of this client points at it
+        x.execute(text("SET LOCAL session_replication_role = replica"))
+        x.execute(text("INSERT INTO property_routes (tenant_id, brand_id, property_id, platform, account_id, format, action, mode, evidence_state,"
+                       " evidence_ref, evidence_by, evidence_at, created_by, updated_by) VALUES (:t, :b, :p, 'whatsapp', :a, 'channel_update', 'publish', 'manual',"
+                       " 'verified', 'made up', 'two', now(), 'one', 'one')"), {"t": T1, "b": S.A, "p": S.PROP, "a": foreign})
+    refused("WRONG_CHANNEL", plan, server, aid, foreign)
     assert jobs(admin_engine) == before
 
 

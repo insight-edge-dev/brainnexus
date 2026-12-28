@@ -19,6 +19,8 @@ import type { ApiMode } from "../../lib/mode";
 import { INLINE_AUDIO_TYPES, INLINE_IMAGE_TYPES, INLINE_VIDEO_TYPES, assetPreviewUrl } from "../../lib/creative-client";
 import {
   TEAM_ROLES,
+  mayGive,
+  moneyRoleError,
   clientsApi,
   monthValid,
   type AnalyticsCounts,
@@ -165,6 +167,7 @@ export function TeamTab({ mode, scope, offer, title = "Team" }: { mode: ApiMode;
           brands={brands}
           offer={offer ?? service?.roles}
           plain={!!offer}
+          mine={scope.roles}
           member={editing}
           busy={act.busy}
           onCancel={() => setEditing(null)}
@@ -196,6 +199,7 @@ export function TeamTab({ mode, scope, offer, title = "Team" }: { mode: ApiMode;
         <MemberForm
           key={`add-${addKey}`}
           brands={brands}
+          mine={scope.roles}
           member={null}
           busy={act.busy}
           disabledReason={block}
@@ -248,6 +252,7 @@ function MemberForm({
   brands,
   offer,
   plain = false,
+  mine,
   member,
   busy,
   disabledReason,
@@ -257,6 +262,7 @@ function MemberForm({
   brands: BrandOut[];
   offer?: readonly string[];
   plain?: boolean;
+  mine: readonly string[] | null | undefined;
   member: TeamMember | null;
   busy: boolean;
   disabledReason?: string | null;
@@ -276,6 +282,7 @@ function MemberForm({
     !editing && !name.trim() ? "Name: write how the person is called" : null,
     roles.length === 0 ? "Roles: choose at least one" : null,
     roles.includes("tenant_admin") && brand ? "An administrator is there for the whole client: choose All brands" : null,
+    moneyRoleError(roles, brand),
     acc.error,
   ].filter((x): x is string => !!x);
   const extra = (member?.roles ?? []).filter((r) => !(TEAM_ROLES as readonly string[]).includes(r));
@@ -321,7 +328,7 @@ function MemberForm({
       <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}>
         <legend className="field-label">Roles</legend>
         <div className="chip-row">
-          {TEAM_ROLES.filter((r) => !offer || offer.includes(r) || roles.includes(r)).map((r) => (
+          {TEAM_ROLES.filter((r) => roles.includes(r) || ((!offer || offer.includes(r)) && mayGive(r, mine))).map((r) => (
             <label key={r} className="check-row">
               <input type="checkbox" data-testid={`team-role-${r}`} checked={roles.includes(r)} onChange={(e) => setRoles(e.target.checked ? [...roles, r] : roles.filter((x) => x !== r))} /> {roleText(r)}
             </label>

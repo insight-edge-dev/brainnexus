@@ -207,10 +207,17 @@ def open_brands(conn: Connection, tid: str) -> list[str]:
                              {"t": tid}).scalars())
 
 
+def for_whole_client(roles: Iterable[str]) -> bool:
+    """An administrator, and (Mission 47) a billing approver, who settles and allows the money of a whole client: that right never
+    counts for a single brand. Together with other roles it does not open every brand to them (``team.money_role`` refuses that)."""
+    rs = set(roles)
+    return "tenant_admin" in rs or rs == {"billing_approver"}
+
+
 def first_mode(roles: Iterable[str], brand: str | None) -> tuple[str, bool]:
-    """(access_mode, include_new_brands) of a new entry in the team list: an administrator works for the whole client, now
-    and later; one brand is one brand; everybody else works for the brands that are chosen."""
-    if "tenant_admin" in roles:
+    """(access_mode, include_new_brands) of a new entry in the team list: an administrator or a billing approver works for the
+    whole client, now and later; one brand is one brand; everybody else works for the brands that are chosen."""
+    if for_whole_client(roles):
         return "all", True
     return ("all", False) if brand else ("selected", False)
 
@@ -367,6 +374,8 @@ class AccessStore:
         if "tenant_admin" in m["roles"]:
             raise ClientError(409, "ADMIN_SEES_EVERYTHING", "an administrator works for the whole client, new brands included;"
                                                             " change the team role first")
+        if for_whole_client(m["roles"]):
+            raise ClientError(409, "ADMIN_SEES_EVERYTHING", "a billing approver works for the whole client; change the team role first")
 
     @staticmethod
     def _wanted(conn: Connection, tid: str, m: dict[str, Any], grants: list[dict[str, Any]], now: datetime
@@ -391,4 +400,4 @@ class AccessStore:
 
 
 __all__ = ["AccessStore", "PROPERTY_ROLES", "ROLES", "include_new_brand", "may_analyse", "open_brands", "require_analyst",
-           "resolve", "roles_of", "first_mode", "start_all_of_today", "still_has_brand", "withdraw_all", "without_entry"]
+           "resolve", "roles_of", "first_mode", "for_whole_client", "start_all_of_today", "still_has_brand", "withdraw_all", "without_entry"]

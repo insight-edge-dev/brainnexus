@@ -105,7 +105,10 @@ INTERNAL_ROLES = frozenset({"founder", "publisher", "brand_editor", "sandbox_app
                             "platform_admin",
                             # Mission 44 (PROPOSED ADR-0075): the independent reviewer and the named person of a manual
                             # release. In no default list: assignable only where the deployment names them.
-                            "release_reviewer", "release_human"})
+                            "release_reviewer", "release_human",
+                            # Mission 47 (PROPOSED ADR-0086): settles orders of its own organization whose cost is unclear
+                            # (privileged; given by a platform administrator alone, core.team.money_role)
+                            "billing_approver"})
 
 
 class OidcError(AuthError):

@@ -215,12 +215,17 @@ password and code.
 e-mail; without an e-mail service the page shows a password that works once, to the Super Admin only. The invitation link is shown once: send it to that person. The independent
 reviewer of the platform is invited on **People & Access** itself.
 
+**Billing approver.** Without one, an order at a provider whose cost is unclear stays reserved for good: a Super Admin cannot settle it, another person looks at the bill. Orders belong
+to one organization, so the Super Admin invites this person on the team page of **each client** with real orders, and on **People & Access** for the platform's own. It is given alone, without another role and for all brands. The
+person signs in for that client (`/sign-in?client=…`) and settles under **Spending Approvals**.
+
 | Role in the invitation | Group the application gives in Keycloak | May | Authenticator |
 |---|---|---|---|
 | platform administrator: not by invitation, see above | `bn-platform-admins` | run the platform: clients, plans, health. No approval of a client's content | required |
 | Administrator | `bn-client-admins` | run one client: people, brands, settings | required |
 | Approver | `bn-client-approvers` | approve content | required |
 | Financial reviewer | `bn-financial-reviewers` | review financial content | required |
+| Billing approver: only the Super Admin gives it | `bn-billing-approvers` | settle orders whose cost is unclear and allow spending, for the organization of the invitation only | required |
 | Editor | `bn-client-editors` | make and edit content | if set up |
 | Publisher | `bn-client-publishers` | plan publications | if set up |
 | Reviewer | `bn-client-reviewers` | review | if set up |
