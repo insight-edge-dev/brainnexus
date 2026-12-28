@@ -65,7 +65,7 @@ from brain_nexus.core.guardian import connections
 from brain_nexus.core.separation import is_self_decision
 from brain_nexus.infra.db import Database
 from brain_nexus.memory import revocation
-from brain_nexus.publishing import day_limit, destinations, near_repeat, platform_rules, urgent
+from brain_nexus.publishing import day_limit, destinations, near_repeat, platform_rules, routine, urgent
 from brain_nexus.publishing.engine.contracts import (REAL_SEND_REFUSED, DeliveryContext, DeliveryResult,
                                                      PlatformAdapter, SendRefused)
 from brain_nexus.publishing.engine.registry import AdapterRegistry
@@ -419,6 +419,8 @@ class PublishingEngine:
             return "APPROVAL_NOT_FOUND"
         if (blocked := revocation.approval_block(conn, job["brand_id"], job["approval_id"])):
             return blocked
+        if a["decision"] == "PENDING" and routine.covered(conn, job["approval_id"], job["asset_sha256"], job["account_id"]):
+            return None  # Mission 47: a standing authorization takes the place of this approval
         if a["decision"] != "GO":
             return "APPROVAL_NOT_GO"
         if a["asset_sha256"] != job["asset_sha256"]:
@@ -550,7 +552,7 @@ class PublishingEngine:
             pass
         return ctx
 
-    def _guard(self, p: Principal, dp: Principal, job: dict[str, Any], ad: PlatformAdapter, req: PublishRequest,
+    def _guard(self, p: Principal, dp: Principal, job: dict[str, Any], ad: PlatformAdapter, req: PublishRequest | None,
                attempt: int, state: str = "DELIVERING") -> Callable[[], None]:
         """The check made right before every request that could make the publication exist (Mission 44). Everything is
         read again: gate decision (kill switch, owner toggle, regulated and independent approval), the job itself, the
@@ -558,8 +560,10 @@ class PublishingEngine:
         same = ("asset_sha256", "content", "approval_id", "account_id", "format")
 
         def check() -> None:
-            live = req.mode is PublishMode.live  # Mission 47: then the gate below asks ``live_upload`` for the permission once more
-            if (ad.capabilities().synthetic is not True) != live:
+            # Mission 47: only a request that carries a permission is live, and then the gate below asks ``live_upload`` for it once more.
+            # Nothing that is real leaves without one, and without any request nothing leaves at all.
+            live = req is not None and req.mode is PublishMode.live
+            if req is None or (ad.capabilities().synthetic is not True) != live:
                 raise SendRefused("DENY", REAL_SEND_REFUSED)
             if (out := self.gate.recheck(dp, req)) is not None:
                 raise SendRefused(out.decision.value, out.reason)

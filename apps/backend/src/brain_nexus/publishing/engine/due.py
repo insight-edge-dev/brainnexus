@@ -1,10 +1,12 @@
-"""Two loops of the publisher worker for a server that uploads itself (Mission 47; PROPOSED; closed by default).
+"""The loops of the publisher worker for a server that uploads itself (Mission 47; PROPOSED; closed by default).
 
 ``send_due``: jobs whose time has come and that people released (a GO for exactly this, or a standing authorization) are given to
 ``PublishingEngine.execute``; the engine and the gate decide everything again. A job that has to wait (quiet hours, day limit, a missing
 permission) is looked at again after ``AGAIN_S``, or at once after a new GO. As in ``workflows.publication`` a time that passed while no
 worker ran is not made up: the job is held (``DATE_PASSED``) until a person chooses a new one. An upload with an unknown end is not found
 here: ``receipts`` looks it up. Afterwards permissions that ran out unused are ended (``live_upload.tidy``).
+
+Before each round ``routine.plan_due`` plans ordinary pieces that a standing authorization covers, while part 4 of the amendment is in force.
 
 ``read_figures``: the figures of really connected channels, read from YouTube and stored: the last 28 days of the channel and the 28 before,
 and the first 7 and 28 days of every video that is out. What is compared, proposed and learned from them stays where it was
@@ -24,6 +26,7 @@ from typing import Any
 from sqlalchemy import text
 
 from brain_nexus.publishing.engine.service import EngineError
+from brain_nexus.publishing.routine import plan_due
 
 EVERY_S, AGAIN_S, LIMIT = 30.0, 600, 20
 FIGURES_EVERY_S, DAYS, DELAY = 6 * 3600.0, 28, 2  # YouTube completes the figures of a day about two days later
@@ -137,7 +140,7 @@ def _loop(name: str, setting: str, default: float, low: float, once: Callable[[]
 def start_upload_loop(services: Any, stop: threading.Event, get: Callable[[str], str | None]) -> threading.Thread | None:
     if services.live is None or not services.live.sends():
         return None
-    return _loop("application-uploads", "BN_PUBLISHER_SEND_EVERY_S", EVERY_S, 5.0, lambda: send_due(services), stop, get)
+    return _loop("application-uploads", "BN_PUBLISHER_SEND_EVERY_S", EVERY_S, 5.0, lambda: (plan_due(services), send_due(services)), stop, get)
 
 
 def start_figures_loop(services: Any, stop: threading.Event, get: Callable[[str], str | None]) -> threading.Thread | None:

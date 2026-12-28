@@ -18,7 +18,7 @@ REV = "0127_application_uploads"
 SHAPE = """SELECT (SELECT string_agg(conname || ' ' || pg_get_constraintdef(oid), E'\\n' ORDER BY conname, oid) FROM pg_constraint
                     WHERE conrelid = 'manual_releases'::regclass),
                   (SELECT string_agg(column_name, ',' ORDER BY column_name) FROM information_schema.columns WHERE table_name = 'manual_releases'),
-                  pg_get_functiondef('publication_jobs_real_guard()'::regprocedure),
+                  pg_get_functiondef('publication_jobs_real_guard()'::regprocedure) || pg_get_functiondef('manual_releases_guard()'::regprocedure),
                   (SELECT string_agg(tablename || '.' || policyname, ',' ORDER BY tablename, policyname) FROM pg_policies
                     WHERE tablename IN ('manual_releases', 'youtube_connections')),
                   (SELECT string_agg(tgname, ',' ORDER BY tgname) FROM pg_trigger WHERE tgrelid = 'manual_releases'::regclass AND NOT tgisinternal)"""
@@ -41,25 +41,26 @@ def test_round_trip_and_a_kept_record(settings, admin_engine, monkeypatch):
         with admin_engine.connect() as c:
             return (c.execute(text("SELECT count(*) FROM pg_tables WHERE tablename = ANY(:t)"), {"t": list(UPLOADS)}).scalar_one(),
                     c.execute(text("SELECT count(*) FROM pg_proc WHERE proname IN ('application_uploads_due', 'application_uploads_open',"
-                                   " 'youtube_channels_to_read', 'application_uploads_guard', 'manual_releases_way_guard')")).scalar_one())
+                                   " 'youtube_channels_to_read', 'application_uploads_guard', 'manual_releases_way_guard', 'standing_authorizations_open',"
+                                   " 'standing_refusal', 'routine_approvals_guard')")).scalar_one())
 
     drop_m44_rows(admin_engine)
     try:
         after = shape()
-        assert there() == (3, 5) and "way" in after[1] and "application_uploads" in after[2]
+        assert there() == (5, 8) and "way" in after[1] and "application_uploads" in after[2]
         _alembic("downgrade", parent)
         old = shape()
-        assert there() == (0, 0) and "way" not in old[1] and "application" not in old[0] + old[2] + old[3] + old[4]
+        assert there() == (0, 0) and "way" not in old[1] and not any(w in old[0] + old[2] + old[3] + old[4] for w in ("application", "authorization_id"))
         _alembic("upgrade", REV)
-        assert shape() == after and there() == (3, 5)
+        assert shape() == after and there() == (5, 8)
         with admin_engine.begin() as c:
             assert c.execute(text(WALLS), {"t": list(UPLOADS)}).scalar() is True
-            assert c.execute(text("SELECT count(*) FROM privacy_rules WHERE table_name = ANY(:t) AND rule = 'KEEP'"), {"t": list(UPLOADS)}).scalar() == 3
+            assert c.execute(text("SELECT count(*) FROM privacy_rules WHERE table_name = ANY(:t) AND rule = 'KEEP'"), {"t": list(UPLOADS)}).scalar() == 5
             c.execute(text("SET LOCAL session_replication_role = replica"))
             c.execute(text(HELD), {"i": uuid.uuid4(), "h": "a" * 64, "u": "https://www.youtube.com/channel/UC" + "a" * 22})
         with pytest.raises(DBAPIError, match="APPLICATION_UPLOADS_PRESENT"):
             _alembic("downgrade", parent)
-        assert shape() == after and there() == (3, 5)  # a refused downgrade changes nothing
+        assert shape() == after and there() == (5, 8)  # a refused downgrade changes nothing
     finally:
         drop_m44_rows(admin_engine)
         bootstrap.migrate(settings)

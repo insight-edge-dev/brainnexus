@@ -56,7 +56,7 @@ POLICY_EXCEPTIONS = {
     ("publication_job_events", "publication_job_events_lookup"): ("SELECT", "{" + OWNER_ROLE + "}",
                                                                   "app.publication_lookup"),
     # Mission 47 (0127): the same switch, for the functions of the publisher worker that find uploads that are due, uploads that were begun
-    # and connected channels (application_uploads_due, application_uploads_open, youtube_channels_to_read). They return ids and no content.
+    # and connected channels (application_uploads_due, application_uploads_open, standing_authorizations_open, youtube_channels_to_read). They return ids and no content.
     **{(t, f"{t}_lookup"): ("SELECT", "{" + OWNER_ROLE + "}", "app.publication_lookup")
        for t in ("manual_releases", "upload_authorizations", "upload_authorization_ends", "application_uploads", "youtube_connections")},
     # Mission 45 (0079): fed knowledge that waits for a worker is found across tenants. Owner-role only SELECT used solely

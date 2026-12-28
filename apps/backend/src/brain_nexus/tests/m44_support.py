@@ -25,7 +25,7 @@ GUARDIAN = ("guardian_end_items", "guardian_endings", "guardian_deliveries", "gu
             "guardian_alert_events", "guardian_alerts", "provider_plan_waits", "provider_plan_records", "connector_records", "event_keeping")  # Mission 45
 PLANS = ("prompt_trial_pieces", "prompt_trial_events", "prompt_trials", "prompt_model_tests", "brand_planning_decisions", "brand_planning_entries")  # Mission 45, 0088
 RELEASES = ("release_events", "release_decisions", "release_records")
-UPLOADS = ("application_uploads", "upload_authorization_ends", "upload_authorizations")  # Mission 47, 0127
+UPLOADS = ("application_uploads", "routine_approvals", "publishing_policies", "upload_authorization_ends", "upload_authorizations")  # Mission 47, 0127
 
 
 def drop_file_leftovers(c) -> None:

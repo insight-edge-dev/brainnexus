@@ -26,8 +26,10 @@ from brain_nexus.publishing import live_upload as LU
 from brain_nexus.publishing import manual_release as MR
 from brain_nexus.publishing import progress, routine_verdict
 from brain_nexus.publishing.engine import due
+from brain_nexus.publishing.engine.contracts import SendRefused
 from brain_nexus.publishing.engine.factory import build_services
 from brain_nexus.publishing.engine.service import EngineError
+from brain_nexus.publishing.policy import Policies
 from brain_nexus.publishing.release_platforms import ReleaseError
 from brain_nexus.publishing.youtube import from_approved as YA
 from brain_nexus.publishing.youtube.config import load_youtube_config
@@ -167,10 +169,23 @@ def trial(env, admin_engine, account: str) -> str:
     return job
 
 
+def rules(env, account: str, **change) -> dict:
+    """A policy for the channel, or its next version."""
+    p, have = Policies(env["api"].release), {x["account_id"]: x for x in Policies(env["api"].release).view(who("publisher"), R.B)}[account]
+    return p.save(who("go"), account, change, reason="what may go out here", expected_version=have["version"])
+
+
 def standing(env, account: str, name: str = "go", **change) -> dict:
     body = {"fmt": "short_video", "visibility": "private", "per_day": 2, "in_all": 3, "expires_at": NOW() + timedelta(days=30),
-            "reason": "ordinary short videos", **R.EV, **change}
+            "reason": "ordinary short videos", "confirmed": True, **change}
+    if not sql_one(env, account):
+        rules(env, account)
     return env["api"].live.authorize(who(name), account, **body)
+
+
+def sql_one(env, account: str) -> int:
+    with env["db"].scoped(T1) as conn:
+        return conn.execute(text("SELECT count(*) FROM publishing_policies WHERE account_id=:a"), {"a": account}).scalar_one()
 
 
 def soon(env, admin_engine, account: str, **decided) -> str:
@@ -275,6 +290,30 @@ def test_every_missing_gate_holds_the_upload(env, admin_engine, gate):
     assert sql(admin_engine, q, **{k: v for k, v in {"b": R.B, "a": account, "j": job}.items() if f":{k}" in q})
     assert held(env, job) == gate.partition("/")[0]
     assert uploads(admin_engine, account) == [] and not due.send_due(env["s"], again_s=600)
+
+
+def test_every_switch_on_and_no_person_sends_nothing(env, admin_engine, monkeypatch):
+    """All switches of a server, a real kind of connection, and a program that keeps the request people once released: they took it back."""
+    for k in ("BN_LIVE_PUBLISHING", "BN_PROVIDER_REAL_ENABLED", "BN_YOUTUBE_REAL_TRANSPORT", "BN_PUBLISHER_WORKER_ENABLED", *(x for x in SERVER if x != "BN_ENV")):
+        monkeypatch.setenv(k, "1")
+    account, e = channel(env, admin_engine), env["s"].engine
+    never, job = planned(env, admin_engine, account), planned(env, admin_engine, account)
+    rid, ad = released(env, job), e.adapter("youtube")
+    assert ad.capabilities().synthetic is False
+    with env["db"].scoped(T1, R.B) as conn:
+        j = e._job(conn, T1, job)
+        got = e._permission(conn, j)
+        assert not isinstance(got, str) and e._permission(conn, e._job(conn, T1, never)) == "NEEDS_GO"
+    dp = e._delivery_principal(W, j)
+    kept = e._request(dp, j, f"pub:{job}:1", got)
+    assert e.gate.recheck(dp, kept) is None  # with the people it would be allowed
+    env["api"].release.revoke(who("go"), rid, reason="we do not want it")
+    for req, why in ((None, "REAL_SEND_REQUIRES_LIVE_GATE"), (e._request(dp, j, f"pub:{job}:1"), "REAL_SEND_REQUIRES_LIVE_GATE"), (kept, "NEEDS_GO")):
+        with pytest.raises(SendRefused) as no:
+            e._guard(W, dp, j, ad, req, 1)()
+        assert no.value.code == why
+    assert held(env, never) == held(env, job) == "NEEDS_GO"
+    assert uploads(admin_engine, account) == [] and env["google"].seen == [] and not due.send_due(env["s"], again_s=600)
 
 
 @pytest.mark.parametrize("gate", ["T19", "T47"])
@@ -460,7 +499,7 @@ def test_a_brand_without_a_category_gets_no_standing_permission(env, admin_engin
 
 @pytest.mark.parametrize("change", ["UPDATE approvals SET risk_class = 'regulated' WHERE approval_id = :i", "UPDATE approvals SET level = 'L4_qualified_human' WHERE"
                                     " approval_id = :i", "UPDATE properties SET risk_class = 'REGULATED' WHERE property_id = :p"])
-def test_a_regulated_piece_needs_its_own_go_even_with_the_signature_for_it(env, admin_engine, change):
+def test_a_regulated_piece_needs_its_own_go_even_with_the_signature_for_it(env, admin_engine, monkeypatch, change):
     account = channel(env, admin_engine)
     trial(env, admin_engine, account)
     standing(env, account)
@@ -474,7 +513,14 @@ def test_a_regulated_piece_needs_its_own_go_even_with_the_signature_for_it(env, 
     wait_for(admin_engine, at)
     try:
         assert sql(admin_engine, change, **({"i": aid} if ":i" in change else {"p": R.PROP}))
+        assert held(env, job) == "COUNTRY_NOT_CLEARED"  # as shipped: no record of a country exists
+        asked = {}
+        monkeypatch.setattr(routine_verdict, "eligible", lambda conn, **kw: asked.update(kw))
         assert held(env, job) == "NEEDS_OWN_GO"
+        assert (asked["regulated"], asked["account_id"], asked["platform"], asked["brand_id"]) == (True, account, "youtube", R.B)
+        monkeypatch.undo()
+        released_code = code(released, env, job)  # and a GO of people does not replace that record
+        assert released_code == "COUNTRY_NOT_CLEARED"
     finally:
         sql(admin_engine, "UPDATE properties SET risk_class='STANDARD' WHERE property_id=:p", p=R.PROP)
 
@@ -490,14 +536,14 @@ def test_paid_promotion_and_content_for_children_need_their_own_go(env, admin_en
 def test_an_authorization_ends_at_once_and_is_exact(env, admin_engine):
     account = channel(env, admin_engine)
     trial(env, admin_engine, account)
-    assert code(standing, env, account, expires_at=NOW() + timedelta(days=93)) == "VALIDATION_FAILED"
     assert code(standing, env, account, expires_at=NOW() - timedelta(minutes=1)) == "VALIDATION_FAILED"
     assert code(standing, env, account, per_day=4) == "VALIDATION_FAILED"
-    assert code(standing, env, account, evidence_ref="MOCK-1") == "SYNTHETIC_EVIDENCE"
+    assert code(standing, env, account, confirmed=False) == "CONFIRMATION_REQUIRED"
+    assert code(standing, env, account, fmt="channel_update") == "VALIDATION_FAILED"
     assert code(standing, env, account, automation_id=str(uuid.uuid4())) == "NOT_FOUND"
     for no in (who("publisher"), who("go", human=False), who("go", session_id=None)):
-        assert code(env["api"].live.authorize, no, account, fmt="short_video", visibility="private", per_day=1, in_all=1,
-                    expires_at=NOW() + timedelta(days=1), reason="not allowed", **R.EV)
+        assert code(env["api"].live.authorize, no, account, fmt="short_video", visibility="private", per_day=1, reason="not allowed", confirmed=True) in (
+            "RELEASE_ROLE_REQUIRED", "SIGNED_IN_PERSON_REQUIRED", "WORKLOAD_IDENTITY_REFUSED")
     g = standing(env, account)
     job = soon(env, admin_engine, account)
     ended = env["api"].live.end(who("reviewer"), g["authorization_id"], "stop it")
@@ -519,10 +565,12 @@ def test_another_client_sees_and_changes_nothing(env, admin_engine):
     other = {"scope": Scope(tenant_id=R.OTHER, brand_id=None, property_id=None)}
     assert code(env["api"].live.end, who("go", **other), g["authorization_id"], "not mine") == "NOT_FOUND"
     assert code(env["api"].live.overview, who("publisher", **other), account) == "NOT_FOUND"
-    assert code(env["api"].live.authorize, who("go", **other), account, fmt="short_video", visibility="private", per_day=1, in_all=1,
-                expires_at=NOW() + timedelta(days=1), reason="not mine", **R.EV) == "NOT_FOUND"
+    assert code(env["api"].live.authorize, who("go", **other), account, fmt="short_video", visibility="private", per_day=1, reason="not mine",
+                confirmed=True) == "NOT_FOUND"
+    assert code(Policies(env["api"].release).pause, who("go", **other), account, "not mine") == "NOT_FOUND"
+    assert Policies(env["api"].release).view(who("publisher", **other), None) == []
     with env["db"].scoped(R.OTHER) as conn:
-        for t in ("application_uploads", "upload_authorizations", "upload_authorization_ends", "manual_releases"):
+        for t in ("application_uploads", "upload_authorizations", "upload_authorization_ends", "publishing_policies", "routine_approvals", "manual_releases"):
             assert conn.execute(text(f"SELECT count(*) FROM {t}")).scalar() == 0  # noqa: S608
     assert env["api"].live.overview(who("publisher"), account)["authorizations"][0]["state"] == "active" and job
 
@@ -547,15 +595,28 @@ def test_the_pages_ask_give_and_end_over_http(env, admin_engine, db, settings):
     app = create_app(settings=settings, db=db, authn=People())
     app.state.publishing_services = env["api"]
     http, account = TestClient(app), channel(env, admin_engine)
-    ask = lambda m, path, name, **kw: http.request(m, f"/sandbox/v1/youtube{path}", headers={"Authorization": f"Bearer {name}"}, **kw)  # noqa: E731
-    at, give = f"/accounts/{account}/uploads", f"/accounts/{account}/upload-permissions"
-    body = {"format": "short_video", "visibility": "private", "per_day": 1, "in_all": 2, "expires_at": (NOW() + timedelta(days=9)).isoformat(),
-            "reason": "ordinary short videos", **R.EV}
+    ask = lambda m, path, name, **kw: http.request(m, f"/sandbox/v1/publishing{path}", headers={"Authorization": f"Bearer {name}"}, **kw)  # noqa: E731
+    at, give = f"/channels/{account}/uploads", f"/channels/{account}/permissions"
+    body = {"format": "short_video", "visibility": "private", "per_day": 1, "in_all": 2, "reason": "ordinary short videos", "confirmed": True}
     first = ask("GET", at, "publisher").json()
     assert (first["switched_on"], first["stage"], first["missing"], first["authorizations"]) == (True, "trial", [], []) and first["category"], first
+    assert ask("POST", give, "go", json=body).json()["error_code"] == "POLICY_MISSING"
+    what = {"languages": None, "days": [1, 2, 3, 4, 5, 6, 7], "min_score": 60, "expected_version": 0, "reason": "what may go out here"}
+    put = f"/policies/{account}"
+    assert ask("PUT", put, "publisher", json=what).status_code == 403 and ask("PUT", put, "other", json=what).status_code == 404
+    for bad in ({"days": [8]}, {"days": []}, {"from_time": "09:00"}, {"min_score": 101}, {"languages": ["fr"]}, {"categories": [str(uuid.uuid4())]}):
+        assert ask("PUT", put, "go", json={**what, **bad}).status_code == 422, bad
+    r = ask("PUT", put, "go", json=what)
+    assert r.status_code == 200 and (r.json()["version"], r.json()["state"], r.json()["rules"]["min_score"]) == (1, "active", 60), r.text
+    assert ask("PUT", put, "go", json=what).status_code == 409
+    assert [x["version"] for x in ask("GET", "/policies", "publisher").json()["items"] if x["account_id"] == account] == [1]
+    assert ask("GET", "/policies", "client").status_code == 403
+    r = ask("POST", put + "/stop", "publisher", json={"reason": "stop at once"})
+    assert (r.json()["state"], r.json()["version"], r.json()["rules"]["min_score"]) == ("paused", 2, 60)
+    assert ask("PUT", put, "go", json={**what, "expected_version": 2}).json()["state"] == "active"
     assert ask("POST", give, "go", json=body).json()["error_code"] == "TRIAL_WAITS"
     trial(env, admin_engine, account)
-    for bad in ({"per_day": 0}, {"in_all": 501}, {"format": "text"}, {"visibility": "secret"}, {"evidence_sha256": "x"}, {"reason": ""}):
+    for bad in ({"per_day": 0}, {"in_all": 5001}, {"format": "text"}, {"visibility": "secret"}, {"evidence_sha256": "x"}, {"reason": ""}):
         assert ask("POST", give, "go", json={**body, **bad}).status_code == 422, bad
     assert ask("POST", give, "publisher", json=body).status_code == 403
     for name, code_ in (("client", 403), ("other", 404), ("nobody", 401)):
@@ -565,7 +626,7 @@ def test_the_pages_ask_give_and_end_over_http(env, admin_engine, db, settings):
     gid = r.json()["authorization_id"]
     seen = ask("GET", at, "publisher").json()
     assert seen["stage"] == "open" and [g["authorization_id"] for g in seen["authorizations"]] == [gid] and [u["canary"] for u in seen["uploads"]] == [True]
-    end = f"/upload-permissions/{gid}/end"
+    end = f"/permissions/{gid}/end"
     assert ask("POST", end, "other", json={"reason": "not mine"}).status_code == 404 and ask("POST", end, "client", json={"reason": "not mine"}).status_code == 403
     assert ask("POST", end, "publisher", json={"reason": "stop it"}).json()["state"] == "ended"
     assert ask("GET", at, "publisher").json()["authorizations"][0]["end_reason"] == "stop it"

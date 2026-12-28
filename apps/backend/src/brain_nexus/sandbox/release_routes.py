@@ -69,6 +69,7 @@ class ReleaseView(_M):
     way: Literal["by_hand", "application"] = "by_hand"
     planned_at: WireTime | None = None
     visibility: Literal["private", "unlisted", "public"] | None = None
+    authorization_id: str | None = Field(default=None, description="the standing permission a hand-over rests on")
     decisions: list[ReleaseDecision]
 
 
@@ -126,7 +127,7 @@ class ReleaseStatus(_M):
 
 
 class ReleaseRequestBody(_M):
-    channel_url: str = Field(default="", max_length=200, description="by hand: the link of the channel. The application uses the connected one")
+    channel_url: str = Field(default="", max_length=200, description="by hand, the first time: the link of the channel. Later the last one counts")
     reason: str = Field(min_length=3, max_length=500)
     way: Literal["by_hand", "application"] = "by_hand"
 
@@ -134,19 +135,22 @@ class ReleaseRequestBody(_M):
 class ReleasePlaceBody(_M):
     asset_sha256: str = Field(pattern=_SHA)
     content_sha256: str = Field(pattern=_SHA)
-    reason: str = Field(min_length=3, max_length=500)
+    reason: str = Field(default="", max_length=500)
 
 
 class ReleaseSignBody(ReleasePlaceBody):
-    evidence_ref: str = Field(min_length=3, max_length=300)
-    evidence_sha256: str = Field(pattern=_SHA)
+    """The decision itself is the record. Only a record that is kept somewhere else is named, with its checksum."""
+
+    reason: str = Field(min_length=3, max_length=500)
+    evidence_ref: str | None = Field(default=None, min_length=3, max_length=300)
+    evidence_sha256: str | None = Field(default=None, pattern=_SHA)
 
 
 class ReleaseReceiptBody(_M):
     placement_url: str = Field(min_length=10, max_length=300)
-    observed_at: datetime
+    observed_at: datetime | None = Field(default=None, description="when the person saw the post; none: now")
     asset_sha256: str = Field(pattern=_SHA)
-    note: str = Field(min_length=3, max_length=500)
+    note: str = Field(default="", max_length=500)
     visibility: Literal["private", "unlisted", "public"] | None = None  # YouTube: how the person sees it in YouTube Studio
 
 

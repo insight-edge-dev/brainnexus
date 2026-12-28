@@ -40,13 +40,13 @@ from brain_nexus.core.clients import operator_tenant
 from brain_nexus.core.content_items import AUTOMATION_PREFIX
 from brain_nexus.core.contracts import EvidenceReceipt, PublishRequest, format_utc
 from brain_nexus.core.release_records import clearances
-from brain_nexus.publishing import day_limit, near_repeat, platform_rules, routine_verdict
+from brain_nexus.publishing import day_limit, near_repeat, platform_rules, policy, routine, routine_verdict
 from brain_nexus.publishing.engine.service import CLOSED, EXECUTABLE, PublishingEngine, _sha
 from brain_nexus.publishing.release_platforms import ReleaseError
 from brain_nexus.publishing.youtube.transport import publish_allowed
 
-PLATFORM, WAY = "youtube", "application"
-MAX_DAYS, LATE = 92, timedelta(hours=4)
+PLATFORM, WAY, WHATSAPP = "youtube", "application", "whatsapp"
+LATE = timedelta(hours=4)
 MAYBE_SENT = ("UNCERTAIN", "COMPLETE")  # upload sessions after which a video may exist
 OWNER, REVIEWER, GO_GIVER, PUBLISHER, ADMIN, OPERATOR = (
     "the person who runs the server", "a release reviewer (not the maker, not the person who gives the GO)",
@@ -72,6 +72,10 @@ TEXT: dict[str, tuple[str, str]] = {
                               f"{PUBLISHER} asks again, then {REVIEWER} and {GO_GIVER}"),
     "NEEDS_OWN_GO": ("This piece never goes out on a standing permission: it is regulated, not clearly harmless, made for children or contains"
                      " paid promotion.", f"{PUBLISHER} asks for a release, then {REVIEWER} and {GO_GIVER}"),
+    policy.MISSING: ("No publishing policy is set for this channel.", GO_GIVER),
+    "BY_HAND_OFF": ("Posting by hand is switched off on this installation.", OWNER),
+    "FIRST_POST_MISSING": ("The first real post of this channel has not been made and passed yet. People release that one each on their own.",
+                           f"{PUBLISHER} asks for it, then {REVIEWER}, then {GO_GIVER}"),
     "AUTHORIZATION_ENDED": ("The standing permission of this channel and format was ended or is over.", GO_GIVER),
     "AUTHORIZATION_USED_UP": ("The standing permission of this channel and format is used up.", GO_GIVER),
     "AUTHORIZATION_DAY_FULL": ("The standing permission allows no more uploads today. It can go tomorrow, with a new time.", GO_GIVER),
@@ -88,6 +92,21 @@ TEXT: dict[str, tuple[str, str]] = {
     "UPLOAD_NOT_SETTLED": ("It is not known yet what became of an earlier upload of this video.", PUBLISHER),
 }
 CODES = frozenset(TEXT)
+
+
+COUNTRIES = "nobody has cleared this financial piece for the countries of this channel"
+STATEMENT = {
+    PLATFORM: ("I allow the application to publish ordinary pieces on this channel by itself, within these numbers, until I end it. None of them is made for"
+               " children or contains paid promotion, and each one is declared as made with AI. Regulated and unclear pieces still wait for a person."),
+    WHATSAPP: ("I allow the application to hand ordinary pieces of this channel to a publisher, who posts them, within these numbers, until I end it."
+               " Regulated and unclear pieces still wait for a person.")}
+
+
+def own_record(kind: str, **facts: Any) -> tuple[str, str]:
+    """(where, checksum) of a decision a signed-in person makes in the application: the record is the decision, so nobody types a file and its
+    checksum. The checksum covers everything the person decided about."""
+    said = {k: format_utc(v) if isinstance(v, datetime) else None if v is None else str(v) for k, v in facts.items()}
+    return f"recorded in this application: {kind.lower()} by a signed-in person", _sha({"kind": kind, **said})
 
 
 @dataclass(frozen=True)
@@ -155,18 +174,40 @@ class LiveUploads:
         return job["platform"] == PLATFORM and self.on()
 
     # ---- the place ---------------------------------------------------------------------------------------
-    def _incident(self, conn: Connection, tenant: str, brand: str) -> bool:
-        """An open incident of the client or the brand, or one of YouTube or of everything, which stands with the operator."""
+    def _incident(self, conn: Connection, tenant: str, brand: str, platform: str = PLATFORM) -> bool:
+        """An open incident of the client or the brand, or one of the platform or of everything, which stands with the operator."""
         q = "SELECT 1 FROM guardian_incidents WHERE tenant_id=:t AND state <> 'closed' AND (state = 'open' OR severity = 'critical') AND "
         if conn.execute(text(q + "(brand_id IS NULL OR brand_id=:b) LIMIT 1"), {"t": tenant, "b": brand}).first() is not None:
             return True
         with self.engine.db.scoped(operator_tenant()) as own:
-            return own.execute(text(q + "(scope_level='global' OR (scope_level='platform' AND scope_key='youtube') OR (scope_level='tenant' AND"
+            return own.execute(text(q + "(scope_level='global' OR (scope_level='platform' AND scope_key=:pl) OR (scope_level='tenant' AND"
                                         " scope_key=:c) OR (scope_level='brand' AND scope_key=:b)) LIMIT 1"),
-                               {"t": operator_tenant(), "c": tenant, "b": brand}).first() is not None
+                               {"t": operator_tenant(), "c": tenant, "b": brand, "pl": platform}).first() is not None
+
+    def by_hand(self, conn: Connection, tenant: str, brand: str, prop: str | None, account: str) -> Place | str:
+        """The place of a WhatsApp channel whose first real post was made and passed, or the code of what is missing."""
+        from brain_nexus.publishing.manual_release import closed_reasons
+
+        if closed_reasons(self.engine.settings, self.environ):
+            return "BY_HAND_OFF"
+        if prop is None:
+            return "PROPERTY_REQUIRED"
+        found = clearances(conn, tenant, brand, prop, WHATSAPP)
+        if not found:
+            return "RELEASE_NOT_CLEARED"
+        if self._incident(conn, tenant, brand, WHATSAPP):
+            return "INCIDENT_OPEN"
+        a = {"t": tenant, "a": account}
+        link = conn.execute(text("SELECT channel_url FROM manual_releases WHERE tenant_id=:t AND account_id=:a AND outcome='PUBLISHED' ORDER BY updated_at DESC"
+                                 " LIMIT 1"), a).scalar()
+        passed = next((r for r in found if r["state"] == "passed"), None)
+        if link is None or passed is None:
+            return "FIRST_POST_MISSING"
+        zone = day_limit.zone_of(conn.execute(text("SELECT timezone FROM social_accounts WHERE tenant_id=:t AND account_id=:a"), a).scalar())
+        return Place(passed, False, link, zone)
 
     def place(self, conn: Connection, tenant: str, brand: str, prop: str | None, account: str) -> Place | str:
-        """The cleared place of this account, or the code of what is missing."""
+        """The cleared place of this YouTube account, or the code of what is missing."""
         if not self.on():
             return "LIVE_PUBLISHING_OFF"
         if prop is None:
@@ -221,7 +262,7 @@ class LiveUploads:
         except _No as e:
             return e.code, *TEXT[e.code]
         except ReleaseError as e:
-            words = {**platform_rules.REAL_SENTENCE, **day_limit.SENTENCE, **near_repeat.SENTENCE}.get(e.code, e.message)
+            words = {**platform_rules.REAL_SENTENCE, **day_limit.SENTENCE, **near_repeat.SENTENCE, **policy.SENTENCE}.get(e.code, e.message)
             return e.code, words[:1].upper() + words[1:] + ("" if words.endswith(".") else "."), "the team that made and planned this piece"
 
     def _permission(self, conn: Connection, job: dict[str, Any]) -> Permission:
@@ -241,7 +282,7 @@ class LiveUploads:
         go = self._go(conn, job, place, seen)
         if isinstance(go, str) and (place.canary or go in ("GO_PENDING", "GO_FOR_SOMETHING_ELSE")):
             raise _No(go)
-        authors, _ = self.release.check_for_upload(conn, worker(job), job)
+        authors, _ = self.release.check_for_upload(conn, worker(job), job, standing=isinstance(go, str))
         gates = tuple(self._gate(place, g) for g in ("T19", "T47"))
         day = self.clock().astimezone(place.zone).date()
         base = {"record_id": place.record["release_id"], "manifest": place.record["manifest_sha256"], "canary": place.canary,
@@ -252,17 +293,17 @@ class LiveUploads:
             if mine is not None and mine["release_id"] != go["release_id"]:
                 raise _No("PERMISSION_CHANGED")
             return Permission(basis="GO", release_id=go["release_id"], evidence=(*gates, self._word(conn, job, go)), **base)
-        g = self._standing(conn, job, place, seen, set(authors), mine, base["day"])
+        g = self.standing(conn, job, place, seen, set(authors), mine, base["day"])
         if mine is not None and mine["authorization_id"] != g["authorization_id"]:
             raise _No("PERMISSION_CHANGED")
-        return Permission(basis="STANDING", authorization_id=g["authorization_id"], verdict=self._verdict(conn, job, g), **base, evidence=(*gates, self._receipt(
-            f"standing:{g['authorization_id']}", "T50", g["created_at"], g["evidence_sha256"], g["expires_at"], g["evidence_ref"])))
+        return Permission(basis="STANDING", authorization_id=g["authorization_id"], verdict=self.verdict(conn, job, g), **base, evidence=(*gates, self._receipt(
+            f"standing:{g['authorization_id']}", "T50", g["created_at"], g["evidence_sha256"], g["expires_at"] or place.record["expires_at"], g["evidence_ref"])))
 
-    def _verdict(self, conn: Connection, job: Mapping[str, Any], g: Mapping[str, Any]) -> str:
+    def verdict(self, conn: Connection, job: Mapping[str, Any], g: Mapping[str, Any]) -> str:
         """The passing, current AI verdict on exactly this version; without one nothing goes out on a standing authorization."""
         now = self.clock()
         v = self.routine(conn, tenant_id=job["tenant_id"], brand_id=job["brand_id"], property_id=job["property_id"], approval_id=job["approval_id"],
-                         asset_sha256=job["asset_sha256"], content_sha256=_sha(job["content"]), platform=PLATFORM, fmt=job["format"],
+                         asset_sha256=job["asset_sha256"], content_sha256=_sha(job["content"]), platform=job["platform"], fmt=job["format"],
                          category_id=g["category_id"], now=now)
         if not routine_verdict.passes(v, job["asset_sha256"], now):
             raise _No(routine_verdict.NO_VERDICT)
@@ -333,18 +374,20 @@ class LiveUploads:
                               " a.approval_id=:a WHERE p.property_id=:p"), {"t": job["tenant_id"], "a": job["approval_id"], "p": job["property_id"]}
                          ).mappings().first()
         return r is not None and r["risk_class"] == "STANDARD" and r["slug"] not in self.engine.settings.regulated_properties \
-            and r["said"] == "standard" and not str(r["level"] or "L4").startswith("L4") \
-            and c.get("paid_promotion") is False and c.get("self_declared_made_for_kids") is False and isinstance(c.get("contains_synthetic_media"), bool)
+            and r["said"] == "standard" and not str(r["level"] or "L4").startswith("L4") and (job["platform"] == WHATSAPP
+            or c.get("paid_promotion") is False and c.get("self_declared_made_for_kids") is False and isinstance(c.get("contains_synthetic_media"), bool))
 
-    def _standing(self, conn: Connection, job: dict[str, Any], place: Place, seen: str, authors: set[str], mine: dict[str, Any] | None,
-                  day: date) -> dict[str, Any]:
+    def standing(self, conn: Connection, job: dict[str, Any], place: Place, seen: str, authors: set[str], mine: dict[str, Any] | None,
+                 day: date) -> dict[str, Any]:
+        """The authorization that covers this job on this day. ``_No`` with the code of what is missing."""
+        uses = ("(SELECT count(*) FROM (SELECT u.channel_day AS day FROM application_uploads u WHERE u.authorization_id=g.authorization_id AND u.state <> 'NOT_SENT'"
+                " AND u.job_id <> :j UNION ALL SELECT m.channel_day FROM manual_releases m WHERE m.authorization_id=g.authorization_id AND m.job_id <> :j AND"
+                " (m.state='PLACED' OR m.outcome='PUBLISHED')) x")
         rows = [dict(r) for r in conn.execute(text(
-            "SELECT g.*, e.created_at AS ended_at, (SELECT count(*) FROM application_uploads u WHERE u.authorization_id=g.authorization_id AND"
-            " u.state <> 'NOT_SENT' AND u.job_id <> :j) AS used, (SELECT count(*) FROM application_uploads u WHERE u.authorization_id="
-            "g.authorization_id AND u.state <> 'NOT_SENT' AND u.job_id <> :j AND u.channel_day=:d) AS today FROM upload_authorizations g LEFT JOIN"
+            f"SELECT g.*, e.created_at AS ended_at, {uses}) AS used, {uses} WHERE x.day=:d) AS today FROM upload_authorizations g LEFT JOIN"
             " upload_authorization_ends e ON e.authorization_id=g.authorization_id WHERE g.tenant_id=:t AND g.brand_id=:b AND g.property_id=:p AND"
-            " g.account_id=:a AND g.channel_id=:c AND g.format=:f AND g.visibility=:v AND g.environment=:env ORDER BY g.created_at DESC"),
-            {"j": uuid.UUID(str(job["job_id"])), "d": day, "t": job["tenant_id"], "b": job["brand_id"], "p": job["property_id"], "a": job["account_id"],
+            " g.platform=:pl AND g.account_id=:a AND g.channel_id=:c AND g.format=:f AND g.visibility=:v AND g.environment=:env ORDER BY g.created_at DESC"),
+            {"j": uuid.UUID(str(job["job_id"])), "d": day, "pl": job["platform"], "t": job["tenant_id"], "b": job["brand_id"], "p": job["property_id"], "a": job["account_id"],
              "c": place.channel, "f": job["format"], "v": seen, "env": canonical_env(self.engine.settings.env)}).mappings()]
         automation, people = self._automation(conn, job)
         rows = [r for r in rows if r["automation_id"] in (None, automation)]
@@ -352,15 +395,18 @@ class LiveUploads:
             raise _No("NEEDS_GO")
         if not self._harmless(conn, job):
             raise _No("NEEDS_OWN_GO")
+        if policy.newest(conn, job["tenant_id"], job["account_id"]) is None:
+            raise _No(policy.MISSING)
+        timed = job["platform"] == PLATFORM  # a hand-over happens when a person takes it, not at a time
         category = self._category(conn, job["tenant_id"], job["brand_id"])
         now, made = self.clock(), authors | people | self._keys(conn, job["tenant_id"], [job["created_by"]])
         why = "NEEDS_GO"
         for r in reversed(rows) if mine is None else [r for r in rows if r["authorization_id"] == mine["authorization_id"]]:
-            why = ("AUTHORIZATION_ENDED" if r["ended_at"] is not None or r["expires_at"] <= now else
+            why = ("AUTHORIZATION_ENDED" if r["ended_at"] is not None or (r["expires_at"] is not None and r["expires_at"] <= now) else
                    "OTHER_CATEGORY" if category is None or category[0] != r["category_id"] else
-                   "AUTHORIZATION_NEEDS_TIME" if job["not_before"] is None or job["not_before"] < r["created_at"] else
-                   "TIME_PASSED" if job["not_before"] + LATE < now else "SAME_PERSON" if {r["giver_key"], f"actor:{r['given_by']}"} & made else
-                   "AUTHORIZATION_USED_UP" if r["used"] >= r["in_all"] else "AUTHORIZATION_DAY_FULL" if r["today"] >= r["per_day"] else "")
+                   "AUTHORIZATION_NEEDS_TIME" if timed and (job["not_before"] is None or job["not_before"] < r["created_at"]) else
+                   "TIME_PASSED" if timed and job["not_before"] + LATE < now else "SAME_PERSON" if {r["giver_key"], f"actor:{r['given_by']}"} & made else
+                   "AUTHORIZATION_USED_UP" if r["in_all"] is not None and r["used"] >= r["in_all"] else "AUTHORIZATION_DAY_FULL" if r["today"] >= r["per_day"] else "")
             if not why:
                 return r
         raise _No(why)
@@ -442,25 +488,37 @@ class LiveUploads:
     def _account(self, conn: Connection, p: Principal, account_id: str) -> dict[str, Any]:
         r = conn.execute(text("SELECT account_id, brand_id, property_id, platform FROM social_accounts WHERE tenant_id=:t AND account_id=:a"),
                          {"t": p.scope.tenant_id, "a": account_id}).mappings().first()
-        if r is None or r["platform"] != PLATFORM or p.scope.brand_id not in (None, r["brand_id"]):
-            raise ReleaseError(404, "NOT_FOUND", "this YouTube account was not found")
+        if r is None or r["platform"] not in STATEMENT or p.scope.brand_id not in (None, r["brand_id"]):
+            raise ReleaseError(404, "NOT_FOUND", "this channel was not found")
         if not account_in_scope(p, account_id) or not property_in_scope(p, r["property_id"]):
             raise ReleaseError(403, "SCOPE_DENIED", "this account is outside your access")
         conn.execute(text("SELECT set_config('app.brand_id', :b, true)"), {"b": r["brand_id"]})
         return dict(r)
 
-    def authorize(self, p: Principal, account_id: str, *, fmt: str, visibility: str, per_day: int, in_all: int, expires_at: datetime, reason: str,
-                  evidence_ref: str, evidence_sha256: str, automation_id: str | None = None) -> dict[str, Any]:
-        """The standing authorization of a named person: separate from every approval of a piece, exact, and with an end."""
-        key = self.release._person(p, "release_human", WAY)
+    def _place(self, conn: Connection, tenant: str, a: Mapping[str, Any]) -> Place | str:
+        return (self.place if a["platform"] == PLATFORM else self.by_hand)(conn, tenant, a["brand_id"], a["property_id"], a["account_id"])
+
+    def authorize(self, p: Principal, account_id: str, *, fmt: str, visibility: str, per_day: int, reason: str, confirmed: bool, in_all: int | None = None,
+                  expires_at: datetime | None = None, automation_id: str | None = None) -> dict[str, Any]:
+        """The standing authorization of a named person: separate from every approval of a piece, and exact. It counts until it is ended or used
+        up; an end date is possible. The record is this decision itself: the person confirms ``STATEMENT`` with the values shown."""
         now = self.clock()
-        if expires_at.tzinfo is None or not now < expires_at <= now + timedelta(days=MAX_DAYS):
-            raise ReleaseError(422, "VALIDATION_FAILED", f"the end lies in the future and at most {MAX_DAYS} days ahead")
-        if per_day > in_all:
-            raise ReleaseError(422, "VALIDATION_FAILED", "the number for one day is not higher than the number in all")
         with self.engine.db.scoped(p.scope.tenant_id) as conn:
             a = self._account(conn, p, account_id)
-            place = self.place(conn, p.scope.tenant_id, a["brand_id"], a["property_id"], account_id)
+        key = self.release._person(p, "release_human", WAY if a["platform"] == PLATFORM else "by_hand")
+        if not confirmed:
+            raise ReleaseError(422, "CONFIRMATION_REQUIRED", "read the sentence and confirm it")
+        if expires_at is not None and (expires_at.tzinfo is None or expires_at <= now):
+            raise ReleaseError(422, "VALIDATION_FAILED", "the end lies in the future; leave it empty for none")
+        if in_all is not None and per_day > in_all:
+            raise ReleaseError(422, "VALIDATION_FAILED", "the number for one day is not higher than the number in all")
+        if (a["platform"] == WHATSAPP) != (fmt == "channel_update") or (a["platform"] == WHATSAPP and visibility != "public"):
+            raise ReleaseError(422, "VALIDATION_FAILED", "this channel has no such format or visibility")
+        with self.engine.db.scoped(p.scope.tenant_id) as conn:
+            a = self._account(conn, p, account_id)
+            if policy.newest(conn, p.scope.tenant_id, account_id) is None:
+                raise ReleaseError(409, policy.MISSING, TEXT[policy.MISSING][0])
+            place = self._place(conn, p.scope.tenant_id, a)
             if isinstance(place, str) or place.canary:
                 code = place if isinstance(place, str) else "TRIAL_WAITS"
                 raise ReleaseError(409, code, TEXT[code][0])
@@ -475,17 +533,17 @@ class LiveUploads:
             category = self._category(conn, p.scope.tenant_id, a["brand_id"])
             if category is None:
                 raise ReleaseError(409, "CATEGORY_NOT_ON_RECORD", TEXT["CATEGORY_NOT_ON_RECORD"][0])
-            try:
-                self._receipt("standing", "T50", now, evidence_sha256, expires_at, evidence_ref)
-            except _No:
-                raise ReleaseError(422, "SYNTHETIC_EVIDENCE", "the evidence must be a real signed record") from None
+            statement = STATEMENT[a["platform"]]
+            ref, sha = own_record("standing authorization", statement=statement, person=key, session=p.session_id, account=account_id, channel=place.channel,
+                                  format=fmt, visibility=visibility, per_day=per_day, in_all=in_all, automation=aid, category=category[0], ends=expires_at,
+                                  reason=reason, at=now)
             gid = conn.execute(text(
-                "INSERT INTO upload_authorizations (tenant_id, brand_id, property_id, account_id, channel_id, format, automation_id, category_id, visibility, per_day,"
-                " in_all, environment, given_by, giver_key, session_id, reason, evidence_ref, evidence_sha256, expires_at) VALUES (:t, :b, :p, :a, :c, :f,"
-                " :au, :cat, :v, :d, :n, :env, :by, :k, :s, :why, :ref, :sha, :x) RETURNING authorization_id"),
+                "INSERT INTO upload_authorizations (tenant_id, brand_id, property_id, account_id, channel_id, platform, format, automation_id, category_id, visibility, per_day,"
+                " in_all, environment, given_by, giver_key, session_id, statement, reason, evidence_ref, evidence_sha256, expires_at) VALUES (:t, :b, :p, :a, :c, :pl, :f,"
+                " :au, :cat, :v, :d, :n, :env, :by, :k, :s, :said, :why, :ref, :sha, :x) RETURNING authorization_id"),
                 {"t": p.scope.tenant_id, "b": a["brand_id"], "p": a["property_id"], "a": account_id, "c": place.channel, "f": fmt, "au": aid, "cat": category[0],
                  "v": visibility, "d": per_day, "n": in_all, "env": canonical_env(self.engine.settings.env), "by": p.actor_id, "k": key,
-                 "s": p.session_id, "why": reason, "ref": evidence_ref, "sha": evidence_sha256, "x": expires_at}).scalar_one()
+                 "s": p.session_id, "pl": a["platform"], "said": statement, "why": reason, "ref": ref, "sha": sha, "x": expires_at}).scalar_one()
             self.engine._audit(conn, p.scope.tenant_id, a["brand_id"], p.actor_id, "publication.standing_authorization_given", str(gid),
                                {"account_id": account_id, "format": fmt, "category": category[1], "per_day": per_day, "in_all": in_all, "visibility": visibility})
             return self._view(conn, p.scope.tenant_id, gid)
@@ -511,12 +569,14 @@ class LiveUploads:
         rows = conn.execute(text(
             "SELECT g.authorization_id::text, g.account_id, g.format, g.automation_id::text, g.visibility, (SELECT string_agg(n.name, ' / ' ORDER BY u.pos DESC) FROM unnest(taxonomy_lineage(g.category_id)) WITH ORDINALITY u(id, pos) JOIN taxonomy_nodes n ON n.node_id=u.id) AS category, g.per_day, g.in_all, g.given_by, g.reason,"
             " g.expires_at, g.created_at, e.created_at AS ended_at, e.ended_by, e.reason AS end_reason, (SELECT count(*) FROM application_uploads u"
-            " WHERE u.authorization_id=g.authorization_id AND u.state <> 'NOT_SENT') AS used FROM upload_authorizations g LEFT JOIN"
+            " WHERE u.authorization_id=g.authorization_id AND u.state <> 'NOT_SENT') + (SELECT count(*) FROM manual_releases m WHERE m.authorization_id="
+            "g.authorization_id AND (m.state='PLACED' OR m.outcome='PUBLISHED')) AS used FROM upload_authorizations g LEFT JOIN"
             " upload_authorization_ends e ON e.authorization_id=g.authorization_id WHERE g.tenant_id=:t AND (g.authorization_id=:g OR g.account_id=:a)"
             " ORDER BY g.created_at DESC LIMIT 50"), {"t": tenant, "g": gid, "a": account}).mappings().all()
         now = self.clock()
         out = [{**{k: format_utc(v) if isinstance(v, datetime) else v for k, v in r.items()},
-                "state": "ended" if r["ended_at"] else "over" if r["expires_at"] <= now else "used_up" if r["used"] >= r["in_all"] else "active"}
+                "state": "ended" if r["ended_at"] else "over" if r["expires_at"] is not None and r["expires_at"] <= now else
+                "used_up" if r["in_all"] is not None and r["used"] >= r["in_all"] else "active"}
                for r in rows]
         return out[0] if gid is not None else out
 
@@ -525,7 +585,7 @@ class LiveUploads:
         self.engine._internal(p)
         with self.engine.db.scoped(p.scope.tenant_id) as conn:
             a = self._account(conn, p, account_id)
-            place = self.place(conn, p.scope.tenant_id, a["brand_id"], a["property_id"], account_id)
+            place = self._place(conn, p.scope.tenant_id, a)
             code = place if isinstance(place, str) else None
             stage = "closed" if code else "trial" if place.canary else "open"  # type: ignore[union-attr]
             if stage == "trial" and conn.execute(text("SELECT 1 FROM application_uploads WHERE tenant_id=:t AND record_id=:r AND canary AND"
@@ -535,7 +595,9 @@ class LiveUploads:
                                     " application_uploads WHERE tenant_id=:t AND account_id=:a ORDER BY created_at DESC LIMIT 20"),
                                {"t": p.scope.tenant_id, "a": account_id}).mappings().all()
             category = self._category(conn, p.scope.tenant_id, a["brand_id"])
-            return {"account_id": account_id, "switched_on": self.on(), "stage": stage, "category": category[1] if category else None,
+            return {"account_id": account_id, "platform": a["platform"], "switched_on": self.on() if a["platform"] == PLATFORM else code != "BY_HAND_OFF",
+                    "stage": stage, "statement": STATEMENT[a["platform"]], "policy_version": (policy.newest(conn, p.scope.tenant_id, account_id) or {}).get("version", 0),
+                    "without_a_person": routine_verdict.accepted(conn, routine.PART) is not None, "category": category[1] if category else None,
                     "missing": [{"code": code, "what": TEXT[code][0], "who": TEXT[code][1]}] if code else [],
                     "authorizations": self._view(conn, p.scope.tenant_id, account=account_id),
                     "uploads": [{k: format_utc(v) if isinstance(v, datetime) else v for k, v in u.items()} for u in ups]}
@@ -550,4 +612,4 @@ class LiveUploads:
                 "missing": [{"code": no[0], "what": no[1], "who": no[2]}] if no else []}
 
 
-__all__ = ["CODES", "LiveUploads", "Permission", "Place", "TEXT", "WAY", "visibility_of"]
+__all__ = ["CODES", "COUNTRIES", "LiveUploads", "Permission", "Place", "STATEMENT", "TEXT", "WAY", "own_record", "visibility_of"]

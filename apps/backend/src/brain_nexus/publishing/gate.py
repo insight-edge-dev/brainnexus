@@ -50,7 +50,7 @@ from brain_nexus.core.release_records import live_refusal
 from brain_nexus.core.separation import is_self_decision
 from brain_nexus.infra.db import Database
 from brain_nexus.memory import revocation
-from brain_nexus.publishing import day_limit, destinations, near_repeat, platform_rules
+from brain_nexus.publishing import day_limit, destinations, near_repeat, platform_rules, routine
 
 
 def _is_workload(p: Principal) -> bool:
@@ -166,6 +166,8 @@ class PublishGate:
         s = req.route.scope
         if row is None or (row["tenant_id"], row["brand_id"]) != (s.tenant_id, s.brand_id):
             return "APPROVAL_NOT_FOUND"
+        if row["decision"] == "PENDING" and not routine.covered(conn, req.approval_id, req.asset_sha256, req.route.account_id):
+            return "APPROVAL_NOT_GO"  # Mission 47: an authorization covers a piece on its own channel only
         return AD.publish_authorization(conn, row, req.asset_sha256,
                                         regulated_slugs=self.settings.regulated_properties)
 
@@ -369,7 +371,7 @@ class PublishGate:
             return PublishOutcome(Decision.DENY, why)
         go = conn.execute(text(
             "SELECT 1 FROM manual_releases WHERE release_id=:r AND tenant_id=:t AND brand_id=:b AND asset_sha256=:h"
-            " AND approval_id=:a AND state='GO' AND expires_at > clock_timestamp()"),
+            " AND approval_id=:a AND (state='GO' OR (state='REQUESTED' AND authorization_id IS NOT NULL)) AND expires_at > clock_timestamp()"),
             {"r": release_id, "t": s.tenant_id, "b": s.brand_id, "h": req.asset_sha256, "a": req.approval_id}).first()
         if go is None or req.mode is not PublishMode.live or req.route.platform not in ("whatsapp", "youtube"):
             return PublishOutcome(Decision.DENY, "RELEASE_NOT_GO")
