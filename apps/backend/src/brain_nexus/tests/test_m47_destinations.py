@@ -140,13 +140,14 @@ def test_a_sign_in_that_was_under_way_when_it_closed_stores_nothing_and_a_channe
 
 
 def test_closing_for_one_client_leaves_the_others_alone(opened, admin_engine, db):
-    c, mock = opened["client"], opened["mock"]
+    c = opened["client"]
     mine = _account(admin_engine, "m47d-mine")
     theirs = _account(admin_engine, "m47d-theirs", tenant=T2, brand="brand-b1", prop=None)
     assert _set(c, False, tenant=T1, reason="only this client is told to stop").status_code == 200
     assert _now(c)["open"] is True and _now(c, tenant=T1)["open"] is False and _now(c, tenant=T2)["open"] is True
     assert _acc(c, mine)["connection_state"] == "closed" and _acc(c, theirs, H_T2)["connection_state"] == "not_connected"
-    assert _connect(c, mock, theirs, H_T2)[1].status_code == 200
+    for account, headers, code in ((mine, H, 403), (theirs, H_T2, 201)):
+        assert c.post(f"/sandbox/v1/youtube/accounts/{account}/oauth/start", headers=headers, json={}).status_code == code
     with db.scoped(T2) as conn:  # the record of another client is not there for this one
         assert conn.execute(text("SELECT count(*) FROM platform_switches WHERE level='client' AND tenant_id=:t"), {"t": T1}).scalar() == 0
 
