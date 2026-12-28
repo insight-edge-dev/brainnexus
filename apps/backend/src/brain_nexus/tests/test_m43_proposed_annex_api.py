@@ -77,7 +77,7 @@ def _run(client, runs, pid=ONE, headers=H, key=None, **over):
 def test_an_annex_is_off_by_default_and_advisory_when_on(client, runs, monkeypatch, admin_engine):
     monkeypatch.delenv(ENV_VAR, raising=False)
     listed = client.get(BASE, headers=H).json()
-    assert wire_errors(listed) == [] and len(listed["annexes"]) == 23
+    assert wire_errors(listed) == [] and len(listed["annexes"]) == 25
     assert {(a["enabled"], a["status"]) for a in listed["annexes"]} == {(False, "PROPOSED")}
     r = _run(client, runs)
     assert (r.status_code, r.json()["error_code"]) == (409, "PROPOSAL_DISABLED")
@@ -122,3 +122,59 @@ def test_an_annex_checks_scope_role_and_both_executions(client, runs, monkeypatc
     refused(409, "IDEMPOTENCY_CONFLICT", _run(client, runs, key="annex-2"))  # the key belongs to the other annex
     monkeypatch.setenv("BN_ENV", "staging")
     refused(409, "PROPOSAL_DISABLED", _run(client, runs))
+
+
+def test_scenes_and_a_look_are_put_beside_a_finished_piece_and_a_decision(client, monkeypatch):
+    """Mission 46 (C022 for W06, C023 for W07): PROPOSED, only when switched on, and the run stays exactly as it was."""
+    scenes, look = "RA-A18-C022-W06", "RA-A18-C023-W07"
+    e = client.post("/sandbox/v1/calendar/entries", headers=_k(H), json={
+        "brand_id": B2, "property_id": P_B2, "channel_id": f"{B2}-whatsapp-3", "category": "education",
+        "planned_date": (date.today() + timedelta(days=87)).isoformat(), "slot_local": "07:45",
+        "topic": "Forex risk management basics as scenes"})
+    assert e.status_code == 201, e.text
+    r = client.post("/sandbox/v1/pipeline/runs", headers=_k(H), json={"brand_id": B2, "entry_id": e.json()["entry_id"]})
+    assert r.status_code == 202 and r.json()["final"]["status"] == "AWAITING_APPROVAL", r.text
+    piece, text_hash = r.json()["final"]["execution_id"], r.json()["final"]["asset_sha256"]
+    good = {"title": "Stop-loss and position size series",
+            "summary": "Explain how a stop-loss order and position size limit the loss on a single trade."}
+    journal = {"title": "Trading journal habit", "summary": "Keep a trade journal to review decisions and avoid emotional trades."}
+    t = client.post("/sandbox/v1/think-tank/sessions", headers=_k(H), json={
+        "brand_id": B2, "question": "Which beginner series should lead next month's plan?", "trigger": "material_disagreement",
+        "perspectives": ["growth", "editorial", "brand", "evidence"], "options": [good, journal],
+        "outcome_criteria": ["beginner questions answered"], "target_platform": "youtube", "target_format": "short_video"})
+    assert t.status_code == 202, t.text
+    decision = t.json()["execution_id"]
+
+    monkeypatch.delenv(ENV_VAR, raising=False)
+
+    def ask(pid, target, key, headers=H, **body):
+        return client.post(f"{BASE}/{pid}/runs", headers=_k(headers, key), json={"brand_id": B2, "target_execution_id": target, **body})
+
+    for pid, target in ((scenes, piece), (look, decision)):
+        off = ask(pid, target, "off")
+        assert (off.status_code, off.json()["error_code"]) == (409, "PROPOSAL_DISABLED")
+    monkeypatch.setenv(ENV_VAR, f"{scenes},{look}")
+    before = {x: _get(client, x) for x in (piece, decision)}
+    for pid, target in ((scenes, piece), (look, decision)):
+        first = ask(pid, target, "m46")
+        assert first.status_code == 201, first.text
+        out = first.json()
+        assert wire_errors(out) == [] and (out["run_status"], out["proposal_status"]) == ("NEEDS_REVIEW", "PROPOSED"), out
+        assert out["output"]["plain"] and all(out["output"]["checks"].values())
+        again = ask(pid, target, "m46")
+        assert again.status_code == 200 and again.json() == out  # asked twice, recorded once
+        after = _get(client, target)
+        same = [k for k in after if k not in ("events", "updated_at")]
+        assert {k: after[k] for k in same} == {k: before[target][k] for k in same}
+        assert len(after["events"]) == len(before[target]["events"]) + 1
+        if pid == scenes:
+            assert out["output"]["asset_sha256"] == text_hash and out["output"]["scenes"][0]["part"] == "title"
+        else:
+            assert out["output"]["palette"]["primary"] == "#0B3C5D" and out["output"]["formats"][0]["format"] == "short_video"
+        assert ask(pid, target, "m46-client", H_CL).status_code == 403
+        assert ask(pid, target, "m46-other", H1).json()["error_code"] == "SCOPE_DENIED"
+        monkeypatch.setenv("BN_ENV", "production")
+        assert ask(pid, target, "m46-live").json()["error_code"] == "PROPOSAL_DISABLED"
+        monkeypatch.setenv("BN_ENV", "test")
+    wrong = ask(scenes, decision, "m46-wrong")
+    assert (wrong.status_code, wrong.json()["error_code"]) == (409, "WRONG_WORKFLOW")

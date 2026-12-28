@@ -212,6 +212,18 @@ function TaskForm({ mode, task, brand, onClose, onOpen }: { mode: ApiMode; task:
   );
 }
 
+/** What a proposed result is about, where the plain name says more than "Extra check". */
+const PROPOSED_NAME: Record<string, string> = {
+  "RA-A18-C022-W06": "This text as a sequence of scenes",
+  "RA-A18-C023-W07": "The brand's look for this decision",
+};
+
+/** The lines a result says in plain words (none: only its state is shown). */
+const plainLines = (r: ProposedAnnexRunOut): string[] => {
+  const lines = r.output?.plain;
+  return Array.isArray(lines) ? lines.filter((x): x is string => typeof x === "string") : [];
+};
+
 /** Extra advisory checks that are proposed for this workflow and not accepted: shown with their state, OFF by default. */
 export function ProposedChecks({ mode, workflowId, executionId, brand }: { mode: ApiMode; workflowId: string; executionId: string; brand: string }) {
   const r = useSandbox<ProposedAnnexList>(mode, brainMonitorApi.annexes);
@@ -245,7 +257,7 @@ export function ProposedChecks({ mode, workflowId, executionId, brand }: { mode:
           {mine.map((a) => (
             <li key={a.proposal_id} className="list-row" data-testid="proposed-check" data-id={a.proposal_id}>
               <span className="grow">
-                Extra check
+                {PROPOSED_NAME[a.proposal_id] ?? "Extra check"}
                 <span className="small muted"> · {a.proposal_id}</span>
               </span>
               <ToneBadge tone="warn">Proposed</ToneBadge>
@@ -262,9 +274,16 @@ export function ProposedChecks({ mode, workflowId, executionId, brand }: { mode:
         ) : null}
         {out ? (
           <div className="notice" role="status" data-testid="proposed-result">
-            {out.proposal_id}: {humanize(out.run_status)}
+            {PROPOSED_NAME[out.proposal_id] ?? out.proposal_id}: {humanize(out.run_status)}
             {out.reason ? ` · ${out.reason}` : ""}
             {out.warnings.length ? ` · ${out.warnings.join("; ")}` : ""}
+            {plainLines(out).length ? (
+              <ol className="small" data-testid="proposed-plain">
+                {plainLines(out).map((x, i) => (
+                  <li key={i}>{x}</li>
+                ))}
+              </ol>
+            ) : null}
           </div>
         ) : null}
       </div>

@@ -82,7 +82,8 @@ value (`B/config/settings.py`).
 | 31 | **Done (M45):** signed-out visitors are limited one by one; the address counts only from the trusted proxy. Behind a CDN the proxy file needs a change first | – | `F/src/lib/client-address.ts`, `D/compose.yml`, `D/proxy/Caddyfile.example` |
 | 32 | `ghcr.io` was unreachable at times while building | `UV_IMAGE` argument, see the handover, section C | `apps/backend/Dockerfile` |
 | 33 | A client can read the model name of a supplier where the work of the engines is listed. Amounts of suppliers are not shown | name the maker only | `B/sandbox/work_registry_router.py` |
-| 34 | Configuring an automation, starting it by hand and trying a failed run again are tested in the page and on the server separately, not in one piece from the button to the database | one browser test against the real server | `F/e2e-integration/automation-studio.spec.ts` (not run on GitHub) |
+| 34 | **Done (M46):** one browser test goes from the button to the database: an automation is set up, a second person approves it, it is started by hand, one run fails, it is tried again and the result waits for approval; the database holds two attempts and one waiting result, whatever is clicked twice. The local worker and accounts of a whole client are not part of it | nothing | `F/e2e-integration/m46-automation-journey.spec.ts`, run by `B/tests/test_m46_automation_pages.py` |
+| 35 | The rules that refuse calls to buy or sell compare wording (English and usual Hindi). A call in unusual words can pass, and some ordinary sentences are refused wrongly; the tests hold examples of both | none by more wording rules: the second person who approves the observation and the checks on the finished piece stand behind them. An accepted text is not a check for investment advice | `B/agents/central_brain/trade_calls.py` |
 
 ## Creative defects of the four revised pieces
 

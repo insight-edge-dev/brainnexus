@@ -69,8 +69,8 @@ function Card({ p, brand, run, say }: { p: Passport; brand: string; run: string;
       </summary>
       <div className="card-body stack">
         {p.entries.length ? (
-          <div className="table-wrap">
-            <table>
+          <div className="table-wrap fits">
+            <table className="data-table">
               <caption className="sr-only">Knowledge given to {p.role_name}</caption>
               <thead>
                 <tr>
@@ -81,20 +81,20 @@ function Card({ p, brand, run, say }: { p: Passport; brand: string; run: string;
               <tbody>
                 {p.entries.map((e) => (
                   <tr key={e.ref} data-testid="passport-entry" data-use={e.use} data-now={e.now}>
-                    <td className="cell-title">
+                    <th scope="row" className="cell-title">
                       <LevelBadge level={e.level} /> {e.title ?? "Entry of the shared industry knowledge"} <SyntheticMark synthetic={e.synthetic} />
                       {e.node_path ? <div className="cell-sub">{e.node_path}</div> : null}
                       <div className="cell-sub">
                         {e.version ? `Version ${e.version}` : "Version not recorded"}, {e.age_days == null ? "age not recorded" : e.age_days === 0 ? "from the same day" : `${e.age_days} days old then`}
                       </div>
                       {e.why ? <div className="cell-sub">{e.why}</div> : null}
-                    </td>
-                    <td className="small">
+                    </th>
+                    <td className="small" data-label="Use and state today"><div>
                       {USE_TEXT[e.use]}
                       {e.approved ? null : <div className="cell-sub">not approved, so no fact of the piece</div>}
                       <br />
                       <ToneBadge tone={NOW_TONE[e.now]}>{e.now_text}</ToneBadge>
-                    </td>
+                    </div></td>
                   </tr>
                 ))}
               </tbody>

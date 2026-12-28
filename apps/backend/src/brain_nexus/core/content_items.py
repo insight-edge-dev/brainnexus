@@ -36,7 +36,7 @@ from typing import Any
 from sqlalchemy import Connection, text
 
 from brain_nexus.config.settings import Settings
-from brain_nexus.core import content_about, content_index, storyboard_view
+from brain_nexus.core import check_words, content_about, content_index, storyboard_view
 from brain_nexus.core.access_scope import whole_client
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import CLIENT_REQUIRED, ClientError, ClientStore, is_client_person, is_platform_admin, operator_tenant, sees_supplier_costs, target_tenant
@@ -1140,7 +1140,7 @@ class ContentCenter:
                "timeline": self._timeline(told, ctx, sel, numbered=not client),
                "assets": assets,
                "script": self._script(d.tid, state) if sel.prun else None,
-               "quality": self._quality(told, state),
+               "quality": check_words.quality(self._quality(told, state)),
                "approval": self._approval_view(d.tid, ctx["approval"]),
                "schedule": self._intent_view(ctx["intent"]),
                "publication": self._publication_view(ctx["pubs"]),
@@ -1348,7 +1348,8 @@ class ContentCenter:
         design = steps.get("C024") if isinstance(steps.get("C024"), dict) else {}
         alts = [str(x.get("alt_text"))[:300] for x in (design.get("assets") or []) if isinstance(x, dict)
                 and x.get("alt_text")][:20]
-        tags = [str(t)[:60] for t in (meta.get("tags") or [])][:30] if isinstance(meta.get("tags"), list) else []
+        made = meta.get("hashtags") or meta.get("tags")  # the step stores them as hashtags
+        tags = [str(t)[:60] for t in made][:30] if isinstance(made, list) else []
         real = state.get("script") if isinstance(state.get("script"), dict) else None
         edited = state.get("manual_edit") if isinstance(state.get("manual_edit"), dict) else None
         if edited and not real:  # Mission 45: a person's version of a sample piece
@@ -1549,6 +1550,8 @@ class ContentCenter:
         why = d.why_not.get(str(ap["approval_id"]))
         if why == "OWN_WORK" or p.actor_id in (ap["author_id"], (cur.prun or {}).get("actor_id")):
             return "Separation of duties: the requester or author of this content cannot decide it."
+        if why == "OTHER_PROPERTY":
+            return "You work for one property, and this is not only about that property: somebody who works for the whole brand decides about it."
         if why == "SIGNED":
             return "You signed this version already. Another person has to sign it too."
         return None

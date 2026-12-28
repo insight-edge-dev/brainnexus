@@ -119,8 +119,10 @@ def test_a_client_reads_its_own_test_run_without_our_prices():
 def test_a_paid_test_run_tells_a_client_no_price_and_no_service_as_a_stored_run_either(role):
     row = {"spec_workflow_id": None, "objective": {"kind": KIND, "stage": "full", "request": {"confirm_spend": True, "max_microcredits": 5}},
            "plan": {"costs": {"lines": [{"provider_id": "openai", "max_usd": "5"}]}, "preflight": {"limits": {"openai": {"max_microcredits": 5}}},
-                    "providers": {"narration": "elevenlabs"}, "made_before": 2},
-           "steps": [{"verdict": "PASS", "max_microcredits": 5, "orders": [{"provider_id": "openai", "model_id": "gpt-x", "status": "READY"}]}],
+                    "providers": {"narration": "elevenlabs"}, "media_store": "cloudinary", "made_before": 2},
+           "steps": [{"verdict": "PASS", "max_microcredits": 5, "orders": [{"provider_id": "openai", "model_id": "gpt-x", "status": "READY"}]},
+                     {"op": "elevenlabs", "title": "Our video about OpenAI", "route": {"engine": "elevenlabs", "reasons": ["the selected narrator is elevenlabs"]},
+                      "message": "artwork u01 (openai): FAILED"}],
            "result": {"halted": None, "spent_microcredits": 5, "calls_by_provider": {"heygen": 1}}}
     own = {**row, "objective": {"kind": "content", "max_microcredits": 6}}  # the limit a client gave its own piece stays
     held = {"paid": row, "own": own}
@@ -129,10 +131,55 @@ def test_a_paid_test_run_tells_a_client_no_price_and_no_service_as_a_stored_run_
         get=lambda _t, _b, e: held[e], list=lambda _t, _b: list(held.values())))
     mine, ours = person("client-a", "s", role), person(operator_tenant(), "s", "platform_admin")
     paid, (first, second) = svc.brain_get(mine, "paid"), svc.brain_list(mine)
-    assert paid["objective"] == {"kind": KIND, "stage": "full", "request": {"confirm_spend": True}} and paid["plan"] == {"made_before": 2}
-    assert paid["steps"] == [{"verdict": "PASS", "orders": [{"provider_id": "text and picture service", "status": "READY"}]}] and paid["result"] == {"halted": None}
+    assert paid["objective"] == {"kind": KIND, "stage": "full", "request": {"confirm_spend": True}} and paid["plan"] == {"media_store": "media storage", "made_before": 2}
+    assert paid["steps"] == [
+        {"verdict": "PASS", "orders": [{"provider_id": "text and picture service", "status": "READY"}]},
+        {"op": "voice service", "title": "Our video about OpenAI", "message": "artwork u01 (text and picture service): FAILED",  # a title is what somebody wrote
+         "route": {"engine": "voice service", "reasons": ["the selected narrator is voice service"]}}] and paid["result"] == {"halted": None}
     assert first["objective"] == paid["objective"] and second["objective"] == own["objective"] and svc.brain_get(mine, "own") == own
     assert svc.brain_get(ours, "paid") == row and svc.brain_list(ours)[0]["objective"] == row["objective"]
+
+
+@pytest.mark.parametrize("role", ["tenant_admin", "publisher", "brand_editor"])
+def test_a_paid_test_run_and_its_evidence_name_no_service_to_a_client(role, monkeypatch):
+    from contextlib import nullcontext
+
+    from brain_nexus.core.service_names import NAMES
+    from brain_nexus.media.benchmark import evidence as ev
+    from brain_nexus.sandbox import benchmark_router as br
+
+    at = "2026-12-28T01:00:00.000Z"
+    run = {"label": "l", "run_id": "r", "tenant_id": "client-a", "brand_id": "b", "property_id": None, "stage": "smoke", "mode": "live", "status": "HELD",
+           "definition_sha256": None, "definition_version": None, "requested_by": "x", "synthetic": False, "failure": None, "created_at": at, "updated_at": at,
+           "plan": {"providers": {"text": "openai"}, "media_store": "cloudinary", "preflight": {"limits": {"heygen": {"max_microcredits": 5}}}, "made_before": 2},
+           "samples": [{"sample_id": "S1", "op": "elevenlabs", "provider_id": "elevenlabs", "route": {"engine": "elevenlabs", "provider_id": "elevenlabs"}}],
+           "deliverables": [{"deliverable_id": "D", "title": "Our video about OpenAI", "message": "artwork u01 (openai): FAILED", "orders": [{"provider_id": "openai"}]}],
+           "result": {"calls_by_provider": {"heygen": 1}, "halted": None}}
+    proof = {"label": "l", "run_id": "r", "stage": "smoke", "mode": "live", "status": "HELD", "not_reported": "not reported", "synthetic": False,
+             "items": [{"item_id": "S1", "op": "elevenlabs", "provider": {"provider_id": "elevenlabs", "model_id": "m"}, "reconciled_cost": 5,
+                        "cloudinary_asset_id": {"provider": "cloudinary", "public_id": "p"}},
+                       {"item_id": "D", "cloudinary_asset_id": "not reported: stored on the local media store (Cloudinary not selected)"}]}
+    monkeypatch.setattr(br, "BenchmarkRunner", lambda *_a, **_k: SimpleNamespace(get=lambda _p, _r: copy.deepcopy(run)))
+    monkeypatch.setattr(ev, "build", lambda *_a: copy.deepcopy(proof))
+    monkeypatch.setattr(br.media_status, "of", lambda *_a, **_k: {})
+
+    def ask(p: Principal, tail: str = "") -> dict:
+        svc = Service(p)
+        svc.db = SimpleNamespace(scoped=lambda *_a: nullcontext(None))
+        found = {r.path: r.endpoint for r in build_benchmark_router(svc, gateway=Gateway).routes if "GET" in r.methods}
+        return found["/sandbox/v1/benchmark/runs/{run_id}" + tail](request=SimpleNamespace(app=None, headers={}), run_id="r", authorization=None)
+
+    mine, ours = person("client-a", "s", role), person(operator_tenant(), "s", "platform_admin")
+    seen, shown = ask(mine), ask(mine, "/evidence")
+    assert seen["deliverables"][0].pop("title") == "Our video about OpenAI"  # what somebody wrote stays
+    assert not NAMES.search(str(seen)) and not NAMES.search(str(shown)) and "microcredits" not in str(seen)
+    assert seen["plan"] == {"media_store": "media storage", "made_before": 2} and seen["samples"][0]["op"] == "voice service"
+    assert seen["deliverables"][0]["message"] == "artwork u01 (text and picture service): FAILED" and seen["result"] == {"halted": None}
+    assert shown["items"][0] == {"item_id": "S1", "op": "voice service", "provider": {"provider_id": "voice service"},
+                                 "stored_asset_id": {"provider": "media storage", "public_id": "p"}}
+    full = ask(ours)
+    assert {k: full[k] for k in ("plan", "samples", "deliverables", "result")} == {k: run[k] for k in ("plan", "samples", "deliverables", "result")}
+    assert ask(ours, "/evidence") == proof
 
 
 @pytest.mark.parametrize("role", ["tenant_admin", "publisher", "brand_editor"])

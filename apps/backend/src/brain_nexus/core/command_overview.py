@@ -73,12 +73,14 @@ class CommandOverview:
     def _deciding(self, p: Principal, scopes: list[tuple[str, str | None]], shown: list[dict[str, Any]]) -> dict[str, Any]:
         """Whether the caller may decide (each shown piece by the rule of its own page), and how many of the team can."""
         may = is_decider(p) and not is_platform_admin(p)
-        mine = [d for d in shown if d["status"] == "awaiting_approval"] if may else []
+        waiting = [d["content_id"] for d in shown if d["status"] == "awaiting_approval"]
         tid, brand = scopes[0] if len(scopes) == 1 else (None, None)
-        now = self.center.summaries(p, tid, [d["content_id"] for d in mine], brand=brand) if mine and tid else {}
+        look = lambda: self.center.summaries(p, tid, waiting, brand=brand) if waiting and tid else {}  # noqa: E731
+        now = look() if may else {}
         for d in shown:
             d["may_decide"] = bool(now.get(d["content_id"], {}).get("may_decide"))
-        return deciding(self.db, p, tid, brand, may=may)
+        return deciding(self.db, p, tid, brand, may=may, about=lambda: [
+            x["approval_id"] for x in (now or look()).values() if x["approval_decision"] == "PENDING"])
 
     def read(self, p: Principal, *, days: int = 7, tenant_id: str | None = None, brand_id: str | None = None,
              now: datetime | None = None) -> dict[str, Any]:
