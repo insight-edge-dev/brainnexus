@@ -60,7 +60,7 @@ cp .env.example .env                             # provider credentials and loca
 | security | `tools/ci/secret_scan.py`: credential-shaped strings, tracked env files, ignore rules, allowlist build context, `NEXT_PUBLIC_*` names |
 | backend | Disposable Postgres service and Temporal dev server; migration round trip; full pytest |
 | frontend | Contracts current; `tsc`; `eslint`; build; offline Playwright |
-| dependencies | `npm audit --omit=dev --audit-level=high`; `pip-audit` once the repository variable `BN_PIP_AUDIT_VERSION` pins the tool version |
+| dependencies | `npm audit --omit=dev --audit-level=high`; `pip-audit` of the locked Python set (version in `ci.yml`; the repository variable `BN_PIP_AUDIT_VERSION` may name another) |
 | containers | `./dev.sh deploy check`; builds both images (no push); checks non-root and no env files in the images; backend fails closed without config |
 
 - **No deploy job.** CI never uses a persistent development, staging or production database, and needs no secrets.

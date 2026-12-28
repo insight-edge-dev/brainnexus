@@ -311,7 +311,7 @@ export function IntelligenceView({ mode }: { mode: ApiMode }) {
             </div>
             <div role="tabpanel" aria-label={tabs.find((t) => t.id === tab)?.label}>
               {tab === "overview" && <Overview mode={mode} brandId={bid} rev={rev} />}
-              {tab === "sources" && <SourcesPanel mode={mode} brandId={bid} rev={rev} canWrite={canWrite} onChanged={bump} />}
+              {tab === "sources" && <SourcesPanel mode={mode} brandId={bid} rev={rev} canWrite={canWrite} platform={!!roles?.includes("platform_admin")} onChanged={bump} />}
               {tab === "collections" && <CollectionsPanel mode={mode} brandId={bid} rev={rev} sources={sources} />}
               {tab === "items" && <ItemsPanel mode={mode} brandId={bid} rev={rev} sources={sources} canPromote={canWrite} onChanged={bump} />}
               {tab === "competitors" && <CompetitorsPanel mode={mode} brandId={bid} rev={rev} canWrite={canWrite} onChanged={bump} />}
