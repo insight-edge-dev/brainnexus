@@ -210,6 +210,7 @@ class RulesValue(_M):
     sha256: str
     follows: str
     applies_to: str | None = None
+    trading_calls: Literal["allowed", "not_allowed"] | None = Field(default=None, description="whether the rules allow trading signals; null: nobody knows, and then none goes out")
 
 
 class RulesRecord(_M, SecondPerson):
