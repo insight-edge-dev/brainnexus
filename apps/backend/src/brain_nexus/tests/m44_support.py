@@ -24,6 +24,7 @@ GUARDIAN = ("guardian_end_items", "guardian_endings", "guardian_deliveries", "gu
             "guardian_incident_events", "guardian_incidents", "guardian_balances", "guardian_destination_checks", "guardian_asset_blocks", "guardian_asset_events", "guardian_assets", "guardian_measurements",
             "guardian_alert_events", "guardian_alerts", "provider_plan_waits", "provider_plan_records", "connector_records", "event_keeping")  # Mission 45
 PLANS = ("prompt_trial_pieces", "prompt_trial_events", "prompt_trials", "prompt_model_tests", "brand_planning_decisions", "brand_planning_entries")  # Mission 45, 0088
+AUTOMATIC = ("release_run_events", "release_runs", "release_candidate_events", "release_candidates", "release_policies")  # Mission 47, 0131
 RELEASES = ("release_events", "release_decisions", "release_records")
 
 
@@ -260,7 +261,7 @@ def drop_m44_rows(engine, *, keep: tuple[str, ...] = ()) -> None:
         if c.execute(text("SELECT to_regclass('member_access_grants')")).scalar() is not None:  # 0067; 0104 refuses to go back while there is one
             c.execute(text("UPDATE properties SET kind = 'generic' WHERE kind = 'adjacent'"))
         for t in ("reseller_client_notes", "reseller_clients", "reseller_look_records", "reseller_looks", "resellers", "role_change_events", "role_changes", "plan_step_events", "priority_question_ends", "priority_questions", "daily_plans", "plan_forecasts", "media_asset_scopes", "channel_profiles", "channel_format_settings", "work_pauses", "piece_takeovers", "piece_control_events", "work_assignments", "brand_places",
-                  *RELEASES, *GUARDIAN, "access_refusals", "published_reviews", "role_judgements", "role_evaluations", *PLANS, *M45, "competitor_notes", "platform_admin_requests", "incident_acknowledgements", "voice_pronunciations", "content_strategies", "client_provider_choices", "provider_request_links", *STUDIO, *DEVELOPMENT, *CONTENT):
+                  *AUTOMATIC, *RELEASES, *GUARDIAN, "access_refusals", "published_reviews", "role_judgements", "role_evaluations", *PLANS, *M45, "competitor_notes", "platform_admin_requests", "incident_acknowledgements", "voice_pronunciations", "content_strategies", "client_provider_choices", "provider_request_links", *STUDIO, *DEVELOPMENT, *CONTENT):
             if t not in keep and c.execute(text("SELECT to_regclass(:t)"), {"t": t}).scalar() is not None:
                 c.execute(text(f"DELETE FROM {t}"))
         for t in ("manual_release_decisions", "manual_releases"):  # 0059, 0064: a release that another file recorded

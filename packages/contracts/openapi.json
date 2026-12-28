@@ -104407,6 +104407,491 @@
         "title": "RelationIn",
         "type": "object"
       },
+      "ReleaseAuthorizationIn": {
+        "additionalProperties": false,
+        "properties": {
+          "accept": {
+            "title": "Accept",
+            "type": "boolean"
+          },
+          "days": {
+            "anyOf": [
+              {
+                "maximum": 3650.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null: until somebody ends it",
+            "title": "Days"
+          },
+          "first_production": {
+            "title": "First Production",
+            "type": "boolean"
+          },
+          "from_minute": {
+            "maximum": 1439.0,
+            "minimum": 0.0,
+            "title": "From Minute",
+            "type": "integer"
+          },
+          "kinds": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Kinds",
+            "type": "array"
+          },
+          "per_week": {
+            "maximum": 50.0,
+            "minimum": 1.0,
+            "title": "Per Week",
+            "type": "integer"
+          },
+          "timezone": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Timezone",
+            "type": "string"
+          },
+          "to_minute": {
+            "description": "the same as from_minute: the whole day",
+            "maximum": 1439.0,
+            "minimum": 0.0,
+            "title": "To Minute",
+            "type": "integer"
+          },
+          "trial_minutes": {
+            "maximum": 240.0,
+            "minimum": 5.0,
+            "title": "Trial Minutes",
+            "type": "integer"
+          },
+          "weekdays": {
+            "description": "1 is Monday, 7 is Sunday",
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 7,
+            "minItems": 1,
+            "title": "Weekdays",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kinds",
+          "first_production",
+          "timezone",
+          "weekdays",
+          "from_minute",
+          "to_minute",
+          "per_week",
+          "trial_minutes",
+          "accept"
+        ],
+        "title": "ReleaseAuthorizationIn",
+        "type": "object"
+      },
+      "ReleaseAuthorizationOut": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+            "title": "At",
+            "type": "string"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "first_production": {
+            "title": "First Production",
+            "type": "boolean"
+          },
+          "from_minute": {
+            "title": "From Minute",
+            "type": "integer"
+          },
+          "human_name": {
+            "title": "Human Name",
+            "type": "string"
+          },
+          "kinds": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Kinds",
+            "type": "array"
+          },
+          "per_week": {
+            "title": "Per Week",
+            "type": "integer"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          },
+          "to_minute": {
+            "title": "To Minute",
+            "type": "integer"
+          },
+          "trial_minutes": {
+            "title": "Trial Minutes",
+            "type": "integer"
+          },
+          "weekdays": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Weekdays",
+            "type": "array"
+          }
+        },
+        "required": [
+          "seq",
+          "kinds",
+          "first_production",
+          "timezone",
+          "weekdays",
+          "from_minute",
+          "to_minute",
+          "per_week",
+          "trial_minutes",
+          "expires_at",
+          "human_name",
+          "at"
+        ],
+        "title": "ReleaseAuthorizationOut",
+        "type": "object"
+      },
+      "ReleaseCandidateOut": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+            "title": "At",
+            "type": "string"
+          },
+          "candidate_id": {
+            "title": "Candidate Id",
+            "type": "string"
+          },
+          "commit": {
+            "title": "Commit",
+            "type": "string"
+          },
+          "conditions": {
+            "items": {
+              "$ref": "#/components/schemas/ReleaseCondition"
+            },
+            "title": "Conditions",
+            "type": "array"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/ReleaseStep"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "from_commit": {
+            "title": "From Commit",
+            "type": "string"
+          },
+          "images": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Images",
+            "type": "object"
+          },
+          "kinds": {
+            "items": {
+              "$ref": "#/components/schemas/ReleaseKindFound"
+            },
+            "title": "Kinds",
+            "type": "array"
+          },
+          "may_check": {
+            "title": "May Check",
+            "type": "boolean"
+          },
+          "may_install": {
+            "title": "May Install",
+            "type": "boolean"
+          },
+          "may_refuse": {
+            "title": "May Refuse",
+            "type": "boolean"
+          },
+          "origin": {
+            "title": "Origin",
+            "type": "string"
+          },
+          "package_sha256": {
+            "title": "Package Sha256",
+            "type": "string"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ready",
+                  "waiting",
+                  "held",
+                  "older"
+                ],
+                "type": "string"
+              },
+              {
+                "enum": [
+                  "running",
+                  "installed",
+                  "stopped",
+                  "went_back",
+                  "needs_person",
+                  "settled"
+                ],
+                "type": "string"
+              }
+            ],
+            "title": "State"
+          },
+          "valid_until": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+            "title": "Valid Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "candidate_id",
+          "commit",
+          "from_commit",
+          "at",
+          "valid_until",
+          "kinds",
+          "state",
+          "conditions",
+          "images",
+          "package_sha256",
+          "origin",
+          "events",
+          "may_install",
+          "may_check",
+          "may_refuse"
+        ],
+        "title": "ReleaseCandidateOut",
+        "type": "object"
+      },
+      "ReleaseCenterOut": {
+        "properties": {
+          "accepted": {
+            "description": "parts 1 and 2 of the amendment are accepted",
+            "title": "Accepted",
+            "type": "boolean"
+          },
+          "always_person": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Always Person",
+            "type": "array"
+          },
+          "checked_statement": {
+            "title": "Checked Statement",
+            "type": "string"
+          },
+          "environment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Environment"
+          },
+          "kinds": {
+            "items": {
+              "$ref": "#/components/schemas/ReleaseKind"
+            },
+            "title": "Kinds",
+            "type": "array"
+          },
+          "may_end": {
+            "title": "May End",
+            "type": "boolean"
+          },
+          "may_grant": {
+            "title": "May Grant",
+            "type": "boolean"
+          },
+          "may_reopen": {
+            "title": "May Reopen",
+            "type": "boolean"
+          },
+          "may_stop": {
+            "title": "May Stop",
+            "type": "boolean"
+          },
+          "needs_people": {
+            "title": "Needs People",
+            "type": "string"
+          },
+          "order_statement": {
+            "title": "Order Statement",
+            "type": "string"
+          },
+          "policy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReleaseAuthorizationOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "releases": {
+            "items": {
+              "$ref": "#/components/schemas/ReleaseCandidateOut"
+            },
+            "title": "Releases",
+            "type": "array"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/ReleaseRunOut"
+            },
+            "title": "Runs",
+            "type": "array"
+          },
+          "server": {
+            "description": "false on a development computer: nothing is installed by itself there",
+            "title": "Server",
+            "type": "boolean"
+          },
+          "state": {
+            "enum": [
+              "people",
+              "off",
+              "on"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "statement": {
+            "title": "Statement",
+            "type": "string"
+          },
+          "stopped": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReleaseStopped"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "why": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Why",
+            "type": "array"
+          }
+        },
+        "required": [
+          "server",
+          "environment",
+          "accepted",
+          "needs_people",
+          "state",
+          "why",
+          "policy",
+          "stopped",
+          "releases",
+          "runs",
+          "statement",
+          "order_statement",
+          "checked_statement",
+          "kinds",
+          "always_person",
+          "may_grant",
+          "may_stop",
+          "may_end",
+          "may_reopen"
+        ],
+        "title": "ReleaseCenterOut",
+        "type": "object"
+      },
+      "ReleaseCondition": {
+        "properties": {
+          "group": {
+            "enum": [
+              "origin",
+              "checks",
+              "reviews",
+              "permission"
+            ],
+            "title": "Group",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "missing",
+              "failed",
+              "waiting",
+              "person"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "group",
+          "title",
+          "state",
+          "text"
+        ],
+        "title": "ReleaseCondition",
+        "type": "object"
+      },
       "ReleaseDecision": {
         "additionalProperties": false,
         "properties": {
@@ -104458,6 +104943,43 @@
           "created_at"
         ],
         "title": "ReleaseDecision",
+        "type": "object"
+      },
+      "ReleaseDecisionIn": {
+        "additionalProperties": false,
+        "properties": {
+          "accept": {
+            "title": "Accept",
+            "type": "boolean"
+          },
+          "decision": {
+            "enum": [
+              "go",
+              "checked",
+              "refused"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 5,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "decision",
+          "accept"
+        ],
+        "title": "ReleaseDecisionIn",
         "type": "object"
       },
       "ReleaseEvent": {
@@ -104636,6 +105158,60 @@
         "title": "ReleaseIn",
         "type": "object"
       },
+      "ReleaseKind": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "sensitive": {
+            "title": "Sensitive",
+            "type": "boolean"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "sensitive"
+        ],
+        "title": "ReleaseKind",
+        "type": "object"
+      },
+      "ReleaseKindFound": {
+        "properties": {
+          "files": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "sensitive": {
+            "title": "Sensitive",
+            "type": "boolean"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "sensitive",
+          "files"
+        ],
+        "title": "ReleaseKindFound",
+        "type": "object"
+      },
       "ReleaseMissing": {
         "properties": {
           "code": {
@@ -104787,22 +105363,6 @@
           "reason"
         ],
         "title": "ReleaseReasonBody",
-        "type": "object"
-      },
-      "ReleaseReasonIn": {
-        "additionalProperties": false,
-        "properties": {
-          "reason": {
-            "maxLength": 500,
-            "minLength": 5,
-            "title": "Reason",
-            "type": "string"
-          }
-        },
-        "required": [
-          "reason"
-        ],
-        "title": "ReleaseReasonIn",
         "type": "object"
       },
       "ReleaseReceiptBody": {
@@ -105122,6 +105682,84 @@
         "title": "ReleaseRequestBody",
         "type": "object"
       },
+      "ReleaseRunOut": {
+        "properties": {
+          "allowed_by": {
+            "title": "Allowed By",
+            "type": "string"
+          },
+          "at": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+            "title": "At",
+            "type": "string"
+          },
+          "commit": {
+            "title": "Commit",
+            "type": "string"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/ReleaseStep"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "first_production": {
+            "title": "First Production",
+            "type": "boolean"
+          },
+          "from_commit": {
+            "title": "From Commit",
+            "type": "string"
+          },
+          "ordered": {
+            "description": "a person ordered exactly this one; false: the standing authorization",
+            "title": "Ordered",
+            "type": "boolean"
+          },
+          "real": {
+            "description": "false: the proof came from the authority of a rehearsal",
+            "title": "Real",
+            "type": "boolean"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "running",
+              "installed",
+              "stopped",
+              "went_back",
+              "needs_person",
+              "settled"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "trust": {
+            "title": "Trust",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "commit",
+          "from_commit",
+          "at",
+          "first_production",
+          "state",
+          "allowed_by",
+          "ordered",
+          "trust",
+          "real",
+          "events"
+        ],
+        "title": "ReleaseRunOut",
+        "type": "object"
+      },
       "ReleaseSignBody": {
         "additionalProperties": false,
         "properties": {
@@ -105305,6 +105943,56 @@
           "roles"
         ],
         "title": "ReleaseStatus",
+        "type": "object"
+      },
+      "ReleaseStep": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+            "title": "At",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "at",
+          "detail"
+        ],
+        "title": "ReleaseStep",
+        "type": "object"
+      },
+      "ReleaseStopped": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "title": "By",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "by",
+          "at",
+          "reason"
+        ],
+        "title": "ReleaseStopped",
         "type": "object"
       },
       "ReleaseView": {
@@ -144205,6 +144893,42 @@
           "created_at"
         ],
         "title": "AuditItem",
+        "type": "object"
+      },
+      "brain_nexus__sandbox__release_center_router__ReleaseReasonIn": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 5,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "title": "ReleaseReasonIn",
+        "type": "object"
+      },
+      "brain_nexus__sandbox__release_router__ReleaseReasonIn": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "maxLength": 500,
+            "minLength": 5,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "ReleaseReasonIn",
         "type": "object"
       }
     }
@@ -239388,7 +240112,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ReleaseReasonIn"
+                "$ref": "#/components/schemas/brain_nexus__sandbox__release_router__ReleaseReasonIn"
               }
             }
           },
@@ -251696,6 +252420,780 @@
           }
         },
         "summary": "Review"
+      }
+    },
+    "/sandbox/v1/release-center": {
+      "get": {
+        "operationId": "view_releases_sandbox_v1_release_center_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseCenterOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "View Releases",
+        "tags": [
+          "release-center"
+        ]
+      }
+    },
+    "/sandbox/v1/release-center/authorization": {
+      "post": {
+        "operationId": "grant_releases_sandbox_v1_release_center_authorization_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReleaseAuthorizationIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseCenterOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Grant Releases",
+        "tags": [
+          "release-center"
+        ]
+      }
+    },
+    "/sandbox/v1/release-center/authorization/end": {
+      "post": {
+        "operationId": "end_releases_sandbox_v1_release_center_authorization_end_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/brain_nexus__sandbox__release_center_router__ReleaseReasonIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseCenterOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "End Releases",
+        "tags": [
+          "release-center"
+        ]
+      }
+    },
+    "/sandbox/v1/release-center/releases/{candidate_id}/decision": {
+      "post": {
+        "operationId": "decide_release_sandbox_v1_release_center_releases__candidate_id__decision_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "candidate_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Candidate Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReleaseDecisionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseCenterOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Decide Release",
+        "tags": [
+          "release-center"
+        ]
+      }
+    },
+    "/sandbox/v1/release-center/reopen": {
+      "post": {
+        "operationId": "reopen_releases_sandbox_v1_release_center_reopen_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/brain_nexus__sandbox__release_center_router__ReleaseReasonIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseCenterOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Reopen Releases",
+        "tags": [
+          "release-center"
+        ]
+      }
+    },
+    "/sandbox/v1/release-center/stop": {
+      "post": {
+        "operationId": "stop_releases_sandbox_v1_release_center_stop_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/brain_nexus__sandbox__release_center_router__ReleaseReasonIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseCenterOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Stop Releases",
+        "tags": [
+          "release-center"
+        ]
       }
     },
     "/sandbox/v1/research/backfills": {
