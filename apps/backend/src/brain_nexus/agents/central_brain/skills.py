@@ -31,7 +31,7 @@ from typing import Any, Literal, TypedDict
 from langgraph.graph import END, START, StateGraph
 from pydantic import Field
 
-from brain_nexus.agents.central_brain import brand_voice, wording
+from brain_nexus.agents.central_brain import brand_voice, story, wording
 from brain_nexus.agents.central_brain.compliance import (
     FINANCE_DISCLAIMER,
     brand_policy_findings,
@@ -233,6 +233,7 @@ class DraftOutput(SkillModel):
     body: str
     sentences: tuple[DraftSentence, ...]
     cta: None = None
+    opening: str = ""  # Mission 45 (C020): the first line of this piece, made for it
     generation_refs: tuple[str, ...]
     graph_steps: int
     model_task: ModelTaskRecord | None = None  # Batch 5 lane C
@@ -244,6 +245,11 @@ class DraftModelOutput(SkillModel):
     intro: str = Field(min_length=1, max_length=2000)
     points: tuple[Claim, ...] = Field(min_length=1, max_length=10)
     closing: str = Field(min_length=1, max_length=2000)
+
+
+def _opening_checks(o: Any) -> list[str]:
+    """The rules for the opening of a script hold for this one too; an answer that breaks one is sent back once."""
+    return [f"$.intro: {x}" for x in story.problems(o.intro, (o.closing, *(p.text for p in o.points)))]
 
 
 class _DraftState(TypedDict):
@@ -273,13 +279,19 @@ def draft_copy(rt: StepRuntime, inp: DraftInput) -> HandlerResult:
             for eid, txt, prov in (("request.title", inp.title, "step:A14 selected idea title"),
                                    ("request.topic", inp.topic, "request:objective topic")) if txt)
         + brand_voice.model_evidence(inp.voice, tenant, brand))
-    mt = run_model_task(rt, task, fallback=lambda: DraftModelOutput(
+    told = story.in_order([story.Point(p.item_id, story.name_of(p.text), p.text) for p in inp.key_points])
+    mt = run_model_task(rt, task, checks=_opening_checks, fallback=lambda: DraftModelOutput(
         intro=wording.line(brand_voice.say(inp.voice, "note_intro", f"A short learning note on {inp.topic}.", inp.topic), inp.topic),
-        points=tuple(Claim(text=p.text, evidence_ids=(p.item_id,)) for p in inp.key_points),
-        closing=wording.line(brand_voice.say(inp.voice, "note_closing", "Save this note and review it before your next session."),
-                             wording.closing(inp.topic))))
+        points=tuple(Claim(text=p.text, evidence_ids=(p.key,)) for p in told),
+        closing=" ".join(x for x in (wording.line(
+            brand_voice.say(inp.voice, "note_closing", "Save this note and review it before your next session."),
+            wording.closing(inp.topic)), story.ending(told)) if x)))
     copy: DraftModelOutput = mt.output  # type: ignore[assignment]
     intro, closing = copy.intro, copy.closing
+    # Mission 45 (C020/C021): the model writes the opening itself; without it the opening is made from the points
+    first = story.opening(told, inp.title) if mt.fallback_used else ""
+    if first and story.problems(first, (inp.title, intro, closing, *(p.text for p in copy.points))):
+        first = ""  # a name that may not stand in an opening: the piece begins with its introduction
 
     def outline(state: _DraftState) -> dict:
         r = rt.generate(f"Outline for: {inp.title}")
@@ -289,7 +301,7 @@ def draft_copy(rt: StepRuntime, inp: DraftInput) -> HandlerResult:
     def compose(state: _DraftState) -> dict:
         r = rt.generate(f"Compose: {inp.title}")
         bullets = "\n".join(f"• {p.text}" for p in copy.points)
-        parts = [f"*{inp.title}*", intro, bullets, closing]
+        parts = [f"*{inp.title}*", *([first] if first else []), intro, bullets, closing]
         if wording.hindi():  # no Hindi line for it: the topic is not said twice
             parts = [x for x in parts if x.lower() != inp.title.lower()]
         body = "\n\n".join(parts)
@@ -305,12 +317,13 @@ def draft_copy(rt: StepRuntime, inp: DraftInput) -> HandlerResult:
     state = g.compile().invoke({"outline": [], "body": "", "refs": [], "steps": 0},
                                config={"recursion_limit": inp.max_graph_steps})
     sentences = [DraftSentence(text=inp.title, support=("template:title",)),
+                 *([DraftSentence(text=first, support=("template:opening",))] if first else []),
                  DraftSentence(text=intro, support=("template:intro",) + (() if mt.fallback_used
                                                                          else ("model_generated",)))]
     sentences += [DraftSentence(text=p.text, support=p.evidence_ids) for p in copy.points]
     sentences.append(DraftSentence(text=closing, support=("template:closing",) + (() if mt.fallback_used
                                                                                 else ("model_generated",))))
-    out = DraftOutput(title=inp.title, body=state["body"], sentences=tuple(sentences),
+    out = DraftOutput(title=inp.title, body=state["body"], sentences=tuple(sentences), opening=first or intro,
                       generation_refs=tuple(state["refs"]), graph_steps=state["steps"], model_task=mt.record())
     return HandlerResult(ResultStatus.DRAFT, out, (), 0.6)
 

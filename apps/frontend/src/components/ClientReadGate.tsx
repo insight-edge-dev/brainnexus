@@ -9,10 +9,13 @@
  */
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { createContext, useContext, useEffect, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, type ReactNode } from "react";
 import { clientReadOf, type ClientRead } from "../lib/client-read";
 import type { ApiMode } from "../lib/mode";
+import { clientsApi, type ClientOut } from "../lib/multiclient-client";
 import { findNav } from "../lib/nav";
+import { ROLE_REQUIREMENTS, roleBlock } from "../lib/roles";
+import { useSandbox } from "../lib/use-sandbox";
 import { isPlatformAdmin, ScopeBar, useWorkspaceScope } from "./m37/common";
 import { useShellStatus } from "./shell/ShellStatus";
 import { PageBarProvider } from "./ui/PageBar";
@@ -40,11 +43,16 @@ function Chosen({ pathname, asked, children }: { pathname: string; asked: Client
   const scope = useWorkspaceScope("connected-sandbox");
   const router = useRouter();
   const { select, tenantParam, brandId } = scope;
+  const { context } = useShellStatus();
   const [tenant, brand] = [asked?.tenant_id ?? null, asked?.brand_id ?? null];
+  // The own organization is no client: its brand is remembered, and the page then opens as the account's own.
+  const own = !!tenant && !!context.data?.scopes.some((s) => s.tenant_id === tenant);
   // the address leads: a link that names a client is remembered like a choice made here
   useEffect(() => {
-    if (tenant && brand) select(tenant, brand);
-  }, [tenant, brand, select]);
+    if (!tenant || !brand) return;
+    select(tenant, brand);
+    if (own) router.replace(pathname, { scroll: false });
+  }, [tenant, brand, select, own, pathname, router]);
   useEffect(() => {
     if (tenant || !tenantParam || !brandId) return;
     const q = new URLSearchParams(window.location.search);
@@ -53,9 +61,11 @@ function Chosen({ pathname, asked, children }: { pathname: string; asked: Client
     router.replace(`${pathname}?${q}`, { scroll: false });
   }, [tenant, tenantParam, brandId, pathname, router]);
 
+  if (own) return <LoadingState label="Loading…" rows={3} />;
+  const ownBrand = !asked && scope.settled && !tenantParam && scope.brands.length > 0;
   const bar = (
     <div data-testid="client-read" data-tenant={tenant ?? ""} data-brand={brand ?? ""} style={{ marginBottom: "1rem" }}>
-      <ScopeBar scope={scope} testId="client-read-bar" />
+      <ScopeBar scope={scope} testId="client-read-bar" clientOnly={ownBrand} />
       {asked ? (
         <p className="small muted" style={{ margin: "0.35rem 0 0" }}>
           Read-only: only the client&apos;s own team changes these records.
@@ -72,8 +82,10 @@ function Chosen({ pathname, asked, children }: { pathname: string; asked: Client
       </PageBarProvider>
     );
   const failed = scope.clientsError ?? scope.client.state.error;
-  // an administrator who works for brands of the own organization too, or no list to choose from: the page says the rest
-  if (scope.settled && !tenantParam && (failed || scope.brands.length > 0)) return <>{children}</>;
+  // an administrator who works for brands of the own organization too: a client can still be chosen
+  if (ownBrand) return <PageBarProvider value={bar}>{children}</PageBarProvider>;
+  // no list to choose from: the page says the rest
+  if (scope.settled && !tenantParam && failed) return <>{children}</>;
   const loading = !scope.settled || !!brandId || (!!tenantParam && !failed && !scope.client.state.data);
   return (
     <PageBarProvider value={bar}>
@@ -91,6 +103,7 @@ function Chosen({ pathname, asked, children }: { pathname: string; asked: Client
           This page shows one brand at a time. Your choice stays while you go from page to page.
         </EmptyState>
       )}
+      {loading ? null : <PlatformStart />}
     </PageBarProvider>
   );
 }
@@ -98,4 +111,52 @@ function Chosen({ pathname, asked, children }: { pathname: string; asked: Client
 /** Forms and tools that create or change records: not rendered while reading a client. */
 export function OwnRecordsOnly({ children }: { children: ReactNode }) {
   return useClientRead() ? null : <>{children}</>;
+}
+
+/** What the platform's own people start, and only for a brand of the platform's own organization (Mission 45). */
+const STARTS: Record<string, string> = {
+  "/continuity": "A continuity check is started",
+  "/lifecycle": "A check of what runs out is started",
+  "/security": "A change of an access key is recorded",
+  "/benchmark": "A simulated comparison is started",
+};
+
+/**
+ * The form of such a start, or the one condition that is still missing and where it is met: a brand of the platform's own
+ * organization, a person who may start it, or this page opened for that brand. No permission is given here: the server decides.
+ */
+export function PlatformStart({ children }: { children?: ReactNode }) {
+  const { mode, context, portal } = useShellStatus();
+  const reading = useClientRead();
+  const what = STARTS[usePathname() ?? ""];
+  if (!what) return null;
+  if (mode !== "connected-sandbox") return <>{children}</>;
+  if ([context.status, portal.status].some((s) => s === "loading" || s === "idle")) return null;
+  const team = isPlatformAdmin(context.data) || portal.data?.portal === "super_admin";
+  const tenant = context.data?.scopes[0]?.tenant_id;
+  if (!team || !tenant) return reading ? null : <>{children}</>;
+  return <OwnStart what={what} tenant={tenant} admin={isPlatformAdmin(context.data)} roles={context.data?.roles ?? null} here={!reading && !!children}>{children}</OwnStart>;
+}
+
+function OwnStart({ what, tenant, admin, roles, here, children }: { what: string; tenant: string; admin: boolean; roles: readonly string[] | null; here: boolean; children?: ReactNode }) {
+  const pathname = usePathname() ?? "";
+  const load = useCallback(() => clientsApi.get(tenant), [tenant]);
+  const { state } = useSandbox<ClientOut>("connected-sandbox", load);
+  const only = `${what} only for a brand of the platform's own organization.`;
+  const note = (state_: string, body: ReactNode) => (
+    <div data-testid="platform-start" data-state={state_}>
+      <Notice tone="info">{only} {body}</Notice>
+    </div>
+  );
+  if (state.status === "error") return note("unknown", <>Its brands could not be loaded: {state.error?.message}</>);
+  if (!state.data) return null;
+  const brand = state.data.brands.find((b) => b.status !== "archived");
+  const t = encodeURIComponent(tenant);
+  if (!brand)
+    return note("no-brand", <>It has no brand yet. {admin ? <Link href={`/platform/clients/${t}`}>Add a brand to the platform&apos;s organization</Link> : "An administrator of the platform adds one."}</>);
+  const block = roleBlock(roles, ROLE_REQUIREMENTS.platformStart);
+  if (block)
+    return note("no-role", <>{block} Another person approves the result. {admin ? <Link href={`/workspace?tenant=${t}&tab=team`}>Invite a person to the platform&apos;s organization</Link> : "An administrator of the platform invites people."}</>);
+  if (!here) return note("elsewhere", <Link href={`${pathname}?tenant=${t}&brand=${encodeURIComponent(brand.brand_id)}`}>Open this page for {brand.name}</Link>);
+  return <>{children}</>;
 }
