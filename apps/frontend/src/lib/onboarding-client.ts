@@ -81,6 +81,8 @@ export interface SignoffRecord {
 }
 export interface SignoffView {
   approval_id: string;
+  /** why somebody limited to one property may not change it */
+  not_yours?: string | null;
   decision?: string | null;
   content_version?: number | null;
   asset_hash?: string | null;

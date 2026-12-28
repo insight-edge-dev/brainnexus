@@ -42,7 +42,7 @@ import type { Optional } from "../../lib/optional";
 import { countText, flagText } from "../../lib/reported";
 import { ROLE_REQUIREMENTS, roleBlock } from "../../lib/roles";
 import { useSandbox } from "../../lib/use-sandbox";
-import { FormErrors } from "../forms/shared";
+import { FormErrors, WHOLE_BRAND } from "../forms/shared";
 import { ConnectedOnly, ReasonDialog, RoleNote, ScopeBar, useAction, useWorkspaceScope } from "../m37/common";
 import { EmptyState, KpiCard } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
@@ -97,7 +97,9 @@ function Connected({ mode }: { mode: ApiMode }) {
   const refresh = list.refresh;
   const roles = scope.roles;
   const proposeBlock = roleBlock(roles, shared ? SHARED : PROPOSER);
-  const approveBlock = roleBlock(roles, shared ? SHARED : APPROVER);
+  const limit = !shared && scope.property ? WHOLE_BRAND : null; // a proposal changes nothing yet; what decides, starts or stops something does
+  const approveBlock = roleBlock(roles, shared ? SHARED : APPROVER) ?? limit;
+  const changeBlock = proposeBlock ?? limit;
   const clientViewer = !!roles && roles.includes("client_viewer");
   return (
     <ResourceGate resources={[scope.ctx]} header={<Header />} loadingLabel="Loading your memberships…" rows={1}>
@@ -138,7 +140,7 @@ function Connected({ mode }: { mode: ApiMode }) {
                       <KpiCard icon="shield" label="Cross-client learning" value={flagText(l.cross_client_learning)} testId="learning-cross-client" />
                       <KpiCard icon="analytics" label="How knowledge is weighed" value={sourceText(l.active_weights_source)} note={l.active_weights ? Object.entries(l.active_weights).map(([k, v]) => `${WEIGHT[k] ?? k} ${v}`).join(" · ") : "not reported"} testId="learning-active-weights" />
                     </div>
-                    {!shared && tenant && brand && !clientViewer ? <PeopleLearning key={`p|${tenant}|${brand}`} mode={mode} tenant={tenant} brand={brand} blocked={proposeBlock} onChanged={refresh} /> : null}
+                    {!shared && tenant && brand && !clientViewer ? <PeopleLearning key={`p|${tenant}|${brand}`} mode={mode} tenant={tenant} brand={brand} blocked={proposeBlock} asideBlocked={changeBlock} onChanged={refresh} /> : null}
                     <ProposalsTable
                       proposals={l.proposals}
                       scope={{ scope_level: level, tenant_id: shared ? null : tenant, brand_id: shared ? null : brand }}
@@ -146,10 +148,10 @@ function Connected({ mode }: { mode: ApiMode }) {
                       onChanged={refresh}
                     />
                     {!shared && tenant && brand && !clientViewer ? (
-                      <Experiments key={`e|${tenant}|${brand}`} mode={mode} tenant={tenant} brand={brand} proposeBlock={proposeBlock} approveBlock={approveBlock} onChanged={refresh} />
+                      <Experiments key={`e|${tenant}|${brand}`} mode={mode} tenant={tenant} brand={brand} proposeBlock={changeBlock} approveBlock={approveBlock} onChanged={refresh} />
                     ) : null}
                     <HealthCheckCard scope={{ scope_level: level, tenant_id: shared ? null : tenant, brand_id: shared ? null : brand }} blocked={proposeBlock} onChanged={refresh} />
-                    {!shared && tenant && brand && !clientViewer ? <LearningMonitor key={`m|${tenant}|${brand}`} mode={mode} tenant={tenant} brand={brand} proposals={l.proposals} proposeBlock={proposeBlock} approveBlock={approveBlock} /> : null}
+                    {!shared && tenant && brand && !clientViewer ? <LearningMonitor key={`m|${tenant}|${brand}`} mode={mode} tenant={tenant} brand={brand} proposals={l.proposals} proposeBlock={changeBlock} approveBlock={approveBlock} /> : null}
                     <div className="grid grid-2 section" style={{ alignItems: "start" }}>
                       <CreateProposal
                         key={`${level}|${tenant}|${brand}`}

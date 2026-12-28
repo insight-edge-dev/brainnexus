@@ -15,7 +15,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal
 
-from brain_nexus.core.content_items import FINAL_STAGE, STATUS_LABELS, Facts, derive
+from brain_nexus.core.content_items import FINAL_STAGE, STATUS_LABELS, Facts, derive, ended_early
 
 PHASES: tuple[tuple[str, str], ...] = (
     ("requested", "Requested"), ("researching", "Researching"), ("planning", "Planning"), ("generating", "Generating"),
@@ -105,7 +105,10 @@ def phases(f: Facts, stages: list[dict[str, Any]], *, requested_at: str | None, 
         out[key] = _phase(key, state, started=min(starts) if starts else None,
                           finished=max(ends) if ends and state not in ("current", "not_started") else None,
                           note="; ".join(notes)[:400])
-    if f.approval is not None and not (f.approval == "PENDING" and status in ORDER[:ORDER.index("awaiting_approval")]):
+    # a request of a piece that is not finished is no open decision, also when the work on the piece stopped
+    not_yet = f.approval == "PENDING" and (status in ORDER[:ORDER.index("awaiting_approval")] or (
+        status in STOP_LABEL and any(i < 16 and s not in FINAL_STAGE for i, _, s, _ in f.stages)))
+    if f.approval is not None and not not_yet:
         a = approval or {}
         pending = f.approval == "PENDING"
         out["awaiting_approval"] = _phase("awaiting_approval", "current" if pending else "done",
@@ -157,7 +160,7 @@ def phases(f: Facts, stages: list[dict[str, Any]], *, requested_at: str | None, 
         # where it stopped: the phase that says so, else the open phase, else the first one that was not reached
         order = list(reversed(ORDER)) if f.approval == "GO" else ORDER
         reached = max(i for i, k in enumerate(ORDER) if out[k]["state"] != "not_started")
-        current = (next((k for k in order if out[k]["state"] == stop and stop != "cancelled"), None)
+        current = (next((k for k in order if out[k]["state"] == stop and stop != "cancelled" and not ended_early(f)), None)
                    or next((k for k in ORDER if out[k]["state"] == "current"), None)
                    or (ORDER[min(reached + 1, len(ORDER) - 1)] if f.has_run else "planning"))
         if out[current]["state"] in ("not_started", "current"):

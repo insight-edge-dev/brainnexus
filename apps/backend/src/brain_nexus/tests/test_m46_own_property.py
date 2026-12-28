@@ -294,3 +294,74 @@ def test_a_run_says_whose_it_is_and_only_an_own_one_is_taken_over(c, admin_engin
     assert ok(c.get(f"{S}/automations/runs/{ids['brand']}", headers=H("page")))["run"]["not_yours"] == WHOLE
     take = {k: c.post(f"{S}/automations/runs/{i}/take-over", headers=H("page"), json={"reason": "I write this one"}) for k, i in ids.items()}
     assert said(take["brand"]) == NOT_THEIRS and ok(take["own"])["status"] == "held"
+
+
+# ---- pieces, work and requests --------------------------------------------------------------------------------------
+def on_a_piece(c, cid: str, who: str) -> dict[str, tuple[int, str | None]]:
+    """Everything that changes one piece, and handing it to a person."""
+    p, i, why = f"{S}/work/pieces/{cid}", f"{S}/content/items/{cid}", "a synthetic reason"
+    calls = {"take": (f"{p}/take", {"expected_version": 1, "reason": why}),
+             "edit": (f"{p}/edit", {"fence": 1, "expected_version": 1, "title": "A calmer title", "text": "Write the plan down first.", "call_to_action": "", "note": None}),
+             "evidence": (f"{p}/evidence", {"fence": 1, "source": "A yearly report", "url": None, "note": None}),
+             "pass on": (f"{p}/reassign", {"fence": 1, "to": "m46pw-whole", "reason": why}),
+             "hand back": (f"{p}/hand-back", {"fence": 1, "outcome": "go_on", "note": why}),
+             "archive": (f"{i}/archive", {"expected_version": 1}), "restore": (f"{i}/restore", {"expected_version": 1}),
+             "a new version": (f"{i}/regenerate", {"expected_version": 1}), "a new version for money": (f"{i}/regenerate/offer", {"expected_version": 1}),
+             "give the work": (f"{S}/work/assignments", {"kind": "hold", "ref": cid, "assignee": "m46pw-whole", "replaces": None})}
+    return {k: said(c.post(path, headers=H(who), json=body)) for k, (path, body) in calls.items()}
+
+
+def test_a_piece_without_a_run_yet_belongs_to_the_property_of_its_account(c, second, admin_engine):
+    a, ids = ok(automation(c, "whole"), 201)["automation_id"], {}
+    with admin_engine.begin() as conn:
+        for key, acc in (("own", account(c, MAIN, "whatsapp")), ("second", account(c, second, "whatsapp")), ("brand", None)):
+            ids[key] = str(uuid.uuid4())
+            conn.execute(text("INSERT INTO automation_runs (run_id, automation_id, automation_version, tenant_id, brand_id, account_id, trigger, status,"
+                              " idempotency_key, created_by) VALUES (:r, :a, 1, :t, :b, :acc, 'manual', 'queued', :k, 'fixture')"),
+                         {"r": ids[key], "a": a, "t": A, "b": ONE, "acc": acc, "k": f"m46-{ids[key]}"})
+
+    def recorded(kind: str) -> int:
+        with admin_engine.connect() as x:
+            return x.execute(text("SELECT count(*) FROM audit_log WHERE tenant_id=:t AND event->'envelope'->>'event_type' = :k"), {"t": A, "k": f"access.{kind}_refused"}).scalar()
+
+    for key, why, kind in (("second", "This belongs to another property. You work for one property and change only what belongs to it.", "other_property"),
+                           ("brand", WHOLE, "whole_brand")):
+        cid, before = f"ar-{ids[key]}", recorded(kind)
+        seen = ok(c.get(f"{S}/work/pieces/{cid}", headers=H("page")))  # reading stays, and the page says why it is closed
+        assert {x["reason"] for x in seen["actions"].values()} == {why} and not any(x["allowed"] for x in seen["actions"].values())
+        acts = ok(c.get(f"{S}/content/items/{cid}", headers=H("page")))["actions"]
+        assert {acts[k]["reason"] for k in ("archive", "restore", "regenerate", "retry_automation")} == {why}
+        assert ok(c.get(f"{S}/work/assignments", headers=H("page"), params={"kind": "hold", "ref": cid}))["not_yours"] == why
+        done = on_a_piece(c, cid, "page")
+        assert set(done.values()) == {NOT_THEIRS}, (key, done)
+        assert recorded(kind) == before + len(done)
+        assert ok(c.get(f"{S}/work/pieces/{cid}", headers=H("page")))["active"] is False
+        assert NOT_THEIRS not in on_a_piece(c, cid, "whole").values()
+    cid = f"ar-{ids['own']}"
+    assert ok(c.get(f"{S}/work/assignments", headers=H("page"), params={"kind": "hold", "ref": cid}))["not_yours"] is None
+    done = on_a_piece(c, cid, "page")
+    assert done["take"] == (200, None) and NOT_THEIRS not in done.values(), done
+
+
+def test_the_launch_of_another_property_is_not_given_away(c, second):
+    def give(prop: str, who: str) -> tuple[int, str | None]:
+        return said(c.post(f"{S}/work/assignments", headers=H(who), json={"kind": "task", "ref": f"launch:{prop}", "assignee": "m46pw-whole", "replaces": None}))
+
+    assert give(second, "page") == NOT_THEIRS
+    assert NOT_THEIRS not in (give(MAIN, "page"), give(second, "whole"))
+
+
+def test_a_request_is_accepted_only_with_an_automation_of_the_own_property(c, second):
+    mine, theirs = account(c, MAIN, "whatsapp"), account(c, second, "whatsapp")
+    rid = ok(c.post(f"{S}/content/requests", headers=H("whole"), json={"brand_id": ONE, "topic": "How a synthetic notebook helps", "format": "whatsapp"}), 201)["request_id"]
+    with_ = {k: ok(automation(c, "whole", *acc), 201)["automation_id"] for k, acc in (("brand", ()), ("theirs", (theirs,)), ("both", (mine, theirs)), ("own", (mine,)))}
+
+    def accept(key: str, who: str) -> tuple[int, str | None]:
+        return said(c.post(f"{S}/content/requests/{rid}/accept", headers=H(who), json={"automation_id": with_[key]}))
+
+    for key in ("brand", "theirs", "both"):
+        assert accept(key, "page") == NOT_THEIRS, key
+        assert accept(key, "whole") != NOT_THEIRS, key  # it is not switched on, which is another reason
+    assert accept("own", "page") not in (NOT_THEIRS, (404, "AUTOMATION_NOT_FOUND"))
+    choice = {x["automation_id"]: bool(x.get("not_yours")) for x in ok(c.get(f"{S}/automations", headers=H("page"), params={"brand_id": ONE, "limit": 200}))["items"]}
+    assert {k: choice[i] for k, i in with_.items()} == {"brand": True, "theirs": True, "both": True, "own": False}

@@ -17,6 +17,8 @@ CLEAR = {  # what the code of a stage means, and what a person does
     "MEDIA_MADE_LATER": ("The real media could not be made when this version was produced, so its approval was withdrawn. The files shown"
                          " here were made later; nobody has approved them.", "look at the files, then ask for a new version"),
 }
+#: what happened, for a code whose stored sentence says how things were at that moment; the next step comes from the state of the piece
+HAPPENED = {"CLIENT_SUSPENDED": "The client was suspended, so the work on this piece stopped."}
 WITHDRAWN = "APPROVAL_WITHDRAWN"  # the record of an approval that was withdrawn, with its own reason behind it
 NEARLY_PLANNED = "TOPIC_NEARLY_PLANNED"
 _LEAD = re.compile(r"^(?:HTTP \d{3} (?:\(expected \([\d, ]*\)\) )?)?([A-Z][A-Z0-9_]{3,60}): (.*)$", re.S)
@@ -32,6 +34,8 @@ def clear(reason: str, action: str | None) -> tuple[str, str | None]:
         return ("The approval was withdrawn. " + (inner[2] if inner else said)[:300]).strip(), "ask for a new version"
     if code in CLEAR:
         return CLEAR[code]
+    if code in HAPPENED:
+        return HAPPENED[code], action
     if code == NEARLY_PLANNED:  # it names the other piece
         return said, "use the piece that is planned already, or say what this one is for and make a new version"
     nxt = "find the cause, then ask for a new version" if action and "regenerate" in action else action
