@@ -30,6 +30,7 @@ from brain_nexus.media.studio_library import Library
 from brain_nexus.media.studio_preferences import Preferences
 from brain_nexus.media.voice_direction import Direction, Pronunciations
 from brain_nexus.sandbox.category_router import STANDARD_ERRORS
+from brain_nexus.sandbox.second_person import SecondPerson
 from brain_nexus.sandbox.service import SandboxError
 
 PERSON = r"^[A-Za-z0-9_-]{1,128}$"
@@ -206,7 +207,7 @@ class StudioRightDecision(_In):
     note: str = Field(min_length=3, max_length=500)
 
 
-class StudioRight(BaseModel):
+class StudioRight(SecondPerson):
     right_id: str
     provider_id: str
     kind: Kind

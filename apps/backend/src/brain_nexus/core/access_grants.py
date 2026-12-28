@@ -24,7 +24,7 @@ from sqlalchemy import Connection, text
 from brain_nexus.config.settings import Settings
 from brain_nexus.core.access_scope import Asked, Reading, whole_client
 from brain_nexus.core.authz import Principal, is_client
-from brain_nexus.core.clients import ClientError, ClientStore, is_platform_admin, require_client_admin, row, target_tenant
+from brain_nexus.core.clients import ClientError, ClientStore, is_platform_admin, operator_tenant, require_client_admin, row, target_tenant
 from brain_nexus.core.contracts import Scope
 from brain_nexus.core.separation import is_same_person
 from brain_nexus.infra.db import Database
@@ -144,6 +144,15 @@ def _one_brand(p: Principal, grants: list[Any], brand: str, asked: Asked) -> tup
             Reading(frozenset(), frozenset(g["property_id"] for g in used), frozenset({brand})) if asked.reads else None)
 
 
+def without_entry(p: Principal) -> Principal:
+    """An account that is not in the client's team list. It never gets more than ``first_mode`` would give it: an
+    administrator works for the whole client, an account for one brand (its membership names it) works for that brand, and
+    everybody else works for chosen brands, of which nobody has chosen any yet. The operator's own people are no client's team."""
+    if p.scope.tenant_id == operator_tenant() or "tenant_admin" in p.roles or p.scope.brand_id is not None:
+        return p
+    raise _refuse("ACCESS_NONE", "no brand is open to you at the moment; ask an administrator of your organization")
+
+
 def may_analyse(p: Principal) -> bool:
     """Figures and downloads: everybody the roles allow, except a person who was given access only to look."""
     return p.access_role != "viewer"
@@ -155,13 +164,16 @@ def require_analyst(p: Principal) -> None:
 
 
 def still_has_brand(conn: Connection, tenant_id: str, actor_id: str, brand_id: str) -> bool:
-    """Background work a person started: may that person still work for this brand now? People without a team entry (and the
-    system's own identities) are not limited here."""
+    """Background work a person started: may that person still work for this brand now? Somebody without a team entry is judged
+    by the membership as in ``without_entry``; the system's own identities have neither and are not limited here."""
     m = conn.execute(text("SELECT status, brand_id, access_mode, access_expires_at <= clock_timestamp() AS over FROM"
                           " client_team_members WHERE tenant_id=:t AND actor_id=:a"),
                      {"t": tenant_id, "a": actor_id}).mappings().first()
     if m is None:
-        return True
+        known, may = conn.execute(text(
+            "SELECT count(*) > 0, coalesce(bool_or(active AND (brand_id=:b OR (brand_id IS NULL AND 'tenant_admin'=ANY(roles)))), false)"
+            " FROM tenant_memberships WHERE tenant_id=:t AND actor_id=:a"), {"t": tenant_id, "a": actor_id, "b": brand_id}).one()
+        return may or not known or tenant_id == operator_tenant()
     if m["status"] != "active" or m["over"] or m["brand_id"] not in (None, brand_id):
         return False
     return m["access_mode"] != "selected" or conn.execute(text(
@@ -370,4 +382,4 @@ class AccessStore:
 
 
 __all__ = ["AccessStore", "PROPERTY_ROLES", "ROLES", "include_new_brand", "may_analyse", "open_brands", "require_analyst",
-           "resolve", "roles_of", "first_mode", "start_all_of_today", "still_has_brand", "withdraw_all"]
+           "resolve", "roles_of", "first_mode", "start_all_of_today", "still_has_brand", "withdraw_all", "without_entry"]

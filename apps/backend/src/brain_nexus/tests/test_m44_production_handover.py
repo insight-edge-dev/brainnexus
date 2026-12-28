@@ -107,7 +107,7 @@ def test_an_accepted_run_answers_at_once_and_a_worker_carries_it_out(env, monkey
     assert inline.status_code == 202 and inline.json()["run_status"] == "AWAITING_APPROVAL", inline.text
     monkeypatch.setenv("BN_AUTOMATION_TEMPORAL_SYNC", "1")
     with RealCoreWorker():
-        body = _body(topic="Risk basics accepted the new way")
+        body = _body(topic="Risk basics accepted the new way", other_purpose="The same subject, accepted the other way")
         r, after = _post(env, both, "m44h-1", body)
         v = r.json()
         assert r.status_code == 202 and (v["status"], v["run_status"]) == ("PLANNED", "QUEUED"), r.text
