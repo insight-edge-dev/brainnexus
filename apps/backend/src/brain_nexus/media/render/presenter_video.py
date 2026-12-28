@@ -75,6 +75,19 @@ def load_consents_safe(provider_id: str, consents: dict[str, video_tasks.AvatarC
         return {}  # an invalid registry is treated as no consent (fail closed)
 
 
+def consents_for(db: Any, tenant_id: str, brand_id: str, provider_id: str,
+                 consents: dict[str, video_tasks.AvatarConsent] | None = None) -> dict[str, video_tasks.AvatarConsent]:
+    """What the caller names; otherwise what stands for this brand, withdrawals counted (``studio_library.in_force``). Without the
+    records nobody can say whether a consent still stands, so none does."""
+    if consents is not None or provider_id == "mock":
+        return load_consents_safe(provider_id, consents)
+    if db is None:
+        return {}
+    from brain_nexus.media.studio_library import in_force
+
+    return in_force(db, tenant_id, brand_id)[0]
+
+
 def cost_bound(gateway: Any, tenant_id: str, brand_id: str, provider_id: str, bound_s: int | None) -> dict[str, Any]:
     """Estimated worst-case cost of one clip: bound seconds x the configured per-second rate. Unknown => null.
     Uses the gateway's own read-only rate lookup (the same one it reserves with); never guesses a price."""
@@ -446,7 +459,7 @@ def generate_presenter_video(ctx: RenderContext, task: video_tasks.AvatarVideoTa
     if workflow_id is not None and workflow_id not in PRESENTER_WORKFLOWS:
         raise ValueError(f"presenter segments are offered for {', '.join(PRESENTER_WORKFLOWS)} only")
     increment = _increment()
-    cons = load_consents_safe(provider_id, consents)
+    cons = consents_for(db, ctx.tenant_id, ctx.brand_id, provider_id, consents)
     common = {"operation": "video", "task_id": task.task_id, "workflow_id": workflow_id,
               "billing_increment_s": increment, "consent_required": provider_id != "mock", "publish": "BLOCKED",
               "approval_effect": "NONE", "used_in_render": False, "ingested": None}
@@ -540,4 +553,4 @@ def reconcile_ingest(ctx: RenderContext, provider_id: str, asset_reader: Any) ->
 
 
 __all__ = ["heygen_reader", "reconcile_ingest", "generate_presenter_video", "submit_job", "PRESENTER_WORKFLOWS", "cost_bound", "ingest_real",
-           "mock_assets", "synthetic_captions", "synthetic_thumbnail", "load_consents_safe", "job_out"]
+           "mock_assets", "synthetic_captions", "synthetic_thumbnail", "load_consents_safe", "consents_for", "job_out"]
