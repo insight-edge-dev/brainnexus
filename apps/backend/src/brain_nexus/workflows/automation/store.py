@@ -26,7 +26,7 @@ import asyncio
 import hashlib
 import re
 import uuid
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -46,6 +46,7 @@ from brain_nexus.core.clients import ClientError, ClientStore, _json, is_platfor
 from brain_nexus.core.commercial import brand_limits, subscriptions, wallet
 from brain_nexus.core.contracts import EventStatus, format_utc
 from brain_nexus.core.guardian.inventory import blocked as ran_out
+from brain_nexus.core.separation import own_accounts, verdict
 from brain_nexus.core.work_control import PAUSED, STOP_STAGES, TAKEN_OVER
 from brain_nexus.infra.db import Database
 from brain_nexus.publishing.accounts import INELIGIBLE_STATUSES  # Mission 38 lane E: suspended accounts too
@@ -110,6 +111,8 @@ EXPLAIN = {
     "TAKEOVER_FENCED": "a manual takeover happened after this run was queued; its result and approval request are void",
     "TOPIC_ALREADY_PLANNED": "this topic is already in the brand's calendar, so nothing was made twice. Give the automation "
                              "several topics, or let it choose from the brand's approved knowledge",
+    "TOPIC_NEARLY_PLANNED": "nearly the same subject is already planned on this channel; a person opens the piece and says what this "
+                            "one is for, or leaves it",
     "CANCELLED_BY_USER": "cancelled by a user", "RETRY_EXHAUSTED": "all attempts are used; a human must decide",
     "ESCALATED_CONSECUTIVE_FAILURES": "the schedule was paused after repeated consecutive failures",
     # Mission 40 PB: brand budget and scheduler fairness (one running fire per client)
@@ -474,6 +477,9 @@ class AutomationStore:
                 "SELECT version, state, definition_sha256, validation, estimated_cost_microcredits, created_by,"
                 " created_at, approved_by, approved_at FROM automation_versions WHERE automation_id=:a"
                 " ORDER BY version DESC"), {"a": uuid.UUID(aid)}).mappings()]
+            mine = own_accounts(conn, tid, p, [v["created_by"] for v in a["versions"] if self._why_not(p, tid, a, v, ()) is None])
+            for v in a["versions"]:
+                v.update(verdict(self._why_not(p, tid, a, v, mine)))
             a["latest_definition"] = self._version(conn, aid, a["latest_version"])["definition"]
             a["schedules"] = [self._shown_schedule(conn, tid, s, a["status"]) for s in conn.execute(text(
                 "SELECT * FROM automation_schedules WHERE tenant_id=:t AND automation_id=:a ORDER BY created_at"),
@@ -616,6 +622,21 @@ class AutomationStore:
                         {"version": version, "valid": res["valid"], "issues": [i["code"] for i in res["issues"]]})
             return {**res, "version": version, "state": "VALIDATED" if res["valid"] else v["state"]}
 
+    @staticmethod
+    def _why_not(p: Principal, tid: str, a: Any, v: Any, mine: Collection[str]) -> str | None:
+        """Why this person may not approve the version (None: may): the page and the decision ask the same."""
+        from brain_nexus.core import approval_decision as AD
+
+        if v["state"] != "VALIDATED":
+            return "NOT_OPEN"
+        if p.scope.tenant_id != tid or p.scope.brand_id not in (None, a["brand_id"]):
+            return "ROLE"
+        try:  # never a workload identity
+            AD.check_signer(p, human_required=True, roles=APPROVER_ROLES)
+        except AD.DecisionRefused:
+            return "ROLE"
+        return "OWN_WORK" if v["created_by"] in mine else None
+
     def approve_version(self, p: Principal, tenant_id: str | None, aid: str, version: int, note: str
                         ) -> dict[str, Any]:
         tid = target_tenant(p, tenant_id)
@@ -628,8 +649,6 @@ class AutomationStore:
             v = self._version(conn, aid, version)
             if v["state"] != "VALIDATED":
                 raise ClientError(409, "NOT_VALIDATED", "only a validated version can be approved")
-            if v["created_by"] == p.actor_id:
-                raise ClientError(403, "SELF_APPROVAL", "the author of a version cannot approve it")
             # Mission 39 lane H: the shared signer rule (core.approval_decision): never a workload identity, and one
             # IdP user is one human across actor ids (the version author's other actor id cannot approve either).
             from brain_nexus.core import approval_decision as AD
@@ -638,7 +657,7 @@ class AutomationStore:
                 AD.check_signer(p, human_required=True, roles=APPROVER_ROLES)
             except AD.DecisionRefused as e:
                 raise ClientError(e.status, e.code, e.message) from None
-            if AD.human_key(conn, tid, v["created_by"]) == AD.human_key(conn, tid, p.actor_id, p.user_id):
+            if self._why_not(p, tid, a, v, own_accounts(conn, tid, p, [v["created_by"]])):
                 raise ClientError(403, "SELF_APPROVAL", "the author of a version cannot approve it")
             res = self._validate(conn, tid, a["brand_id"], v["definition"], a["automation_id"])  # re-validate at approval time
             if not res["valid"]:
@@ -1244,10 +1263,13 @@ class AutomationStore:
             nar = plan["narration"]
             if nar.get("voice_id") and nar["requested_provider"] == "elevenlabs":
                 from brain_nexus.media import voice_tasks
+                from brain_nexus.media.studio_library import in_force_in
 
                 why = voice_tasks.consent_problem(nar["voice_id"], brand_id=a["brand_id"], language=nar["language"],
-                                                  use="narration", consents=voice_tasks.load_consents_safe())
+                                                  use="narration", consents=in_force_in(conn, tid, a["brand_id"])[1])
                 nar["consent"] = "IN_FORCE" if why is None else why.split(":", 1)[0]
+                if why is not None:
+                    nar["consent_note"] = why.split(":", 1)[1].strip()
         n = conn.execute(text("SELECT count(*) FROM automation_runs WHERE tenant_id=:t AND automation_id=:a"
                               " AND trigger <> 'test'"), {"t": tid, "a": uuid.UUID(a["automation_id"])}).scalar_one()
         requested_format = (event or {}).get("content_format")
@@ -1263,11 +1285,16 @@ class AutomationStore:
         if topic is not None:
             plan["topic_hint"] = plan["pipeline_inputs"]["topic"] = topic
             plan.pop("topic_selection", None)
-        elif plan.get("topic_rotation"):  # deterministic: the n-th non-test run of this automation takes topic n
-            rot = plan["topic_rotation"]
-            plan["topic_hint"] = rot[int(n) % len(rot)]
-            plan["pipeline_inputs"]["topic"] = plan["topic_hint"]
-            plan["topic_rotation_index"] = int(n) % len(rot)
+        elif plan.get("topic_rotation"):  # the n-th non-test run takes topic n, or the next one that is not nearly planned already
+            from brain_nexus.agents.central_brain import topic_choice
+
+            made = ((plan.get("routing") or {}).get("then") or {}).get("content_format")
+            busy = [] if test else topic_choice.planned_on(conn, tid, a["brand_id"], D.FORMAT_PIPELINE.get(made or "", plan["pipeline"]))
+            at, passed = topic_choice.next_open(plan["topic_rotation"], int(n), busy)
+            plan["topic_hint"] = plan["pipeline_inputs"]["topic"] = plan["topic_rotation"][at]
+            plan["topic_rotation_index"] = at
+            if passed:
+                plan["topics_passed_over"] = passed
         if not test:  # Mission 45: the client's credits for this piece are held in the same transaction
             platform = self._accounts(conn, tid, a["brand_id"])[account_id]["platform"] if account_id is not None else None
             routed = ((plan.get("routing") or {}).get("then") or {}).get("content_format")
