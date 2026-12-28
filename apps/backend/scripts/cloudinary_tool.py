@@ -124,10 +124,9 @@ def _server(args: argparse.Namespace, io: dict[str, Any], env: Any, out: Any) ->
     uploads = _ask(io, "How many uploads at most until the end date", args.uploads, "5000")
     gb = _ask(io, "How much space at most, in GB", args.gb, "20")
     mb = _ask(io, "The largest single file, in MB (at most 67)", args.file_mb, "60")
-    days = _ask(io, "For how many days (at most 366)", args.days, "365")
     reason = _ask(io, "Why (one sentence)", args.reason, "keep the approved media also at Cloudinary")
     try:
-        limits = {"uploads": int(uploads), "total_gb": float(gb), "file_mb": int(mb), "days": int(days)}
+        limits = {"uploads": int(uploads), "total_gb": float(gb), "file_mb": int(mb), "days": int(args.days) if args.days else None}
     except ValueError:
         return _refused(["LIMITS_INVALID"], out, reasons=["write plain numbers"])
     if (why := _guard(io, f"SWITCH ON CLOUDINARY FOR {limits['uploads']} UPLOADS AND {limits['total_gb']:g} GB, AND ITS PLAN COSTS NOTHING EXTRA", name)) is not None:

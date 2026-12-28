@@ -57,7 +57,7 @@ def test_only_the_platform_writes_and_nobody_changes_a_decision(db, admin_engine
     soon = "now() + interval '9 days'"
     no(SAID.format(until=soon), platform=False, **said())
     no(STOP, tenant="another-client")
-    for until, kw in (("NULL", {}), (soon, {"d": "refused"}), ("now() + interval '800 days'", {}), ("now() - interval '1 day'", {}), (soon, {"n": None}),
+    for until, kw in ((soon, {"d": "refused"}), ("now() + interval '800 days'", {}), ("now() - interval '1 day'", {}), (soon, {"n": None}),
                       (soon, {"ft": "client-one"}), ("NULL", {"d": "accepted"}), (soon, {"l": "Hindi"})):
         no(SAID.format(until=until), **said(**kw))
     no("INSERT INTO media_store_activations (tenant_id, kind, account_tag, no_extra_cost, max_uploads, max_total_bytes, max_file_bytes, expires_at, reason, person_name,"
@@ -68,6 +68,7 @@ def test_only_the_platform_writes_and_nobody_changes_a_decision(db, admin_engine
         c.execute(text(SAID.format(until=soon)), {**mine, **said()})
         c.execute(text(SAID.format(until=soon)), {**mine, **said(ft="client-one", fb="brand-one", k="b" * 64)})
         c.execute(text(SAID.format(until="NULL")), {**mine, **said(d="written")})
+        assert c.execute(text("SELECT notice_draft(CAST(:s AS jsonb))"), {"s": '{"notices_used": ["' + said()["k"] + '"]}'}).scalar() is None
     no(SAID.format(until="NULL"), **said(d="written"))  # the same words are written once
     for t in T:
         no(f"UPDATE {t} SET reason = 'something else'")

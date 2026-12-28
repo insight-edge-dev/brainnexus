@@ -173,7 +173,7 @@ The templates are the authority if a name differs. Steps: [SUPER_ADMIN_SETUP.md]
 | `BN_MEDIA_ARTIFACT_STORE_SCOPE` | says that the store key is for media only | only with `s3` or `cloudinary` | config | no | template | `media-artifacts` | `media-artifacts` | workers refuse to start with the store keys |
 | `BN_MEDIA_STORE_BACKEND` | which media store is used | OFF today | config | no | leave out | absent; later `s3` or `cloudinary` | (leave out) | correct: the local volume shared by API and workers. The workers have no route to an outside store |
 | `BN_MEDIA_S3_ENDPOINT`, `BN_MEDIA_S3_BUCKET`, `BN_MEDIA_S3_REGION`, `BN_MEDIA_S3_PREFIX` | S3-type media store | only with `s3` | config | no | storage provider | https address, names | `https://s3.example.com, REPLACE_ME` | the s3 store is refused |
-| `BN_CLOUDINARY_ENABLED` | approved media is also kept at Cloudinary | O | form | no | owner | `1` with the three keys | `0` | then once `install.sh cloudinary` (one person, limits, at most a year). `BN_MEDIA_CLOUDINARY_CONFIG` belongs to a development computer only |
+| `BN_CLOUDINARY_ENABLED` | finished media is also kept at Cloudinary | O | form | no | owner | `1` with the three keys | `0` | then the Super Admin connects it once on the page "Media Storage" (limits). `BN_MEDIA_CLOUDINARY_CONFIG` belongs to a development computer only |
 | `BN_MEDIA_SECRETS_FILE` | the file with the Cloudinary keys | O | deploy | no | installer | path of `media.env` | (leave out) | written by `install.sh files` when the switch is `1` |
 
 ## 7. YouTube OAuth

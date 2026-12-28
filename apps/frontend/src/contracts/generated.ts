@@ -3286,6 +3286,8 @@ export interface CompetitorUpdate {
 export interface ComplianceNotices {
   "brand_id": string | null;
   "categories": NoticeCategory[];
+  /** what a notice can be written in */
+  "languages": NoticeLanguage[];
   "longest": number;
   "max_days": number;
   "missing": number;
@@ -9577,7 +9579,15 @@ export interface LibraryReasonIn {
 
 export interface LibraryReconcile {
   "files": number;
+  "managed_different_total": number;
+  "managed_files": number;
+  /** recorded there, but not listed there; the file on the disk is the copy that is left */
+  "managed_missing": LibraryFile[];
+  "managed_missing_total": number;
   "managed_not_checked": number;
+  /** did the managed store itself answer for this comparison */
+  "managed_state": "NOT_ASKED" | "COMPARED" | "PARTLY" | "NOT_REACHED";
+  "managed_unregistered_total": number;
   "missing_files": LibraryFile[];
   "missing_files_total": number;
   "records": number;
@@ -10568,6 +10578,31 @@ export interface MediaStorageUsage {
   "uploads_uncertain": number;
 }
 
+export interface MediaStoreConnect {
+  "file_mb": number;
+  /** stated by the person; another plan is refused */
+  "plan_costs_nothing_extra": boolean;
+  "reason": string;
+  "total_gb": number;
+  "uploads": number;
+}
+
+export interface MediaStoreStop {
+  "reason": string;
+}
+
+export interface MediaStoreView {
+  "bytes_stored": number;
+  "keys_present": boolean;
+  "limits": StoreLimits | null;
+  /** finished pieces are stored there now */
+  "open": boolean;
+  "problems": StoreProblem[];
+  /** the switch and the place for the keys belong to whoever runs the server */
+  "switched_on": boolean;
+  "uploads_used": number;
+}
+
 export interface MediaWorkersOut {
   "core_pollers": number | null;
   "core_queue": string;
@@ -11272,7 +11307,7 @@ export interface NoticeDecisionIn {
   /** the decision shown on the page */
   "after"?: string | null;
   "brand_id"?: string | null;
-  /** how long an approval counts */
+  /** how long an approval counts; null: until it is withdrawn or replaced */
   "days"?: number | null;
   "decision": "approved" | "refused" | "withdrawn";
   /** who read the notice and decided */
@@ -11287,11 +11322,17 @@ export interface NoticeDecisionIn {
 export interface NoticeIn {
   "brand_id"?: string | null;
   "category": string;
-  "language": "en" | "hi";
+  /** one of ``languages`` */
+  "language": string;
   "reason": string;
   /** with brand_id: only for this brand */
   "tenant_id"?: string | null;
   "text": string;
+}
+
+export interface NoticeLanguage {
+  "language": string;
+  "name": string;
 }
 
 export interface NoticeSide {
@@ -19522,6 +19563,19 @@ export interface StoppedPiece {
   "next_step": string | null;
   "reason": string;
   "status": "held" | "failed" | "cancelled";
+}
+
+export interface StoreLimits {
+  "created_at": string;
+  "expires_at": string | null;
+  "max_file_bytes": number;
+  "max_total_bytes": number;
+  "max_uploads": number;
+}
+
+export interface StoreProblem {
+  "code": string;
+  "text": string;
 }
 
 export interface StoredAsset {

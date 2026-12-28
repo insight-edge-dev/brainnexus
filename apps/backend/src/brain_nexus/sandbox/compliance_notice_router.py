@@ -42,6 +42,11 @@ class NoticeVersion(BaseModel):
     decision: NoticeDecision | None
 
 
+class NoticeLanguage(BaseModel):
+    language: str
+    name: str
+
+
 class NoticeSide(BaseModel):
     language: str
     language_name: str
@@ -58,6 +63,7 @@ class NoticeCategory(BaseModel):
 
 class ComplianceNotices(BaseModel):
     categories: list[NoticeCategory]
+    languages: list[NoticeLanguage] = Field(description="what a notice can be written in")
     missing: int
     max_days: int
     longest: int
@@ -73,7 +79,7 @@ class _Place(BaseModel):
 
 class NoticeIn(_Place):
     category: str = Field(min_length=2, max_length=40)
-    language: Literal["en", "hi"]
+    language: str = Field(pattern=r"^[a-z]{2}$", description="one of ``languages``")
     text: str = Field(min_length=5, max_length=CN.LONGEST)
     reason: str = Field(min_length=5, max_length=1000)
 
@@ -83,7 +89,7 @@ class NoticeDecisionIn(_Place):
     person_name: str = Field(min_length=3, max_length=120, description="who read the notice and decided")
     qualification: str = Field(min_length=5, max_length=300, description="as this person states it")
     reason: str = Field(min_length=5, max_length=1000)
-    days: int | None = Field(default=None, ge=1, le=CN.DAYS, description="how long an approval counts")
+    days: int | None = Field(default=None, ge=1, le=CN.DAYS, description="how long an approval counts; null: until it is withdrawn or replaced")
     after: str | None = Field(default=None, pattern=_ID, description="the decision shown on the page")
 
 

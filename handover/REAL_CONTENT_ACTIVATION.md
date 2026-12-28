@@ -164,11 +164,12 @@ If an update is urgent and the record is not signed yet: both switches to `0`, u
 
 - **Hindi pieces.** A server makes none until a named person has approved the Hindi wording of the notices that stand on them. The Super Admin, or
   a person of the platform's team with the role *Financial reviewer*, opens **Platform, Compliance Notices**, reads both languages side by side
-  and approves or refuses with name, qualification, reason and a number of days (at most two years). The application keeps the qualification
+  and approves or refuses with name, qualification and reason, once for each notice and language, never for each piece. The approval counts until it is
+  withdrawn or replaced; an end date is possible. The application keeps the qualification
   as it was stated; nobody checks it there. It counts at once. "Withdraw the approval" also holds finished pieces that are not published yet.
 - **Other words for a notice**, for every client or for one brand: "Write a new version" on the same page saves a draft. A second person
   approves it; then it replaces the one before. No update of the software is needed.
-- **Finished media also at Cloudinary.** Keys and `BN_CLOUDINARY_ENABLED=1` in the form, then `install.sh cloudinary`:
+- **Finished media also at Cloudinary.** Keys and `BN_CLOUDINARY_ENABLED=1` in the form, then "Connect" on the page **Media Storage**, once:
   [Cloudinary](PROVIDER_CONFIGURATION_GUIDE.md#cloudinary-private-media-storage).
 
 ## What this does not do yet

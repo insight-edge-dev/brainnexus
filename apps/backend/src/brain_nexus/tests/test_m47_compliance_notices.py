@@ -98,7 +98,7 @@ def test_the_software_brings_proposals_and_none_counts_as_approved(monkeypatch):
     monkeypatch.setattr(lang, "_SOURCE", [None])
     lang.fresh()
     texts = lang.first_texts()
-    assert {(c, k) for c, k, _t in texts} == {(c, k) for c in CN.CATEGORIES for k in CN.LANGUAGES}
+    assert {(c, k) for c, k, _t in texts} == {(c, k) for c in CN.CATEGORIES for k in CN.ALWAYS}
     for category, language, words in texts:
         assert lang.matches(words, language) and not lang.prohibited(words) and len(words) <= CN.LONGEST
         if language == "hi":
@@ -183,8 +183,9 @@ def test_a_notice_goes_from_draft_to_in_force_to_replaced(db, settings, admin_en
     with pytest.raises(ClientError) as e:
         decide(db, settings, key=second)  # whoever wrote it does not approve it
     assert e.value.code == "SELF_APPROVAL_FORBIDDEN"
-    decide(db, settings, key=second, p=OTHER)
+    decide(db, settings, key=second, p=OTHER, days=None)  # no end: until it is withdrawn or replaced
     n, all_ = asked(db), versions(db)
+    assert n.valid_until is None
     assert (n.text, n.version) == (NEW, 2) and (all_[KEY]["state"], all_[second]["state"]) == ("replaced", "in_force") and lang.approved("hi", NOTICE) == NEW
     decide(db, settings, "withdrawn", key=second)
     assert asked(db).reason == "NOTICE_WITHDRAWN" and lang.approved("hi", NOTICE) is None  # the replaced one does not come back by itself
@@ -192,7 +193,7 @@ def test_a_notice_goes_from_draft_to_in_force_to_replaced(db, settings, admin_en
     assert asked(db).text == FIRST
     with admin_engine.begin() as c:
         c.execute(text("SET LOCAL session_replication_role = replica"))
-        c.execute(text("UPDATE compliance_notices SET at = at - interval '9 days', valid_until = CASE WHEN event = 'approved' THEN now() - interval '1 second' END"))
+        c.execute(text("UPDATE compliance_notices SET at = at - interval '9 days', valid_until = CASE WHEN valid_until IS NOT NULL THEN now() - interval '1 second' END"))
     lang.fresh()
     assert asked(db).reason == "NOTICE_ENDED" and lang.approved("hi", NOTICE) is None
     decide(db, settings, "refused")
@@ -224,6 +225,23 @@ def test_the_notice_of_a_brand_comes_first_and_only_for_that_brand(db, settings,
         assert e.value.code == code
 
 
+def test_a_further_language_starts_with_its_first_version(db, settings, clean):
+    tamil = "பொதுத் தகவல் மற்றும் கல்விக்கு மட்டும்."
+    assert asked(db, "general", "ta").reason == "NOTICE_NOT_WRITTEN" and asked(db, "general", "xx").reason == "NOTICE_CATEGORY_UNKNOWN"
+    assert [s["language"] for s in CN.view(db, OTHER)["categories"][0]["sides"]] == ["en", "hi"]
+    for words, language in (("Only for general information.", "ta"), (tamil, "te"), (tamil, "es")):
+        with pytest.raises(ClientError) as e:
+            written(db, settings, words, category="general", language=language)
+        assert e.value.code == "NOTICE_WRONG_LANGUAGE"
+    key = written(db, settings, tamil, category="general", language="ta")
+    v = CN.view(db, OTHER)
+    assert v["missing"] == 15 and {len(c["sides"]) for c in v["categories"]} == {3} and asked(db, "general", "ta").reason == "NOTICE_NOT_APPROVED"
+    decide(db, settings, key=key, p=OTHER)
+    assert asked(db, "education", "ta").text == tamil and asked(db, "general", "hi").reason == "NOTICE_NOT_APPROVED"
+    assert [n.language for n in CN.in_force(db)] == ["ta"]
+    assert written(db, settings, "Sólo para información general y educación.", category="general", language="es")
+
+
 def test_an_english_version_stands_on_the_piece_and_the_fixed_sentence_stays_in_the_text(db, settings, clean):
     words = "For learning only. This is not financial advice, and you can lose money."
     decide(db, settings, key=written(db, settings, words, language="en"), p=OTHER)
@@ -239,7 +257,7 @@ def test_who_may_work_on_it_and_what_is_refused(db, settings, clean):
                 ask()
             assert e.value.status == 403
     for kw, code in (({"key": "a" * 64}, "WORDING_CHANGED"), ({"after": str(uuid.uuid4())}, "VERSION_CONFLICT"), ({"days": 731}, "VALIDATION_FAILED"),
-                     ({"days": None}, "VALIDATION_FAILED"), ({"decision": "withdrawn"}, "NOTHING_TO_WITHDRAW"), ({"decision": "refused", "days": 5}, "VALIDATION_FAILED"),
+                     ({"decision": "withdrawn"}, "NOTHING_TO_WITHDRAW"), ({"decision": "refused", "days": 5}, "VALIDATION_FAILED"),
                      ({"qualification": "x"}, "VALIDATION_FAILED")):
         with pytest.raises(ClientError) as e:
             decide(db, settings, **kw)

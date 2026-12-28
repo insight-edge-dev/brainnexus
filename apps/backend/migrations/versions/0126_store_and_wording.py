@@ -53,7 +53,8 @@ CREATE TABLE {S} (
   attestation text NOT NULL CHECK (attestation IN ('TTY_TYPED_PHRASE', 'SIGNED_IN')),
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   CHECK (kind = 'STOP' OR coalesce(account_tag IS NOT NULL AND no_extra_cost AND max_uploads IS NOT NULL AND max_total_bytes IS NOT NULL
-    AND max_file_bytes IS NOT NULL AND expires_at > created_at AND expires_at <= created_at + interval '366 days 1 minute', false))
+    AND max_file_bytes IS NOT NULL, false)),
+  CHECK (expires_at IS NULL OR (expires_at > created_at AND expires_at <= created_at + interval '366 days 1 minute'))
 );
 
 CREATE TABLE {W} (
@@ -79,7 +80,7 @@ CREATE TABLE {W} (
   at timestamptz NOT NULL DEFAULT clock_timestamp(),
   CHECK ((for_tenant IS NULL) = (for_brand IS NULL)),
   CHECK (event = 'written' OR (person_name IS NOT NULL AND qualification_stated IS NOT NULL AND actor_role IS NOT NULL)),
-  CHECK ((event = 'approved') = (valid_until IS NOT NULL)),
+  CHECK (event = 'approved' OR valid_until IS NULL),  -- no end: until it is withdrawn or replaced
   CHECK (valid_until IS NULL OR (valid_until > at AND valid_until <= at + interval '731 days'))
 );
 CREATE UNIQUE INDEX {W}_once ON {W} (notice_sha256) WHERE event = 'written';
@@ -125,7 +126,7 @@ CREATE FUNCTION notice_draft(p_state jsonb) RETURNS jsonb LANGUAGE sql STABLE SE
   SELECT CASE WHEN coalesce(p_state->'draft_wording', '[]'::jsonb) NOT IN ('[]'::jsonb, 'null'::jsonb) THEN p_state->'draft_wording'
     ELSE (SELECT jsonb_agg('approval ended: ' || left(u.d, 12)) FROM jsonb_array_elements_text(
             CASE WHEN jsonb_typeof(p_state->'notices_used') = 'array' THEN p_state->'notices_used' ELSE '[]'::jsonb END) u(d)
-          WHERE NOT coalesce((SELECT w.event = 'approved' AND w.valid_until > clock_timestamp() FROM {W} w WHERE w.notice_sha256 = u.d
+          WHERE NOT coalesce((SELECT w.event = 'approved' AND (w.valid_until IS NULL OR w.valid_until > clock_timestamp()) FROM {W} w WHERE w.notice_sha256 = u.d
                                AND w.event <> 'written' ORDER BY w.seq DESC LIMIT 1), false)) END $$;
 """
 

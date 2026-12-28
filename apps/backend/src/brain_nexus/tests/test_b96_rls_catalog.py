@@ -101,6 +101,9 @@ POLICY_EXCEPTIONS = {
     # caller's client), refusal codes, or whether a record number exists; never rows. The functions that return rows are not granted.
     **{(t, f"{t}_installation"): ("SELECT", "{" + OWNER_ROLE + "}", "app.development_total")
        for t in ("client_spend_approvals", "client_paid_runs", "client_paid_run_ends", "client_spend_ledger", "studio_records")},
+    # Mission 47 (0126): one Cloudinary account and one record of its limits serve the installation. Owner-role only SELECTs, switched on
+    # solely inside the SECURITY DEFINER functions media_store_used and media_store_problems: two sums or refusal codes, never rows.
+    **{(t, "media_store_total"): ("SELECT", "{" + OWNER_ROLE + "}", "app.media_store_total") for t in ("media_store_activations", "staging_usage_records")},
 }
 # Mission 45 (0067): the one RESTRICTIVE policy. PostgreSQL ANDs it with the permissive ones, so it can only hide rows (brands
 # that are not open to a person), never show one of another client. Value: (cmd, roles, a fragment that must be in USING).

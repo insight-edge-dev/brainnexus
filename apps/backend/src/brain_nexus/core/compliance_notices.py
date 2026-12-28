@@ -1,4 +1,4 @@
-"""Compliance notices: versions, English and Hindi, for each category, for everybody or for one brand (Mission 47; migration 0126;
+"""Compliance notices: versions, for each category and language, for everybody or for one brand (Mission 47; migration 0126;
 PROPOSED ADR-0084).
 
 A notice is the sentence that must stand on a piece of its category. Each version goes draft -> approved by a named person -> in force ->
@@ -8,8 +8,11 @@ on the page. **A draft never counts as approved, also not one of the software.**
 * A human Super Admin decides, or somebody of the platform's own team with the existing role ``financial_reviewer``. Whoever wrote a version
   on the page does not approve it.
 * The qualification of the person is stored as it was stated, never as something that was checked.
+* One approval for each version and language, never for each piece. It counts until it is withdrawn or replaced; an end date is possible.
 * Append-only and audited; a decision is about the digest of exactly these words for exactly this place. The newest approval of a place is in
   force. A withdrawal, a refusal and the end date count at once, also for finished pieces that are not published yet (``notice_draft``).
+* English and Hindi are always on the page. Any other language of ``LANGUAGES`` appears with its first version; one more language is one more
+  row there. The words that are never allowed are known for English and Hindi only; in another language the second person has to look.
 * The version of a brand comes before the one for everybody.
 * Approving a notice approves no piece. What a missing notice means for a piece is decided where the piece is made and released.
 
@@ -39,7 +42,13 @@ from brain_nexus.media.creative import language as lang
 
 REVIEWER = "financial_reviewer"
 DAYS, LONGEST = 730, 200
-LANGUAGES = {"en": "English", "hi": "Hindi"}
+_LATIN = "A-Za-z\u00c0-\u024f"
+# code: (name, its letters). A notice with mostly other letters is refused.
+LANGUAGES = {"en": ("English", _LATIN), "hi": ("Hindi", "\u0900-\u097f"), "mr": ("Marathi", "\u0900-\u097f"), "bn": ("Bengali", "\u0980-\u09ff"),
+             "gu": ("Gujarati", "\u0a80-\u0aff"), "pa": ("Punjabi", "\u0a00-\u0a7f"), "ta": ("Tamil", "\u0b80-\u0bff"), "te": ("Telugu", "\u0c00-\u0c7f"),
+             "kn": ("Kannada", "\u0c80-\u0cff"), "ml": ("Malayalam", "\u0d00-\u0d7f"), "ur": ("Urdu", "\u0600-\u06ff"), "ar": ("Arabic", "\u0600-\u06ff"),
+             "es": ("Spanish", _LATIN), "fr": ("French", _LATIN), "de": ("German", _LATIN), "pt": ("Portuguese", _LATIN)}
+ALWAYS = ("en", "hi")
 CATEGORIES = {"financial": "Money and investing", "healthcare": "Health", "real_estate": "Property", "general": "Every other subject",
               "diagram": "Under a drawn diagram"}
 ALIAS = {"finance": "financial", "education": "general", "technology": "general"}  # they always shared one sentence
@@ -49,7 +58,7 @@ WHY = {"NOTICE_CATEGORY_UNKNOWN": "there is no such category or language", "NOTI
        "NOTICE_WITHDRAWN": "the approval of the notice was withdrawn", "NOTICE_ENDED": "the approval of the notice is over"}
 _NO = {"draft": "NOTICE_NOT_APPROVED", "refused": "NOTICE_REFUSED", "withdrawn": "NOTICE_WITHDRAWN", "ended": "NOTICE_ENDED"}
 _COLS = ("seq, event_id, for_tenant, for_brand, category, language, version, wording, notice_sha256, event, origin, person_name, qualification_stated, reason,"
-         " valid_until, actor_id, actor_role, at, (valid_until > now()) AS live")
+         " valid_until, actor_id, actor_role, at, (valid_until IS NULL OR valid_until > now()) AS live")
 Place = tuple[str | None, str | None, str, str]  # client, brand, category, language
 
 
@@ -101,6 +110,17 @@ def _book(conn: Connection, tenant: str | None, brand: str | None) -> dict[Place
     return {k: list(v.values()) for k, v in out.items()}
 
 
+def _spoken(book: dict[Place, list[dict[str, Any]]]) -> list[str]:
+    return [x for x in LANGUAGES if x in ALWAYS or any(place[3] == x for place in book)]
+
+
+def _fits(wording: str, language: str) -> bool:
+    if language in ALWAYS:
+        return lang.matches(wording, language)
+    letters = [c for c in wording if c.isalpha()]
+    return bool(letters) and len(re.findall(f"[{LANGUAGES[language][1]}]", "".join(letters))) >= 0.6 * len(letters)
+
+
 def _pick(book: dict[Place, list[dict[str, Any]]], tenant: str | None, brand: str | None, category: str, language: str) -> tuple[dict[str, Any] | None, str | None]:
     """The version in force, or what became of the one that was in force last; the state of the newest one if none ever was."""
     newest = None
@@ -132,7 +152,7 @@ def in_force(db: Database, tenant: str | None = None, brand: str | None = None) 
         book = _book(conn, tenant, brand)
     out = []
     for category in CATEGORIES:
-        for language in LANGUAGES:
+        for language in _spoken(book):
             v, _ = _pick(book, tenant, brand, category, language)
             if v is not None:
                 out.append(lang.Notice(category, language, v["text"], v["version"], v["notice_sha256"]))
@@ -178,13 +198,13 @@ def view(db: Database, p: Principal, tenant: str | None = None, brand: str | Non
     out = []
     for key, name in CATEGORIES.items():
         sides = []
-        for language, spoken in LANGUAGES.items():
+        for language in _spoken(book):
             v, state = _pick(book, tenant, brand, key, language)
             rows = [x for place in ((tenant, brand), (None, None)) if place[1] or not place[0] for x in reversed(book.get((*place, key, language), []))]
-            sides.append({"language": language, "language_name": spoken, "in_force": v["notice_sha256"] if v else None, "missing": None if v else WHY[
+            sides.append({"language": language, "language_name": LANGUAGES[language][0], "in_force": v["notice_sha256"] if v else None, "missing": None if v else WHY[
                 _NO.get(state or "", "NOTICE_NOT_WRITTEN")], "versions": [_shown(x) for x in ({y["notice_sha256"]: y for y in rows}).values()]})
         out.append({"category": key, "name": name, "sides": sides})
-    return {"categories": out, "missing": sum(1 for c in out for s in c["sides"] if not s["in_force"]), "max_days": DAYS, "longest": LONGEST,
+    return {"categories": out, "missing": sum(1 for c in out for s in c["sides"] if not s["in_force"]), "languages": [{"language": k, "name": n} for k, (n, _) in LANGUAGES.items()], "max_days": DAYS, "longest": LONGEST,
             "tenant_id": tenant, "brand_id": brand}
 
 
@@ -227,8 +247,8 @@ def write(db: Database, settings: Settings, p: Principal, *, tenant: str | None,
     wording, reason = words(wording, "notice", 5, LONGEST), words(reason, "reason", 5, 1000)
     if any(secret_kinds(x) for x in (wording, reason)):
         raise ClientError(422, "SECRET_REFUSED", "the text looks like a password or a key; do not write one here")
-    if not lang.matches(wording, language):
-        raise ClientError(422, "NOTICE_WRONG_LANGUAGE", f"this is not {LANGUAGES[language]}")
+    if not _fits(wording, language):
+        raise ClientError(422, "NOTICE_WRONG_LANGUAGE", f"this is not {LANGUAGES[language][0]}")
     if re.search(r"[<>{}\d]", wording):
         raise ClientError(422, "NOTICE_TEXT_REFUSED", "a notice has no figures and no characters such as < or {")
     if [f for f in content_policy(wording, financial=False, max_chars=LONGEST) if f.severity == "BLOCK"] or lang.prohibited(wording):
@@ -264,8 +284,8 @@ def decide(db: Database, settings: Settings, p: Principal, *, tenant: str | None
         raise ClientError(422, "SECRET_REFUSED", "the text looks like a password or a key; do not write one here")
     if decision not in DECISIONS:
         raise ClientError(422, "VALIDATION_FAILED", "approve, refuse or withdraw")
-    if (decision == "approved") != (days is not None) or (days is not None and not 1 <= days <= DAYS):
-        raise ClientError(422, "VALIDATION_FAILED", f"an approval needs an end, 1 to {DAYS} days from now; nothing else has one")
+    if days is not None and (decision != "approved" or not 1 <= days <= DAYS):
+        raise ClientError(422, "VALIDATION_FAILED", f"only an approval can have an end, 1 to {DAYS} days from now")
     with db.scoped(operator_tenant()) as conn:
         claim(conn, operator_tenant(), platform=True)
         _lock(conn)
@@ -291,4 +311,4 @@ def decide(db: Database, settings: Settings, p: Principal, *, tenant: str | None
     lang.fresh()
 
 
-__all__ = ["CATEGORIES", "DAYS", "LANGUAGES", "NoticeInForce", "REVIEWER", "WHY", "decide", "in_force", "install", "is_draft", "notice_in_force", "view", "write"]
+__all__ = ["ALWAYS", "CATEGORIES", "DAYS", "LANGUAGES", "NoticeInForce", "REVIEWER", "WHY", "decide", "in_force", "install", "is_draft", "notice_in_force", "view", "write"]

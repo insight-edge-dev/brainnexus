@@ -225,6 +225,150 @@ def test_switching_on_and_off_loses_no_file(server, db, settings, admin_engine, 
         b"made before the switch\n", b"made with the switch on\n", b"made by a worker\n"] and len(cloud.calls) == n
 
 
+# ---- one file, an interrupted upload, the comparison ------------------------------------------------------------------------------------
+def test_one_file_is_removed_from_both_places_or_can_be_removed_again(server, db, settings, admin_engine):
+    from brain_nexus.media.library import MediaLibrary
+    from brain_nexus.media.lifecycle import LifecycleError
+
+    cloud, (t, b), lib = server(), brand(admin_engine), MediaLibrary(db)
+    opened(db, settings)
+    st, (one, two), out = keep(db, t, b, b"the old picture\n", b"the new picture\n")
+    assert out["stored"] == 2
+
+    def purge(store=st, sha=one):
+        return lib.purge_local(settings, store, t, b, sha, actor_id="admin-1", actor_human=True, reason="replaced by a new one")
+
+    def no(f) -> str:
+        with pytest.raises(LifecycleError) as e:
+            f()
+        return e.value.code
+
+    assert no(purge) == "ILLEGAL_TRANSITION"
+    lib.registry.transition(t, b, one, "soft_delete", actor_id="e", actor_human=True, reason="replaced")
+    lib.registry.transition(t, b, one, "request_purge", actor_id="e", actor_human=True, reason="replaced")
+    server(on=False)  # the copy could not be reached: nothing is removed and nothing is called removed
+    assert no(lambda: purge(media_jobs.job_store(db=db))) == "MANAGED_OBJECT"
+    server()
+    cloud.faults.extend(["admin_timeout"] * 8)
+    assert no(purge) == "FILE_NOT_REMOVED" and lib.registry.get(t, b, one)["state"] == "PURGE_PENDING" and len(cloud.resources) == 2
+    cloud.faults.clear()
+    lib.hold(t, b, one, "PLACE", reason="a question of the client", actor_id="admin-1", actor_human=True)
+    assert no(purge) == "LEGAL_HOLD" and len(cloud.resources) == 2 and st.get(t, b, one) == b"the old picture\n"
+    lib.hold(t, b, one, "RELEASE", reason="it is answered", actor_id="admin-1", actor_human=True)
+    assert purge()["state"] == "PURGED"
+    assert [p.rsplit("/", 1)[1] for _r, _d, p in cloud.resources] == [two] and not st.working.left(t, b, one) and st.get(t, b, two) == b"the new picture\n"
+    said = rows(admin_engine, "SELECT event->'envelope'->>'event_type' FROM audit_log WHERE tenant_id=:t AND event->'envelope'->>'event_type' LIKE 'media_asset.file%'"
+                              " ORDER BY chain_index", t=t)
+    assert [x for x, in said] == ["media_asset.file_not_removed", "media_asset.file_removed"]
+
+
+@needs_renderer
+def test_every_finished_real_piece_goes_there_by_itself_before_anybody_decides(paid, server, db, settings, admin_engine, monkeypatch):  # noqa: F811
+    from brain_nexus.config import generation_gate
+    from brain_nexus.config import settings as cfg
+    from brain_nexus.workflows import worker
+
+    x = paid("cls")
+    here, workers = cfg.load_runtime_config(), cfg.load_worker_config()
+    for m in (cfg, worker):
+        monkeypatch.setattr(m, "load_runtime_config", lambda sources=None: here)
+    monkeypatch.setattr(cfg, "load_worker_config", lambda *a, **k: workers)
+    monkeypatch.setattr(generation_gate, "problems", lambda env=None: [])
+    cloud = server()
+    x.allow(code=None)
+    v = x.pay(code=None)
+    x.work(v["run_id"])
+    assert x.get_run(v["run_id"])["run_status"] == "AWAITING_APPROVAL"
+    st = media_jobs.job_store(db=db)
+
+    def decisions():
+        return rows(admin_engine, "SELECT approval_id, decision FROM approvals WHERE tenant_id=:t ORDER BY approval_id", t=x.tn)
+
+    before = decisions()
+    assert deliverables.resume(db, st)["stored"] == 0 and not cloud.calls  # not connected yet: it is queued
+    opened(db, settings, days=None)
+    with admin_engine.begin() as c:
+        c.execute(text("UPDATE media_upload_tasks SET updated_at = now() - interval '1 hour' WHERE tenant_id=:t"), {"t": x.tn})
+    assert deliverables.resume(db, st)["stored"] >= 1 and {d for _r, d, _p in cloud.resources} == {"authenticated"}
+    kept = {hashlib.sha256(r["data"]).hexdigest() for r in cloud.resources.values()}
+    finals = {s for s, in rows(admin_engine, "SELECT sha256 FROM media_upload_tasks WHERE tenant_id=:t AND state='STORED' AND requested_by='system:media-store'", t=x.tn)}
+    assert kept == finals
+    n = cloud.uploads_committed
+    assert deliverables.resume(db, st) == {"queued": 0, "stored": 0, "failed": 0} and cloud.uploads_committed == n
+    assert decisions() == before and "GO" not in {d for _i, d in before}  # storing approves nothing
+
+
+def test_an_interrupted_upload_goes_on_by_itself_and_waits_longer_each_time(server, db, settings, admin_engine):
+    cloud, (t, b) = server(), brand(admin_engine)
+    st, (one,), out = keep(db, t, b, b"nobody opened the store yet\n")
+    assert out["stopped_by"] == "STORE_NOT_ACTIVATED"
+    opened(db, settings)
+
+    def later(minutes: int) -> int:
+        with admin_engine.begin() as c:
+            c.execute(text("UPDATE media_upload_tasks SET updated_at = now() - make_interval(mins => :m) WHERE tenant_id=:t"), {"m": minutes, "t": t})
+        deliverables.resume(db, st)
+        return cloud.uploads_committed
+
+    assert later(5) == 0 and not cloud.calls  # one try so far: ten minutes
+    with admin_engine.begin() as c:
+        c.execute(text("UPDATE media_upload_tasks SET attempts = 3 WHERE tenant_id=:t"), {"t": t})
+    assert later(25) == 0 and later(35) == 1
+    assert rows(admin_engine, "SELECT state, attempts FROM media_upload_tasks WHERE tenant_id=:t", t=t) == [("STORED", 4)]
+    assert later(999) == 1 and st.is_managed(t, b, one)
+    keep(db, t, b, b"tried too often\n")
+    with admin_engine.begin() as c:
+        c.execute(text("UPDATE media_upload_tasks SET state='FAILED', stored_at=NULL, retryable=true, attempts=40 WHERE tenant_id=:t"), {"t": t})
+    n = len(cloud.calls)
+    later(999)
+    assert len(cloud.calls) == n  # from here on a person asks
+
+
+def test_the_repeated_upload_runs_only_in_a_served_application_of_a_server(server, monkeypatch, settings, db):
+    from fastapi.testclient import TestClient
+
+    from brain_nexus.app import create_app
+
+    seen = []
+    monkeypatch.setattr(deliverables, "RESUME_EVERY_S", 0.01)
+    monkeypatch.setattr(deliverables, "resume", lambda d, store: seen.append(store.backend))
+    server(on=False)
+    monkeypatch.setenv("BN_ENV", "test")
+    app = create_app(settings=settings, db=db)
+    with TestClient(app):
+        time.sleep(0.2)
+    assert not seen
+    app = create_app(settings=settings, db=db)
+    server()
+    time.sleep(0.1)
+    assert not seen  # made, not served
+    with TestClient(app):
+        until = time.time() + 20
+        while not seen and time.time() < until:
+            time.sleep(0.02)
+    assert seen and set(seen) == {"cloudinary"}
+
+
+def test_the_comparison_asks_the_store_and_repairs_nothing(server, db, settings, admin_engine):
+    from brain_nexus.media.library import MediaLibrary
+
+    cloud, (t, b), other, lib = server(), brand(admin_engine), brand(admin_engine), MediaLibrary(db)
+    opened(db, settings)
+    st, (one, two), _ = keep(db, t, b, b"compare one\n", b"compare two\n")
+    keep(db, *other, b"of another client\n")
+    v = lib.reconcile_managed(st, t, b)
+    assert (v["managed_state"], v["managed_files"], v["managed_missing_total"], v["managed_unregistered_total"], v["managed_different_total"]) == ("COMPARED", 2, 0, 0, 0)
+    gone = next(k for k in cloud.resources if k[2].endswith(one))
+    cloud.resources.pop(gone)
+    cloud.put_resource("raw", "authenticated", f"bn/staging/{t}/{b}/{'cd' * 32}", b"nobody noted this one")
+    v = lib.reconcile_managed(st, t, b)
+    assert [x["sha256"] for x in v["managed_missing"]] == [one] and v["managed_unregistered_total"] == 1 and st.get(t, b, one) == b"compare one\n"
+    cloud.faults.extend(["admin_timeout"] * 8)
+    assert lib.reconcile_managed(st, t, b) == {"managed_state": "NOT_REACHED"}
+    server(on=False)
+    assert lib.reconcile_managed(media_jobs.job_store(db=db), t, b) == {}
+
+
 # ---- the deletion of a client ----------------------------------------------------------------------------------------------------------
 def test_the_deletion_of_a_client_reaches_both_places(two_clients, server, db, settings, admin_engine, monkeypatch):  # noqa: F811
     from brain_nexus.tests.test_m46_deletion_leftovers import paid as paid_file
@@ -337,6 +481,40 @@ def test_one_person_at_a_terminal_opens_and_stops_it(server, db, settings, monke
     assert run(["server-status"])[1]["ready"] is True
     rc, v = run(["server-stop"], ["Example Owner", "enough for now"], {"BN_CLOUDINARY_ENABLED": "0"})
     assert rc == 0 and not v["open"] and run(["server-status"])[0] == 2
+
+
+def test_the_super_admin_connects_and_stops_it_in_the_application(server, db, settings, admin_engine, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from brain_nexus.app import create_app
+    from brain_nexus.core.authz import DevTokenAuthenticator
+    from brain_nexus.tests import m41ld_support as S
+
+    server(on=False)
+    monkeypatch.setenv("BN_ENV", "test")
+    w = S.world("m47store")
+    c = TestClient(create_app(settings=settings, db=db, authn=DevTokenAuthenticator(w.table)))
+    S.onboard(c, w)
+    forget(admin_engine)
+    url, head = "/sandbox/v1/platform/media-store", w.h("padmin1")
+    body = {"uploads": 300, "total_gb": 5, "file_mb": 60, "plan_costs_nothing_extra": True, "reason": "keep the finished pieces"}
+    for other in [k for k in w.tok if not k.startswith("padmin")]:
+        assert c.get(url, headers=w.h(other)).status_code == 403 and c.post(url, headers=w.h(other), json=body).status_code == 403, other
+        assert c.post(f"{url}/stop", headers=w.h(other), json={"reason": "not mine to say"}).status_code == 403, other
+    v = c.get(url, headers=head).json()
+    assert (v["switched_on"], v["keys_present"], v["open"]) == (False, False, False)
+    assert c.post(url, headers=head, json=body).json()["error_code"] == "STORE_SWITCHED_OFF"
+    server(keys=False)
+    assert c.post(url, headers=head, json=body).json()["error_code"] == "STORE_SWITCHED_OFF"
+    cloud = server()
+    assert c.post(url, headers=head, json={**body, "plan_costs_nothing_extra": False}).json()["error_code"] == "PLAN_MAY_CHARGE"
+    done = c.post(url, headers=head, json=body)
+    assert done.status_code == 201, done.text
+    v = done.json()
+    assert v["open"] and v["limits"]["max_uploads"] == 300 and v["limits"]["expires_at"] is None and not any(x in done.text for x in (KEY, SECRET, CLOUD, TAG))
+    assert keep(db, *brand(admin_engine), b"stored after a click\n")[2]["stored"] == 1 and cloud.uploads_committed == 1
+    v = c.post(f"{url}/stop", headers=head, json={"reason": "the plan will change"}).json()
+    assert not v["open"] and [x["code"] for x in v["problems"]] == ["STORE_STOPPED"]
 
 
 def test_a_server_gives_no_grant_to_a_media_worker(server, db, tmp_path):

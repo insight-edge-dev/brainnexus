@@ -16,8 +16,8 @@
 #   install.sh health      what a person would look at; ends with an error if anything is not right
 #   install.sh read-accounts   only with BN_REAL_CONTENT_ENABLED=1, by a person at a terminal, every 7 days: plan, voices, presenters and balance
 #                          of the provider accounts. Free reads, orders nothing. A reading older than 7 days stops real voices and presenters
-#   install.sh cloudinary      only with BN_CLOUDINARY_ENABLED=1, by ONE person at a terminal, once a year: asks for name and limits. From then on
-#                          approved media is also kept at Cloudinary. `cloudinary-stop` ends every new upload, `cloudinary-status` only looks
+#   install.sh cloudinary      only with BN_CLOUDINARY_ENABLED=1, by ONE person at a terminal, once: asks for name and limits. From then on
+#                          finished media is also kept at Cloudinary; the page Media Storage does the same. `cloudinary-stop` ends every new upload, `cloudinary-status` only looks
 # Afterwards `bn` is the command for everything else: bn ps, bn logs --tail 100 backend, bn stop proxy. Never: bn down -v
 set -euo pipefail
 E=/etc/brain-nexus
@@ -140,8 +140,8 @@ case "$step" in
     if real; then py worker-generation http://127.0.0.1:8091/status | grep -q polling && say "ok    worker generation takes work" || { say "NOT   worker generation"; bad=1; }
       [ -n "$(find "$E/generation/accounts" -name provider_accounts.json -mtime -7 2>/dev/null)" ] || say "LOOK  provider accounts not read in the last 7 days: install.sh read-accounts"
     else say "off   real AI content"; fi
-    if [ "$(val BN_CLOUDINARY_ENABLED)" = 1 ]; then store >/dev/null 2>&1 && say "ok    approved media also goes to Cloudinary" \
-        || say "LOOK  nothing goes to Cloudinary (media is kept on this server): install.sh cloudinary-status, then install.sh cloudinary"
+    if [ "$(val BN_CLOUDINARY_ENABLED)" = 1 ]; then store >/dev/null 2>&1 && say "ok    finished media also goes to Cloudinary" \
+        || say "LOOK  nothing goes to Cloudinary (media is kept on this server): the Super Admin connects it on the page Media Storage"
     else say "off   media at Cloudinary"; fi
     n="$(bn ps -a --format '{{.Service}} {{.Status}}' | grep -vE 'healthy\)' || true)"; [ -z "$n" ] && say "ok    every service healthy" || { say "NOT   healthy: $n"; bad=1; }
     p="$(docker ps --format '{{.Ports}}' | grep -oE '(0\.0\.0\.0|\[::\]):[0-9]+->' | sort -u | tr '\n' ' ')"; say "open to the outside: $p"

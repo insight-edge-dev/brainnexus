@@ -31,7 +31,7 @@ value (`B/config/settings.py`).
 
 1. **Generation:** built (M45, PROPOSED ADR-0076), closed. What is left is for people: accept the decision, register the signers, sign the gate record,
    set the firewall (`D/topology/compose.generation.yml`).
-2. **Cloudinary:** built (M47), off. Left for people: the keys, the switch and one record (`install.sh cloudinary`).
+2. **Cloudinary:** built (M47), off. Left for people: the keys, the switch and one confirmation on the page "Media Storage".
 3. **YouTube:** connecting only and the release by hand are built and off; open: reviewed way out for the publisher, a live upload mode.
 4. **WhatsApp Channels:** posting by hand is built; it stays closed until ADR-0075 is accepted.
 
@@ -60,7 +60,7 @@ value (`B/config/settings.py`).
 | 14 | **No money can be received.** Plans, prices, wallet, invoices and credit notes are built (M45). Payments exist only as a simulated gateway, are off, and cannot be switched on in production. Tax and legal text were not reviewed by a person | `/platform/plans`; `BN_PAYMENTS_ENABLED` | the owner chooses a gateway and names a tax and a legal reviewer; then the gateway is built | `B/core/commercial/payments.py`, `invoices.py` |
 | 15 | **Done (M45): a platform administrator acknowledges an incident** with a reason, and the page says what it means. Closing it stays with a named person at the watchdog's own command | stop and start a service, open `/health` | – | `B/core/incident_ack.py`, `F/src/components/m45/WatchdogIncidents.tsx` |
 | 16 | **Closed (Mission 45):** a YouTube job is planned on the page of the approved piece, with a preview | `/content/[contentId]`: "Plan for YouTube" | – | `F/src/components/m44/PlanYouTube.tsx` |
-| 17 | **Cloudinary on a server is built (M47) and off.** Never tried with the real service from a server. It frees no disk space, and no command brings everything back from it | `BN_CLOUDINARY_ENABLED=0` | keys, switch, then one person: `install.sh cloudinary` | `D/topology/compose.cloudinary.yml`, `B/media/store_activation.py` |
+| 17 | **Cloudinary on a server is built (M47) and off.** Never tried with the real service from a server. It frees no disk space, and no command brings everything back from it | `BN_CLOUDINARY_ENABLED=0` | keys, switch, then the Super Admin connects it once: page "Media Storage" | `D/topology/compose.cloudinary.yml`, `B/media/store_activation.py` |
 | 18 | **No model looks at finished pictures or videos** (D-10) | – | until then a person looks at every piece | `B/connectors/provider_gateway.py` |
 | 19 | **Alerts reach nobody** until a receiver is set; the watchdog has test receivers only | send a test alert | owner names the channel | `D/monitoring/alertmanager.yml.example`, `infra/watchdog/deploy.json` |
 | 20 | **Done (M45): studio requests and the repeat protection of the older routes are in the database** and survive a restart of the API | restart the API: open requests are still there | – | `B/sandbox/api_state.py`, migration 0062 |

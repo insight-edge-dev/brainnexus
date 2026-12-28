@@ -15,7 +15,7 @@ test("compliance notices: read both languages, approve with name, qualification 
     categories: [{ category: "general", name: "Every other subject", sides: [
       { language: "en", language_name: "English", in_force: null, missing: "the notice is a draft; a named person has to approve it", versions: [version(EN, "For general information and education only.")] },
       { language: "hi", language_name: "Hindi", in_force: on ? HI : null, missing: on ? null : "the notice is a draft; a named person has to approve it", versions: [version(HI, "केवल सामान्य जानकारी और शिक्षा के लिए।", on ? { state: "in_force", decision: said } : {})] },
-    ] }], missing: on ? 1 : 2, max_days: 730, longest: 200, tenant_id: null, brand_id: null,
+    ] }], missing: on ? 1 : 2, languages: [["en", "English"], ["hi", "Hindi"], ["mr", "Marathi"], ["ta", "Tamil"]].map(([language, name]) => ({ language, name })), max_days: 730, longest: 200, tenant_id: null, brand_id: null,
   });
   const log = await installM37(page, m37Gets(CTX_ADMIN), (c) => {
     if (c.method === "POST" && c.path === `${PATH}/${HI}/decision`) return (on = (c.body as { decision: string }).decision === "approved"), { status: 201, body: list() };
@@ -58,8 +58,45 @@ test("compliance notices: read both languages, approve with name, qualification 
   await page.getByTestId("notice-new-submit").click();
   await expect(page.getByTestId("notice-done")).toContainText("Another person has to approve it");
   expect(posts(log.calls, PATH).map((c) => c.body)).toEqual([{ tenant_id: null, brand_id: null, category: "general", language: "en", text: "For general learning only.", reason: "Shorter than before." }]);
+  await page.getByTestId("notice-other-language").click();
+  await expect(page.getByTestId("notice-language").locator("option")).toHaveText(["Marathi", "Tamil"]);
+  await page.getByTestId("notice-language").selectOption("ta");
+  await page.getByTestId("notice-text").fill("பொதுத் தகவலுக்கு மட்டும்.");
+  await page.getByTestId("notice-new-reason").fill("For a Tamil channel.");
+  await page.getByTestId("notice-new-submit").click();
+  await expect(page.getByTestId("notice-new")).toHaveCount(0);
+  expect(posts(log.calls, PATH).at(-1)?.body).toMatchObject({ category: "general", language: "ta", reason: "For a Tamil channel." });
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
   }
+});
+
+test("media storage: connected once with limits, then stopped; nothing is asked for a single file", async ({ page }) => {
+  let state: "new" | "on" | "stopped" = "new";
+  const store = () => ({
+    switched_on: true, keys_present: true, open: state === "on", problems: state === "on" ? [] : [{ code: "X", text: state === "new" ? "nobody switched the store on for this server yet" : "a person stopped new uploads" }],
+    limits: state === "new" ? null : { max_uploads: 300, max_total_bytes: 20e9, max_file_bytes: 60e6, expires_at: null, created_at: "2026-12-28T09:00:00.000Z" }, uploads_used: 3, bytes_stored: 1.5e9,
+  });
+  const log = await installM37(page, m37Gets(CTX_ADMIN), (c) => {
+    if (!c.path.startsWith("platform/media-store")) return undefined;
+    if (c.method === "POST") state = c.path.endsWith("/stop") ? "stopped" : "on";
+    return { status: c.method === "POST" ? 201 : 200, body: store() };
+  });
+  await page.goto("/platform/media-store");
+  await expect(page.getByTestId("media-store-problems")).toContainText("nobody switched the store on");
+  await page.getByTestId("media-store-connect").click();
+  await page.getByTestId("media-store-uploads").fill("300");
+  await page.getByTestId("media-store-dialog-reason").fill("Keep the finished pieces.");
+  await expect(page.getByTestId("media-store-dialog-submit")).toBeDisabled(); // the word about the plan is the person's own
+  await page.getByTestId("media-store-free").check();
+  await page.getByTestId("media-store-dialog-submit").click();
+  await expect(page.getByTestId("media-store-open")).toHaveText("Connected");
+  await expect(page.getByTestId("media-store-used")).toContainText("3 of 300 uploads and 1.50 GB of 20 GB");
+  await page.getByTestId("media-store-stop").click();
+  await page.getByTestId("media-store-stop-dialog-reason").fill("The plan will change.");
+  await page.getByTestId("media-store-stop-dialog-submit").click();
+  await expect(page.getByTestId("media-store-open")).toHaveText("Not in use");
+  expect(posts(log.calls, "platform/media-store").map((c) => c.body)).toEqual([{ uploads: 300, total_gb: 20, file_mb: 60, plan_costs_nothing_extra: true, reason: "Keep the finished pieces." }]);
+  expect(posts(log.calls, "platform/media-store/stop").map((c) => c.body)).toEqual([{ reason: "The plan will change." }]);
 });

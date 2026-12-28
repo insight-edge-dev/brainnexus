@@ -20,7 +20,8 @@
   against the same records; upload tickets pre-reserved; HMAC-bound to the account secret, see ``cloudinary_store``).
 * ``ingest_usage``: loads the usage journal of database-less processes into the ledger (idempotent).
 * ``purge``: the audited operator purge of ONE ``PURGE_PENDING`` asset (Admin API delete, then a human ``PURGED``
-  event). Never automatic: only ``./dev.sh cloudinary purge`` (interactive human) calls it.
+  event). Never automatic: only ``./dev.sh cloudinary purge`` (interactive human) calls it. On a server a person removes
+  a file in the media library (``library.purge_local``).
 * ``reconcile``: database records vs the Cloudinary listing (missing, orphaned, mismatched, purge incomplete).
 * ``migration_plan``: which local assets WOULD be uploaded (no upload, no request).
 * ``usage_summary``: bytes and operations per meter for one brand.
@@ -403,11 +404,10 @@ def _brands(db: Any, tenant_id: str) -> list[str]:
 def db_objects(db: Any, tenant_id: str, brand_id: str) -> list[dict[str, Any]]:
     from brain_nexus.media.lifecycle import MediaAssetRegistry
 
-    out = []
-    for a in MediaAssetRegistry(db).list(tenant_id, brand_id, limit=500):
-        if a["backend"] == cs.BACKEND or a.get("storage_object"):
-            out.append(a)
-    return out
+    with db.scoped(tenant_id, brand_id) as conn:  # every one: a record that is left out here would make its object look like nobody's
+        rows = conn.execute(text(f"SELECT * FROM ({MediaAssetRegistry._SELECT} WHERE a.tenant_id=:t AND a.brand_id=:b) x WHERE x.backend=:be OR"
+                                 " x.storage_object IS NOT NULL ORDER BY x.created_at DESC, x.asset_id"), {"t": tenant_id, "b": brand_id, "be": cs.BACKEND}).mappings().all()
+    return [MediaAssetRegistry._view(r) for r in rows]
 
 
 def reconcile(db: Any, store: Any, tenant_id: str, brand_id: str | None = None) -> dict[str, Any]:
@@ -446,7 +446,7 @@ def reconcile(db: Any, store: Any, tenant_id: str, brand_id: str | None = None) 
             matched += 1
     for pid in sorted(set(have) - set(want)):
         orphaned.append({"public_id": pid, "bytes": have[pid].get("bytes")})
-    return {"event": "cloudinary-reconcile", "tenant_id": tenant_id, "brand_id": brand_id, "matched": matched,
+    return {"event": "cloudinary-reconcile", "tenant_id": tenant_id, "brand_id": brand_id, "matched": matched, "listed": len(have),
             "missing": missing, "orphaned": orphaned, "mismatched": mismatched, "purge_incomplete": purge_incomplete,
             "listing_truncated": bool(listing.get("truncated")), "repairs_made": 0,
             "network_calls": getattr(store, "network_calls", None)}

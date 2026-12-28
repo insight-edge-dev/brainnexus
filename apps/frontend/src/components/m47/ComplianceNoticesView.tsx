@@ -2,7 +2,7 @@
 
 /**
  * /platform/notices (Mission 47; beyond RC4; sandbox, pre-T00): the sentences that must stand on a piece, by subject, English and Hindi side
- * by side, for every client or for one brand. GET/POST /sandbox/v1/platform/notices and POST …/{digest}/decision. A new wording is a draft
+ * by side and any further language below, for every client or for one brand. GET/POST /sandbox/v1/platform/notices and POST …/{digest}/decision. A new wording is a draft
  * until another person approves it; the newest approval is in force. Nothing here approves a piece.
  */
 import { useCallback, useId, useState } from "react";
@@ -23,7 +23,7 @@ const STATE: Record<NoticeVersion["state"], [string, string]> = {
 };
 type Place = { tenant_id: string | null; brand_id: string | null };
 type Decision = NoticeDecisionIn["decision"];
-type Ask = { kind: "decide"; c: NoticeCategory; s: NoticeSide; v: NoticeVersion; decision: Decision } | { kind: "write"; c: NoticeCategory; s: NoticeSide };
+type Ask = { kind: "decide"; c: NoticeCategory; s: NoticeSide; v: NoticeVersion; decision: Decision } | { kind: "write"; c: NoticeCategory; s: NoticeSide | null };
 
 export function ComplianceNoticesView({ mode }: { mode: ApiMode }) {
   return (
@@ -50,7 +50,7 @@ function Connected({ mode }: { mode: ApiMode }) {
     });
   return (
     <>
-      <Notice tone="info">A draft counts nowhere on the server. A Hindi piece is made there only when its notice is in force. Approving a notice approves no piece.</Notice>
+      <Notice tone="info">A draft counts nowhere on the server. A Hindi piece is made there only when its notice is in force. A notice is approved once for each version and language, not for each piece.</Notice>
       <PlacePicker mode={mode} at={at} onChange={(p) => (act.reset(), setAt(p))} />
       <ActionStatus a={act} testId="notice" />
       <SectionGate state={r.state} retry={r.retry} what="The notices" testId="notices-state" rows={5}>
@@ -63,11 +63,12 @@ function Connected({ mode }: { mode: ApiMode }) {
                 <div className="card-body grid grid-2">
                   {c.sides.map((s) => <Side key={s.language} c={c} s={s} onAsk={open} />)}
                 </div>
+                <div className="card-body"><button type="button" className="btn btn-sm" onClick={() => open({ kind: "write", c, s: null })} data-testid="notice-other-language">Write it in another language…</button></div>
               </section>
             ))}
             {ask?.kind === "write" ? (
-              <Write ask={ask} longest={d.longest} forBrand={!!at.brand_id} busy={act.busy} error={act.error} onCancel={() => (act.reset(), setAsk(null))}
-                onSend={(text, reason) => send(PATH, { ...at, category: ask.c.category, language: ask.s.language as NoticeIn["language"], text, reason }, "Saved as a draft. Another person has to approve it.")} />
+              <Write ask={ask} languages={d.languages} longest={d.longest} forBrand={!!at.brand_id} busy={act.busy} error={act.error} onCancel={() => (act.reset(), setAsk(null))}
+                onSend={(language, text, reason) => send(PATH, { ...at, category: ask.c.category, language, text, reason }, "Saved as a draft. Another person has to approve it.")} />
             ) : ask ? (
               <Decide key={`${ask.v.notice_sha256}-${ask.decision}`} ask={ask} max={d.max_days} busy={act.busy} error={act.error} onCancel={() => (act.reset(), setAsk(null))}
                 onSend={(b) => send(`${PATH}/${seg(ask.v.notice_sha256)}/decision`, { ...at, ...b }, DONE[ask.decision])} />
@@ -160,9 +161,9 @@ const DONE: Record<Decision, string> = {
 function Decide({ ask, max, busy, error, onCancel, onSend }: { ask: Extract<Ask, { kind: "decide" }>; max: number; busy: boolean; error: unknown; onCancel: () => void; onSend: (b: Omit<NoticeDecisionIn, "tenant_id" | "brand_id">) => void }) {
   const id = useId();
   const { c, s, v, decision } = ask;
-  const [f, setF] = useState({ name: "", why: "", days: "365" });
-  const days = Number(f.days);
-  const wrong = f.name.trim().length < 3 || f.why.trim().length < 5 || (decision === "approved" && !(Number.isInteger(days) && days >= 1 && days <= max));
+  const [f, setF] = useState({ name: "", why: "", days: "" });
+  const days = f.days.trim() ? Number(f.days) : null; // empty: until it is withdrawn or replaced
+  const wrong = f.name.trim().length < 3 || f.why.trim().length < 5 || (decision === "approved" && days !== null && !(Number.isInteger(days) && days >= 1 && days <= max));
   const english = c.sides.find((x) => x.language === "en");
   const beside = s.language === "en" ? null : english?.versions.find((x) => x.notice_sha256 === english.in_force) ?? english?.versions[0];
   return (
@@ -180,7 +181,7 @@ function Decide({ ask, max, busy, error, onCancel, onSend }: { ask: Extract<Ask,
       </div>
       {decision === "approved" ? (
         <div className="field">
-          <label htmlFor={`${id}-d`}>Counts for how many days (up to {max})</label>
+          <label htmlFor={`${id}-d`}>End after how many days (up to {max}; empty: until it is withdrawn or replaced)</label>
           <input id={`${id}-d`} className="input" type="number" min={1} max={max} value={f.days} onChange={(e) => setF({ ...f, days: e.target.value })} data-testid="notice-days" />
         </div>
       ) : null}
@@ -189,15 +190,27 @@ function Decide({ ask, max, busy, error, onCancel, onSend }: { ask: Extract<Ask,
   );
 }
 
-function Write({ ask: { c, s }, longest, forBrand, busy, error, onCancel, onSend }: { ask: Extract<Ask, { kind: "write" }>; longest: number; forBrand: boolean; busy: boolean; error: unknown; onCancel: () => void; onSend: (text: string, reason: string) => void }) {
+function Write({ ask: { c, s }, languages, longest, forBrand, busy, error, onCancel, onSend }: { ask: Extract<Ask, { kind: "write" }>; languages: ComplianceNotices["languages"]; longest: number; forBrand: boolean; busy: boolean; error: unknown; onCancel: () => void; onSend: (language: string, text: string, reason: string) => void }) {
   const id = useId();
   const [text, setText] = useState("");
+  const others = languages.filter((x) => !c.sides.some((y) => y.language === x.language));
+  const [language, setLanguage] = useState(s?.language ?? others[0]?.language ?? "");
+  const name = s?.language_name ?? others.find((x) => x.language === language)?.name ?? "";
   return (
-    <ReasonDialog title={`New version: ${c.name}, ${s.language_name}`} confirmLabel="Save as a draft" reasonLabel="Why a new version" minLength={5} busy={busy} confirmDisabled={text.trim().length < 5} testId="notice-new" onCancel={onCancel} onConfirm={(reason) => onSend(text.trim(), reason)}>
+    <ReasonDialog title={s ? `New version: ${c.name}, ${name}` : `Another language: ${c.name}`} confirmLabel="Save as a draft" reasonLabel="Why a new version" minLength={5} busy={busy} confirmDisabled={!language || text.trim().length < 5} testId="notice-new" onCancel={onCancel} onConfirm={(reason) => onSend(language, text.trim(), reason)}>
       <p>{forBrand ? "Only for this brand." : "For every client."} Short and without figures: it stands in small print on every picture.</p>
+      {s ? null : (
+        <div className="field">
+          <label htmlFor={`${id}-l`}>Language</label>
+          <select id={`${id}-l`} className="select" value={language} onChange={(e) => setLanguage(e.target.value)} data-testid="notice-language">
+            {others.map((x) => <option key={x.language} value={x.language}>{x.name}</option>)}
+          </select>
+          <p className="small muted" style={{ margin: 0 }}>Forbidden promises are recognised in English and Hindi only. The person who approves has to look for them.</p>
+        </div>
+      )}
       <div className="field">
-        <label htmlFor={`${id}-t`}>The notice in {s.language_name}</label>
-        <textarea id={`${id}-t`} className="textarea" lang={s.language} value={text} maxLength={longest} onChange={(e) => setText(e.target.value)} data-testid="notice-text" />
+        <label htmlFor={`${id}-t`}>The notice in {name}</label>
+        <textarea id={`${id}-t`} className="textarea" lang={language} value={text} maxLength={longest} onChange={(e) => setText(e.target.value)} data-testid="notice-text" />
       </div>
       {error ? <ActionError error={error} testId="notice-new-error" /> : null}
     </ReasonDialog>

@@ -113,16 +113,21 @@ selected; the default is the application's own engine. Figures in it come only f
 [DEPLOYMENT_HANDOVER.md](../DEPLOYMENT_HANDOVER.md):
 
 1. Write the three keys into section 7 of the form and `BN_CLOUDINARY_ENABLED=1` into section 6. Then `install.sh files`, `check`, `start`.
-2. `install.sh cloudinary`: **one person, at a terminal**, once a year. It asks for the name, the reason, the number of uploads, the space, the
-   largest file and the days, and proposes a value for each. The person states that the plan of this account costs nothing extra; a plan that
-   can charge is not supported. New limits: the same step again.
-3. `install.sh cloudinary-status` shows what is used. `install.sh cloudinary-stop` ends every new upload at once.
+2. **Once:** the Super Admin opens **Platform, Media Storage** and presses "Connect": the number of uploads, the space, the largest file and the
+   reason. The person states that the plan of this account costs nothing extra; a plan that can charge is not supported. It counts until somebody
+   stops it. The same page shows what is used, sets new limits and stops new uploads.
+3. The same at the terminal, for whoever runs the server: `install.sh cloudinary`, `cloudinary-status`, `cloudinary-stop`.
 
 What to know:
 
-- **Every file stays on the server's disk.** Cloudinary is a second, private place for approved media and for files a person marks as reusable.
-  It frees no disk space. What was approved while the store was closed waits:
-  the media library, tab "Uploads and checks", button "Collect approved files and upload" sends it.
+- **Every file stays on the server's disk.** Cloudinary is a second, private place for finished media. It frees no disk space.
+- **It works by itself.** Within minutes the finished files of every real piece are stored there, also while the piece waits for its approval. Nobody
+  confirms a file, and storing approves nothing. Pieces of the last 30 days that were made before the connection follow too; for older approved ones
+  use the media library, tab "Uploads and checks", button "Collect approved files and upload".
+- **An upload that failed goes on by itself**: ten minutes later, then after longer waits, up to forty times. After that a person has to ask again.
+- **"Compare records with files"** on that tab also asks Cloudinary what it holds and names what is missing there. It repairs nothing.
+- **One file for good**: delete it in the media library, ask for removal, then "Remove permanently". On a server it goes from both places. After the
+  retention time a file is no longer shown, but nothing is erased by itself.
 - **Switching on or off loses nothing.** After switching off, everything is read from the disk. A file that is missing or damaged on the disk is
   read from Cloudinary while the store is on, and written back. There is no command that brings everything back.
 - **The nightly backup holds the disk, not Cloudinary.** It says how many files are also there and how many have no copy on the disk.

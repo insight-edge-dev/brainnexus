@@ -20679,6 +20679,14 @@
             "title": "Categories",
             "type": "array"
           },
+          "languages": {
+            "description": "what a notice can be written in",
+            "items": {
+              "$ref": "#/components/schemas/NoticeLanguage"
+            },
+            "title": "Languages",
+            "type": "array"
+          },
           "longest": {
             "title": "Longest",
             "type": "integer"
@@ -20705,6 +20713,7 @@
         },
         "required": [
           "categories",
+          "languages",
           "missing",
           "max_days",
           "longest",
@@ -60895,8 +60904,43 @@
             "title": "Files",
             "type": "integer"
           },
+          "managed_different_total": {
+            "title": "Managed Different Total",
+            "type": "integer"
+          },
+          "managed_files": {
+            "title": "Managed Files",
+            "type": "integer"
+          },
+          "managed_missing": {
+            "description": "recorded there, but not listed there; the file on the disk is the copy that is left",
+            "items": {
+              "$ref": "#/components/schemas/LibraryFile"
+            },
+            "title": "Managed Missing",
+            "type": "array"
+          },
+          "managed_missing_total": {
+            "title": "Managed Missing Total",
+            "type": "integer"
+          },
           "managed_not_checked": {
             "title": "Managed Not Checked",
+            "type": "integer"
+          },
+          "managed_state": {
+            "description": "did the managed store itself answer for this comparison",
+            "enum": [
+              "NOT_ASKED",
+              "COMPARED",
+              "PARTLY",
+              "NOT_REACHED"
+            ],
+            "title": "Managed State",
+            "type": "string"
+          },
+          "managed_unregistered_total": {
+            "title": "Managed Unregistered Total",
             "type": "integer"
           },
           "missing_files": {
@@ -60938,6 +60982,12 @@
           "unregistered_files",
           "unregistered_files_total",
           "managed_not_checked",
+          "managed_state",
+          "managed_files",
+          "managed_missing",
+          "managed_missing_total",
+          "managed_unregistered_total",
+          "managed_different_total",
           "repairs_made"
         ],
         "title": "LibraryReconcile",
@@ -67067,6 +67117,119 @@
         "title": "MediaStorageUsage",
         "type": "object"
       },
+      "MediaStoreConnect": {
+        "additionalProperties": false,
+        "properties": {
+          "file_mb": {
+            "maximum": 67.0,
+            "minimum": 1.0,
+            "title": "File Mb",
+            "type": "integer"
+          },
+          "plan_costs_nothing_extra": {
+            "description": "stated by the person; another plan is refused",
+            "title": "Plan Costs Nothing Extra",
+            "type": "boolean"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 5,
+            "title": "Reason",
+            "type": "string"
+          },
+          "total_gb": {
+            "maximum": 10000.0,
+            "minimum": 0.001,
+            "title": "Total Gb",
+            "type": "number"
+          },
+          "uploads": {
+            "maximum": 1000000.0,
+            "minimum": 1.0,
+            "title": "Uploads",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "uploads",
+          "total_gb",
+          "file_mb",
+          "plan_costs_nothing_extra",
+          "reason"
+        ],
+        "title": "MediaStoreConnect",
+        "type": "object"
+      },
+      "MediaStoreStop": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "maxLength": 500,
+            "minLength": 5,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "MediaStoreStop",
+        "type": "object"
+      },
+      "MediaStoreView": {
+        "properties": {
+          "bytes_stored": {
+            "title": "Bytes Stored",
+            "type": "integer"
+          },
+          "keys_present": {
+            "title": "Keys Present",
+            "type": "boolean"
+          },
+          "limits": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StoreLimits"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "open": {
+            "description": "finished pieces are stored there now",
+            "title": "Open",
+            "type": "boolean"
+          },
+          "problems": {
+            "items": {
+              "$ref": "#/components/schemas/StoreProblem"
+            },
+            "title": "Problems",
+            "type": "array"
+          },
+          "switched_on": {
+            "description": "the switch and the place for the keys belong to whoever runs the server",
+            "title": "Switched On",
+            "type": "boolean"
+          },
+          "uploads_used": {
+            "title": "Uploads Used",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "switched_on",
+          "keys_present",
+          "open",
+          "problems",
+          "limits",
+          "uploads_used",
+          "bytes_stored"
+        ],
+        "title": "MediaStoreView",
+        "type": "object"
+      },
       "MediaWorkersOut": {
         "additionalProperties": false,
         "properties": {
@@ -71630,7 +71793,7 @@
                 "type": "null"
               }
             ],
-            "description": "how long an approval counts",
+            "description": "how long an approval counts; null: until it is withdrawn or replaced",
             "title": "Days"
           },
           "decision": {
@@ -71709,10 +71872,8 @@
             "type": "string"
           },
           "language": {
-            "enum": [
-              "en",
-              "hi"
-            ],
+            "description": "one of ``languages``",
+            "pattern": "^[a-z]{2}$",
             "title": "Language",
             "type": "string"
           },
@@ -71750,6 +71911,24 @@
           "reason"
         ],
         "title": "NoticeIn",
+        "type": "object"
+      },
+      "NoticeLanguage": {
+        "properties": {
+          "language": {
+            "title": "Language",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "language",
+          "name"
+        ],
+        "title": "NoticeLanguage",
         "type": "object"
       },
       "NoticeSide": {
@@ -122915,6 +123094,64 @@
           "next_step"
         ],
         "title": "StoppedPiece",
+        "type": "object"
+      },
+      "StoreLimits": {
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "max_file_bytes": {
+            "title": "Max File Bytes",
+            "type": "integer"
+          },
+          "max_total_bytes": {
+            "title": "Max Total Bytes",
+            "type": "integer"
+          },
+          "max_uploads": {
+            "title": "Max Uploads",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "max_uploads",
+          "max_total_bytes",
+          "max_file_bytes",
+          "expires_at",
+          "created_at"
+        ],
+        "title": "StoreLimits",
+        "type": "object"
+      },
+      "StoreProblem": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "text"
+        ],
+        "title": "StoreProblem",
         "type": "object"
       },
       "StoredAsset": {
@@ -215549,7 +215786,7 @@
     },
     "/sandbox/v1/media/library/assets/{sha}/purge": {
       "post": {
-        "description": "Remove one local file for good. Needs PURGE_PENDING, a person, and the file's hash typed as confirmation. A file that could not\nbe removed is answered with FILE_NOT_REMOVED; the same request removes it later (PURGED with ``file_left``).",
+        "description": "Remove one file for good, on a server also from the managed store. Needs PURGE_PENDING, a person, and the file's hash typed as confirmation. A file that could not\nbe removed is answered with FILE_NOT_REMOVED; the same request removes it later (PURGED with ``file_left``).",
         "operationId": "purge_sandbox_v1_media_library_assets__sha__purge_post",
         "parameters": [
           {
@@ -236589,6 +236826,383 @@
         "summary": "Platform Library Use Version",
         "tags": [
           "knowledge-library"
+        ]
+      }
+    },
+    "/sandbox/v1/platform/media-store": {
+      "get": {
+        "operationId": "look_sandbox_v1_platform_media_store_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaStoreView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Look",
+        "tags": [
+          "platform"
+        ]
+      },
+      "post": {
+        "description": "Connect the account, or set new limits.",
+        "operationId": "connect_sandbox_v1_platform_media_store_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MediaStoreConnect"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaStoreView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Connect",
+        "tags": [
+          "platform"
+        ]
+      }
+    },
+    "/sandbox/v1/platform/media-store/stop": {
+      "post": {
+        "description": "No further upload from now on. What lies there stays readable.",
+        "operationId": "stop_sandbox_v1_platform_media_store_stop_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MediaStoreStop"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaStoreView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Stop",
+        "tags": [
+          "platform"
         ]
       }
     },

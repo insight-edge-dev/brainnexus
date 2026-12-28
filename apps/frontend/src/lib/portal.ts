@@ -40,7 +40,7 @@ function catalog(): Map<string, NavEntry> {
 // brand of the signed-in account's own organization ("Tools of a brand's team") have nothing to show to an administrator
 // of the platform, so they come last.
 const SUPER_ADMIN: Layout = [
-  { label: "Platform", items: ["/", "/universe", "/platform", "/platform/clients", "/platform/guardian", "/platform/plans", "/platform/decisions", "/platform/notices", "/settings/content", "/avatar-studio"] },
+  { label: "Platform", items: ["/", "/universe", "/platform", "/platform/clients", "/platform/guardian", "/platform/plans", "/platform/decisions", "/platform/notices", "/platform/media-store", "/settings/content", "/avatar-studio"] },
   { label: "Content", items: ["/operations", "/activity", "/content", "/content/requests", "/content/posts", "/approvals", "/content/corrections", "/quality", "/calendar", "/media/library", "/content/published", "/content/playlists"] },
   { label: "Automation", items: ["/automations", "/executions", "/intelligence/brain"] },
   { label: "Results", items: ["/analytics", "/search-figures", "/cockpit"] },
