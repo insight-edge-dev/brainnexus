@@ -25,7 +25,7 @@ from brain_nexus.core.clients import (
     require_platform_admin,
     row,
 )
-from brain_nexus.core.separation import SELF_APPROVAL, is_same_person
+from brain_nexus.core.separation import SELF_APPROVAL, is_same_person, own_accounts
 from brain_nexus.core.taxonomy import audit_both, audit_event, uuid_or_422
 from brain_nexus.memory import revocation
 
@@ -149,6 +149,7 @@ def listing(db: Any, p: Principal, brand_id: str, *, limit: int = 100) -> list[d
             " r.reviewer_id AS released_by, r.created_at AS released_at FROM revocation_tombstones t"
             " LEFT JOIN revocation_reinstatements r ON r.tombstone_id = t.tombstone_id WHERE t.brand_id = :b"
             " ORDER BY t.created_at DESC, t.tombstone_id LIMIT :n"), {"b": brand_id, "n": max(1, min(limit, 200))}).mappings()]
+        mine = own_accounts(conn, p.scope.tenant_id, p, {r["actor_id"] for r in rows})
         for r in rows:
             q = _NAME.get(r["subject_kind"])
             r["title"] = conn.execute(text(q), {"b": brand_id, "s": r["subject_id"]} if ":b" in q
@@ -164,7 +165,7 @@ def listing(db: Any, p: Principal, brand_id: str, *, limit: int = 100) -> list[d
                 {"i": r["tombstone_id"]}).scalar_one()
             r["can_release"] = (r["released_by"] is None and r["subject_kind"] in revocation.REINSTATABLE - {"claim_challenge"}
                                 and not r["subject_id"].startswith(revocation.RIGHT)
-                                and p.human and "brand_editor" in p.roles and r["actor_id"] != p.actor_id)
+                                and p.human and "brand_editor" in p.roles and r["actor_id"] not in mine)
     return rows
 
 

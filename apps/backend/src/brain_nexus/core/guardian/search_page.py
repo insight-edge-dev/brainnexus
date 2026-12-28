@@ -19,7 +19,8 @@ from urllib.robotparser import RobotFileParser
 from sqlalchemy import Connection, text
 
 from brain_nexus.core.guardian import measure as ME
-from brain_nexus.publishing.destinations import norm
+from brain_nexus.core.page_address import bare as _bare
+from brain_nexus.core.page_address import norm
 
 MEASURE = "search_page"
 CRAWLERS = ("Googlebot", "Bingbot")
@@ -93,11 +94,6 @@ def points(url: str, body: bytes, *, charset: str | None = None, robots_tag: str
     found += [k for k, there in (("title", p.text["title"]), ("description", p.meta.get("description", "")), ("heading", p.text["h1"]))
               if not there.strip()]
     return {"points": found, "original": original[:500] if original and "canonical" in found else None, "robots_read": robots is not None}
-
-
-def _bare(url: str) -> str:
-    """With or without ``www.`` it is the same page here."""
-    return norm(url).replace("://www.", "://", 1)
 
 
 def robots_of(url: str, fetch: Callable[[str], tuple[int | None, str | None]]) -> str | None:
