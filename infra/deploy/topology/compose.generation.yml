@@ -24,10 +24,15 @@ x-client-spending: &client-spending
   BN_CLIENT_SPENDING_ENABLED: ${BN_CLIENT_SPENDING_ENABLED:-0}
   BN_GENERATION_GATE_FILE: /run/brain-nexus/generation/gate.json
   BN_PROVIDER_CONFIG: /var/lib/brainnexus/generation/providers.json
-  BN_PROVIDER_ACCOUNTS: /run/brain-nexus/generation/accounts.json
+  # which providers a person approved, with their time limits (no secret). Without it every order is PROVIDER_NOT_APPROVED
+  BN_PROVIDER_GATEWAY_CONFIG: /run/brain-nexus/generation/provider_gateway.json
+  # what a person read of the accounts at most 7 days ago (install.example.sh read-accounts). A folder: the files are replaced
+  BN_PROVIDER_ACCOUNTS: /run/brain-nexus/accounts/provider_accounts.json
+  BN_HEYGEN_CATALOG: /run/brain-nexus/accounts/heygen_catalog.json
 x-client-spending-files:
   - &gate ${BN_GENERATION_GATE_FILE:?the signed gate record (no secret)}:/run/brain-nexus/generation/gate.json:ro
-  - &accounts ${BN_PROVIDER_ACCOUNTS_FILE:?what was read of the provider accounts (no secret)}:/run/brain-nexus/generation/accounts.json:ro
+  - &gateway ${BN_PROVIDER_GATEWAY_CONFIG_FILE:?which providers are approved (no secret)}:/run/brain-nexus/generation/provider_gateway.json:ro
+  - &accounts ${BN_PROVIDER_ACCOUNTS_DIR:-/etc/brain-nexus/generation/accounts}:/run/brain-nexus/accounts:ro
   - &config ${BN_PROVIDER_CONFIG_FILE:?owner-verified models and prices (no secret)}:/var/lib/brainnexus/generation/providers.json:ro
 
 services:
@@ -36,11 +41,12 @@ services:
     volumes:  # the deletion of a client also removes the files that its orders were answered with
       - generation-paid:/var/lib/brainnexus/generation
       - *gate
+      - *gateway
       - *accounts
       - *config
   worker-core:
     environment: *client-spending
-    volumes: [*gate, *accounts, *config]
+    volumes: [*gate, *gateway, *accounts, *config]
   worker-generation:
     profiles: ["generation"]
     # the media image: speech and clips are measured with FFmpeg before the next order depends on them
@@ -67,6 +73,7 @@ services:
       BN_GENERATION_WORKER_ENABLED: ${BN_GENERATION_WORKER_ENABLED:-0}
       BN_PROVIDER_REAL_ENABLED: ${BN_GENERATION_REAL_ENABLED:-0}
       BN_LIVE_PUBLISHING: "0"
+      BN_RELEASE_MANIFEST: ${BN_RELEASE_MANIFEST:-}
       BN_YOUTUBE_REAL_TRANSPORT: "0"
       BN_PG_HOST: ${BN_PG_HOST:?}
       BN_PG_PORT: ${BN_PG_PORT:-5432}
@@ -105,7 +112,9 @@ services:
       - generation-paid:/var/lib/brainnexus/generation
       - *config
       - *gate
+      - *gateway
       - *accounts
+      - ${BN_RELEASE_MANIFEST_FILE:-/dev/null}:/run/brain-nexus/release-manifest.json:ro
       - media:/var/lib/brainnexus/media
       - production-runs:/var/lib/brainnexus/production-runs
       - ${BN_WORKER_GENERATION_TLS_DIR:-/etc/brain-nexus/temporal-tls/worker-generation}:/run/brain-nexus/temporal-tls:ro

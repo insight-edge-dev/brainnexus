@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # BRAIN NEXUS first installation on one Ubuntu 24.04 server, in the only order that works. TEMPLATE: run as root on the server
 # after host/bootstrap.example.sh, from the release folder. Every step can be repeated; it stops at the first problem.
-# Production HOLD: this installs the application. It switches no paid provider and no publishing on.
+# Production HOLD: this installs the application. It switches no paid provider and no publishing on by itself: the four switches are in the form,
+# and behind each of them the program still asks for what people signed or approved (DEPLOYMENT_HANDOVER.md, section 11).
 #   install.sh keys FORM ENV   optional: copies only the keys of outside services from an existing .env into the form. Nothing uses them yet
 #   install.sh files FORM  FORM = your filled copy of infra/deploy/server.env.example. Makes the missing internal secrets once, puts all
 #                          settings into /etc/brain-nexus, makes the internal certificates, installs the backup job and the command bn
@@ -13,6 +14,8 @@
 #   install.sh migrate     tables of the application
 #   install.sh start       sign-in provider, then everything
 #   install.sh health      what a person would look at; ends with an error if anything is not right
+#   install.sh read-accounts   only with BN_REAL_CONTENT_ENABLED=1, by a person at a terminal, every 7 days: plan, voices, presenters and balance
+#                          of the provider accounts. Free reads, orders nothing. A reading older than 7 days stops real voices and presenters
 # Afterwards `bn` is the command for everything else: bn ps, bn logs --tail 100 backend, bn stop proxy. Never: bn down -v
 set -euo pipefail
 E=/etc/brain-nexus
@@ -37,6 +40,9 @@ if [ "$step" = files ]; then
   install -m 0640 "$SRC/deploy.env" "$SRC/backend.config.env" "$SRC/backup.env" "$SRC/backup-recipients.txt" "$E/"
   install -m 0644 "$SRC/proxy/Caddyfile" "$SRC/proxy/auth.caddy" "$E/proxy/"
   install -m 0600 "$SRC"/secrets/* "$E/secrets/"
+  # what people signed or confirmed for this release (no secret). What was read of the accounts stays
+  install -d -m 0755 "$E/generation"; install -d -o 10001 -g 10001 -m 0700 "$E/generation/accounts"; find "$E/generation" -maxdepth 1 -type f -delete
+  for x in "$SRC"/generation/*; do [ ! -f "$x" ] || install -m 0644 "$x" "$E/generation/"; done
   install -d -o 10002 -g 10002 -m 0700 /var/lib/brain-nexus/caddy/data /var/lib/brain-nexus/caddy/config /var/log/brain-nexus/caddy
   install -d -m 0755 /var/lib/node_exporter/textfile; install -d -m 0750 /var/backups/brain-nexus /var/backups/brain-nexus/premigrate
   # A link from the beginning: otherwise the first container makes a folder of this name and the backup cannot replace it.
@@ -47,11 +53,15 @@ if [ "$step" = files ]; then
   install -m 0755 "$D/host/idp_admin.example.sh" /usr/local/sbin/idp_admin.sh
   for u in service timer; do install -m 0644 "$D/backup/brain-nexus-backup.$u.example" "/etc/systemd/system/brain-nexus-backup.$u"; done
   systemctl daemon-reload
+  more=""; [ "$(val BN_YOUTUBE_CONNECT_ENABLED)" != 1 ] || more+=" -f $D/topology/compose.youtube-connect.yml"
+  if [ "$(val BN_GENERATION_WORKER_ENABLED)" = 1 ]; then more+=" -f $D/topology/compose.generation.yml --profile generation"
+  else old="$(docker ps -aq --filter "label=com.docker.compose.project=brain-nexus-$env" --filter label=com.docker.compose.service=worker-generation 2>/dev/null || true)"
+    [ -z "$old" ] || { docker rm -f $old >/dev/null; say "the worker for real content is stopped and removed; its files stay"; }; fi
   cat >/usr/local/sbin/bn <<B
 #!/usr/bin/env bash
 # Docker Compose for Brain Nexus with all its files (written by install.sh). Never: bn down -v
 exec docker compose -f $D/compose.yml -f $D/topology/compose.workers.yml -f $D/topology/compose.workers-mtls.yml -f $D/topology/compose.db-tls.yml \\
-  -f $D/topology/compose.proxy.yml -f $D/topology/compose.idp.yml --env-file $E/deploy.env --profile bundled-db --profile bundled-temporal "\$@"
+  -f $D/topology/compose.proxy.yml -f $D/topology/compose.idp.yml$more --env-file $E/deploy.env --profile bundled-db --profile bundled-temporal "\$@"
 B
   chmod 0755 /usr/local/sbin/bn
   say "files are in $E. Take $E/internal-ca/ca.key to a safe place away from this server"; exit 0
@@ -62,6 +72,7 @@ export BN_DEPLOY_ENV; BN_DEPLOY_ENV="$(val BN_DEPLOY_ENV)"
 bn() { /usr/local/sbin/bn "$@"; }
 psql_in() { bn exec -T postgres sh -c 'psql -q -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d postgres'; }
 has() { [ "$(printf '%s' "$1" | bn exec -T postgres sh -c 'psql -X -At -U "$POSTGRES_USER" -d postgres')" = 1 ]; }
+real() { [ "$(val BN_GENERATION_WORKER_ENABLED)" = 1 ]; }
 py() { bn exec -T "$1" python -c "import urllib.request as u; print(u.urlopen('$2', timeout=5).read().decode()[:400])"; }
 
 case "$step" in
@@ -78,7 +89,10 @@ case "$step" in
       for n in BACKEND FRONTEND MEDIA_WORKER; do docker image inspect "$(val "BN_${n}_IMAGE")" >/dev/null 2>&1 || die "no image $(val "BN_${n}_IMAGE"): first install.sh build"; done; say "images made on this server: there" ;; esac
     bn run --rm --no-deps -T backend python -m brain_nexus.config.check >/tmp/bn-check.json || { grep -A12 '"refusals"' /tmp/bn-check.json; die "the application refuses these settings"; }
     for r in core media; do bn run --rm --no-deps -T "worker-$r" python -m brain_nexus.workflows.worker_main check --role "$r" >/dev/null || die "worker $r refuses these settings"; done
-    say "API and both workers accept the settings" ;;
+    say "API and both workers accept the settings"
+    if real; then bn run --rm --no-deps -T worker-generation python -m brain_nexus.workflows.worker_main check --role generation >/tmp/bn-gen.json 2>&1 \
+        || { grep -oE 'GATE_[A-Z_]+(: [A-Za-z0-9_]+)?' /tmp/bn-gen.json | sort -u >&2 || true; tail -c 600 /tmp/bn-gen.json >&2; die "real content stays closed. Set BN_REAL_CONTENT_ENABLED=0 and repeat files, or bring a complete record"; }
+      say "the signed record opens real content for this release"; fi ;;
   database)
     bn up -d --wait postgres
     bn run --rm --no-deps -T migrate python scripts/deploy_db.py provision
@@ -106,6 +120,8 @@ case "$step" in
     m=/var/lib/brain-nexus/data-move
     [ ! -s "$m" ] || grep -q '^finished ' "$m" || die "moved data waits for its last step: move_data.sh finish"
     bn up -d --wait --wait-timeout 420 idp; /usr/local/sbin/idp_admin.sh setup
+    # files that people replaced under the same name are read only by a new container
+    ! real || bn up -d --no-deps --force-recreate backend worker-core worker-generation
     bn up -d --wait --wait-timeout 420; bn restart proxy >/dev/null 2>&1; bn up -d --wait --wait-timeout 120   # reads a changed Caddyfile
     bn ps --format 'table {{.Service}}\t{{.Status}}' ;;
   health)
@@ -116,9 +132,17 @@ case "$step" in
     c 404 "https://$host/webhooks/heygen" "no webhook is open"
     py backend http://127.0.0.1:8000/readyz | grep -q '"ready"' && say "ok    API ready" || { say "NOT   API"; bad=1; }
     for r in core media; do py "worker-$r" http://127.0.0.1:8091/status | grep -q polling && say "ok    worker $r takes work" || { say "NOT   worker $r"; bad=1; }; done
+    if real; then py worker-generation http://127.0.0.1:8091/status | grep -q polling && say "ok    worker generation takes work" || { say "NOT   worker generation"; bad=1; }
+      [ -n "$(find "$E/generation/accounts" -name provider_accounts.json -mtime -7 2>/dev/null)" ] || say "LOOK  provider accounts not read in the last 7 days: install.sh read-accounts"
+    else say "off   real AI content"; fi
     n="$(bn ps -a --format '{{.Service}} {{.Status}}' | grep -vE 'healthy\)' || true)"; [ -z "$n" ] && say "ok    every service healthy" || { say "NOT   healthy: $n"; bad=1; }
     p="$(docker ps --format '{{.Ports}}' | grep -oE '(0\.0\.0\.0|\[::\]):[0-9]+->' | sort -u | tr '\n' ' ')"; say "open to the outside: $p"
     [ "$bad" = 0 ] || die "not healthy" ;;
-  *) sed -n '5,17p' "$0" >&2; exit 2 ;;
+  read-accounts)
+    real || die "BN_REAL_CONTENT_ENABLED is 0"; new=/run/brain-nexus/accounts-new
+    # the program itself refuses to do this for anybody but a person at a terminal
+    bn run --rm --no-deps -v "$E/generation/accounts:$new" -e BN_PROVIDER_ACCOUNTS=$new/provider_accounts.json -e BN_HEYGEN_CATALOG=$new/heygen_catalog.json \
+      worker-generation python scripts/activate_benchmark.py --read-accounts ;;
+  *) sed -n '6,21p' "$0" >&2; exit 2 ;;
 esac
 say "$step done"

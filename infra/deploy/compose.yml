@@ -94,6 +94,9 @@ services:
       BN_MEDIA_STORE_DIR: /var/lib/brainnexus/media
       BN_PRODUCTION_RUNS_DIR: /var/lib/brainnexus/production-runs
       BN_BACKUP_METRICS_DIR: /var/lib/brainnexus/backup-metrics
+      # Where this release comes from (tools/release/manifest.py, made and signed by the owner). Empty = no manifest
+      BN_RELEASE_MANIFEST: ${BN_RELEASE_MANIFEST:-}
+      BN_RELEASE_SIGNERS: /run/brain-nexus/release-signers.json
       # Mission 45: a visitor's address counts for the rate limit only as told by the frontend, on this network.
       BN_RATE_LIMIT_TRUSTED_PROXIES: ${BN_EDGE_SUBNET:-172.30.240.0/24}
     env_file:
@@ -110,6 +113,9 @@ services:
       - ${BN_PG_CA_FILE:-/dev/null}:/run/brain-nexus/pg-ca/ca.crt:ro
       # The records of the backup and restore scripts (BN_NODE_TEXTFILE_DIR); /dev/null = none, the page says "not known"
       - ${BN_BACKUP_METRICS_HOST_DIR:-/dev/null}:/var/lib/brainnexus/backup-metrics:ro
+      - ${BN_RELEASE_MANIFEST_FILE:-/dev/null}:/run/brain-nexus/release-manifest.json:ro
+      - ${BN_RELEASE_MANIFEST_SIG_FILE:-/dev/null}:/run/brain-nexus/release-manifest.json.sig:ro
+      - ./release/signers.json:/run/brain-nexus/release-signers.json:ro
     networks: [edge, data]
     expose: ["8000"]
     healthcheck:
