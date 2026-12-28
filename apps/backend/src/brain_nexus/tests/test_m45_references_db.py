@@ -29,8 +29,8 @@ def env(db, settings, tmp_path_factory):
     who = {}
     for t, b in ((T1, B1), (T1, B2), (T2, B3)):
         who[b] = inprocess.principals(t, b, f"{b}-std", b[-9:])
-        for tok in (who[b].author.token, who[b].operator.token):  # people; the synthetic approver is a program
-            who[b].table[tok]["human"] = True
+        for tok in (who[b].author.token, who[b].operator.token):  # people of the whole brand; the synthetic approver is a program
+            who[b].table[tok] |= {"human": True, "property_id": None}
         inprocess.seed_brand(settings, db, tenant_id=t, brand_id=b, property_id=f"{b}-std")
     admin = secrets.token_urlsafe(32)  # the client's administrator, for all its brands
     table = {k: v for p in who.values() for k, v in p.table.items()} | {

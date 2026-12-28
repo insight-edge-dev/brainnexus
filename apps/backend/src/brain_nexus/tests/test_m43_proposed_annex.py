@@ -21,6 +21,7 @@ from brain_nexus.tests import test_cb_b8e_capabilities as t8
 from brain_nexus.tests import test_cb_research_skills as tr
 from brain_nexus.tests import test_cb_standard_skills as ts
 from brain_nexus.tests import test_m40r_s6a_creative as t6
+from brain_nexus.tests import test_m46_advisory_creative as t46
 from brain_nexus.tests.test_cb_b6f_pipeline import DATA
 
 REPO = Path(__file__).resolve().parents[5]
@@ -60,6 +61,8 @@ def source(workflow: str, cap: str):
             return plan, tb._ctx(reg(), req), normalize(req), prior
         plan, prior, _, _, _, ctx = t8._run_variant(reg(), "W15", DATA["W15"], fmt)
         return plan, ctx, ts._obj(), prior  # the W15 builders read the context only
+    if workflow == "W07":
+        return t46.look_run()
     ctx, obj = ts._ctx(), ts._obj()
     plan, prior, _ = ts._run(reg(), ctx, obj)
     return plan, ctx, obj, prior
@@ -93,7 +96,7 @@ def test_the_default_registry_and_planner_still_refuse_every_annex_triple():
     decisions = {tuple(d["triple"].split("/")) for d in json.loads(
         (REPO / "docs/sandbox/RC4_PLACEMENT_DECISIONS.json").read_text(encoding="utf-8"))["decisions"]}
     assert set(pa.BY_TRIPLE) | set(pa.NOT_PLACEABLE) == decisions and not set(pa.BY_TRIPLE) & set(pa.NOT_PLACEABLE)
-    assert len(pa.ANNEXES) == 23 and len(pa.NOT_PLACEABLE) == 6
+    assert len(pa.ANNEXES) == 25 and len(pa.NOT_PLACEABLE) == 4
     for t in decisions:
         assert t in reg().mappings and reg().authorize_step(*t).decision.value == "DENY", t
         want = "ALLOW" if t in pa.BY_TRIPLE else "DENY"

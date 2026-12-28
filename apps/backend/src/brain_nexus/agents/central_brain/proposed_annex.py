@@ -12,7 +12,10 @@ those with a truthful input one entry point, so the owner/L00 can judge a real r
 * one id per triple, OFF unless listed in ``BN_ROUTING_PROPOSALS``, and always OFF in staging and production.
 
 The result describes the SOURCE execution's facts; nothing is claimed about the target's own data. The decision
-records stay PENDING. Six triples have no truthful input and stay unplaced (``NOT_PLACEABLE``).
+records stay PENDING. Four triples have no truthful input and stay unplaced (``NOT_PLACEABLE``).
+
+Mission 46: C022 for W06 and C023 for W07 have a handler of their own (``skills_m46_advisory``). They read a finished run of
+their own workflow, so neither the steps of a plan nor a request changes while the decision about their place is open.
 """
 
 from __future__ import annotations
@@ -33,6 +36,7 @@ from brain_nexus.agents.central_brain.contracts import (
 )
 from brain_nexus.agents.central_brain.registry import CentralRegistry, Implementation
 from brain_nexus.agents.central_brain.skills_b7d_routing import run_supporting
+from brain_nexus.agents.central_brain.skills_m46_advisory import OWN
 from brain_nexus.config.routing_proposals import DEPLOYED_PROFILES, ENV_VAR
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import ClientError
@@ -64,7 +68,7 @@ _TABLE = (("A11", "C007", ("W05", "W18"), "W03"), ("A08", "C008", ("W05",), "W03
           ("A33", "C059", ("W08",), "W15"), ("A35", "C060", ("W18",), "W15"), ("A35", "C121", ("W18",), "W15"),
           ("A38", "C062", ("W13", "W16", "W17", "W18", "W19"), "W15"),
           ("A38", "C103", ("W13", "W16", "W17", "W18", "W19"), "W15"),
-          ("A38", "C127", ("W04", "W13", "W19"), "W17"))
+          ("A38", "C127", ("W04", "W13", "W19"), "W17"), ("A18", "C022", ("W06",), "W06"), ("A18", "C023", ("W07",), "W07"))
 ANNEXES: dict[str, Annex] = {a.proposal_id: a for r, c, ws, src in _TABLE for w in ws for a in [Annex(r, c, w, src)]}
 BY_TRIPLE: dict[tuple[str, str, str], Annex] = {a.triple: a for a in ANNEXES.values()}
 
@@ -74,8 +78,6 @@ NOT_PLACEABLE: dict[tuple[str, str, str], str] = {
     ("A42", "C037", "W04"): "the workflow has no asset or approval subject to review",
     ("A42", "C037", "W16"): "the workflow has no asset or approval subject to review",
     ("A42", "C037", "W26"): "the workflow has no asset or approval subject to review",
-    ("A18", "C022", "W06"): "it would replace the creative step of today's plans",
-    ("A18", "C023", "W07"): "a deliberation has no visual subject; needs a request field",
 }
 
 
@@ -95,14 +97,17 @@ def annex_registry(disabled_roles: frozenset[str] = frozenset()) -> CentralRegis
 
     snap = pinned_snapshot()
     base = CentralRegistry(snap, IMPLEMENTATIONS, SANDBOX_EXECUTION_POLICY, disabled_roles)
-    extra = tuple(replace(_source_impl(base, a), workflows=frozenset({a.workflow_id}), tests=TESTS)
+    extra = tuple(replace(_source_impl(base, a), workflows=frozenset({a.workflow_id}),
+                          tests=(*TESTS, *(OWN[a.triple].implementation.tests if a.triple in OWN else ())))
                   for a in ANNEXES.values())
     return CentralRegistry(snap, (*IMPLEMENTATIONS, *extra), SANDBOX_EXECUTION_POLICY, disabled_roles)
 
 
 def _source_impl(reg: CentralRegistry, a: Annex) -> Implementation:
     """The implementation whose inputs the source workflow builds. C019 is declared for W11 with the same contract as
-    the fact check that W06 step 4 runs."""
+    the fact check that W06 step 4 runs. A capability with a handler of its own (``OWN``) brings it along."""
+    if a.triple in OWN:
+        return OWN[a.triple].implementation
     impl = reg.implementation(a.role_id, a.capability_id, a.source_workflow_id) \
         or reg.implementation(a.role_id, a.capability_id)
     assert impl is not None, a.proposal_id
@@ -118,6 +123,8 @@ def source_step(reg: CentralRegistry, a: Annex, plan: ExecutionPlan) -> Any | No
     for s in plan.steps:
         if (s.role_id, s.capability_id) == (a.role_id, a.capability_id):
             return s
+    if a.triple in OWN:  # its own inputs: only the named step of the same role, never a sibling that looks alike
+        return next((s for s in plan.steps if (s.role_id, s.capability_id) == (a.role_id, OWN[a.triple].beside)), None)
     label = reg.capabilities[a.capability_id].platform
     for s in plan.steps:
         other = reg.implementation(s.role_id, s.capability_id, plan.workflow_id) if s.capability_id else None
@@ -134,6 +141,8 @@ def run_annex(brain: Any, a: Annex, plan: ExecutionPlan, ctx: ExecutionContext, 
     reg = getattr(brain, "registry", None)
     disabled = frozenset(getattr(reg, "disabled_roles", frozenset())) | frozenset(getattr(reg, "retired_roles", frozenset()))
     inputs = brain.build_inputs(plan, step_id, ctx, obj, prior, execution_id)
+    if a.triple in OWN:
+        inputs = OWN[a.triple].inputs(plan, inputs, prior)
     return run_supporting(annex_registry(disabled), a.role_id, a.capability_id, a.workflow_id, inputs)
 
 
@@ -178,7 +187,8 @@ def record_annex(brain: Any, p: Principal, proposal_id: str, brand_id: str, targ
     plan = ExecutionPlan.model_validate(source["plan"])
     step = source_step(annex_registry(), a, plan)
     views = {s["step_id"]: s for s in source["steps"] or []}
-    if step is None or views.get(step.step_id, {}).get("status") not in SUPPORTED_STEP:
+    done = SUPPORTED_STEP | ({"DRAFT"} if a.triple in OWN else set())  # W07 step 4 ends as a draft; its review is read too
+    if step is None or views.get(step.step_id, {}).get("status") not in done:
         raise ClientError(409, "SOURCE_NOT_USABLE", f"the source run has no completed step with {a.capability_id}'s input")
     dup = _recorded(brain, tid, brand_id, target["execution_id"], idem)
     if dup is None:

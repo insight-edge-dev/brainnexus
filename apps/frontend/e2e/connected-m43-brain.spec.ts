@@ -175,6 +175,20 @@ test("proposed checks are labelled, and one that is switched off cannot be run",
   await page.locator('[data-id="PX-1"]').getByRole("button").click();
   await expect(page.getByTestId("proposed-result")).toContainText("advice only");
   expect(log.calls.find((c) => c.method === "POST")?.body).toEqual({ brand_id: "fx-brand-a", target_execution_id: RUN });
+  await expect(page.getByTestId("proposed-plain")).toHaveCount(0); // nothing said in plain words: no empty list
+});
+
+test("a proposed result with plain lines has a name and shows them in order", async ({ page }) => {
+  const id = "RA-A18-C022-W06";
+  await installM37(page, { ...gets(CTX_EDITOR), "brain/proposed-annexes": { annexes: [{ proposal_id: id, role_id: "A18", capability_id: "C022", workflow_id: "W09", source_workflow_id: "W09", status: "PROPOSED", enabled: true }] } }, (c) =>
+    c.path === `brain/proposed-annexes/${id}/runs`
+      ? { status: 201, body: { proposal_id: id, proposal_status: "PROPOSED", advisory: true, target_execution_id: RUN, target_status: "AWAITING_APPROVAL", source_execution_id: RUN, source_step_id: "s5", run_status: "NEEDS_REVIEW", reason: null, output: { plain: ["0 to 2 s · title: Feeding a starter", "2 to 6 s · point: Equal weights"] }, warnings: [], synthetic: true } }
+      : undefined,
+  );
+  await page.goto(`/intelligence/brain?execution_id=${RUN}`);
+  await expect(page.getByTestId("proposed-check")).toContainText("This text as a sequence of scenes");
+  await page.getByTestId("proposed-check").getByRole("button").click();
+  await expect(page.getByTestId("proposed-plain").locator("li")).toHaveText(["0 to 2 s · title: Feeding a starter", "2 to 6 s · point: Equal weights"]);
 });
 
 test("an administrator sees the tasks but starts none of them", async ({ page }) => {

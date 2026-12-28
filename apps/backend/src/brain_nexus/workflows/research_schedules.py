@@ -92,10 +92,19 @@ def parse_temporal_schedule_id(tsid: str, tenant_id: str) -> str | None:
 CLIENT_PAUSED = frozenset({"suspended", "archived"})
 
 
+def _reads_feed(row: dict[str, Any]) -> bool:
+    """Mission 46: a feed is read on time only while reading is switched on and a second person approved its address."""
+    if row.get("collector") != "rss":
+        return False
+    from brain_nexus.sandbox.feed_reader import approved, egress_enabled
+
+    return egress_enabled() and approved(row)
+
+
 def desired_state(row: dict[str, Any]) -> str:
     """``active`` | ``paused`` | ``absent`` for one ``research_sources`` row (``client_status``: the owning client's
     status, read with the row; a suspended or archived client's schedules are paused)."""
-    if row.get("status") == "revoked" or row.get("collector") != "fixture":
+    if row.get("status") == "revoked" or not (row.get("collector") == "fixture" or _reads_feed(row)):
         return "absent"  # revoked, manual (never fetched) or a disabled real collector: nothing to schedule
     if row.get("client_status") in CLIENT_PAUSED:
         return "paused"
@@ -286,7 +295,7 @@ def _run(coro_factory: Callable[[ResearchTemporalSync], Any], sync: ResearchTemp
 
 # ---- DB-aware facade used by the API ------------------------------------------------------------------------------
 SOURCE_COLUMNS = ("source_id, tenant_id, brand_id, status, collector, fetch_interval_minutes, "
-                  "sandbox_interval_seconds, schedule_state, schedule_error, schedule_synced_at, last_collected_at, "
+                  "sandbox_interval_seconds, schedule_state, schedule_error, schedule_synced_at, last_collected_at, url, metadata, "
                   # Mission 41 Lane G (finding 8): the owning client's status decides whether the schedule may run
                   "(SELECT t.status FROM tenants t WHERE t.tenant_id = research_sources.tenant_id) AS client_status")
 

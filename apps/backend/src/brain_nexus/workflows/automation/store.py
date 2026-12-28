@@ -42,7 +42,7 @@ from brain_nexus.core import owner_toggles as OT  # Mission 41 lane H (QA501-Q03
 from brain_nexus.core import piece_control  # Mission 45
 from brain_nexus.core import takeover as TK
 from brain_nexus.core.authz import WHOLE_BRAND, Principal, is_client, property_in_scope
-from brain_nexus.core.clients import ClientError, ClientStore, _json, is_platform_admin, row, sees_supplier_costs, target_tenant
+from brain_nexus.core.clients import ClientError, ClientStore, _json, is_platform_admin, require_whole_brand, row, sees_supplier_costs, target_tenant
 from brain_nexus.core.commercial import brand_limits, subscriptions, wallet
 from brain_nexus.core.contracts import EventStatus, format_utc
 from brain_nexus.core.guardian.inventory import blocked as ran_out
@@ -915,6 +915,7 @@ class AutomationStore:
             raise ClientError(403, "SCOPE_DENIED", "reconcile runs only inside its own client")
         if not ((p.human and "tenant_admin" in p.roles and not is_client(p)) or RUNNER_ROLE in p.roles):
             raise ClientError(403, "FORBIDDEN", "a human tenant_admin or the automation_runner is required")
+        require_whole_brand(p)
         rows = self._sync_rows(tid, None)
         try:
             rep = TS.reconcile(tid, rows)
@@ -1776,6 +1777,7 @@ class AutomationStore:
         human_admin = p.human and "tenant_admin" in p.roles and not is_client(p)
         if RUNNER_ROLE not in p.roles and not human_admin:
             raise ClientError(403, "RUNNER_REQUIRED", "role 'automation_runner' (or a human tenant_admin) required")
+        require_whole_brand(p)
         self._require_brand_principal(p, executor)
         brand = p.scope.brand_id
         now = now or _now()
