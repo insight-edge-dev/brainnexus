@@ -22,7 +22,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 from brain_nexus.core.authz import Principal, is_client
-from brain_nexus.core.clients import ClientError, is_platform_admin, row
+from brain_nexus.core.clients import ClientError, is_platform_admin, require_whole_brand, row
 from brain_nexus.core.separation import own_accounts
 from brain_nexus.core.taxonomy import audit_event, uuid_or_422
 from brain_nexus.memory.learning_center import APPROVER_ROLES, PROPOSER_ROLES
@@ -221,6 +221,8 @@ class BrandPlanning:
             raise ClientError(403, "FORBIDDEN", "an editor, a publisher or an administrator is needed")
         if approve and not (p.roles & APPROVER_ROLES or is_platform_admin(p)):
             raise ClientError(403, "APPROVER_REQUIRED", "approving needs a person who may approve")
+        if write or approve:
+            require_whole_brand(p)
         return tenant, brand
 
     def _view(self, r: dict[str, Any], own: bool) -> dict[str, Any]:
