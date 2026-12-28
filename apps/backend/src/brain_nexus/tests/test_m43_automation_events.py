@@ -296,6 +296,48 @@ def test_a_finished_test_run_schedules_nothing_and_frees_its_topic(c, store, db)
     assert again != rid
 
 
+def test_an_automation_waits_for_a_person_when_nearly_the_same_subject_is_planned(c, store):
+    """Mission 45 (T015): it never gives a reason by itself; the piece says what is planned and asks what this one is for."""
+    from brain_nexus.workflows.automation.execution import runner_executor
+
+    aid = M.automation(c, W, A, "whatsapp_educational", name="Nearly the same", event="content_request")
+    _made(c, store, aid, "Scoring a round loaf", "ns-1")
+    rid = M.request(c, W, f"{BR}:editor", BR, aid, "Scoring a round loaf with a knife", "ns-2")
+    p = runner_principal(A, BR, "m43")
+    with runner_executor(c.app.state.sandbox, c.app, p) as ex:
+        done = store.execute(p, A, rid, ex, durable=True)
+    assert done["status"] == "held", done["detail"]["result"]
+    it = ok(c.get(f"/sandbox/v1/content/items/ar-{rid}", headers=W.h(f"{BR}:editor")))
+    assert it["actions"]["needs_purpose"] and "Scoring a round loaf" in it["selected_reason_text"], it["selected_reason_text"]
+
+
+def test_a_planned_run_passes_over_a_nearly_equal_subject_and_does_not_stop(c, store):
+    """Mission 45 (T015): nobody sits at a planned run, so it takes the next subject; only when all are planned is it held, and then it is
+    the first thing on the list of what needs a person."""
+    from brain_nexus.workflows.automation.execution import runner_executor
+
+    svc = c.app.state.sandbox
+    aid = M.automation(c, W, A, "whatsapp_educational", name="Orders", event="content_request")
+    _made(c, store, aid, "Preheating a baking stone", "pr-1")
+    listed = M.automation(c, W, A, "whatsapp_educational", name="Planned list", topic_rotation=["Preheating a baking stone well", "Proofing baskets"])
+    s = ok(c.post(f"{AU}/{listed}/schedules", headers=W.h(f"{BR}:editor"),
+                  json={"kind": "daily", "spec": {"times": ["11:00"]}, "timezone": "UTC"}), 201)
+
+    def fire(day: int) -> dict:
+        slot = datetime.fromisoformat(s["next_run_at"].replace("Z", "+00:00")) + timedelta(days=day)
+        out = store.fire(A, s["schedule_id"], slot, now=slot + timedelta(minutes=1), executor_factory=lambda p: runner_executor(svc, c.app, p))
+        return ok(c.get(f"{AU}/runs/{out['run_id']}", headers=W.h(f"{BR}:editor")))
+
+    first = fire(0)
+    assert (first["status"], first["run"]["trigger"]) == ("awaiting_approval", "schedule"), first
+    assert first["run"]["detail"]["result"]["topic"] == "Proofing baskets"
+    assert first["run"]["detail"]["plan"]["topics_passed_over"] == [{"topic": "Preheating a baking stone well", "planned": "Preheating a baking stone"}]
+    last = fire(1)  # both are planned now
+    assert last["status"] == "held", last
+    it = ok(c.get(f"/sandbox/v1/content/items/ar-{last['run']['run_id']}", headers=W.h(f"{BR}:editor")))
+    assert it["status"] == "held" and it["selected_reason_text"], it
+
+
 def test_a_run_whose_worker_died_goes_on_and_makes_nothing_twice(c, store, db, monkeypatch):
     """Mission 44, D-43: the next attempt only read the run, so it stayed "running" for ever."""
     from dataclasses import replace

@@ -172,7 +172,7 @@ def test_0099_names_what_is_certain_goes_back_and_refuses_while_a_person_has_nam
         conn.execute(text("UPDATE brain_executions SET result = CAST(:r AS jsonb) WHERE execution_id = CAST(:e AS uuid)"),
                      {"e": run, "r": json.dumps({"stages": [{"media": [{"asset_sha256": mine["by run"]}]}]})})
         assert conn.execute(text("SELECT count(*) FROM media_asset_scopes WHERE basis = 'person'")).scalar()  # from the tests above
-        conn.execute(text("UPDATE properties SET kind = 'generic' WHERE kind = 'adjacent'"))  # 0104 has its own guard and is asked first
+    drop_m44_rows(world, keep=("media_asset_scopes",))  # what later migrations keep would refuse first
     with pytest.raises(DBAPIError, match="NAMED_FILES_PRESENT"):
         _alembic("downgrade", "0099_asset_property-1")
     drop_m44_rows(world)

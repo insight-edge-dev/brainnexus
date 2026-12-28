@@ -140,7 +140,6 @@ function Connected({ mode }: { mode: ApiMode }) {
                     </div>
                     {!shared && tenant && brand && !clientViewer ? <PeopleLearning key={`p|${tenant}|${brand}`} mode={mode} tenant={tenant} brand={brand} blocked={proposeBlock} onChanged={refresh} /> : null}
                     <ProposalsTable
-                      me={scope.ctx.state.data?.actor_id ?? null}
                       proposals={l.proposals}
                       scope={{ scope_level: level, tenant_id: shared ? null : tenant, brand_id: shared ? null : brand }}
                       blocked={approveBlock}
@@ -201,7 +200,7 @@ function BenchmarkCard({ state }: { state: { status: string; data: LearningBench
 
 type Scope = { scope_level: ScopeLevel; tenant_id: string | null; brand_id: string | null };
 
-function ProposalsTable({ proposals, scope, me, blocked, onChanged }: { proposals: LearningProposalOut[]; scope: Scope; me: string | null; blocked: string | null; onChanged: () => void }) {
+function ProposalsTable({ proposals, scope, blocked, onChanged }: { proposals: LearningProposalOut[]; scope: Scope; blocked: string | null; onChanged: () => void }) {
   const a = useAction();
   const [dialog, setDialog] = useState<{ p: LearningProposalOut; action: LearningAction } | null>(null);
   const run = (p: LearningProposalOut, action: LearningAction, reason?: string) =>
@@ -294,8 +293,7 @@ function ProposalsTable({ proposals, scope, me, blocked, onChanged }: { proposal
                         <div className="btn-row">
                           {proposalActions(p).map((act) => {
                             const t = ACTION_TEXT[act];
-                            const own = act === "approve" && p.proposed_by === me; // the server refuses it as well
-                            const disabled = a.busy || own || (act !== "evaluate" && !!blocked);
+                            const disabled = a.busy || (act === "approve" ? !p.may_decide : act !== "evaluate" && !!blocked);
                             return (
                               <button
                                 key={act}
@@ -310,7 +308,7 @@ function ProposalsTable({ proposals, scope, me, blocked, onChanged }: { proposal
                             );
                           })}
                           {proposalActions(p).length === 0 ? <span className="small muted">final</span> : null}
-                          {proposalActions(p).includes("approve") && p.proposed_by === me ? <span className="small muted" data-testid="learning-own">You proposed this: another person approves it.</span> : null}
+                          {p.why_not && OWN[p.why_not] ? <span className="small muted" data-testid="learning-own">{OWN[p.why_not]}</span> : null}
                         </div>
                       </td>
                     </tr>
@@ -342,6 +340,12 @@ function ProposalsTable({ proposals, scope, me, blocked, onChanged }: { proposal
   );
 }
 
+/** Why this person may not approve it, as the server says (``why_not``). */
+const OWN: Record<string, string | undefined> = {
+  OWN_WORK: "You proposed this: another person approves it.",
+  STARTED_REPAIR: "You started the check that proposed this: another person approves it.",
+  NOT_READY: "The test has to run again before somebody can approve it.",
+};
 const CHECKED: Record<string, string> = {
   weights_complete_and_bounded: "Every weight is there and within its limits", no_metric_regression: "Finds nothing worse than before", has_topic_placeholder: "Has a place for the subject",
   only_known_placeholders: "Uses only known places", not_instruction_like: "Holds no hidden order to the AI", renders_on_synthetic_samples: "Works with the test cases", shares_between_0_and_1: "Every share is between 0 and 1",

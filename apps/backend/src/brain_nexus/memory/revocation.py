@@ -327,6 +327,12 @@ def sweep_conn(conn: Connection, tenant_id: str, brand_id: str,
             new += _hold_users(conn, tenant_id, brand_id, t)
             continue
         keys = _keys(t)
+        if t["subject_kind"] == "presenter_consent" and t["subject_id"].startswith(RIGHT):
+            from brain_nexus.media.studio_library import without_right
+
+            keys = without_right(conn, tenant_id, brand_id, t["subject_id"][len(RIGHT):])
+            if not keys:
+                continue
         by_kind, _, by_id = (t.get("revoked_by_ref") or "").partition(":")
         pats = [f"%{k}%" for k in keys]
         for kind, table, id_col, cols in _SOURCES:

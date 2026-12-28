@@ -303,7 +303,7 @@ class DecisionCards:
                 "It was signed for publication and waits for a financial reviewer." if st.for_publication else None))
         if it is not None:
             ms = it["media_status"]
-            barred = refusal or ("Sign in with an account of your own for this." if not getattr(p, "user_id", None) else None) or (
+            barred = refusal or ("Sign in with an account of your own for this." if not AD.is_personal(p) else None) or (
                 (ms["reason"] if ms["code"] else None) if ms else "No finished file is recorded.")
             fin = " It counts when a financial reviewer has signed too." if AD.needs_financial(st) and AD.FINANCIAL_ROLE not in p.roles else ""
             add("approve_for_publication", "Approve for publication", "A person may then plan a post with exactly these words and"
