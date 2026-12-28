@@ -174,7 +174,9 @@ def test_a_workflow_that_still_runs_does_not_send_again_what_went_out_after_the_
     assert item["you_may_decide"] and item["state"] == "waiting" and app.find("editor", "publication", job)["you_may_decide"] is False
     app.call("client", status=403)
     app.call("bot", status=403)
-    assert app.call("other")["waiting"] == [] and app.decide("other", "publication", job, status=404)["error_code"] == "NOT_FOUND"
+    held, foreign = ({x["hold_id"] for x in app.call(who)["waiting"]} for who in ("publisher", "other"))  # the other client may have own ones
+    assert item["hold_id"] in held and not held & foreign
+    assert app.decide("other", "publication", job, status=404)["error_code"] == "NOT_FOUND"
     app.decide("editor", "publication", job, status=403)
     app.decide("publisher", "publication", job, "done", status=422)  # without the number of the post
     app.decide("publisher", "publication", job, "done", status=409, platform_ref="nosuchvideo")
@@ -298,10 +300,12 @@ def test_the_hold_is_set_completely_or_not_at_all(settings, admin_engine, monkey
 
 def test_the_local_restore_holds_as_well_and_migrates_an_older_backup_first(settings, backup, monkeypatch, capsys):  # noqa: F811
     from brain_nexus.config import settings as config
+    from brain_nexus.tests.m44_support import drop_m44_rows
     from brain_nexus.tests.test_m40r_migration_0040 import _alembic
 
     backup.take()
     _, admin = backup.put_back()
+    drop_m44_rows(admin)  # the copy also holds what other files of the same run left
     monkeypatch.setitem(config.DB_FOR_ENV, "test", backup.settings.db)  # the migrations go to the copy, never to the database of the tests
     _alembic("downgrade", "0112_restore_holds-1")
     assert one(admin, "SELECT to_regclass('restore_holds')") is None

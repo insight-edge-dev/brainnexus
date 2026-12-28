@@ -43,6 +43,7 @@ import type {
   PlanList,
   PlanOut,
   PlatformOverview,
+  PropertyOut,
   ReviewIn,
   ReviewOut,
   RunList,
@@ -245,12 +246,17 @@ export interface VersionRow {
   created_at?: string;
   approved_by?: string | null;
   approved_at?: string | null;
+  /** Mission 46: may this signed-in person approve it, and why not (the server asks what its decision asks). */
+  may_decide?: boolean;
+  why_not?: PropertyOut["why_not"];
 }
 export type AutomationDetail = AutomationOut & {
   versions?: VersionRow[];
   latest_definition?: Definition;
   schedules?: ScheduleRow[];
   mandatory_controls?: string[];
+  /** Mission 45: how many subjects it can still make, from its list or the client's own notes (null: it is given one each time). */
+  subjects?: { source: "list" | "notes"; left: number; held_back: number } | null;
   created_by?: string;
   updated_at?: string;
   /** Mission 40 PB: the brand's, else the client's, approval_policy that the content approvals of the runs meet. */
@@ -602,6 +608,8 @@ export interface KnowledgeChunk {
   trust?: string;
   created_at?: string;
   review_decision?: string | null;
+  may_decide?: boolean;
+  why_not?: PropertyOut["why_not"];
 }
 
 const T = (tenantId: string | null | undefined) => (tenantId ? { tenant_id: tenantId } : {});
@@ -732,6 +740,7 @@ export function monthValid(m: string): boolean {
 
 /** Plain-language explanation of the backend refusal codes this surface returns (the backend message is shown too). */
 export const ERROR_TEXT: Record<string, string> = {
+  NO_KNOWLEDGE_TOPIC: "No subject could be chosen from the client's approved notes, so nothing was made.",
   CLIENT_SUSPENDED: "This client is suspended: nothing new can be created or run until a platform administrator reactivates it.",
   CLIENT_ARCHIVED: "This client is archived: it is read-only.",
   PLAN_LIMITS_CHANGED: "The plan was edited while you were reading it. The limits are shown again: check them and confirm once more.",
@@ -798,6 +807,9 @@ export const ERROR_TEXT: Record<string, string> = {
   NOTHING_ASKED: "There is no open request any more. If the property was changed in the meantime, it has to be asked again.",
   ROUTE_COLLISION: "This account does this for another property already.",
   ACCOUNT_OF_OTHER_PROPERTY: "This account belongs to another property.",
+  PUBLICATION_WAITS: "Not changed: a publication of this account still waits. Finish or cancel it under Publishing first.",
+  OTHER_PROPERTY_USES_ACCOUNT: "Not changed: another property still works through this account.",
+  ACCOUNT_MOVED: "This account was given to another property in the meantime. Check the publication again.",
   ACCOUNT_NOT_CONNECTED: "Connect the account first, in the workspace under Connected accounts.",
   APPROVER_UNKNOWN: "One of the approvers is not in the team of this client, or cannot approve.",
   BRAND_REQUIRED: "Choose the brand first: this is done for one brand at a time.",

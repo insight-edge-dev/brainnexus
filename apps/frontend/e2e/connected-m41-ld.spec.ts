@@ -80,7 +80,7 @@ function proposal(id: string, status: string, over: Record<string, unknown> = {}
     evaluation_label: "SYNTHETIC offline evaluation (never real evidence)", evaluation_synthetic: true, counts_as_evidence: false, evaluated_at: null, approved_by: null,
     approved_at: null, activated_by: null, activated_at: null, previous_proposal_id: null, superseded_at: null, rolled_back_by: null, rolled_back_at: null,
     rollback_reason: null, rejected_by: null, rejected_at: null, reject_reason: null, source_memory_proposal_id: null, auto_apply: false, fine_tuning: false,
-    restored: null, superseded: null, ...over,
+    restored: null, superseded: null, may_decide: false, why_not: "NOT_OPEN", ...over,
   };
 }
 const PASSED = { benchmark_id: "m41-ld-synthetic-v1", synthetic: true, counts_as_evidence: false, passed: true, checks: [{ check: "weights_complete_and_bounded", passed: true }, { check: "no_metric_regression", passed: true }], metrics: {} };
@@ -88,7 +88,7 @@ const PROPOSALS = {
   scope_level: "brand", tenant_id: TEN, brand_id: BR,
   proposals: [
     proposal("fx-lp-1", "PROPOSED", { version: 3 }),
-    proposal("fx-lp-2", "EVALUATED", { version: 2, evaluation: PASSED, evaluated_at: T }),
+    proposal("fx-lp-2", "EVALUATED", { version: 2, evaluation: PASSED, evaluated_at: T, may_decide: true, why_not: null }),
     proposal("fx-lp-3", "ACTIVE", { version: 1, evaluation: PASSED, evaluated_at: T, approved_by: "fx-approver-2", approved_at: T, activated_by: "fx-approver-2", activated_at: T }),
   ],
   active_weights: { relevance: 0.7, freshness: 0.3, level_brand: 0.25, level_client: 0.2, level_shared: 0.05 }, active_weights_source: `learning:brand:${BR}:v1`,
