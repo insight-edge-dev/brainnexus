@@ -115,6 +115,17 @@ def test_the_whole_path_of_one_piece(c, admin_engine):
     assert now["claim"]["state"] == "challenged" and "Doubted" in now["claim"]["state_text"]
 
 
+def test_an_entry_keeps_the_newest_title_that_was_recorded(c, admin_engine):
+    """A later step may use the same entry without writing its title or source down; the page still names it."""
+    p = S.finished(admin_engine)
+    named, bare = f"m45c-{uuid.uuid4().hex[:8]}", f"m45c-{uuid.uuid4().hex[:8]}"
+    for title, source in (("Old name", "Old shelf"), ("How dough rises", "Shared handbook"), (None, None), ("  ", " ")):
+        used(admin_engine, p, named, level="shared", title=title, source=source)
+    used(admin_engine, p, bare, level="shared", title=None)
+    got = {x["title"]: x["source"] for x in path(c, p)["other_knowledge"]}
+    assert got == {"How dough rises": "Shared handbook", "Entry without a title": None}
+
+
 def test_only_the_team_of_the_brand_reads_it(c, admin_engine):
     p = S.finished(admin_engine)
     path(c, p, "viewer", code=403, error="FORBIDDEN")

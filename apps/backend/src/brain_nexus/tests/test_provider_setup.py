@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from brain_nexus.agents.central_brain.service import CentralBrain
 from brain_nexus.connectors.provider_gateway import ProviderGateway
 from brain_nexus.connectors.provider_setup import configure_gateway, in_force
 from brain_nexus.connectors.provider_types import Operation, ProviderError, ProviderRequest
@@ -68,5 +69,9 @@ def test_a_running_program_takes_the_changed_prices_and_never_a_broken_file(tmp_
     new = in_force(old)
     assert new is not old and new.provider_config_sha256 not in (None, old.provider_config_sha256)
     assert new.activation_required and new.worker_id == old.worker_id and in_force(new) is new
+    brain = object.__new__(CentralBrain)  # what every page, step and test order asks for its gateway
+    brain.gateway = old
+    asked = brain.gateway
+    assert asked.provider_config_sha256 == new.provider_config_sha256 and brain.gateway is asked
     monkeypatch.setenv("BN_ENV", "test")
     assert in_force(old) is old

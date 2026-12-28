@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import Connection, text
 
-from brain_nexus.core.authz import Principal, account_in_scope
+from brain_nexus.core.authz import NOT_YOUR_PROPERTY, Principal, account_in_scope, property_in_scope
 from brain_nexus.core.contracts import format_utc
 from brain_nexus.publishing.day_limit import WENT_OUT, bounds, current, zone_of
 from brain_nexus.publishing.engine.service import CLOSED, EngineError, PublishingEngine
@@ -30,7 +30,7 @@ class FormatSettings:
 
     def _accounts(self, conn: Connection, p: Principal, brand: str | None, account: str | None = None) -> list[dict[str, Any]]:
         rows = conn.execute(text(
-            "SELECT account_id, brand_id, platform, display_name, timezone FROM social_accounts WHERE tenant_id=:t AND status <> 'archived'"
+            "SELECT account_id, brand_id, property_id, platform, display_name, timezone FROM social_accounts WHERE tenant_id=:t AND status <> 'archived'"
             " AND (CAST(:b AS text) IS NULL OR brand_id=:b) AND (CAST(:a AS text) IS NULL OR account_id=:a) ORDER BY platform, display_name,"
             " account_id"), {"t": p.scope.tenant_id, "b": p.scope.brand_id or brand, "a": account}).mappings().all()
         return [dict(r) for r in rows if account_in_scope(p, r["account_id"])]
@@ -89,6 +89,8 @@ class FormatSettings:
         if not got:
             raise EngineError(404, "NOT_FOUND", "channel not found")
         a = got[0]
+        if not property_in_scope(p, a["property_id"]):
+            raise EngineError(403, "SCOPE_DENIED", NOT_YOUR_PROPERTY)
         if fmt not in {c["platform"]: c["formats"] for c in self.engine.capabilities()}.get(a["platform"], ()):
             raise EngineError(422, "FORMAT_NOT_SUPPORTED", "this channel has no such format")
         with self.db.scoped(p.scope.tenant_id, a["brand_id"]) as conn:

@@ -81,3 +81,35 @@ def test_the_studio_steps_say_what_a_schedule_cannot_do(c):
     cat = {n["type"]: n for n in ok(c.get(f"{AU}/catalog", headers=W.h(f"{BR}:editor")))["nodes"]}
     assert set(D.STUDIO) <= set(cat)
     assert "cannot place a paid order" in str(cat["generate_presenter_video"])
+
+
+def test_a_run_knows_that_the_consent_to_its_voice_was_withdrawn(c, db, admin_engine, tmp_path, monkeypatch):
+    """QA501-Q07-03: the owner's registry still names the voice; the withdrawal of the brand counts, also inside the start of a run."""
+    import json
+    from datetime import date, timedelta
+
+    from brain_nexus.memory import revocation as rv
+
+    file = tmp_path / "voices.json"
+    file.write_text(json.dumps({"voices": [{"voice_id": "voiceEn01", "consent_ref": "a test", "subject": "self", "recorded_by": "Test Person", "brands": [BR],
+                                            "languages": ["en"], "expires_on": (date.today() + timedelta(days=30)).isoformat()}]}), encoding="utf-8")
+    monkeypatch.setenv("BN_ELEVENLABS_VOICES", str(file))
+    aid = M.automation(c, W, A, "youtube_short", name="Short with a named voice", narration={"provider": "elevenlabs", "voices": {"en": "voiceEn01"}},
+                       topic_rotation=["Warming up before a home workout"])
+
+    def narration() -> dict:
+        run = ok(c.post(f"{AU}/{aid}/runs", headers=W.h(f"{BR}:editor", idem=True), json={}), 202)
+        with db.scoped(A, BR) as conn:
+            return conn.execute(text("SELECT detail->'plan'->'narration' FROM automation_runs WHERE run_id = CAST(:r AS uuid)"), {"r": run["run_id"]}).scalar_one()
+
+    assert narration()["consent"] == "IN_FORCE"
+    with db.scoped(A, BR) as conn:
+        rv.record(conn, tenant_id=A, brand_id=BR, kind="presenter_consent", subject_id="voiceEn01", content_sha256=None,
+                  source_event="presenter.consent_revoked", reason="withdrawn", actor_id="m44sr-editor")
+    try:
+        after = narration()
+        assert after["consent"] == "VOICE_CONSENT_MISSING" and "withdrawn" in after["consent_note"]
+    finally:
+        with admin_engine.begin() as x:  # the row of this test only
+            x.execute(text("SET LOCAL session_replication_role = replica"))
+            x.execute(text("DELETE FROM revocation_tombstones WHERE brand_id = :b AND subject_id = 'voiceEn01'"), {"b": BR})

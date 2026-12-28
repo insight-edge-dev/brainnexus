@@ -382,6 +382,9 @@ test("articles (W11) offline: indexing never assumed, website publishing disable
   const runs = page.getByTestId("w11-run");
   await expect(runs).toHaveCount(2);
   await expect(runs.nth(0).getByTestId("w11-indexing")).toContainText("Not assumed");
+  await expect(runs.nth(0).getByTestId("w11-opening")).toContainText("what does it mean");
+  await expect(runs.nth(0).getByTestId("w11-closing")).toContainText("begin with Sample subject");
+  await expect(runs.nth(1).getByTestId("w11-opening")).toHaveText("—");
   await expect(runs.nth(0).getByTestId("w11-sections")).toContainText("kn-sample-1");
   await expect(runs.nth(0)).toContainText("WhatsApp: “New learning resource: sample article.” It needs its own check and approval");
   await expect(runs.nth(0)).not.toContainText(/[{}]|channel_id/);
