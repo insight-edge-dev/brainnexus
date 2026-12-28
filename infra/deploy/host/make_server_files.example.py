@@ -154,7 +154,8 @@ def main(form):
     f = root / "internal-secrets.env"
     s = read(f)
     want = ["BN_PROTO_APP_PASSWORD", "BN_PROTO_AUDIT_HMAC_KEY", "BN_MEDIA_ACCESS_SIGNING_KEY", "BN_METRICS_TOKEN", "POSTGRES_PASSWORD",
-            "POSTGRES_PWD", "KC_DB_PASSWORD", "KC_BOOTSTRAP_ADMIN_CLIENT_SECRET", "BN_IDP_CLIENT_SECRET_VALUE", "BN_YOUTUBE_TOKEN_KEY"]
+            "POSTGRES_PWD", "KC_DB_PASSWORD", "KC_BOOTSTRAP_ADMIN_CLIENT_SECRET", "BN_IDP_CLIENT_SECRET_VALUE", "BN_YOUTUBE_TOKEN_KEY",
+            "BN_IDP_PEOPLE_SECRET"]
     for k in ("BN_PROTO_AUDIT_HMAC_KEY", "BN_YOUTUBE_TOKEN_KEY"):
         if o.get(k) and not re.fullmatch(r"(?:[0-9a-fA-F]{2}){32,}", o[k]):
             raise SystemExit(f"{k} must be 64 or more hexadecimal characters")
@@ -230,8 +231,9 @@ def main(form):
         "secrets/migration.env": fill(template("secrets/migration.env.example"), pg, add=False),
         "secrets/temporal.env": fill(template("secrets/temporal.env.example"), {"DB": "postgres12", "DB_PORT": "5432", "POSTGRES_USER": "temporal",
                                      "POSTGRES_PWD": s["POSTGRES_PWD"], "POSTGRES_SEEDS": "postgres"}, add=False),
-        "secrets/idp.env": fill(template("secrets/idp.env.example"), {**{k: s[k] for k in ("KC_DB_PASSWORD", "KC_BOOTSTRAP_ADMIN_CLIENT_SECRET", "BN_IDP_CLIENT_SECRET_VALUE")},
+        "secrets/idp.env": fill(template("secrets/idp.env.example"), {**{k: s[k] for k in ("KC_DB_PASSWORD", "KC_BOOTSTRAP_ADMIN_CLIENT_SECRET", "BN_IDP_CLIENT_SECRET_VALUE", "BN_IDP_PEOPLE_SECRET")},
                                 **given("BN_IDP_SMTP_USER", "BN_IDP_SMTP_PASSWORD")}, add=False),
+        "secrets/people.env": fill(template("secrets/people.env.example"), {"BN_IDP_PEOPLE_SECRET": s["BN_IDP_PEOPLE_SECRET"]}, add=False),
         "secrets/frontend.env": template("secrets/frontend.env.example"),  # stays without values on purpose
         "secrets/metrics-token": s["BN_METRICS_TOKEN"] + "\n",
         # read by nothing until their gates are open and their overlay is added to `bn`

@@ -365,6 +365,123 @@ def invite(name: str, tenant: str, role: str) -> None:
     save()
 
 
+# ---- people made by the application itself (Mission 47, ADR-0086 PROPOSED) ------------------------------------------
+DOOR, REALM = AUTH + ":8443", "/admin/realms/brain-nexus"
+
+
+def _people_token(c, base: str, secret: str, **headers):
+    return c.post(base + "/realms/brain-nexus/protocol/openid-connect/token", data={"grant_type": "client_credentials"},
+                  auth=("brain-nexus-people", secret), headers=headers)
+
+
+def door() -> None:
+    """The inner address on which the API manages people: open for exactly what it needs, and only with the API's account."""
+    with client() as c:
+        check(_people_token(c, DOOR, "x" * 64).status_code == 401, "the inner address gives nobody a token without the right secret")
+        t = _people_token(c, DOOR, os.environ["CHECK_PEOPLE_SECRET"])
+        check(t.status_code == 200, f"the API's own account signs in there ({t.status_code})")
+        h = {"Authorization": "Bearer " + t.json()["access_token"]}
+        users = c.get(DOOR + REALM + "/users", headers=h)
+        check(users.status_code == 200 and c.get(DOOR + REALM + "/groups", headers=h).status_code == 200, "it reads people and groups")
+        check(c.get(DOOR + REALM + "/users").status_code == 401, "without a token it answers nothing")
+        u = f"{REALM}/users/{users.json()[0]['id']}"
+        shut = [("DELETE", u), ("GET", u + "/role-mappings"), ("POST", u + "/role-mappings/realm"), ("POST", u + "/impersonation"), ("GET", REALM), ("PUT", REALM),
+                ("GET", REALM + "/clients"), ("POST", REALM + "/clients"), ("GET", REALM + "/keys"), ("GET", REALM + "/roles"), ("POST", REALM + "/groups"),
+                ("GET", "/admin/realms/master/users"), ("GET", "/admin/realms"), ("GET", "/admin/"), ("GET", "/realms/master"), ("GET", "/metrics"),
+                ("POST", "/realms/master/protocol/openid-connect/token"), ("GET", REALM + "/users/../clients"), ("GET", REALM + "/users/%2e%2e/clients"),
+                ("GET", REALM + "/users/..%2fclients"), ("GET", REALM + "/clients/../users/../clients")]
+        import httpx
+
+        for m, p in shut:
+            r = c.send(httpx.Request(m, httpx.URL(DOOR).copy_with(raw_path=p.encode()), headers=h))
+            if r.status_code not in (400, 404):
+                sys.exit(f"idp: FAILED: {m} {p} answers {r.status_code} on the inner address")
+        check(True, f"everything else is closed there, also with the token: accounts are not deleted, no roles, clients, keys or realm ({len(shut)} tries)")
+
+
+def door_behind() -> None:
+    """The same account asked directly at the provider, past the proxy: what the provider itself refuses."""
+    with client() as c:
+        fwd = {"X-Forwarded-Proto": "https", "X-Forwarded-Host": "auth.bn.test"}
+        t = _people_token(c, "http://idp:8080", os.environ["CHECK_PEOPLE_SECRET"], **fwd)
+        h = fwd | {"Authorization": "Bearer " + t.json()["access_token"]}
+        got = {f"{m} {p}": c.request(m, "http://idp:8080" + p, headers=h, json=b).status_code for m, p, b in (
+            ("PUT", REALM, {"registrationAllowed": True}), ("GET", REALM + "/clients", None), ("POST", REALM + "/clients", {"clientId": "x"}),
+            ("GET", REALM + "/events", None), ("POST", REALM + "/roles", {"name": "x"}), ("GET", "/admin/realms/master/users", None),
+            ("POST", "/admin/realms", {"realm": "x"}))}
+        check(set(got.values()) <= {401, 403} and c.get("http://idp:8080" + REALM + "/users", headers=h).status_code == 200,
+              f"the provider itself lets this account manage people and nothing else of the realm: {got}")
+
+
+def app_invite(name: str, tenant: str, role: str, by: str = "owner") -> None:
+    who = person(name)
+    r = api(by, "POST", f"sandbox/clients/{tenant}/invitations", {"actor_id": name, "display_name": name, "roles": [role], "email": who["email"],
+                                                                  "address_checked": True}, **{"Idempotency-Key": secrets.token_hex(12)})
+    b = r.json()
+    check(r.status_code == 201 and b["sign_in"]["done"], f"{by} invited {name} to {tenant} as {role}, the account was made in the same step"
+          f" ({r.status_code} {b.get('error_code', '')} {(b.get('sign_in') or {}).get('text')})")
+    who["invite"] = b["token"]
+    if b["sign_in"]["one_time_password"]:
+        who["password"] = b["sign_in"]["one_time_password"]
+    save()
+
+
+def app_first(name: str) -> None:
+    pages: list[str] = []
+    cl = real_claims(name, pages=pages)
+    check(set(pages) == {"password", "choose password", "set up authenticator"}, f"{name} used the one-time password and had to do: {', '.join(pages)}")
+    check(cl["email_verified"] is True, f"groups in the real token: {cl.get('groups')}")
+
+
+def app_in(name: str, tenant: str, role: str, mfa: str = "") -> None:
+    code, body, seen, why = sign_in(name, tenant)
+    check(code == 200 and body["roles"] == [role] and (not mfa or (body["mfa"] is True and "authenticator code" in seen)),
+          f"{name} signed in to {tenant} ({' and '.join(seen)}): roles {body.get('roles')}, second step {body.get('mfa')} {why}{body.get('reason', '')}")
+    r = api("owner", "GET", f"sandbox/clients/{tenant}/team/{name}/sign-in").json()
+    check(r["account"] == "ready" and r["fits"] and r["second_step"] is bool(mfa), f"the page says of {name}: {r['text']}")
+
+
+def _version(name: str, tenant: str) -> int:
+    return next(m["version"] for m in api("owner", "GET", f"sandbox/clients/{tenant}/team").json()["items"] if m["actor_id"] == name)
+
+
+def app_roles(name: str, tenant: str, role: str) -> None:
+    r = api("owner", "POST", f"sandbox/clients/{tenant}/team/{name}/roles", {"roles": [role], "expected_version": _version(name, tenant)})
+    check(r.status_code == 200 and r.json()["sign_in"]["done"], f"{name} is {role} now, on both sides ({r.status_code} {r.json().get('error_code', '')})")
+
+
+def app_life(name: str, tenant: str, to: str, there: str = "yes") -> None:
+    r = api("owner", "POST", f"sandbox/clients/{tenant}/team/{name}/lifecycle", {"to": to, "expected_version": _version(name, tenant), "reason": "check"},
+            **{"Idempotency-Key": secrets.token_hex(12)})
+    b = r.json()
+    check(r.status_code == 200 and b["sign_in"]["done"] is (there == "yes"), f"{name} is {to}; the sign-in service: {(b.get('sign_in') or {}).get('text')} {b.get('error_code', '')}")
+
+
+def app_ended(name: str) -> None:
+    r = api(name, "GET", "auth/session")
+    check(r.status_code == 401, f"{name}'s open session ended at once ({r.status_code})")
+
+
+def app_again(name: str, tenant: str, action: str) -> None:
+    r = api("owner", "POST", f"sandbox/clients/{tenant}/team/{name}/sign-in", {"action": action, "spoke_with_person": True, "address_checked": True})
+    b = r.json()
+    check(r.status_code == 200 and b["done"], f"{action} for {name}: {b.get('text')} {b.get('error_code', '')}")
+    if b["one_time_password"]:
+        who = person(name)
+        who["old"], who["password"] = who["password"], b["one_time_password"]
+        save()
+
+
+def app_never(name: str) -> None:
+    """Nobody becomes a platform administrator on this way, and the owner's account is not touched."""
+    r = api("owner", "POST", "sandbox/clients/platform-operator/invitations", {"actor_id": name, "display_name": name, "roles": ["platform_admin"],
+                                                                                "email": f"{name}@bn.test", "address_checked": True})
+    check(r.status_code in (403, 409, 422), f"a platform administrator is not made by an invitation ({r.status_code} {r.json().get('error_code')})")
+    r = api("owner", "POST", "sandbox/clients/platform-operator/invitations", {"actor_id": "second", "display_name": "second", "roles": ["financial_reviewer"],
+                                                                                "email": "owner@bn.test", "address_checked": True})
+    check(r.status_code == 409, f"the address of a platform administrator gets no other role ({r.status_code} {r.json().get('error_code')})")
+
+
 def by_link(name: str, word: str) -> None:
     who = person(name)
     link = mail(who["email"], word)

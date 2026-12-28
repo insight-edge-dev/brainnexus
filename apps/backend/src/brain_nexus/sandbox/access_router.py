@@ -28,9 +28,10 @@ from brain_nexus.core import approval_decision as AD
 from brain_nexus.core.authz import AuthError
 from brain_nexus.core.clients import ClientError
 from brain_nexus.core.contracts import Scope, format_utc
-from brain_nexus.core.invitations import InvitationStore
+from brain_nexus.core.invitations import InvitationStore, normalize_email
 from brain_nexus.core.sessions import SESSION_COOKIE
 from brain_nexus.core.team import TeamStore
+from brain_nexus.sandbox.people_sign_in import NO_STORE, SignInResult, accounts_of, build_sign_in_router, follow, managed
 from brain_nexus.sandbox.service import SandboxError
 
 ActorId = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_.:-]{1,128}$")
@@ -55,6 +56,8 @@ class InvitationIn(_In):
     expires_in_hours: int | None = Field(default=None, ge=1, le=720)
     # Mission 45: the person starts with no brand; an administrator then chooses brands and properties
     choose_access: bool = False
+    # Mission 47: without an e-mail service the one who invites says that the address was checked with the person
+    address_checked: bool = False
 
 
 class InvitationOut(_Out):
@@ -74,6 +77,7 @@ class InvitationOut(_Out):
     created_by: str
     created_at: str
     version: int
+    sign_in: SignInResult | None = Field(default=None, description="what happened at the sign-in service, after a change")
 
 
 class InvitationCreated(InvitationOut):
@@ -137,6 +141,7 @@ class MemberLifecycleOut(_Out):
     created_at: str
     updated_at: str
     effects: MemberEffects
+    sign_in: SignInResult | None = None
 
 
 class MemberEventOut(_Out):
@@ -261,9 +266,19 @@ def build_access_routers(svc: Any) -> list[APIRouter]:
         key = raw.strip() if raw is not None else None
         if key is not None and not 8 <= len(key) <= 200:
             raise SandboxError(400, "IDEMPOTENCY_KEY_INVALID", "Idempotency-Key must be 8-200 characters")
-        out = call(invites.create, svc.principal(authorization), tenant_id, body.model_dump(), idempotency_key=key)
-        return JSONResponse(status_code=200 if out.get("replayed") else 201, content=out,
-                            headers={"Cache-Control": "no-store"})
+        p, data = svc.principal(authorization), body.model_dump()
+        checked = data.pop("address_checked")
+        out, acc = None, managed(svc, authorization)
+        if acc:  # Mission 47: the account at the sign-in service is made in the same step
+            out = call(invites.replay, p, tenant_id, data, key)
+            if out is None:
+                tid = call(invites.may_invite, p, tenant_id, data)
+                call(acc.before_inviting, p, tid, email=call(normalize_email, data["email"]), roles=data["roles"], address_checked=checked)
+        if out is None:
+            out = call(invites.create, p, tenant_id, data, idempotency_key=key)
+            if acc and not out["replayed"]:
+                out["sign_in"] = acc.follow(p, out["tenant_id"], out["actor_id"], first=True, address_checked=checked)
+        return JSONResponse(status_code=200 if out.get("replayed") else 201, content=out, headers=NO_STORE)
 
     @cl.get("/{tenant_id}/invitations", response_model=InvitationList)
     def list_invitations(tenant_id: str, status: str | None = None,
@@ -273,14 +288,19 @@ def build_access_routers(svc: Any) -> list[APIRouter]:
     @cl.post("/{tenant_id}/invitations/{invitation_id}/revoke", response_model=InvitationOut)
     def revoke_invitation(tenant_id: str, invitation_id: str, body: RevokeIn,
                           authorization: str | None = Header(default=None)):
-        return call(invites.revoke, svc.principal(authorization), tenant_id, invitation_id, body.expected_version,
-                    body.reason)
+        p = svc.principal(authorization)
+        managed(svc, authorization)
+        out = call(invites.revoke, p, tenant_id, invitation_id, body.expected_version, body.reason)
+        return {**out, "sign_in": follow(svc, p, tenant_id, out["actor_id"])}
 
     @cl.post("/{tenant_id}/team/{actor_id}/lifecycle", response_model=MemberLifecycleOut)
     def member_lifecycle(tenant_id: str, actor_id: str, body: LifecycleIn,
                          authorization: str | None = Header(default=None)):
-        return call(team.transition, svc.principal(authorization), tenant_id, actor_id, body.to,
-                    body.expected_version, body.reason)
+        p, acc = svc.principal(authorization), managed(svc, authorization)
+        if acc and body.to == "active":
+            call(acc.may_give, p)
+        out = call(team.transition, p, tenant_id, actor_id, body.to, body.expected_version, body.reason)  # here first, at once
+        return {**out, "sign_in": follow(svc, p, tenant_id, actor_id)}
 
     @cl.get("/{tenant_id}/team/{actor_id}/events", response_model=MemberEventList)
     def member_events(tenant_id: str, actor_id: str, authorization: str | None = Header(default=None)):
@@ -444,7 +464,7 @@ def build_access_routers(svc: Any) -> list[APIRouter]:
 
         return posted(svc, p, request, body, FinancialReviewOut, ask)
 
-    return [cl, inv, ap]
+    return [cl, inv, ap, build_sign_in_router(svc)]
 
 
 __all__ = ["build_access_routers"]
