@@ -266,7 +266,7 @@ export type AutomationDetail = AutomationOut & {
   /** Whether a version names accounts. Without one, a schedule or a run for an account of the own property is still theirs. */
   names_accounts?: boolean;
 };
-export type AutomationRow = AutomationOut & { runs?: number; last_run_at?: string | null; updated_at?: string; created_at?: string };
+export type AutomationRow = AutomationOut & { runs?: number; last_run_at?: string | null; updated_at?: string; created_at?: string; not_yours?: string | null };
 /** Mission 40 PB: start delay vs the nominal slot and run duration, in seconds (null = not reported, never 0). */
 export interface RunTiming {
   scheduled_for?: string | null;

@@ -864,6 +864,8 @@ export interface AssignmentView {
   "current": WorkAssignment | null;
   "history": WorkAssignment[];
   "kind": "approval" | "incident" | "alert" | "hold" | "task";
+  /** why somebody limited to one property does not hand this out */
+  "not_yours"?: string | null;
   "people": WorkPerson[];
   "ref": string;
   /** other open work of this kind and brand about the same subject, on any channel */
@@ -6755,6 +6757,17 @@ export interface FamilyMember {
   "workflow_id": string | null;
 }
 
+export interface FeedApproval {
+  "url": string;
+}
+
+export interface FeedState {
+  "approved_at"?: UtcTimestamp | null;
+  "may_approve": boolean;
+  "sentence": string;
+  "state": "ready" | "waiting" | "off" | "no_record" | "host_not_listed" | "no_address";
+}
+
 export interface FeedbackAverage {
   /** false: too few people to conclude anything */
   "enough": boolean;
@@ -10523,7 +10536,7 @@ export interface MediaStorageObject {
   "delivery_type": "authenticated" | "private";
   "etag"?: string | null;
   "format"?: string | null;
-  "provider": "cloudinary";
+  "provider": string;
   "public_id": string;
   "resource_type": "image" | "video" | "raw";
   "synthetic": boolean;
@@ -10537,7 +10550,7 @@ export interface MediaStorageUsage {
   "deliveries": number;
   "derived_operations"?: number | null;
   "price": "PENDING_OWNER";
-  "provider": "cloudinary";
+  "provider": string;
   "purges": number;
   "stored_bytes"?: number | null;
   "stored_objects": number;
@@ -10567,6 +10580,8 @@ export interface MemberAccess {
   "grants": AccessGrant[];
   "include_new_brands": boolean;
   "include_role": "viewer" | "analyst" | "approver" | "editor" | "publisher" | "full" | null;
+  /** the account itself is limited to this property; no grant goes beyond it */
+  "only_property": OnlyProperty | null;
   "possible_roles": ("viewer" | "analyst" | "approver" | "editor" | "publisher" | "full")[];
   "roles": string[];
   "status": string;
@@ -11398,6 +11413,12 @@ export interface OnboardingResult {
   "spec_workflow_id"?: string | null;
   "status": string;
   "synthetic"?: true;
+}
+
+export interface OnlyProperty {
+  "brand_id": string;
+  "name": string;
+  "property_id": string;
 }
 
 export interface OpenOrder {
@@ -18827,6 +18848,7 @@ export interface SourceOut {
   "config"?: Record<string, unknown> | null;
   "created_at": UtcTimestamp;
   "error_count"?: number | null;
+  "feed"?: FeedState | null;
   "fetch_interval_minutes"?: number | null;
   "freshness": string;
   "last_collected_at"?: UtcTimestamp | null;

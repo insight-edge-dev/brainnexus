@@ -23,7 +23,7 @@ from sqlalchemy import Connection, text
 
 from brain_nexus.config.settings import Settings
 from brain_nexus.core.access_scope import Asked, Reading, whole_client
-from brain_nexus.core.authz import Principal, is_client
+from brain_nexus.core.authz import Principal, is_client, property_in_scope
 from brain_nexus.core.clients import ClientError, ClientStore, is_platform_admin, operator_tenant, require_client_admin, row, target_tenant
 from brain_nexus.core.contracts import Scope
 from brain_nexus.core.separation import is_same_person
@@ -91,7 +91,8 @@ def resolve(conn: Connection, p: Principal, member: Any, asked: Asked | None) ->
     grants = [g for g in conn.execute(text(
         f"SELECT g.brand_id, g.property_id, g.role FROM member_access_grants g WHERE g.tenant_id=:t AND g.actor_id=:a AND"
         f" {IN_FORCE}"), {"t": p.scope.tenant_id, "a": p.actor_id}).mappings()
-        if p.scope.brand_id in (None, g["brand_id"]) and roles_of(g["role"], p.roles)]
+        if p.scope.brand_id in (None, g["brand_id"]) and (g["property_id"] is None or property_in_scope(p, g["property_id"]))
+        and roles_of(g["role"], p.roles)]
     if not grants:
         raise _refuse("ACCESS_NONE", "no brand is open to you at the moment; ask an administrator of your organization")
     if asked.conflict:
@@ -125,7 +126,8 @@ def _one_brand(p: Principal, grants: list[Any], brand: str, asked: Asked) -> tup
     single = {g["property_id"]: g for g in grants if g["property_id"] is not None}
     if whole is not None:
         me = replace(p, roles=roles_of(whole["role"], p.roles), brands=frozenset({brand}), access_role=whole["role"],
-                     scope=Scope(tenant_id=p.scope.tenant_id, brand_id=brand, property_id=None))
+                     # Mission 46: an account that is limited to one property stays limited to it, whatever is granted
+                     scope=Scope(tenant_id=p.scope.tenant_id, brand_id=brand, property_id=p.scope.property_id))
         return me, Reading(frozenset({brand}), frozenset(), frozenset({brand})) if asked.reads else None
     prop = asked.prop
     if prop is not None and prop not in single:
@@ -263,11 +265,18 @@ class AccessStore:
                               {"t": tid, "a": m["actor_id"]}).mappings():
             state = "withdrawn" if g["revoked_at"] else "ended" if g["expires_at"] and g["expires_at"] <= now else "active"
             items.append({**row(g), "brand_name": names.get(g["brand_id"], g["brand_id"]), "state": state})
+        # Mission 46: the limit of the account itself; no grant goes beyond it
+        limits = conn.execute(text(
+            "SELECT DISTINCT s.brand_id, s.property_id, coalesce(q.name, q.slug, s.property_id) AS name FROM tenant_memberships s LEFT JOIN"
+            " properties q ON q.property_id=s.property_id AND q.tenant_id=s.tenant_id WHERE s.tenant_id=:t AND s.actor_id=:a AND s.active"),
+            {"t": tid, "a": m["actor_id"]}).mappings().all()
+        only = limits[0] if len(limits) == 1 and limits[0]["property_id"] is not None else None
         out = {k: v for k, v in row(m).items()}
         return {**out, "roles": sorted(m["roles"]), "grants": items,
                 "ended": m["access_expires_at"] is not None and m["access_expires_at"] <= now,
                 "possible_roles": [r for r in ROLES if roles_of(r, frozenset(m["roles"]))],
-                "whole_client": m["access_mode"] == "all" and m["brand_id"] is None}
+                "whole_client": m["access_mode"] == "all" and m["brand_id"] is None and only is None,
+                "only_property": dict(only) if only else None}
 
     def get(self, p: Principal, tenant_id: str, actor: str) -> dict[str, Any]:
         tid = target_tenant(p, tenant_id)

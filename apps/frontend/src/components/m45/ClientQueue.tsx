@@ -68,7 +68,7 @@ export function ClientQueue({ tenant }: { tenant: string }) {
                     </span>
                   </span>
                   <span className="btn-row">
-                    {i.about?.content_id ? <Link className="btn btn-sm" href={contentHref(i.about.content_id, tenant)} aria-label={`Open ${titleOf(i)}`}>Open the piece</Link> : null}
+                    {i.about?.content_id ? <Link className="btn btn-sm" href={contentHref(i.about.content_id, tenant)} aria-label={`Open the piece: ${titleOf(i)}`}>Open the piece</Link> : null}
                     <Link className="btn btn-sm btn-ghost" href={decisionHref(i.approval_id, tenant)} aria-label={`Evidence for ${titleOf(i)}`}>Evidence</Link>
                   </span>
                 </li>

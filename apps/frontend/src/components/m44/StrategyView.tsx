@@ -12,8 +12,8 @@ import { EMPTY, FORMATS, METRICS, PLATFORMS, STATUS_TEXT, fromStrategy, lines, s
 import { formatUtc, humanize, platformLabel } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
 import { useSandbox } from "../../lib/use-sandbox";
-import { FormErrors, newKey } from "../forms/shared";
-import { ActionStatus, ConnectedOnly, ReasonDialog, ScopeBar, useAction, useWorkspaceScope } from "../m37/common";
+import { FormErrors, newKey, usePropertyLimit, WHOLE_BRAND } from "../forms/shared";
+import { ActionStatus, ConnectedOnly, ReasonDialog, RoleNote, ScopeBar, useAction, useWorkspaceScope } from "../m37/common";
 import { NoBrandInScope, ToneBadge } from "../m41ld/common";
 import { DaysCard, WaysCard } from "../m45/PlanRecords";
 import { AssumptionsField, PlanSteps, PrioritiesCard, StepsField } from "../m45/PlanSteps";
@@ -66,6 +66,7 @@ function Brand({ mode, brand, tenant }: { mode: ApiMode; brand: string; tenant: 
   const [editing, setEditing] = useState<{ draft: Draft; from: string; to: string; proposal: StrategyProposal | null; key: string } | null>(null);
   const a = useAction();
   const where: Where = { brand_id: brand, tenant_id: tenant };
+  const limit = usePropertyLimit(mode, WHOLE_BRAND);
   return (
     <ResourceGate resources={[res]} header={null} loadingLabel="Loading the strategy…" rows={2}>
       {() => {
@@ -105,6 +106,7 @@ function Brand({ mode, brand, tenant }: { mode: ApiMode; brand: string; tenant: 
                   ) : null}
                 </div>
               ) : null}
+              <RoleNote reason={limit} testId="strategy-limit" />
               <ActionStatus a={a} testId="strategy-suggest" />
             </section>
             {now ? <PlanSteps items={o.next_steps ?? []} where={where} onChanged={res.refresh} /> : null}

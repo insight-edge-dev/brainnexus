@@ -25,7 +25,7 @@ from sqlalchemy import text
 
 from brain_nexus.core.approval_subjects import content_ids
 from brain_nexus.core.authz import Principal, is_client
-from brain_nexus.core.clients import ClientError, row
+from brain_nexus.core.clients import ClientError, require_whole_brand, row
 from brain_nexus.core.taxonomy import audit_event
 from brain_nexus.memory.active_learning import MAX_GUIDANCE
 
@@ -191,6 +191,7 @@ class FeedbackLearning:
 
     def set_aside(self, p: Principal, body: dict[str, Any]) -> dict[str, Any]:
         tenant, brand = self._scope(p, body.get("tenant_id"), body["brand_id"])
+        require_whole_brand(p)
         if not body["reason"].strip():
             raise ClientError(422, "VALIDATION_FAILED", "a reason is required")
         with self.center._tx(tenant, brand) as conn:

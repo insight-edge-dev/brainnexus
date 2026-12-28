@@ -483,6 +483,19 @@ test.describe("access of one person", () => {
     await expect(page.getByTestId("access-now")).toContainText("Sees one chosen area.");
   });
 
+  test("an account of one property: the page says that nothing goes beyond it and offers nothing else", async ({ page }) => {
+    const w = world([property("fx-p1"), property("fx-p2", { brand_id: "fx-brand-b", name: "Second page", kind: "adjacent" })]);
+    await installM37(page, gets(), (c) =>
+      c.path === `${C}/team/fx-approver/access` ? { body: access({ whole_client: false, only_property: { brand_id: "fx-brand-b", property_id: "fx-p2", name: "Second page" } }) } : w.answer(c));
+    await page.goto("/workspace?tab=team");
+    await page.locator('[data-testid="team-row"][data-actor="fx-approver"]').getByTestId("team-access").click();
+    await expect(page.getByTestId("access-only-property")).toContainText("limited to Second page (neighbouring subject)");
+    await page.getByTestId("access-none").click();
+    await expect(page.getByTestId("access-pick-fx-brand-b|fx-p2")).toBeVisible();
+    await expect(page.getByTestId("access-pick-fx-brand-a")).toHaveCount(0);
+    await usable(page, "access of an account of one property");
+  });
+
   test("access given on the launch page counts at once in what is still open", async ({ page }) => {
     const w = world([property("fx-p1")]);
     let given = false;

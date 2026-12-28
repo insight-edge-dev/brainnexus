@@ -16,7 +16,7 @@ import { useSandbox } from "../../lib/use-sandbox";
 import { pickBrand } from "../../lib/use-workflow";
 import { whoCan } from "../../lib/who-decides";
 import { LabHeader, OfflineLab, useBrands } from "../creative-lab/shared";
-import { BrandSelect, errText, newKey } from "../forms/shared";
+import { BrandSelect, errText, newKey, usePropertyLimit, WHOLE_BRAND } from "../forms/shared";
 import { SectionGate } from "../m41/common";
 import { FilterRow, FilterSelect, StateTag } from "../ui/kit";
 import { EmptyState, Notice } from "../ui/primitives";
@@ -65,6 +65,8 @@ export function ReferencesView({ mode }: { mode: ApiMode }) {
 function Library({ brand, d, changed }: { brand: string; d: ReferencesOut; changed: () => void }) {
   const [kind, setKind] = useState("");
   const [verdict, setVerdict] = useState("");
+  const limit = usePropertyLimit("connected-sandbox", WHOLE_BRAND); // adding one stays: nothing follows it before it is approved
+  const ruled = limit ? { ...d, may_add: false, may_decide: false } : d;
   const rows = d.items.filter((r) => (!kind || r.kind === kind) && (!verdict || r.verdict === verdict));
   return (
     <>
@@ -77,12 +79,13 @@ function Library({ brand, d, changed }: { brand: string; d: ReferencesOut; chang
           <FilterSelect label="Kind" value={kind} onChange={setKind} options={[{ value: "", label: "All kinds" }, ...Object.entries(KINDS).map(([value, label]) => ({ value, label }))]} />
           <FilterSelect label="Decision" value={verdict} onChange={setVerdict} options={[{ value: "", label: "Any" }, { value: "pending", label: "Waiting" }, { value: "approved", label: "Approved" }, { value: "rejected", label: "Refused" }]} />
         </FilterRow>
+        {limit ? <p className="small muted" data-testid="references-limit">{limit}</p> : null}
         {rows.length === 0 ? (
           <p className="muted">{d.items.length ? "Nothing matches these filters." : "No reference yet. Add a piece the brand likes, or its logo, to give new pieces a direction."}</p>
         ) : (
           <ul className="list" style={{ display: "grid", gap: "1rem", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 20rem), 1fr))" }}>
             {rows.map((r) => (
-              <Item key={r.reference_id} r={r} d={d} brand={brand} changed={changed} />
+              <Item key={r.reference_id} r={r} d={ruled} brand={brand} changed={changed} />
             ))}
           </ul>
         )}

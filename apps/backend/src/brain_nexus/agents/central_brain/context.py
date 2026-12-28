@@ -31,7 +31,7 @@ from brain_nexus.agents.central_brain.contracts import (
     Trust,
 )
 from brain_nexus.agents.central_brain.intent import INJECTION_MARKERS, words_of
-from brain_nexus.core.authz import AuthError, Principal
+from brain_nexus.core.authz import WHOLE_BRAND, AuthError, Principal, why_not_property
 from brain_nexus.core.contracts import Scope
 from brain_nexus.infra.db import Database
 from brain_nexus.memory import active_learning, search, semantic
@@ -80,6 +80,23 @@ def asked_tags(obj: NormalizedObjective) -> tuple[str, ...]:
     return tuple(dict.fromkeys((*topic_tags(obj.keywords), *topic_tags(later))))
 
 
+# what a run makes or prepares for one property, with the research before it and the figures after it (every production run asks for both);
+# every other structured request acts on the whole brand
+_OF_A_PROPERTY = frozenset({"calendar_entry_id", "portfolio", "schedule", "standard_pipeline", "article", "research", "analytics"})
+_STRUCTURED = frozenset(ObjectiveRequest.model_fields) - {
+    "objective", "brand_id", "property_id", "platform", "channel_id", "format", "language", "test_run"}
+
+
+def for_person(p: Principal, req: ObjectiveRequest) -> ObjectiveRequest:
+    """Mission 46: a run that somebody limited to one property starts without naming a property is for their own property. What acts on
+    the whole brand (rules, instructions, credentials, accounts ...) is started by people of the whole brand."""
+    if p.scope.property_id is None or req.property_id is not None:
+        return req
+    if any(getattr(req, k) is not None for k in _STRUCTURED - _OF_A_PROPERTY):
+        raise ContextScopeError("SCOPE_DENIED", WHOLE_BRAND)
+    return req.model_copy(update={"property_id": p.scope.property_id})
+
+
 @dataclass
 class ContextEngine:
     db: Database
@@ -97,8 +114,8 @@ class ContextEngine:
         s = p.scope
         if s.brand_id is not None and req.brand_id != s.brand_id:
             raise ContextScopeError("SCOPE_DENIED", "brand is outside the authenticated scope")
-        if s.property_id is not None and req.property_id not in (None, s.property_id):
-            raise ContextScopeError("SCOPE_DENIED", "property is outside the authenticated scope")
+        if (why := why_not_property(p, req.property_id)) is not None:
+            raise ContextScopeError("SCOPE_DENIED", why)
         with self.db.scoped(s.tenant_id, req.brand_id) as conn:
             tenant = conn.execute(text("SELECT tenant_id, name FROM tenants WHERE tenant_id=:t"),
                                   {"t": s.tenant_id}).mappings().first()

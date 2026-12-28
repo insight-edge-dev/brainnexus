@@ -10,7 +10,7 @@ import type { AssignIn, AssignmentView, WorkAssignment } from "../../contracts/g
 import { SandboxApiError } from "../../lib/sandbox-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import { localText, momentOf, workApi } from "../../lib/work-client";
-import { ActionError, ActionStatus, ReasonDialog, useAction } from "../m37/common";
+import { ActionError, ActionStatus, ReasonDialog, RoleNote, useAction } from "../m37/common";
 import { SectionGate } from "../m41/common";
 import { useShellStatus } from "../shell/ShellStatus";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
@@ -59,13 +59,14 @@ export function AssignPerson({ kind, refId, tenant, mayGive = true, onChange }: 
                     <button type="button" className="btn btn-sm" disabled={a.busy} data-testid="assign-return" onClick={() => (a.reset(), setAnswer("return"))}>Give it back…</button>
                   </>
                 ) : null}
-                {mayGive ? (
+                {mayGive && !d.not_yours ? (
                   <button type="button" className="btn btn-sm" disabled={a.busy || d.people.length === 0} data-testid="assign-open" onClick={() => (a.reset(), setGive(true))}>
                     {c ? "Give it to somebody else…" : "Give it to a person…"}
                   </button>
                 ) : null}
               </span>
-              {mayGive && d.people.length === 0 ? <span className="small muted">No active person of the team has the role that is needed for this.</span> : null}
+              <RoleNote reason={mayGive ? (d.not_yours ?? null) : null} testId="assign-not-yours" />
+              {mayGive && !d.not_yours && d.people.length === 0 ? <span className="small muted">No active person of the team has the role that is needed for this.</span> : null}
               {c && same(d, c.assignee).length ? (
                 <span className="small" data-testid="assign-double">
                   Somebody else works on the same subject: {same(d, c.assignee).map((x) => `${x.assignee_name} (“${x.subject}”)`).join(", ")}.

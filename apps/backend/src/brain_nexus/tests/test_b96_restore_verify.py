@@ -67,6 +67,8 @@ def dump_dir(admin_engine, settings, tmp_path):
                                        task_id=f"b96-{i}", correlation_id=str(uuid.uuid4()),
                                        idempotency_key=f"b96-{tenant}-{i}", payload_ref="b96:drill")
             audit.append(c, key, key_id, env, {"i": i, "note": "₹ 500 – हिन्दी"})
+        c.execute(text("INSERT INTO provider_requests (tenant_id, provider_id, operation, idempotency_key, correlation_id, state, synthetic)"
+                       " VALUES (:t, 'example', 'image', :t, :t, 'SUCCEEDED', false)"), {"t": tenant})  # its file is on no database
     name = _harness_container(settings)
     d = tmp_path / "backup"
     d.mkdir()
@@ -105,6 +107,7 @@ def test_restore_drill_matches_source_and_proves_audit_hmac(admin_engine, settin
     assert report["audit_chains"][tenant] == {**report["audit_chains"][tenant], "rows": 3, "valid": True,
                                               "mode": "hmac"}
     assert report["tables"]["tenants"]["rows"] >= 3
+    assert len(report["not_in_backup"]) == 1 and "paid_media.tar.gz" in report["not_in_backup"][0]  # said, and no reason to refuse it
     # the throwaway container is gone
     assert report["container"] not in subprocess.run(["docker", "ps", "-a", "--format", "{{.Names}}"],
                                                      capture_output=True, text=True).stdout
@@ -117,10 +120,13 @@ def test_restore_drill_detects_divergence_and_wrong_key(admin_engine, settings, 
     status["tables"]["tenants"]["rows"] += 1  # the backup does not hold what the source reported
     expect = tmp_path / "status.json"
     expect.write_text(json.dumps(status, default=str), encoding="utf-8")
+    (d / "paid_media.tar.gz").write_bytes(b"x")
+    with (d / "SHA256SUMS").open("a", encoding="utf-8") as f:
+        f.write(f"{hashlib.sha256(b'x').hexdigest()}  ./paid_media.tar.gz\n")
     monkeypatch.setenv("BN_PROTO_AUDIT_HMAC_KEY", "22" * 32)
     monkeypatch.setenv("BN_PROTO_AUDIT_KEY_ID", settings.audit_key_id)
     rc = rv.main(["--backup", str(d), "--expect-status", str(expect), "--json"])
     report = json.loads(capsys.readouterr().out)
-    assert rc == 2 and not report["verified"]
+    assert rc == 2 and not report["verified"] and report["not_in_backup"] == []
     assert any(p.startswith("table tenants") for p in report["problems"])
     assert any(p.startswith(f"audit chain {tenant}: hmac mismatch") for p in report["problems"])

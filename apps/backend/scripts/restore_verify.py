@@ -49,6 +49,7 @@ PG_IMAGE = "pgvector/pgvector:0.8.7-pg16-bookworm@sha256:484e838076e04939d27d3e1
 RESTORE_DB = "bn_restore_verify"
 SUPERUSER = "bn_restore_admin"
 STATUS_FILE = "expected_status.json"  # infra/deploy/backup/consistent_dump.sh
+PAID_ARCHIVE = "paid_media.tar.gz"  # ./dev.sh sandbox backup
 # Same digest SQL as scripts/sandbox_db.py (kept textually identical; test_b96_restore_verify asserts it).
 DIGEST_SQL = """
 SELECT c.relname, (xpath('/row/n/text()', x))[1]::text::int, (xpath('/row/d/text()', x))[1]::text
@@ -152,6 +153,10 @@ def restore_and_check(backup: deploy_safety.VerifiedBackup, image: str, *, count
         if _psql(name, "SELECT to_regclass('public.revocation_tombstones') IS NOT NULL").strip() == "t":
             tomb_ids = json.loads(_psql(name, "SELECT coalesce(json_agg(tombstone_id::text), '[]'::json)"
                                               " FROM revocation_tombstones").strip() or "[]")
+        paid = 0
+        if _psql(name, "SELECT to_regclass('public.provider_requests') IS NOT NULL").strip() == "t":
+            paid = int(_psql(name, "SELECT count(*) FROM provider_requests WHERE NOT synthetic AND state IN ('SUCCEEDED', 'RECONCILED') AND"
+                                   " operation IN ('image', 'speech', 'video', 'video_agent')").strip() or 0)
     finally:
         _docker("rm", "-f", "-v", name, check=False)  # -v: also drop the anonymous PGDATA volume
     chains: dict[str, list[dict]] = {}
@@ -171,7 +176,7 @@ def restore_and_check(backup: deploy_safety.VerifiedBackup, image: str, *, count
             mode = "linkage-only"
         audit_out[t] = {"rows": len(rs), "valid": ok, "mode": mode, "reason": reason, "head": rs[-1]["record_hash"]}
     return {"container": name, "removed": True, "roles_created": roles, "revision": revision, "tables": tables,
-            "tables_without_force_rls": no_force, "audit_chains": audit_out, "tombstone_ids": tomb_ids}
+            "tables_without_force_rls": no_force, "audit_chains": audit_out, "tombstone_ids": tomb_ids, "paid_orders": paid}
 
 
 def tombstone_check(ledger_path: str, present_ids: list[str], env: dict | None = None) -> tuple[dict, list[str]]:
@@ -214,14 +219,14 @@ def offhost_check(present_ids: list[str], env: dict | None = None, *, min_seq: i
 
 
 def write_record(root: Path, backup: str, started: float, *, verified: bool, problems: list[str],
-                 compared: dict | None = None) -> Path:
+                 compared: dict | None = None, missing: list[str] | None = None) -> Path:
     """What this check found, for ``core.guardian.backups``. Written whole or not at all."""
     d = root / "restore_checks"
     d.mkdir(exist_ok=True)
     out = d / f"{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}.json"
     tmp = out.with_suffix(".tmp")
     tmp.write_text(json.dumps({"backup": backup, "verified": verified, "seconds": round(time.monotonic() - started, 1),
-                               "problems": problems, "compared": compared}, indent=2), encoding="utf-8")
+                               "problems": problems, "compared": compared, "not_in_backup": missing or []}, indent=2), encoding="utf-8")
     tmp.replace(out)
     return out
 
@@ -308,6 +313,8 @@ def main(argv: list[str] | None = None) -> int:
         problems += compare(report, want)
         compared = {"tables": len(want.get("tables", {})), "rows": sum(t["rows"] for t in want.get("tables", {}).values())}
     report["compared"] = compared
+    paid = report.pop("paid_orders", 0)  # an older backup stays usable; what it does not hold is said
+    report["not_in_backup"] = [f"the files that suppliers were paid for ({paid} orders): {PAID_ARCHIVE}"] if paid and PAID_ARCHIVE not in backup.listed else []
     present = report.pop("tombstone_ids", [])
     if a.tombstone_ledger:
         report["tombstone_ledger"], tprob = tombstone_check(a.tombstone_ledger, present)
@@ -322,7 +329,7 @@ def main(argv: list[str] | None = None) -> int:
     report["problems"] = problems
     report["verified"] = not problems
     if a.record:
-        write_record(root, directory.name, started, verified=not problems, problems=problems, compared=compared)
+        write_record(root, directory.name, started, verified=not problems, problems=problems, compared=compared, missing=report["not_in_backup"])
     if a.json:
         print(json.dumps(report, indent=2, sort_keys=True))
     else:
@@ -331,6 +338,8 @@ def main(argv: list[str] | None = None) -> int:
               f"{sum(t['rows'] for t in report['tables'].values())} rows")
         for t, c in report["audit_chains"].items():
             print(f"  audit {t}: {c['rows']} rows, valid={c['valid']} ({c['mode']}: {c['reason']})")
+        for m in report["not_in_backup"]:
+            print(f"  NOT IN THIS BACKUP: {m}")
         print("  not compared: the backup holds no count of its rows" if compared is None else
               f"  compared with the database at the moment of the backup: {compared['tables']} tables, {compared['rows']} rows")
         print("VERIFIED" if not problems else "FAILED:\n  " + "\n  ".join(problems))

@@ -32,15 +32,17 @@ from brain_nexus.agents.central_brain.production_b9c import (
     stage_model,
 )
 from brain_nexus.agents.central_brain.production_b9c_dispatch import forwarded_headers
+from brain_nexus.core.authz import why_not_property
 from brain_nexus.core.client_read import client_scope
+from brain_nexus.core.client_words import record
 from brain_nexus.core.clients import is_client_person
 from brain_nexus.core.supplier_costs import without_amounts
 from brain_nexus.media import presenter_timeline_models as TM  # Mission 37 lane A3/I
 
 
 def told(p: Any, view: dict[str, Any]) -> dict[str, Any]:
-    """A run as this person may read it: what the suppliers took is not for somebody signed in for a client."""
-    return without_amounts(view) if is_client_person(p) else view
+    """A run as this person may read it: what the suppliers took, and who they are, is not for somebody signed in for a client."""
+    return record(without_amounts(view)) if is_client_person(p) else view
 
 
 def build_production_router(svc: Any) -> APIRouter:
@@ -77,7 +79,7 @@ def build_production_router(svc: Any) -> APIRouter:
     @r.get("/runs", response_model=ProductionRunList)
     def runs(request: Request, limit: int = 50, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = svc.principal(authorization)
-        return {"items": coordinator(request).list(p, max(1, min(limit, 100))), "synthetic": True}
+        return {"items": [told(p, x) for x in coordinator(request).list(p, max(1, min(limit, 100)))], "synthetic": True}
 
     @r.get("/runs/{run_id}", response_model=ProductionRunOut)
     def get(run_id: str, request: Request, authorization: str | None = Header(default=None)) -> dict[str, Any]:
@@ -193,6 +195,10 @@ def build_production_router(svc: Any) -> APIRouter:
         gateway (mock in the sandbox; a real provider stays held by consent, readiness, approval and GO), complete
         in-flight segments by id, and assemble the W08/W09 timeline when every segment is COMPLETED. Idempotent:
         re-invocation never duplicates a job (billable key), and a stage-14 mock clip of the same chunk is reused."""
+        p = svc.principal(authorization)
+        row = guarded(lambda: coordinator(request)._row(p, run_id))  # noqa: SLF001 - scope-checked read
+        if (why := why_not_property(p, row["property_id"])) is not None:  # Mission 46
+            raise SandboxError(403, "SCOPE_DENIED", why)
         return _orchestrate(request, authorization, run_id, body, dry_run=False)
 
     @r.get("/runs/{run_id}/presenter-video", response_model=TM.PresenterOrchestrationResult)

@@ -17,8 +17,8 @@ from sqlalchemy import text
 
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import (BRAND_REQUIRED, CLIENT_REQUIRED, ClientStore, is_platform_admin, operator_tenant)
-from brain_nexus.core.service_names import OriginRecord
-from brain_nexus.media import deliverables
+from brain_nexus.core.service_names import OriginRecord, ServiceId, StoredLabel
+from brain_nexus.media import asset_scope, deliverables
 from brain_nexus.media.api_models import LifecycleEvent, MadeFor, MediaStorageObject, MediaStorageUsage
 from brain_nexus.media.library import MediaLibrary, still_stored, store_health
 from brain_nexus.media.lifecycle import LifecycleError
@@ -76,7 +76,7 @@ class LibraryAsset(_Out):
     width: int | None
     height: int | None
     duration_ms: int | None
-    label: str
+    label: StoredLabel
     source: str
     license_status: str
     synthetic: bool
@@ -131,7 +131,7 @@ class LibraryRemoval(_Out):
 
 class LibraryRelated(_Out):
     sha256: str
-    label: str
+    label: StoredLabel
     asset_role: str | None
     source: str
     created_at: str | None
@@ -220,7 +220,7 @@ class LibraryUsage(_Out):
 class LibraryCopy(_Out):
     brand_id: str
     brand_name: str
-    label: str
+    label: StoredLabel
     asset_role: str | None
     created_at: str | None
     byte_size: int
@@ -271,7 +271,7 @@ class LibraryUploadRun(_Out):
 
 class LibraryFile(_Out):
     sha256: str
-    label: str
+    label: StoredLabel
 
 
 class LibraryReconcile(_Out):
@@ -291,7 +291,7 @@ class LibraryRegistered(_Out):
 
 class LibraryStoreHealth(_Out):
     backend: str
-    managed_provider: str | None
+    managed_provider: ServiceId | None
     managed_state: Literal["NOT_SELECTED", "AUTHORIZED", "REFUSED"]
     managed_uploads: Literal["NOT_SELECTED", "AUTHORIZED", "REFUSED"]
     codes: list[str]
@@ -325,7 +325,7 @@ def build_media_library_router(svc: Any) -> APIRouter:
     from brain_nexus.media import artifacts, media_jobs
     from brain_nexus.media.store import MediaStoreError
     from brain_nexus.sandbox.multiclient_router import STANDARD_ERRORS
-    from brain_nexus.sandbox.service import SandboxError
+    from brain_nexus.sandbox.service import SandboxError, whole_brand
 
     r = APIRouter(prefix="/sandbox/v1/media/library", tags=["media-library"], responses=STANDARD_ERRORS)
     lib = MediaLibrary(svc.db)
@@ -387,6 +387,10 @@ def build_media_library_router(svc: Any) -> APIRouter:
         if not p.roles & roles:
             raise SandboxError(403, "FORBIDDEN", need)
         return one(authorization, tenant_id, brand_id, "write")
+
+    def own_file(p: Principal, brand: str, sha: str) -> None:
+        if (why := asset_scope.not_theirs(svc.db, p, brand, sha)) is not None:  # Mission 46
+            raise SandboxError(403, "SCOPE_DENIED", why)
 
     def store() -> Any:
         def owner_check(t: str, b: str, sha: str) -> None:
@@ -487,12 +491,14 @@ def build_media_library_router(svc: Any) -> APIRouter:
                     authorization: str | None = Header(default=None)) -> dict[str, Any]:
         """Bring the finished files of approved content into the library, and upload what is still open."""
         p, tid, b = writer(authorization, tenant_id, body.brand_id, WRITE_ROLES, NEED_WRITE)
+        whole_brand(p)
         return call(deliverables.sync_approved, svc.db, store(), tid, b, actor_id=p.actor_id, actor_human=p.human)
 
     @r.post("/register-found", response_model=LibraryRegistered)
     def register_found(body: LibraryBrandIn, tenant_id: str | None = None,
                        authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p, tid, b = writer(authorization, tenant_id, body.brand_id, WRITE_ROLES, NEED_WRITE)
+        whole_brand(p)
         return {"registered": call(lib.register_found, store(), tid, b, actor_id=p.actor_id, actor_human=p.human)}
 
     @r.post("/assets/{sha}/reusable", response_model=LibraryAssetDetail)
@@ -500,6 +506,7 @@ def build_media_library_router(svc: Any) -> APIRouter:
                  authorization: str | None = Header(default=None)) -> dict[str, Any]:
         """Keep a working file as a reusable asset in the managed store (a person's decision)."""
         p, tid, b = writer(authorization, tenant_id, body.brand_id, WRITE_ROLES, NEED_WRITE)
+        own_file(p, b, sha)
         call(deliverables.mark_reusable, svc.db, store(), tid, b, sha, actor_id=p.actor_id, actor_human=p.human)
         return call(lib.detail, tid, b, sha)
 
@@ -510,6 +517,7 @@ def build_media_library_router(svc: Any) -> APIRouter:
         p, tid, b = writer(authorization, tenant_id, body.brand_id, WRITE_ROLES | {"tenant_admin"}, "naming a file needs the publisher, brand_editor or tenant_admin role")
         if p.scope.property_id not in (None, body.property_id):
             raise SandboxError(403, "SCOPE_DENIED", "property is outside the authenticated scope")
+        own_file(p, b, sha)
         call(lib.name, tid, b, sha, body.property_id, actor_id=p.actor_id, actor_human=p.human)
         return call(lib.detail, tid, b, sha)
 
@@ -517,6 +525,7 @@ def build_media_library_router(svc: Any) -> APIRouter:
     def retry_upload(body: LibraryBrandIn, sha: str = Sha, tenant_id: str | None = None,
                      authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p, tid, b = writer(authorization, tenant_id, body.brand_id, WRITE_ROLES, NEED_WRITE)
+        own_file(p, b, sha)
         st = store()
         if not deliverables.managed(st):
             raise SandboxError(409, "MANAGED_STORE_NOT_SELECTED", "no managed media store is selected")
@@ -529,6 +538,7 @@ def build_media_library_router(svc: Any) -> APIRouter:
              authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p, tid, b = writer(authorization, tenant_id, body.brand_id, HOLD_ROLES,
                            "a legal hold needs the tenant_admin or sandbox_approver role")
+        own_file(p, b, sha)
         call(lib.hold, tid, b, sha, body.action, reason=body.reason, actor_id=p.actor_id, actor_human=p.human)
         return call(lib.detail, tid, b, sha)
 
@@ -538,6 +548,7 @@ def build_media_library_router(svc: Any) -> APIRouter:
         """Remove one local file for good. Needs PURGE_PENDING, a person, and the file's hash typed as confirmation. A file that could not
         be removed is answered with FILE_NOT_REMOVED; the same request removes it later (PURGED with ``file_left``)."""
         p, tid, b = writer(authorization, tenant_id, body.brand_id, PURGE_ROLES, "a purge needs the tenant_admin role")
+        own_file(p, b, sha)
         if not sha.startswith(body.confirm.lower()):
             raise SandboxError(422, "CONFIRMATION_MISMATCH", "the confirmation does not match the file's hash")
         call(lib.purge_local, svc.settings, store(), tid, b, sha, actor_id=p.actor_id, actor_human=p.human, reason=body.reason)
