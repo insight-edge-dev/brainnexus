@@ -16,7 +16,7 @@ services:
     profiles: ["publisher"]
     image: ${BN_BACKEND_IMAGE:?set to brain-nexus-backend@sha256:...}
     command: ["python", "-m", "brain_nexus.workflows.worker_main", "run", "--role", "publisher", "--health-host", "0.0.0.0"]
-    restart: "on-failure:3"
+    restart: unless-stopped  # with on-failure Docker does not start it after a restart of the server, and planned uploads end silently
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
     read_only: true

@@ -147,3 +147,23 @@ def test_the_installer_starts_and_removes_the_worker_with_the_switch():
     on = next(line for line in text.splitlines() if "compose.youtube-publish.yml" in line)
     assert f'"$(val {SWITCH})" = 1' in on and "compose.publisher.yml" in on and "--profile publisher" in on
     assert "com.docker.compose.service=worker-publisher" in text and "worker_main check --role publisher" in text
+
+
+# ---- after a restart of the server -------------------------------------------------------------------------------------
+def test_every_service_that_keeps_running_comes_back_after_a_restart_of_the_server():
+    """``on-failure`` ends with the machine: on 29 December 2026 a server came back without its worker for real content, and nobody was told."""
+    merged: dict[str, str] = {}
+    for f in (REPO / "infra/deploy/compose.yml", *sorted(TOPO.glob("compose.*.yml"))):
+        for name, svc in (yaml.load(f.read_text(encoding="utf-8"), Loader=_AnyTag).get("services") or {}).items():
+            if svc and "restart" in svc:
+                merged[name] = svc["restart"]
+    assert {"worker-core", "worker-media", "worker-generation", "worker-publisher"} <= set(merged)
+    assert {k: v for k, v in merged.items() if v not in ("unless-stopped", "no")} == {}
+    assert [k for k, v in merged.items() if v == "no" and k.startswith("worker-")] == []
+
+
+class _AnyTag(yaml.SafeLoader):
+    """Compose has tags of its own (``!reset``); here only the restart rules matter."""
+
+
+_AnyTag.add_multi_constructor("!", lambda loader, suffix, node: None)
