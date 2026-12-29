@@ -299,7 +299,7 @@ def _staged(u: ContentUnit, length_s: float, say: tuple[Say, ...], has: Has, r: 
         if length_s < 2 * r.least_s + 0.6:
             plan = plan[:1]
         elif r.aim_s > DRAWN_S:
-            plan = _long_drawn(length_s, has.picture, whole, closer) or plan
+            plan = _long_drawn(length_s, has.picture, whole, closer, r)
     # every second scene plays in a light room; inside a scene the light only comes closer, it never flips
     plan = [replace(s, tone=u.index % 2 + 2 * (s.look % 2)) if s.kind == "diagram" else s for s in plan]
     at = _staged_cuts(u, length_s, say, has, r, plan)
@@ -310,12 +310,12 @@ def _staged(u: ContentUnit, length_s: float, say: tuple[Say, ...], has: Has, r: 
     timed = [replace(s, start_s=a, end_s=b) for s, a, b in zip(plan, at, at[1:], strict=False)]
     if any(s.kind == "type" for s in timed):
         timed = _with_words(timed, u, say)
-    out, total = [], sum(s.seconds for s in timed if s.graphic) or 1.0
+    out, total = [], sum(s.seconds for s in timed if s.graphic and s.part == NOT_SET) or 1.0
     done = 0.0
     for s in timed:
         a, b = s.start_s, s.end_s
-        part = (0.0, 1.0)
-        if s.graphic:  # built up for most of the time it is seen, then it stands to be read
+        part = s.part
+        if s.graphic and part == NOT_SET:  # built up for most of the time it is seen, then it stands to be read
             part = tuple(round(min(1.0, STARTS_AT + (1 - STARTS_AT) * x / total / BUILT_AT), 4) for x in (done, done + b - a))
             done += b - a
         said_first = bool(s.head) and a == 0 and (got := _spoken_at(say, s.head)) is not None and got[0] == 0
@@ -327,16 +327,19 @@ WHOLE_CLAUSE = 2.5
 DRAWN_S = 5.0  # one view of a drawing: longer than this it has nothing new to show
 
 
-def _long_drawn(length_s: float, picture: bool, whole: Shot, closer: Shot) -> list[Shot]:
+def _long_drawn(length_s: float, picture: bool, whole: Shot, closer: Shot, r: Rhythm) -> list[Shot]:
     """The pictures of a long scene that explains with a drawing: another page stands between two views of it, the scene's
-    photograph without words, or what the voice says just then."""
-    n = round(length_s / DRAWN_S)
-    if n < 3:
-        return []
+    photograph without words, or what the voice says just then. Every view builds the whole drawing up: the second half of
+    most drawings holds little that is new, and alone it would only stand there."""
+    if length_s < 3 * r.least_s + 1.2:
+        # two short views, one after the other; the closer one begins a little before the first one ended, or it had only a last stroke to show
+        return [replace(whole, part=(STARTS_AT, 0.65)), replace(closer, part=(0.35, 1.0))]
+    n = max(3, round(length_s / DRAWN_S))
     page = Shot("", "type")
     photo = [Shot("", "detail", look=1), Shot("", "detail", look=3)] if picture else [page, page]
     again = replace(whole, head="", highlight="", look=2)
-    return [whole, photo[0], closer, page, again, photo[1], replace(closer, look=3)][:n]
+    turns = [whole, photo[0], closer, page, again, photo[1], replace(closer, look=3)]
+    return [replace(s, part=ALL) if s.graphic else s for s in turns[:n]]
 
 
 STANDS_S = 5.4
@@ -358,6 +361,7 @@ def _staged_cuts(u: ContentUnit, length_s: float, say: tuple[Say, ...], has: Has
 
 
 STARTS_AT = 0.16  # a diagram is never an empty field: its first parts stand there with the first frame
+ALL, NOT_SET = (STARTS_AT, 1.0), (0.0, 1.0)
 BUILT_AT = 1.0  # a diagram is complete at about three quarters of its time; to the end it breathes, it never stands frozen
 
 
