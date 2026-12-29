@@ -317,6 +317,18 @@ rows make >$w/rows; cat $w/rows; grep -q 'withdrawn: presenter-before record: 1'
 docker volume create brain-nexus-staging-generation-paid >/dev/null; docker run --rm --user 0 -v brain-nexus-staging-generation-paid:/v --entrypoint python "brain-nexus-backend:$first_release" \
   -c 'import os; os.mkdir("/v/paid-media"); open("/v/paid-media/one", "w").write("paid"); [os.chown(p, 10001, 10001) for p in ("/v", "/v/paid-media", "/v/paid-media/one")]'
 
+# a provider key as the page Providers stores it: closed on the staging server, to be opened after the switch by the same three programs
+box() { bn exec -T backend python -c '
+import os, sys
+from types import SimpleNamespace as N
+from brain_nexus.connectors import keybox as K
+where = K.installation(N(env=os.environ["BN_ENV"], db=N(name=os.environ["BN_DB_NAME"])))
+what = dict(where=where, receiver="web", provider="google", version=1)
+if sys.argv[1] == "close": print(K.seal(K.public_half(os.environ, "web"), {"client_secret": "invented"}, **what).hex())
+else: print(K.unseal(K.secret_half(os.environ, "web"), bytes.fromhex(sys.argv[1]), **what)["client_secret"])' "$1" </dev/null | tail -1; }
+halves() { sed -n 's/^\(BN_[A-Z]*_KEYBOX_PUBLIC\)=/\1=/p' /etc/brain-nexus/backend.config.env | sort; }
+closed="$(box close)"; halves >$w/halves; [ "$(wc -l <$w/halves)" = 3 ] || fail "not three boxes for provider keys"; [ "$(box "$closed")" = invented ] || fail "the key is not readable on staging"
+
 say "production rules want images by digest and a bucket outside: a registry and an S3 server of this machine"
 docker run -d --name walk-registry -p 127.0.0.1:5000:5000 registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373 >/dev/null
 digest() { docker tag "brain-nexus-$1:$first_release" "localhost:5000/brain-nexus-$1:walk"; docker push -q "localhost:5000/brain-nexus-$1:walk" >/dev/null
@@ -369,6 +381,7 @@ docker network connect --alias s3.bn.test brain-nexus-production-edge walk-s3
 move finish | tee $w/out; grep -q 'record of deletions outside: all 1 entries' $w/out || fail "the record of deletions did not leave the server"
 i start; i health; export BN_DEPLOY_ENV=production
 [ "$(bn exec -T backend python -c 'import os; print(os.environ["BN_ENV"])' </dev/null)" = production ] || fail "not production"; bn ps --format '{{.Image}}' | grep -c '^localhost:5000/brain-nexus-.*@sha256:' | grep -qx 5 || { bn ps --format '{{.Service}} {{.Image}}'; fail "images by digest"; }
+halves | cmp - $w/halves || fail "other boxes for provider keys"; [ "$(box "$closed")" = invented ] || fail "a provider key of the page is not readable after the switch"
 rows show | cmp - $w/rows || fail "rows in production"; [ "$(person)" = "$sub" ] || fail "the Super Admin is another person"
 first "$sub" >$w/refused 2>&1 && fail "a second first administrator"; grep -q 'already had its first platform administrator' $w/refused || { cat $w/refused; fail "wrong refusal"; }
 bn run --rm --no-deps -T migrate python scripts/deploy_db.py audit-verify >$w/out || fail "the audit trail"; grep -q walk-client $w/out || fail "no audit trail of the client"

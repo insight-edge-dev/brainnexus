@@ -192,6 +192,9 @@ def main(form):
     # promote.example.sh: the key id of the staging installation goes along, or nobody could check its audit trail
     audit_id = o.get("BN_PROTO_AUDIT_KEY_ID") or s.get("BN_PROTO_AUDIT_KEY_ID") or f"audit-{env}-2026-12"
 
+    # and what kind of server it was: the keys and media that were stored then keep their name (config/environment.py, installed_as)
+    began = {"BN_INSTALLED_AS": s["BN_INSTALLED_AS"]} if s.get("BN_INSTALLED_AS") and not staging else {}
+
     missing = []
 
     def v(k, default=""):
@@ -237,7 +240,7 @@ def main(form):
     block = re.sub(r"(?m)^# (BN_)", r"\1", block).replace("console.example.invalid", host).replace("auth.example.invalid", auth)
     cfg = a + block + fill(z, {
         **({"BN_TOMBSTONE_OFFHOST_BACKEND": "s3", "BN_TOMBSTONE_S3_ENDPOINT": led, "BN_TOMBSTONE_S3_BUCKET": v("BN_TOMBSTONE_S3_BUCKET"),
-            "BN_TOMBSTONE_S3_REGION": v("BN_TOMBSTONE_S3_REGION")} if ledger else {"BN_TOMBSTONE_OFFHOST_BACKEND": "off"}), "BN_METRICS_ENABLED": "1",
+            "BN_TOMBSTONE_S3_REGION": v("BN_TOMBSTONE_S3_REGION")} if ledger else {"BN_TOMBSTONE_OFFHOST_BACKEND": "off"}), "BN_METRICS_ENABLED": "1", **began,
         **{f"BN_{x}_KEYBOX_PUBLIC": keybox_public(s[f"BN_{x}_KEYBOX_SECRET"]) for x in BOXES},
         **given("GOOGLE_PROJECT_ID", "ELEVENLABS_VOICE_ID_EN", "ELEVENLABS_VOICE_ID_HI", "ELEVENLABS_MODEL_ID"),
         "GOOGLE_REDIRECT_URI": f"https://{host}/oauth/youtube/callback", "BN_MANUAL_RELEASE_ENABLED": on["BN_MANUAL_RELEASE_ENABLED"]})

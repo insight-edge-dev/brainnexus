@@ -87,6 +87,19 @@ def canonical_env(raw: str | None) -> str:
     return ALIASES[value]
 
 
+def installed_as(environ: Mapping[str, str] | None = None) -> str:
+    """The kind of server this installation began as. Production rules may have been put on a staging server later
+    (``infra/deploy/host/promote.example.sh``, which leaves ``BN_INSTALLED_AS=staging``). What outlives that switch under a name with the kind
+    of the server in it (the sealed provider keys, the files at the managed media store) keeps its first name. No right depends on it."""
+    e = os.environ if environ is None else environ
+    env, first = canonical_env(e.get("BN_ENV")), (e.get("BN_INSTALLED_AS") or "").strip().lower()
+    if not first or first == env:
+        return env
+    if (first, env) != (STAGING, PRODUCTION):
+        raise ConfigError("BN_INSTALLED_AS says only that a production server began as staging")
+    return first
+
+
 def parse_env_file(path: Path) -> dict[str, str]:
     """``NAME=value`` lines; ``#`` comments; optional ``export``; matching outer quotes stripped. No expansion."""
     if not path.is_file():

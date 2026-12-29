@@ -44,9 +44,12 @@ Everything runs in Docker on one server. Only 80 and 443 are open to everybody, 
 | Images | built on the server from the clone | only by digest from the workflow "Release images" |
 | Record of deletions at another provider | recommended | required, or it does not start |
 
-**Install with `staging`, also on the server that is meant for production.** For the people who use it the two are the same application at the same address. The kind of a
-server cannot be changed later, and moving the data of a `staging` installation into a `production` one is not prepared yet. If the owner wants `production` from the
-first day, wait with real client data until the gates are signed and the three images and the second bucket exist.
+**Install with `staging`, also on the server that is meant for production.** For the people who use it the two are the same application at the same address. **This is not
+the final state: the same server gets the `production` rules later**, with the same two addresses, all data and no new installation. The tool is
+[infra/deploy/host/promote.example.sh](infra/deploy/host/promote.example.sh); the order of the steps stands at its top. It needs T19, T47 and T50 signed by people, the three
+images by digest, the bucket for the record of deletions, free disk space of three times the data plus 2 GB, and a time without visitors. It copies into new volumes and compares every
+row; the old volumes stay, and there is a way back. After the switch everybody signs in again, publishing accounts and open orders wait until a person has looked at them, and real AI
+content is approved again by two people. Never change `BN_DEPLOY_ENV` in the form of an installed server by hand.
 
 ## 2. What must be ready before you start
 
