@@ -88,6 +88,37 @@ def test_deployed_default_and_extended_mfa_policy_accepted(env):
     assert _cfg(env, BN_OIDC_MFA_PRIVILEGED_ROLES=json.dumps(extended)).mfa.privileged_roles == set(extended)
 
 
+@pytest.mark.parametrize("env", ["staging", "production"])
+def test_deployed_may_exempt_the_super_admin_and_nobody_else(env):
+    from brain_nexus.core.oidc import DEFAULT_PRIVILEGED_ROLES
+
+    got = _cfg(env, BN_OIDC_MFA_EXEMPT_ROLES='["platform_admin"]').mfa.privileged_roles
+    assert got == DEFAULT_PRIVILEGED_ROLES - {"platform_admin"}
+    for other in sorted(DEFAULT_PRIVILEGED_ROLES - {"platform_admin"}):
+        with pytest.raises(ConfigError, match="BN_OIDC_MFA_EXEMPT_ROLES"):
+            _cfg(env, BN_OIDC_MFA_EXEMPT_ROLES=json.dumps(["platform_admin", other]))
+
+
+def test_password_only_super_admin_keeps_no_other_privileged_role():
+    from brain_nexus.core.authz import Scope
+    from brain_nexus.core.oidc import InMemoryMembershipStore, Membership, OidcError, resolve_claims
+
+    cfg = _cfg("production", BN_OIDC_MFA_EXEMPT_ROLES='["platform_admin"]',
+               BN_OIDC_ROLE_MAP='{"admins": ["platform_admin"], "clients": ["tenant_admin"]}')
+    store = InMemoryMembershipStore([Membership(issuer=_ISS, subject=s, actor_id=s, tenant_id="t", brand_id=None, property_id=None, roles=frozenset(r))
+                                     for s, r in (("super", {"platform_admin", "tenant_admin"}), ("client", {"tenant_admin"}))])
+
+    def sign_in(sub, groups):
+        return resolve_claims({"sub": sub, "groups": groups, "amr": ["pwd"]}, issuer=_ISS, mapping=cfg.role_mapping, memberships=store,
+                              requested=Scope(tenant_id="t", brand_id=None, property_id=None), mfa=cfg.mfa)
+
+    r = sign_in("super", ["admins", "clients"])
+    assert r.principal.roles == {"platform_admin"} and r.stripped_roles == {"tenant_admin"} and r.mfa is False
+    for sub, groups in (("client", ["clients"]), ("client", ["admins", "clients"]), ("super", [])):  # no role, not on record, not in the group
+        with pytest.raises(OidcError):
+            sign_in(sub, groups)
+
+
 def test_deployed_mfa_strips_privileged_roles_without_mfa_claim():
     from brain_nexus.core.oidc import DEFAULT_PRIVILEGED_ROLES
 

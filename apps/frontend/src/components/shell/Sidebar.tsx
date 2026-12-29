@@ -86,7 +86,7 @@ export function Sidebar() {
   const active = findPortalNav(kind, pathname)?.entry.href;
   const conn = summarizeHealth(mode, health);
   const connLabel =
-    mode === "offline-demo" ? "Offline" : conn.tone === "bad" ? "Disconnected" : conn.tone === "idle" ? "Connecting…" : "Connected";
+    mode === "offline-demo" ? "Offline" : conn.tone === "bad" ? "Disconnected" : conn.label === "Not signed in" ? conn.label : conn.tone === "idle" ? "Connecting…" : "Connected";
 
   const box = useRef<HTMLElement>(null);
   // Narrow screens: the menu lies over the page. Escape closes it, and the focus goes in with it and back out.

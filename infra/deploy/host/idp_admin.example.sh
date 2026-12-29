@@ -3,6 +3,7 @@
 #   idp_admin.sh database              once, before the first start: role and database `keycloak` in the bundled PostgreSQL
 #   idp_admin.sh setup                 at every start (install.sh does it): console address, e-mail, the account with which the
 #                                      application manages people. For people themselves the page People & Access is the way
+#   idp_admin.sh super-admins          part of setup, alone: whether Super Admins need the authenticator (BN_SUPER_ADMIN_PASSWORD_ONLY)
 #   idp_admin.sh first-admin EMAIL     the first Super Admin's account; prints the command that makes it one
 #   idp_admin.sh add EMAIL bn-platform-admins    account of a further Super Admin; prints the next command. All other people: in the app
 #   idp_admin.sh groups EMAIL GROUP... exactly these groups from now on (the roles in the app are a second, separate limit)
@@ -17,7 +18,7 @@
 # No password is an argument of any command, and none is stored. Settings: BN_DEPLOY_ENV=staging|production.
 set -euo pipefail
 P="${BN_COMPOSE_PROJECT:-brain-nexus-${BN_DEPLOY_ENV:?staging|production}}"
-usage() { sed -n '3,14p' "$0" >&2; exit 2; }
+usage() { sed -n '3,15p' "$0" >&2; exit 2; }
 cid() { docker ps -q --filter "label=com.docker.compose.project=$P" --filter "label=com.docker.compose.service=$1" | head -1 | grep . \
   || { echo "idp: service $1 of $P does not run" >&2; exit 2; }; }
 checked=0; args=()
@@ -37,24 +38,26 @@ if [ "$cmd" = database ]; then
 fi
 
 case "$cmd" in
-  setup|list) [ $# -eq 0 ] || usage ;;
+  setup|super-admins|list) [ $# -eq 0 ] || usage ;;
   first-admin) [ $# -eq 1 ] || usage; set -- "$1" bn-platform-admins ;;
   add|groups) [ $# -ge 2 ] || usage ;;
   disable|enable|reset-password|reset-authenticator|console-account) [ $# -eq 1 ] || usage ;;
   *) usage ;;
 esac
 case "$cmd" in
-  setup|list) ;;
+  setup|super-admins|list) ;;
   console-account) [[ "$1" =~ ^[a-z][a-z0-9._-]{2,31}$ ]] || { echo "idp: NAME must be 3-32 lower-case letters or digits" >&2; exit 2; } ;;
   *) [[ "$1" =~ ^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{3,190}$ ]] || { echo "idp: not an e-mail address" >&2; exit 2; } ;;
 esac
 for g in "${@:2}"; do [[ "$g" =~ ^bn-[a-z-]+$ ]] || { echo "idp: $g is not a group" >&2; exit 2; }; done
+# the same line that the API reads (made by install.sh files from BN_SUPER_ADMIN_PASSWORD_ONLY): both sides always agree
+alone=0; ! grep -qE '^BN_OIDC_MFA_EXEMPT_ROLES=.*platform_admin' "${BN_BACKEND_CONFIG_FILE:-/etc/brain-nexus/backend.config.env}" 2>/dev/null || alone=1
 c="$(cid idp)"; tty=0; if [ -t 1 ] || [ "${BN_IDP_SHOW_ONE_TIME:-0}" = 1 ]; then tty=1; fi
 
 # Everything below runs inside the provider's container; the service account's secret is already in its environment.
-docker exec -i "$c" bash -s -- "$cmd" "$checked" "$tty" "$@" <<'INNER'
+docker exec -i "$c" bash -s -- "$cmd" "$checked" "$tty" "$alone" "$@" <<'INNER'
 set -euo pipefail
-cmd="$1"; checked="$2"; tty="$3"; shift 3
+cmd="$1"; checked="$2"; tty="$3"; alone="$4"; shift 4
 R=brain-nexus; cfg="$(mktemp -d)"; trap 'rm -rf "$cfg"' EXIT
 export KC_CLI_CLIENT_SECRET="$KC_BOOTSTRAP_ADMIN_CLIENT_SECRET"
 k() { /opt/keycloak/bin/kcadm.sh "$@" --config "$cfg/k"; }
@@ -71,9 +74,47 @@ one_time() { # user id, realm, extra words
   echo "idp: one-time password, shown once, to be replaced at the first sign-in:  $pw"
 }
 gids() { tr '{' '\n' | sed -n 's/^"id":"\([0-9a-f-]*\)","name":"\([^"]*\)".*/\2 \1/p'; }
+member() { k get "users/$1/groups" -r "$R" -c </dev/null | gids | grep -q "^$2 "; }
+objects() { tr -d '\n' | sed 's/^\[//; s/\]$//; s/},{"id"/}\n{"id"/g'; echo; }
+# Super Admins with the password alone (alone=1), or with the authenticator again (alone=0). Again and again the same result. The condition
+# sits in front of the code: "not for people with this role". It counts only after its setting is stored. No authenticator is deleted.
+# Somebody who also has another group that needs the second step is still asked for the code.
+super_admins() {
+  local g=bn-platform-admins role=password-only-sign-in flow="authentication/flows/bn%20authenticator/executions" gid x row todo
+  gid="$(k get groups -r "$R" -q max=100 -c | gids | sed -n "s/^$g //p")"; [ -n "$gid" ] || die "no group $g"
+  if [ "$alone" != 1 ]; then
+    k add-roles -r "$R" --gname "$g" --rolename second-factor-required
+    if k get "roles/$role" -r "$R" >/dev/null 2>&1; then
+      k remove-roles -r "$R" --gname "$g" --rolename "$role"
+      x="$(k get "$flow" -r "$R" -c | objects | sed -n '/"alias":"bn not password only"/s/^{"id":"\([0-9a-f-]*\)".*/\1/p')"
+      [ -z "$x" ] || k delete "authentication/executions/$x" -r "$R"
+      k delete "roles/$role" -r "$R"
+    fi
+    echo "idp: Super Admins sign in with password and authenticator"; return
+  fi
+  k get "roles/$role" -r "$R" >/dev/null 2>&1 || k create roles -r "$R" -s "name=$role" -s 'description=No authenticator code at sign-in. Never sent to the application.' >/dev/null
+  row="$(k get "$flow" -r "$R" -c | objects | grep '"alias":"bn not password only"' || true)"
+  if [ -z "$row" ]; then
+    x="$(k create "$flow/execution" -r "$R" -i -b '{"provider":"conditional-user-role"}')"
+    k create "authentication/executions/$x/config" -r "$R" -b "{\"alias\":\"bn not password only\",\"config\":{\"condUserRole\":\"$role\",\"negate\":\"true\"}}" >/dev/null
+    row="$(k get "$flow" -r "$R" -c | objects | grep "\"id\":\"$x\"")" || die "the condition was not stored"
+  fi
+  printf '%s' "$row" | sed 's/"requirement":"[A-Z]*"/"requirement":"REQUIRED"/' | k update "$flow" -r "$R" -n -f -
+  k get "$flow" -r "$R" -c | objects | grep '"alias":"bn not password only"' | grep -q '"requirement":"REQUIRED"' || die "the condition does not count"
+  k add-roles -r "$R" --gname "$g" --rolename "$role"
+  k remove-roles -r "$R" --gname "$g" --rolename second-factor-required
+  for x in $(k get "groups/$gid/members" -r "$R" -q max=100 -c | objects | sed -n 's/^{"id":"\([0-9a-f-]*\)".*/\1/p'); do
+    row="$(k get "users/$x" -r "$R" -c </dev/null | tr -d '\n')"
+    case "$row" in *'"CONFIGURE_TOTP"'*) ;; *) continue ;; esac
+    todo="$(printf '%s' "$row" | sed -n 's/.*"requiredActions":\[\([^]]*\)\].*/\1/p' | tr ',' '\n' | { grep -v CONFIGURE_TOTP || true; } | tr '\n' ',' | sed 's/,*$//')"
+    k update "users/$x" -r "$R" -s "requiredActions=[$todo]" </dev/null
+  done
+  echo "idp: Super Admins sign in with the password alone"
+}
 signs_out() { k create "users/$1/logout" -r "$R" -b '{}' >/dev/null; }
 
 case "$cmd" in
+  super-admins) super_admins ;;
   setup)
     if [ -n "${BN_IDP_SMTP_HOST:-}" ]; then
       printf '{"smtpServer":{"host":"%s","port":"%s","from":"%s","fromDisplayName":"Brain Nexus","starttls":"%s","auth":"%s","user":"%s","password":"%s"}}' \
@@ -89,6 +130,7 @@ case "$cmd" in
     g=bn-billing-approvers
     grep -q "^$g " <<<"$(k get groups -r "$R" -q max=100 -c | gids)" || k create groups -r "$R" -s "name=$g" >/dev/null 2>&1 || die "the group $g could not be made"
     k add-roles -r "$R" --gname "$g" --rolename second-factor-required
+    super_admins
     # The application's own account (ADR-0086, PROPOSED): people of this realm, nothing else. Again and again the same result.
     if [ -n "${BN_IDP_PEOPLE_SECRET:-}" ]; then
       [[ "$BN_IDP_PEOPLE_SECRET" =~ ^[A-Za-z0-9]{32,}$ ]] || die "BN_IDP_PEOPLE_SECRET must be 32 or more letters and digits"
@@ -115,7 +157,7 @@ case "$cmd" in
     for g in "$@"; do case "$known" in *"\"name\":\"$g\""*) ;; *) die "unknown group $g" ;; esac; done
     groups="$(printf '"%s",' "$@")"; verified=false; [ -n "${BN_IDP_SMTP_HOST:-}" ] || verified=true
     todo='"UPDATE_PASSWORD"'
-    case " $* " in *" bn-platform-admins "*|*" bn-client-admins "*|*" bn-client-approvers "*|*" bn-financial-reviewers "*|*" bn-billing-approvers "*) todo="$todo,\"CONFIGURE_TOTP\"" ;; esac
+    case " $* " in " bn-platform-admins ") [ "$alone" = 1 ] || todo="$todo,\"CONFIGURE_TOTP\"" ;; *" bn-platform-admins "*|*" bn-client-admins "*|*" bn-client-approvers "*|*" bn-financial-reviewers "*|*" bn-billing-approvers "*) todo="$todo,\"CONFIGURE_TOTP\"" ;; esac
     id="$(printf '{"username":"%s","email":"%s","enabled":true,"emailVerified":%s,"groups":[%s],"requiredActions":[%s]}' \
       "$email" "$email" "$verified" "${groups%,}" "$todo" | k create users -r "$R" -i -f -)"
     if [ -n "${BN_IDP_SMTP_HOST:-}" ]; then
@@ -144,14 +186,14 @@ case "$cmd" in
   enable) need "$1"; k update "users/$id" -r "$R" -s enabled=true; echo "idp: sign-in is on" ;;
   reset-password) need "$1"; one_time "$id" "$R"; signs_out "$id" ;;
   reset-authenticator)
-    need "$1"; n=0
+    need "$1"; n=0; totp=',"CONFIGURE_TOTP"'; if [ "$alone" = 1 ] && member "$id" bn-platform-admins; then totp=""; fi
     for x in $(k get "users/$id/credentials" -r "$R" -c | tr '{' '\n' | sed -n 's/^"id":"\([0-9a-f-]*\)","type":"otp".*/\1/p'); do k delete "users/$id/credentials/$x" -r "$R"; n=$((n + 1)); done
     # both: whoever has only the old password must not be the one who sets up the new authenticator
     if [ -n "${BN_IDP_SMTP_HOST:-}" ]; then
-      k update "users/$id" -r "$R" -s 'requiredActions=["UPDATE_PASSWORD","CONFIGURE_TOTP"]'
-      k update "users/$id/execute-actions-email" -r "$R" -n -q lifespan=86400 -b '["VERIFY_EMAIL","UPDATE_PASSWORD","CONFIGURE_TOTP"]' >/dev/null
+      k update "users/$id" -r "$R" -s "requiredActions=[\"UPDATE_PASSWORD\"$totp]"
+      k update "users/$id/execute-actions-email" -r "$R" -n -q lifespan=86400 -b "[\"VERIFY_EMAIL\",\"UPDATE_PASSWORD\"$totp]" >/dev/null
       echo "idp: one-time link sent"
-    else k update "users/$id" -r "$R" -s 'requiredActions=["CONFIGURE_TOTP"]'; one_time "$id" "$R"; fi
+    else k update "users/$id" -r "$R" -s "requiredActions=[${totp#,}]"; one_time "$id" "$R"; fi
     signs_out "$id"; echo "idp: $n authenticator(s) removed" ;;
   list)
     k get users -r "$R" -q max=500 -c | tr -d '\n' | sed 's/},{"id"/}\n{"id"/g' | sed -n 's/^\[\{0,1\}{"id":"\([0-9a-f-]*\)".*/\1/p' | while read -r id || [ -n "$id" ]; do

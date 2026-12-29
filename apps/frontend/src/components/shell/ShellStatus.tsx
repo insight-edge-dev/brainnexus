@@ -72,12 +72,14 @@ export function ShellStatusProvider({ mode, dev, children }: { mode: ApiMode; de
   const watch = useSandbox<Watch>(mode, team ? healthApi.watchdog : notAsked);
   const { refresh: watchAgain } = watch;
   const [again, contextAgain, portalAgain] = [auth.refresh, context.refresh, portal.refresh];
-  // another person or client: the top bar, the scope and the portal change with the session
+  // another person or client: the top bar, the scope and the portal change with the session. The services are asked again too:
+  // before the sign-in they answered "sign in first", and that stayed on screen until the next round of the clock
   const refreshAuth = useCallback(() => {
     again();
     contextAgain();
     portalAgain();
-  }, [again, contextAgain, portalAgain]);
+    refresh();
+  }, [again, contextAgain, portalAgain, refresh]);
   const isClient = portal.state.status === "ok" && portal.state.data?.portal === "client";
   useEffect(() => setClientAudience(isClient), [isClient]);
   useEffect(() => {
@@ -118,6 +120,7 @@ export type Tone = "ok" | "warn" | "bad" | "idle";
 /** Overall connection/health summary derived only from the real health response. */
 export function summarizeHealth(mode: ApiMode, h: SandboxState<HealthResponse>): { tone: Tone; label: string } {
   if (mode === "offline-demo") return { tone: "idle", label: "System not connected" };
+  if (h.status === "error" && h.error?.status === 401) return { tone: "idle", label: "Not signed in" }; // it answered
   if (h.status === "error") return { tone: "bad", label: "Service not reachable" };
   if (h.status !== "ok" || !h.data) return { tone: "idle", label: "Checking…" };
   return h.data.status === "ok" ? { tone: "ok", label: "Services answer" } : { tone: "warn", label: "Partly working" };

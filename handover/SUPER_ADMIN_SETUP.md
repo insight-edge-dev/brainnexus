@@ -18,6 +18,8 @@ Production is on HOLD and publishing is OFF. Nothing here changes that.
 - A role works only when **both** sides give it: the provider puts the person in a group, and the application has a membership for that person
   in one client. Removing either one is enough to take the role away.
 - Privileged roles work only after password **and** authenticator code. The provider asks for it, and the application checks it again.
+- **Exception, off by default:** with `BN_SUPER_ADMIN_PASSWORD_ONLY=1` in the form a Super Admin signs in with e-mail and password alone.
+  Whoever learns that one password controls every client. All other roles keep the authenticator. `0`, then `files` and `start`, brings it back.
 
 | Provider group | Role in the application | Authenticator |
 |---|---|---|
@@ -124,6 +126,7 @@ Check: after sign-in the session shows `platform_admin` and `mfa: true`. [tried 
 |---|---|---|
 | Forgotten password, e-mail works | "Forgot password" on the sign-in page. The authenticator is still asked for | [tried] |
 | Lost phone, or forgotten password without e-mail service, of anybody who is not a Super Admin | team page of the client (reviewer: **People & Access**) → the person → **Check sign-in** → **Lost phone or password**, after speaking with the person. It renews both together and signs the person out everywhere. No command | |
+| "Invalid username or password" although the password is right | the account is locked for some minutes after wrong tries (the page does not say so), or a one-time password is still waiting. Wait an hour without trying, or `sudo -E idp_admin.sh reset-password EMAIL` after that time | [tried] |
 | Forgotten password of a Super Admin, no e-mail service | `sudo -E idp_admin.sh reset-password EMAIL` | [verify] |
 | Super Admin's lost phone, or both lost | `sudo -E idp_admin.sh reset-authenticator EMAIL`, only after checking by voice or in person who is asking. The account keeps its `sub`, so the application still knows the person. No second bootstrap is needed or possible | [tried with e-mail] |
 | Super Admin's mailbox is gone | in the console change the address of the **existing** account, then `reset-authenticator` | [verify] |

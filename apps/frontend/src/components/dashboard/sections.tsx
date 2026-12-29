@@ -202,7 +202,7 @@ export function HealthPanel({ health, testId = "backend-health" }: { health: Hea
       <ul className="list">
         {SERVICES.map((s) => {
           const v = st[s.key];
-          if (v == null) return null;
+          if (v == null || v === "not used") return null;
           const tone = statusTone(v);
           return (
             <li key={s.key} className="list-row" data-service={s.key}>
