@@ -24,7 +24,7 @@ from sqlalchemy import text
 from brain_nexus.core.clients import PLATFORM_ADMIN_ROLE, ClientError, is_platform_admin, require_client_admin, target_tenant
 from brain_nexus.core.contracts import AnswerTimestamp
 from brain_nexus.core.sign_in_accounts import SignInAccounts
-from brain_nexus.core.team import MONEY, TEAM_ROLES, TeamStore
+from brain_nexus.core.team import BY_PLATFORM, TEAM_ROLES, TeamStore
 from brain_nexus.sandbox.service import SandboxError
 
 NO_STORE = {"Cache-Control": "no-store"}
@@ -149,7 +149,7 @@ def build_sign_in_router(svc: Any) -> APIRouter:
     @r.get("/{tenant_id}/sign-in-service", response_model=SignInService)
     def service(tenant_id: str, authorization: str | None = Header(default=None)):
         p, _tid = admin(authorization, tenant_id)
-        acc, may = accounts_of(svc), TEAM_ROLES if is_platform_admin(p) else TEAM_ROLES - {MONEY}
+        acc, may = accounts_of(svc), TEAM_ROLES if is_platform_admin(p) else TEAM_ROLES - BY_PLATFORM
         if acc is None:
             return {"managed": False, "mail": False, "roles": sorted(may), "may_invite": True}
         return {"managed": True, "mail": acc.cfg.mail, "roles": sorted(may & set(acc.cfg.groups)), "may_invite": acc.cfg.mail or is_platform_admin(p)}

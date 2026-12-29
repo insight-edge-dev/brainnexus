@@ -126,10 +126,11 @@ case "$cmd" in
       k update "realms/$R" -s resetPasswordAllowed=false   # a link that can never arrive is not offered
       echo "idp: NO e-mail: links and password recovery are off (reset-password is the way)"
     fi
-    # a group that came later than the first installation (a new realm has it from idp/realm.json)
-    g=bn-billing-approvers
-    grep -q "^$g " <<<"$(k get groups -r "$R" -q max=100 -c | gids)" || k create groups -r "$R" -s "name=$g" >/dev/null 2>&1 || die "the group $g could not be made"
-    k add-roles -r "$R" --gname "$g" --rolename second-factor-required
+    # groups that came later than the first installation (a new realm has them from idp/realm.json)
+    for g in bn-billing-approvers bn-release-reviewers bn-release-approvers; do
+      grep -q "^$g " <<<"$(k get groups -r "$R" -q max=100 -c </dev/null | gids)" || k create groups -r "$R" -s "name=$g" </dev/null >/dev/null 2>&1 || die "the group $g could not be made"
+      k add-roles -r "$R" --gname "$g" --rolename second-factor-required </dev/null
+    done
     super_admins
     # The application's own account (ADR-0086, PROPOSED): people of this realm, nothing else. Again and again the same result.
     if [ -n "${BN_IDP_PEOPLE_SECRET:-}" ]; then
@@ -157,7 +158,7 @@ case "$cmd" in
     for g in "$@"; do case "$known" in *"\"name\":\"$g\""*) ;; *) die "unknown group $g" ;; esac; done
     groups="$(printf '"%s",' "$@")"; verified=false; [ -n "${BN_IDP_SMTP_HOST:-}" ] || verified=true
     todo='"UPDATE_PASSWORD"'
-    case " $* " in " bn-platform-admins ") [ "$alone" = 1 ] || todo="$todo,\"CONFIGURE_TOTP\"" ;; *" bn-platform-admins "*|*" bn-client-admins "*|*" bn-client-approvers "*|*" bn-financial-reviewers "*|*" bn-billing-approvers "*) todo="$todo,\"CONFIGURE_TOTP\"" ;; esac
+    case " $* " in " bn-platform-admins ") [ "$alone" = 1 ] || todo="$todo,\"CONFIGURE_TOTP\"" ;; *" bn-platform-admins "*|*" bn-client-admins "*|*" bn-client-approvers "*|*" bn-financial-reviewers "*|*" bn-billing-approvers "*|*" bn-release-reviewers "*|*" bn-release-approvers "*) todo="$todo,\"CONFIGURE_TOTP\"" ;; esac
     id="$(printf '{"username":"%s","email":"%s","enabled":true,"emailVerified":%s,"groups":[%s],"requiredActions":[%s]}' \
       "$email" "$email" "$verified" "${groups%,}" "$todo" | k create users -r "$R" -i -f -)"
     if [ -n "${BN_IDP_SMTP_HOST:-}" ]; then

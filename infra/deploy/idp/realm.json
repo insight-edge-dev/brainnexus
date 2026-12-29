@@ -88,6 +88,18 @@
       ]
     },
     {
+      "name": "bn-release-reviewers",
+      "realmRoles": [
+        "second-factor-required"
+      ]
+    },
+    {
+      "name": "bn-release-approvers",
+      "realmRoles": [
+        "second-factor-required"
+      ]
+    },
+    {
       "name": "bn-client-editors",
       "realmRoles": []
     },

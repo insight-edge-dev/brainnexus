@@ -18,6 +18,7 @@ from brain_nexus.core.clients import ClientStore, operator_tenant
 from brain_nexus.core.contracts import Scope
 from brain_nexus.core.identity_admin import bootstrap_platform_admin
 from brain_nexus.core.invitations import InvitationStore
+from brain_nexus.core.oidc import DEFAULT_PRIVILEGED_ROLES
 from brain_nexus.core.sessions import SESSION_COOKIE
 from brain_nexus.core.sign_in_accounts import AccountsConfig, Provider, SignInAccounts
 from brain_nexus.tests.keycloak_stand_in import Keycloak
@@ -26,9 +27,10 @@ from brain_nexus.tests.test_b8d_identity_admin import app, idp, seeded  # noqa: 
 ISSUER, SECRET = "https://sign-in.example.test/realms/test", "s" * 40
 ROLES = {"tenant_admin": "bn-client-admins", "sandbox_approver": "bn-client-approvers", "financial_reviewer": "bn-financial-reviewers",
          "brand_editor": "bn-client-editors", "publisher": "bn-client-publishers", "sandbox_reviewer": "bn-client-reviewers",
-         "client_viewer": "bn-client-viewers", "billing_approver": "bn-billing-approvers"}
+         "client_viewer": "bn-client-viewers", "billing_approver": "bn-billing-approvers", "release_reviewer": "bn-release-reviewers",
+         "release_human": "bn-release-approvers"}
 ADMINS = "bn-platform-admins"
-PRIVILEGED = frozenset({"platform_admin", "tenant_admin", "sandbox_approver", "financial_reviewer", "billing_approver"})
+PRIVILEGED = frozenset({"platform_admin", "tenant_admin", "sandbox_approver", "financial_reviewer", "billing_approver", "release_reviewer", "release_human"})
 
 
 class World:
@@ -441,6 +443,25 @@ def test_a_billing_approver_is_made_by_the_super_admin_alone_and_reaches_the_unc
     assert (r.status_code, r.json()["error_code"]) == (409, "ADMIN_SEES_EVERYTHING"), r.text
     own = w.joined(w.owner, operator_tenant(), "olaf", "billing_approver")
     assert w.groups("olaf") == {"bn-billing-approvers"} and w.session(own, "billing_approver", operator_tenant()).get(orders).status_code == 200
+
+
+def test_the_people_who_release_a_publication_get_their_accounts_from_the_super_admin_alone(world):
+    """Mission 48 (PROPOSED ADR-0088): the independent reviewer and the person who gives the GO."""
+    w = world()
+    n, service = len(w.kc.users), f"/sandbox/v1/clients/{w.a}/sign-in-service"
+    for role in ("release_reviewer", "release_human"):
+        assert role in w.owner.get(service).json()["roles"] and role not in w.boss_a.get(service).json()["roles"]
+        assert w.invite(w.boss_a, w.a, "rolf", role, status=403)["error_code"] == "ROLE_BY_PLATFORM"
+    assert w.invite(w.owner, w.a, "rolf", "release_reviewer", "release_human", status=422)["error_code"] == "RELEASE_SEPARATION"
+    assert len(w.kc.users) == n  # a refused invitation leaves no account behind
+    rolf, gwen = w.joined(w.owner, w.a, "rolf", "release_reviewer"), w.joined(w.owner, w.a, "gwen", "release_human")
+    assert (w.groups("rolf"), w.groups("gwen")) == ({"bn-release-reviewers"}, {"bn-release-approvers"})
+    assert {"release_reviewer", "release_human"} <= DEFAULT_PRIVILEGED_ROLES  # the second step is asked of both, as the settings of a server have it
+    assert [m for m in w.kc.mails if m[0] in (w.mail("rolf"), w.mail("gwen"))] == [(w.mail(x), ["VERIFY_EMAIL", "UPDATE_PASSWORD", "CONFIGURE_TOTP"]) for x in ("rolf", "gwen")]
+    # nobody becomes both, and the client's administrator can only take the role away
+    assert w.roles(w.owner, w.a, rolf, "release_reviewer", "release_human", status=422)["error_code"] == "RELEASE_SEPARATION" and w.groups("rolf") == {"bn-release-reviewers"}
+    assert w.roles(w.boss_a, w.a, gwen, "publisher")["roles"] == ["publisher"] and w.groups("gwen") == {"bn-client-publishers"}
+    assert w.roles(w.boss_a, w.a, gwen, "release_human", status=403)["error_code"] == "ROLE_BY_PLATFORM" and w.groups("gwen") == {"bn-client-publishers"}
 
 
 # ---- settings ------------------------------------------------------------------------------------------------------------------------------

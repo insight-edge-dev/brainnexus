@@ -230,6 +230,8 @@ person signs in for that client (`/sign-in?client=…`) and settles under **Spen
 | Approver | `bn-client-approvers` | approve content | required |
 | Financial reviewer | `bn-financial-reviewers` | review financial content | required |
 | Billing approver: only the Super Admin gives it | `bn-billing-approvers` | settle orders whose cost is unclear and allow spending, for the organization of the invitation only | required |
+| Release reviewer: only the Super Admin gives it | `bn-release-reviewers` | the independent review of each publication, for the organization of the invitation only | required |
+| Release approver: only the Super Admin gives it, never to the release reviewer | `bn-release-approvers` | the GO of each publication, for the organization of the invitation only | required |
 | Editor | `bn-client-editors` | make and edit content | if set up |
 | Publisher | `bn-client-publishers` | plan publications | if set up |
 | Reviewer | `bn-client-reviewers` | review | if set up |

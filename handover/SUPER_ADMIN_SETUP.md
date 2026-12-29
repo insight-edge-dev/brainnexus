@@ -28,6 +28,8 @@ Production is on HOLD and publishing is OFF. Nothing here changes that.
 | `bn-client-approvers` | `sandbox_approver` | required |
 | `bn-financial-reviewers` | `financial_reviewer` | required |
 | `bn-billing-approvers` | `billing_approver` (only the Super Admin gives it) | required |
+| `bn-release-reviewers` | `release_reviewer` (only the Super Admin gives it) | required |
+| `bn-release-approvers` | `release_human` (only the Super Admin gives it; never together with the one above) | required |
 | `bn-client-editors` / `bn-client-publishers` / `bn-client-reviewers` | `brand_editor` / `publisher` / `sandbox_reviewer` | asked for if the person has one |
 | `bn-client-viewers` | `client_viewer` (read only; removes every other role) | asked for if the person has one |
 
