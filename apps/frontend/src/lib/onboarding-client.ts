@@ -24,8 +24,8 @@ export const MEMBER_TRANSITIONS: Record<string, readonly ("active" | "suspended"
   disabled: ["active", "suspended", "removed"],
   removed: [],
 };
-/** core/team.py TEAM_ROLES (Mission 39 adds financial_reviewer). The backend refuses others (ROLE_NOT_ALLOWED). */
-export const INVITE_ROLES = ["tenant_admin", "brand_editor", "publisher", "sandbox_reviewer", "sandbox_approver", "financial_reviewer", "billing_approver", "client_viewer"] as const;
+/** core/team.py TEAM_ROLES (Mission 39 adds financial_reviewer, Mission 48 the two roles of a release). The backend refuses others (ROLE_NOT_ALLOWED). */
+export const INVITE_ROLES = ["tenant_admin", "brand_editor", "publisher", "sandbox_reviewer", "sandbox_approver", "financial_reviewer", "billing_approver", "release_reviewer", "release_human", "client_viewer"] as const;
 export const TTL_MIN_H = 1;
 export const TTL_MAX_H = 720;
 export const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;

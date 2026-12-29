@@ -21,6 +21,7 @@ import {
   TEAM_ROLES,
   mayGive,
   moneyRoleError,
+  releaseRoleError,
   clientsApi,
   monthValid,
   type AnalyticsCounts,
@@ -283,6 +284,7 @@ function MemberForm({
     roles.length === 0 ? "Roles: choose at least one" : null,
     roles.includes("tenant_admin") && brand ? "An administrator is there for the whole client: choose All brands" : null,
     moneyRoleError(roles, brand),
+    releaseRoleError(roles),
     acc.error,
   ].filter((x): x is string => !!x);
   const extra = (member?.roles ?? []).filter((r) => !(TEAM_ROLES as readonly string[]).includes(r));
@@ -328,7 +330,7 @@ function MemberForm({
       <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}>
         <legend className="field-label">Roles</legend>
         <div className="chip-row">
-          {TEAM_ROLES.filter((r) => roles.includes(r) || ((!offer || offer.includes(r)) && mayGive(r, mine))).map((r) => (
+          {TEAM_ROLES.filter((r) => roles.includes(r) || member?.roles?.includes(r) /* taken away by mistake: can be ticked again before saving */ || ((!offer || offer.includes(r)) && mayGive(r, mine))).map((r) => (
             <label key={r} className="check-row">
               <input type="checkbox" data-testid={`team-role-${r}`} checked={roles.includes(r)} onChange={(e) => setRoles(e.target.checked ? [...roles, r] : roles.filter((x) => x !== r))} /> {roleText(r)}
             </label>

@@ -21,6 +21,9 @@ Deterministic rules for changes (never an agent):
   ``ROLE_NOT_ALLOWED``. ``client_viewer`` stands alone; ``tenant_admin`` is tenant-wide and never combined with an
   approval power (``sandbox_approver``, ``billing_approver``: admin/approver separation, as in ``identity_admin``).
   The DB CHECKs pin the same rules.
+* The two people of a release (``release_reviewer``, ``release_human``; ADR-0075, ADR-0083; migration 0135) are appointed by a
+  platform administrator alone, and one member never holds both (``release_role``). Which of them may act on one publication is
+  still decided there, person by person (``publishing.manual_release``).
 * No self-escalation: a caller may only remove roles from / narrow / disable its own row, never add a role or widen
   its brand (``SELF_ESCALATION``).
 * The last active ``tenant_admin`` of a roster can never be removed, demoted or disabled (``LAST_ADMIN``);
@@ -51,9 +54,12 @@ from brain_nexus.infra.db import Database
 
 TEAM_ROLES = frozenset({"tenant_admin", "brand_editor", "publisher", "sandbox_reviewer", "sandbox_approver", "viewer",
                         "billing_approver", "client_viewer",
-                        "financial_reviewer"})  # Mission 39 lane H: financial/regulated sign-off (approval power)
-APPROVAL_POWERS = frozenset({"sandbox_approver", "billing_approver", "financial_reviewer"})
+                        "financial_reviewer",  # Mission 39 lane H: financial/regulated sign-off (approval power)
+                        "release_reviewer", "release_human"})  # the independent review and the GO of a real publication
+RELEASE = frozenset({"release_reviewer", "release_human"})
+APPROVAL_POWERS = frozenset({"sandbox_approver", "billing_approver", "financial_reviewer"}) | RELEASE
 ADMIN, MONEY = "tenant_admin", "billing_approver"
+BY_PLATFORM = RELEASE | {MONEY}  # roles only a platform administrator gives
 _COLS = ("actor_id, display_name, roles, brand_id, account_ids, status, status_reason, version, created_at,"
          " updated_at, access_mode, include_new_brands, access_expires_at")
 # Mission 39 lane H: member lifecycle (invited -> active -> suspended -> removed; Mission 38 "disabled" stays valid).
@@ -107,6 +113,8 @@ def check_roles(roles: list[str] | frozenset[str], brand_id: str | None) -> list
     if ADMIN in rs and rs & APPROVAL_POWERS:  # includes financial_reviewer (Mission 39 lane H)
         raise ClientError(422, "ADMIN_APPROVER_SEPARATION",
                           "one member cannot hold tenant administration and an approval power")
+    if RELEASE <= rs:
+        raise ClientError(422, "RELEASE_SEPARATION", "the review and the GO of a publication belong to two different people: choose one of the two roles")
     return sorted(rs)
 
 
@@ -120,6 +128,13 @@ def money_role(p: Principal, roles: Iterable[str], brand: str | None) -> None:
         raise ClientError(403, "ROLE_BY_PLATFORM", "only the platform administrator makes somebody a billing approver")
     if set(roles) != {MONEY} or brand is not None:
         raise ClientError(422, "ROLE_ALONE", "a billing approver has no other role and is there for the whole client: choose this role alone, and all brands")
+
+
+def release_role(p: Principal, roles: Iterable[str]) -> None:
+    """Whoever reviews or gives the GO stands between a client's content and the public. An administrator of the client cannot appoint
+    that person; taking the role away stays open to them."""
+    if RELEASE & set(roles) and not is_platform_admin(p):
+        raise ClientError(403, "ROLE_BY_PLATFORM", "only the platform administrator makes somebody a release reviewer or a release approver")
 
 
 def overlay(db: Database, p: Principal, asked: Asked | None = None) -> Principal:
@@ -214,6 +229,7 @@ class TeamStore:
         brand = body.get("brand_id")
         roles = check_roles(body["roles"], brand)
         money_role(p, roles, brand)
+        release_role(p, roles)
         if body["actor_id"] == p.actor_id and not is_platform_admin(p) and not set(roles) <= p.roles:
             raise ClientError(403, "SELF_ESCALATION", "a member cannot grant itself roles it does not hold")
         with self.db.scoped(tid) as conn:
@@ -320,6 +336,9 @@ class TeamStore:
             reactivated = cur["status"] != "active" and status == "active"
             if added or widened:
                 money_role(p, roles, brand)
+                release_role(p, roles if widened else added)
+            if reactivated:
+                release_role(p, roles)
             if client_status == "suspended" and (added or widened or reactivated):
                 raise ClientError(403, "CLIENT_SUSPENDED",
                                   "a suspended client can only narrow or disable team access")
@@ -403,6 +422,7 @@ class TeamStore:
                     raise ClientError(403, "CLIENT_SUSPENDED", "a suspended client can only narrow team access")
                 if not is_platform_admin(p) and is_same_person(conn, tid, p, actor_id):
                     raise ClientError(403, "SELF_ESCALATION", "a member cannot reactivate itself")
+                release_role(p, cur["roles"])
             admins = self._active_admins(conn, tid)
             if to != "active" and actor_id in admins and admins == {actor_id}:
                 raise ClientError(409, "LAST_ADMIN", "the last active tenant_admin cannot be suspended or removed")
@@ -446,4 +466,5 @@ class TeamStore:
         return {"items": items, "total": len(items)}
 
 
-__all__ = ["TeamStore", "TEAM_ROLES", "LIFECYCLE", "overlay", "money_role", "check_roles", "check_accounts"]
+__all__ = ["TeamStore", "TEAM_ROLES", "LIFECYCLE", "RELEASE", "BY_PLATFORM", "overlay", "money_role", "release_role", "check_roles",
+           "check_accounts"]

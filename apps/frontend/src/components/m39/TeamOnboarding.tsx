@@ -13,7 +13,7 @@ import { invitationLink } from "../../lib/sign-in-link";
 import type { BrandOut, InvitationIn } from "../../contracts/generated";
 import type { ApiMode } from "../../lib/mode";
 import { EMAIL, INVITATION_STATUSES, INVITE_ROLES, MEMBER_TRANSITIONS, TTL_MAX_H, TTL_MIN_H, invitationsApi, memberLifecycleApi, type InvitationCreated, type InvitationOut } from "../../lib/onboarding-client";
-import { mayGive, moneyRoleError, type TeamMember } from "../../lib/multiclient-client";
+import { BY_PLATFORM, mayGive, moneyRoleError, releaseRoleError, type TeamMember } from "../../lib/multiclient-client";
 import { formatUtc, humanize } from "../../lib/format";
 import { NOT_REPORTED, reported } from "../../lib/reported";
 import { roleBlock, ROLE_REQUIREMENTS } from "../../lib/roles";
@@ -56,6 +56,8 @@ export function invitationErrors(v: { actor: string; name: string; roles: string
   if (v.roles.includes("tenant_admin") && v.brand) e.push("An administrator is there for the whole client: choose All brands");
   const money = moneyRoleError(v.roles, v.brand);
   if (money) e.push(money);
+  const release = releaseRoleError(v.roles);
+  if (release) e.push(release);
   if (v.email.trim() && !EMAIL.test(v.email.trim())) e.push("Email: this is not an email address");
   if (!v.email.trim() && !v.subject.trim()) e.push("Identity: write the email address the person signs in with");
   if (v.ttl.trim()) {
@@ -368,7 +370,7 @@ function InvitationForm({ brands, busy, disabledReason, service, offer, mine, on
             </label>
           ))}
         </div>
-        <span className="field-hint">{service ? "The sign-in service gets the same roles in the same step. " : "A role counts only when the sign-in service gives it to the person too. "}Administrators, approvers, billing approvers and financial reviewers need a second factor to sign in. The financial reviewer signs content under financial rules.{offered.some((r) => r === "billing_approver") ? " A billing approver settles orders whose cost is unclear and allows spending, for this organization only." : ""}</span>
+        <span className="field-hint">{service ? "The sign-in service gets the same roles in the same step. " : "A role counts only when the sign-in service gives it to the person too. "}Administrators, approvers, billing approvers, financial reviewers and the two release roles need a second factor to sign in. The financial reviewer signs content under financial rules.{offered.some((r) => r === "billing_approver") ? " A billing approver settles orders whose cost is unclear and allows spending, for this organization only." : ""}{offered.some((r) => r !== "billing_approver" && BY_PLATFORM.includes(r)) ? " A release reviewer checks one publication on their own, and a release approver gives the GO for it: two different people, and neither of them made it." : ""}</span>
       </fieldset>
       {byHand && service.may_invite ? (
         <label className="check-row"><input type="checkbox" data-testid="inv-checked" checked={checked} onChange={(e) => setChecked(e.target.checked)} /> <span>I checked this e-mail address with the person myself. This server sends no e-mail, so nothing else proves it.</span></label>

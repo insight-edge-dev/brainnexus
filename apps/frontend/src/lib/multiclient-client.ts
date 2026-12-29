@@ -65,9 +65,17 @@ export const ACTIVE_RUN_STATUSES = ["queued", "running", "starting", "in_progres
 export const CANCELLABLE_RUN_STATUSES = ["queued", "running", "awaiting_approval", "held"] as const;
 export const RETRYABLE_RUN_STATUSES = ["failed", "held"] as const;
 /** Client team roles a client administrator may grant (display only; the backend refuses others: ROLE_NOT_ALLOWED). */
-export const TEAM_ROLES = ["tenant_admin", "brand_editor", "publisher", "sandbox_reviewer", "sandbox_approver", "financial_reviewer", "billing_approver", "client_viewer"] as const;
-/** A billing approver decides about money of the platform: only the platform administrator offers this role (core/team.money_role). */
-export const mayGive = (role: string, mine: readonly string[] | null | undefined): boolean => role !== "billing_approver" || !!mine?.includes("platform_admin");
+export const TEAM_ROLES = ["tenant_admin", "brand_editor", "publisher", "sandbox_reviewer", "sandbox_approver", "financial_reviewer", "billing_approver", "release_reviewer", "release_human", "client_viewer"] as const;
+/** Only the platform administrator offers these (core/team.BY_PLATFORM): who decides about money of the platform, and the two people of a release. */
+export const BY_PLATFORM: readonly string[] = ["billing_approver", "release_reviewer", "release_human"];
+export const mayGive = (role: string, mine: readonly string[] | null | undefined): boolean => !BY_PLATFORM.includes(role) || !!mine?.includes("platform_admin");
+/** The review and the GO belong to two people, and neither of them administers the client (core/team.check_roles). */
+export const releaseRoleError = (roles: readonly string[]): string | null =>
+  roles.includes("release_reviewer") && roles.includes("release_human")
+    ? "The review and the GO of a publication belong to two different people: choose one of the two roles"
+    : roles.includes("tenant_admin") && (roles.includes("release_reviewer") || roles.includes("release_human"))
+      ? "An administrator cannot review or release publications: choose another person"
+      : null;
 export const moneyRoleError = (roles: readonly string[], brand: string): string | null =>
   roles.includes("billing_approver") && (roles.length > 1 || brand) ? "A billing approver has no other role and is there for the whole client: choose this role alone, and All brands" : null;
 /** BCP-47-ish language tag accepted by the automation settings (mirror of the backend pattern). */
