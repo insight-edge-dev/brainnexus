@@ -167,3 +167,21 @@ class _AnyTag(yaml.SafeLoader):
 
 
 _AnyTag.add_multi_constructor("!", lambda loader, suffix, node: None)
+
+
+# ---- the signature of the release --------------------------------------------------------------------------------------
+def test_every_program_that_asks_for_the_signature_can_check_it():
+    """The API, the core worker and the upload worker ask whether the owner signed this release (``release_records.clearances``). With the signature
+    but without the list of who may sign, the answer is no for ever: the upload worker had it like that until 29 December 2026."""
+    where = {"backend": ("compose.yml",), "worker-core": ("topology/compose.workers.yml",), "worker-publisher": ("topology/compose.publisher.yml",
+                                                                                                             "topology/compose.youtube-publish.yml")}
+    for name, files in where.items():
+        env: dict[str, str] = {}
+        mounts: dict[str, str] = {}
+        for f in files:
+            svc = yaml.load((REPO / "infra/deploy" / f).read_text(encoding="utf-8"), Loader=_AnyTag)["services"][name]
+            env |= svc.get("environment") or {}
+            mounts |= {v.rsplit(":", 2)[1]: v.rsplit(":", 2)[0] for v in svc.get("volumes") or [] if v.endswith(":ro")}
+        assert env["BN_RELEASE_MANIFEST"] == "${BN_RELEASE_MANIFEST:-}", name
+        assert mounts["/run/brain-nexus/release-manifest.json.sig"].startswith("${BN_RELEASE_MANIFEST_SIG_FILE"), name
+        assert mounts[env["BN_RELEASE_SIGNERS"]] == "./release/signers.json", name

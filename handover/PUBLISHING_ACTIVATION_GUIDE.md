@@ -18,7 +18,7 @@ at that moment. The rules are **PROPOSED** (ADR-0083) until the owner accepts th
 | WhatsApp: finished updates handed over without a GO for each | built, off, needs the same | sections 6 and 9 |
 | YouTube: figures of a connected channel | built, off | the same switch as uploads |
 | YouTube: one private upload by hand | built, off | `BN_MANUAL_RELEASE_ENABLED=1` (section 9) |
-| WhatsApp Channel, posted by hand with a recorded release | built, off | `BN_MANUAL_RELEASE_ENABLED=1` (section 9). It needs nothing of YouTube |
+| WhatsApp Channel, posted by hand with a recorded release | built, off | `BN_MANUAL_RELEASE_ENABLED=1` (section 9), the signed release and its record for WhatsApp (sections 3 and 5). It needs nothing of Google |
 | Automatic posting to a WhatsApp Channel | **not possible** | WhatsApp offers no official interface for Channels |
 | Unofficial WhatsApp gateway | development only | refused on every server; it can get a number blocked |
 | Instagram, Facebook, Telegram, X, website | not available | refused by the program |
@@ -252,8 +252,10 @@ Same steps, people, roles and time limits, with `/youtube` instead of `/whatsapp
 | T50 | written GO | a named release approver |
 | T51 | one single controlled upload or post, checked with its receipt | owner chooses the channel |
 
-They need named people. No command, setting or AI agent can stand in for a signature. For posting by hand (section 9): T19 done, ADR-0075 accepted in `DECISIONS.md`,
-`BN_MANUAL_RELEASE_ENABLED=1` in the form. For uploads: section 5, and ADR-0083 accepted.
+They need named people. No command, setting or AI agent can stand in for a signature. For posting by hand (section 9): the release signed by the owner (section 3, step 1), a record on the
+page **Releases** for exactly this client, brand, property and WhatsApp with T19 and T47 passed and its trial started (section 5), ADR-0075 accepted in `DECISIONS.md`, and
+`BN_MANUAL_RELEASE_ENABLED=1` in the form. Without the record the work order is refused (`RELEASE_NOT_CLEARED`). Only one trial runs at a time: record the one of WhatsApp as passed
+before the one of YouTube starts, or the other way round. For uploads: section 5, and ADR-0083 accepted.
 Whether an ADR is accepted is for people to keep; the program does not read it.
 
 It also needs a real, approved piece ([REAL_CONTENT_ACTIVATION.md](REAL_CONTENT_ACTIVATION.md)). Test pieces are refused.

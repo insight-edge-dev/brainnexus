@@ -30,11 +30,13 @@ services:
     environment:
       BN_YOUTUBE_PUBLISH_ENABLED: ${BN_YOUTUBE_PUBLISH_ENABLED:-0}
       BN_RELEASE_MANIFEST: ${BN_RELEASE_MANIFEST:-}
+      BN_RELEASE_SIGNERS: /run/brain-nexus/release-signers.json  # without it every signature is of an unknown key, and nothing is ever uploaded
       BN_MEDIA_STORE_DIR: /var/lib/brainnexus/media
     volumes:
       - media:/var/lib/brainnexus/media:ro
       - ${BN_RELEASE_MANIFEST_FILE:-/dev/null}:/run/brain-nexus/release-manifest.json:ro
       - ${BN_RELEASE_MANIFEST_SIG_FILE:-/dev/null}:/run/brain-nexus/release-manifest.json.sig:ro
+      - ./release/signers.json:/run/brain-nexus/release-signers.json:ro
     networks: [publisher-egress]
 
 networks:
