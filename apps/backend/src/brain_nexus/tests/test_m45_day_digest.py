@@ -44,6 +44,14 @@ def z(t: datetime) -> str:
 
 
 @pytest.fixture(autouse=True)
+def now():
+    """Each test counts from its own moment: a run that begins before midnight UTC comes to these tests after it."""
+    global AT, DAY, BEFORE
+    AT = datetime.now(timezone.utc) - timedelta(minutes=2)
+    DAY, BEFORE = AT.date(), AT.date() - timedelta(days=1)
+
+
+@pytest.fixture(autouse=True)
 def empty(c, admin_engine):
     yield
     with admin_engine.begin() as x:
@@ -52,11 +60,11 @@ def empty(c, admin_engine):
         x.execute(text("UPDATE approvals SET decision = 'REJECTED' WHERE tenant_id = ANY(:t) AND decision = 'GO'"), {"t": list(W.clients)})
 
 
-def news(c, cid: str, topic: str, claim: str, *, at: datetime = AT, until: str = N.LATER, kind="news_event", approve=True) -> dict:
+def news(c, cid: str, topic: str, claim: str, *, at: datetime | None = None, until: str = N.LATER, kind="news_event", approve=True) -> dict:
     sid = f"n{uuid.uuid4().hex[:10]}"
     v = A.ok(c.post(f"{R.RES}/signals", headers=W.h(f"{cid}-one:editor", idem=True), json={
         "brand_id": f"{cid}-one", "sources": [R.src(), R.src("s-news", category="news")],
-        "signals": [{**R.sig(sid), "kind": kind, "topic": topic, "claim": claim, "observed_at": z(at), "expires_at": until, "urgency": "high"}]}), 202)
+        "signals": [{**R.sig(sid), "kind": kind, "topic": topic, "claim": claim, "observed_at": z(at or AT), "expires_at": until, "urgency": "high"}]}), 202)
     if approve:
         A.ok(R._decide(c, v["approval_id"], W.h(f"{cid}:approver")))
     return {"run_id": v["execution_id"], "signal_id": sid, "approval": v["approval_id"]}
@@ -66,8 +74,8 @@ def post(c, cid: str, path: str, who: str = "-one:editor", **body):
     return c.post(f"{API}{path}", headers=W.h(f"{cid}{who}", idem=True), json={"brand_id": f"{cid}-one", **body})
 
 
-def make(c, cid: str, *items: dict, day=DAY, **body):
-    return post(c, cid, "/digest", day=day.isoformat(), picks=[{k: x[k] for k in ("run_id", "signal_id")} for x in items], **body)
+def make(c, cid: str, *items: dict, day=None, **body):
+    return post(c, cid, "/digest", day=(day or DAY).isoformat(), picks=[{k: x[k] for k in ("run_id", "signal_id")} for x in items], **body)
 
 
 def view(c, cid: str) -> dict:

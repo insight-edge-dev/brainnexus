@@ -33,6 +33,7 @@ Kind = Literal["picture", "detail", "clip", "wide", "close", "type", "figure", "
 PHOTO = frozenset({"picture", "detail", "clip", "fact"})
 FACE = frozenset({"wide", "close"})
 FACE_WORDS_S = 3.9  # words never stand longer beside a presenter's face
+LONG_CHARS = 120  # what a wide page of a long lesson holds
 TYPE_CHARS = 64  # a line that is read at a glance while the voice goes on
 
 
@@ -309,7 +310,7 @@ def _staged(u: ContentUnit, length_s: float, say: tuple[Say, ...], has: Has, r: 
         at = _staged_cuts(u, length_s, say, has, r, plan)
     timed = [replace(s, start_s=a, end_s=b) for s, a, b in zip(plan, at, at[1:], strict=False)]
     if any(s.kind == "type" for s in timed):
-        timed = _with_words(timed, u, say)
+        timed = _with_words(timed, u, say, r)
     out, total = [], sum(s.seconds for s in timed if s.graphic and s.part == NOT_SET) or 1.0
     done = 0.0
     for s in timed:
@@ -410,11 +411,30 @@ def direct(u: ContentUnit, length_s: float, say: tuple[Say, ...], has: Has, *, r
             at.append(round(_snap(points, want, at[-1] + r.least_s, fixed[b] - r.least_s * (b - i)), 3))
         at.append(round(fixed[b], 3))
     shots = [replace(s, start_s=x, end_s=y) for s, x, y in zip(shots, at, at[1:], strict=False)]
-    done = _with_words(_within_clips(_time_to_read(_spoken_lines(_split(shots, points, has, r), say, r), r), has, r), u, say)
+    done = _with_words(_within_clips(_time_to_read(_spoken_lines(_split(shots, points, has, r), say, r), r), has, r), u, say, r)
     return tuple(replace(s, key="abcdefghijklmnopqrstuvwxyz"[i % 26]) for i, s in enumerate(done))
 
 
-def _with_words(shots: list[Shot], u: ContentUnit, say: tuple[Say, ...]) -> list[Shot]:
+def _whole(say: tuple[Say, ...], a: float, b: float, most: int) -> str:
+    """The whole sentence, or whole part of one, that is said for most of the time from ``a`` to ``b``; "" when none is short
+    enough to be read large. A page that begins or ends in the middle of a sentence looks like a mistake."""
+    for least in (0.45, 0.2):  # two sentences can share a page about equally: then the one said longer
+        for sharp in (".?!।", ".?!।;:", ".?!।;:,"):
+            best, share, i = "", least, 0
+            for j, w in enumerate(say):
+                if w.text.rstrip("\"')")[-1:] not in sharp and j < len(say) - 1:
+                    continue
+                line = " ".join(x.text for x in say[i:j + 1]).rstrip(",;:")
+                got = (min(b, w.end_s) - max(a, say[i].start_s)) / max(0.1, b - a)
+                if j - i >= 2 and lang.visible_len(line) <= most and got > share + 0.01:
+                    best, share = line, got
+                i = j + 1
+            if best:
+                return best[:1].upper() + best[1:]
+    return ""
+
+
+def _with_words(shots: list[Shot], u: ContentUnit, say: tuple[Say, ...], r: Rhythm) -> list[Shot]:
     """Where a scene has nothing to show, a page never stands empty: it carries what the voice says while it is seen, set
     in turn in the middle, low beside a bar, or under the name of the point. Without any words the page before stays."""
     out: list[Shot] = []
@@ -422,7 +442,10 @@ def _with_words(shots: list[Shot], u: ContentUnit, say: tuple[Say, ...]) -> list
         if s.kind != "type" or s.head:
             out.append(s)
             continue
-        words = " ".join(w.text for w in say if s.start_s - 0.05 <= w.start_s < s.end_s - 0.05).rstrip(",;:")
+        words = _whole(say, s.start_s, s.end_s, LONG_CHARS if r.aim_s > DRAWN_S else TYPE_CHARS + 16) or " ".join(w.text for w in say if s.start_s - 0.05 <= w.start_s < s.end_s - 0.05).rstrip(",;:")
+        named_first = f"{u.headline}: "
+        if words.casefold().startswith(named_first.casefold()) and len(words) > len(named_first) + 12:  # its name stands on the scene already
+            words = words[len(named_first):][:1].upper() + words[len(named_first) + 1:]
         if not words:
             if out:
                 out[-1] = replace(out[-1], end_s=s.end_s)
