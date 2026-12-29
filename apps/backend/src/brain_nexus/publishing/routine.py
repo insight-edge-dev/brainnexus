@@ -153,6 +153,9 @@ def _plan_one(services: Any, g: Mapping[str, Any], piece: Mapping[str, Any]) -> 
                 notices.planned(conn, engine._job(conn, g["tenant_id"], str(job["job_id"])))
         return "PLANNED"
     except EngineError as e:
+        if piece["decision"] == "GO":  # somebody approved it and waits for it
+            with engine.db.scoped(g["tenant_id"], g["brand_id"]) as conn:
+                notices.not_planned(conn, g["tenant_id"], piece["approval_id"], g["platform"], e.message)
         return e.code
 
 

@@ -82,6 +82,25 @@ def test_a_video_without_a_standing_permission_is_planned_by_a_person(env, admin
     assert go(env, video(env, admin_engine, decision="GO")) and '"Plan for YouTube"' in told(admin_engine)[0]["detail"]
 
 
+def test_an_approved_video_the_worker_cannot_plan_is_not_forgotten(env, admin_engine):  # noqa: F811
+    """The permission is for Shorts, the video is a long one: nobody would have been told."""
+    channel_ = open_channel(env, admin_engine)
+    sql(admin_engine, "UPDATE upload_authorizations SET format='long_video' WHERE account_id=:a", a=channel_)
+    sql(admin_engine, "DELETE FROM client_notifications WHERE tenant_id=:t", t=T1)
+    aid = video(env, admin_engine, decision="GO")
+    assert go(env, aid) is None and routine.plan_due(env["s"]) == routine.plan_due(env["s"]) == {"WRONG_FORMAT": 1} and jobs(admin_engine, aid) == []
+    (x,) = told(admin_engine)  # once, however often the worker looks again
+    assert x["kind"] == "publication_to_plan" and "names another format" in x["detail"] and '"Plan for YouTube"' in x["detail"]
+
+
+def test_a_permission_for_one_automation_leaves_the_others_to_a_person(env, admin_engine):  # noqa: F811
+    account = open_channel(env, admin_engine)
+    sql(admin_engine, "UPDATE upload_authorizations SET automation_id=:u WHERE account_id=:a", u=uuid.uuid4(), a=account)
+    sql(admin_engine, "DELETE FROM client_notifications WHERE tenant_id=:t", t=T1)
+    assert go(env, video(env, admin_engine, decision="GO")) and '"Plan for YouTube"' in told(admin_engine)[0]["detail"]
+    assert routine.plan_due(env["s"]) == {}
+
+
 def test_no_notice_for_what_goes_nowhere(env, admin_engine):  # noqa: F811
     """A piece without an entry in the calendar belongs to no platform."""
     aid = video(env, admin_engine, decision="GO")

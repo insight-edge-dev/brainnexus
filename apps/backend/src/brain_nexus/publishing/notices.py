@@ -57,20 +57,34 @@ def approved(conn: Connection, approval: Mapping[str, Any]) -> str | None:
 
 def _approved(conn: Connection, approval: Mapping[str, Any]) -> str | None:
     t, a = approval["tenant_id"], str(approval["approval_id"])
-    e = conn.execute(text(
-        "SELECT c.platform, (SELECT count(*) FROM social_accounts s WHERE s.tenant_id=c.tenant_id AND s.brand_id=c.brand_id AND s.platform=c.platform AND"
-        " EXISTS (SELECT 1 FROM upload_authorizations g WHERE g.account_id=s.account_id AND g.tenant_id=s.tenant_id AND g.property_id=:p AND (g.expires_at IS"
-        " NULL OR g.expires_at > clock_timestamp()) AND NOT EXISTS (SELECT 1 FROM upload_authorization_ends x WHERE x.authorization_id=g.authorization_id))) AS open"
-        " FROM brain_executions r JOIN content_calendar_entries c ON c.tenant_id=r.tenant_id AND c.entry_id::text = r.result->'state'->'entry'->>'entry_id'"
+    platform = conn.execute(text(
+        "SELECT c.platform FROM brain_executions r JOIN content_calendar_entries c ON c.tenant_id=r.tenant_id AND c.entry_id::text = r.result->'state'->'entry'->>'entry_id'"
         " WHERE r.tenant_id=:t AND r.brand_id=:b AND r.objective->>'kind'='production_run_b9c' AND r.result->'state'->>'approval_id'=:a ORDER BY r.created_at DESC LIMIT 1"),
-        {"t": t, "b": approval["brand_id"], "a": a, "p": approval["property_id"]}).mappings().first()
-    if e is None or e["platform"] not in NAME or (e["platform"] == "youtube" and e["open"] and approval["risk_class"] == "standard"):
+        {"t": t, "b": approval["brand_id"], "a": a}).scalar()
+    if platform not in NAME:
         return None
-    where, handed = NAME[e["platform"]], e["platform"] == "whatsapp" and e["open"] and routine_verdict.accepted(conn, routine.PART) is not None
+    permissions = [dict(g) for g in conn.execute(text(
+        "SELECT g.* FROM upload_authorizations g WHERE g.tenant_id=:t AND g.brand_id=:b AND g.platform=:pl AND g.property_id=:p AND (g.expires_at IS NULL OR"
+        " g.expires_at > clock_timestamp()) AND NOT EXISTS (SELECT 1 FROM upload_authorization_ends x WHERE x.authorization_id=g.authorization_id)"),
+        {"t": t, "b": approval["brand_id"], "pl": platform, "p": approval["property_id"]}).mappings()]
+    if platform == "youtube" and any(str(x["approval_id"]) == a for g in permissions for x in routine.pieces(conn, g, limit=500, approved_only=True)):
+        return None  # the worker takes it in its next round, and says so if it cannot (``not_planned``)
+    handed = platform == "whatsapp" and permissions and routine_verdict.accepted(conn, routine.PART) is not None
     how = ('a publisher takes it over under Workspace, Publishing, "Ready to post on WhatsApp", or plans it on the page of the piece' if handed
-           else f'a publisher plans it on the page of the piece, "Plan for {where}"')
-    return _tell(conn, t, approval["brand_id"], a, "publication_to_plan", "info", f"Approved for {where}, not planned yet",
-                 f"Next: {how}. Nothing is published until people release it.", f"to-plan:{a}:{approval.get('content_version') or 1}")
+           else f'a publisher plans it on the page of the piece, "Plan for {NAME[platform]}"')
+    return _to_plan(conn, approval, platform, f"Next: {how}. Nothing is published until people release it.")
+
+
+def _to_plan(conn: Connection, approval: Mapping[str, Any], platform: str, detail: str) -> str | None:
+    return _tell(conn, approval["tenant_id"], approval["brand_id"], approval["approval_id"], "publication_to_plan", "info", f"Approved for {NAME[platform]}, not planned yet", detail,
+                 f"to-plan:{approval['approval_id']}:{approval.get('content_version') or 1}")
+
+
+def not_planned(conn: Connection, tenant: str, approval_id: Any, platform: str, why: str) -> str | None:
+    """The worker could not plan an approved piece, for example because the standing permission names another format."""
+    row = conn.execute(text("SELECT approval_id, tenant_id, brand_id, content_version FROM approvals WHERE tenant_id=:t AND approval_id=:a"),
+                       {"t": tenant, "a": uuid.UUID(str(approval_id))}).mappings().one()
+    return _to_plan(conn, row, platform, f'The application could not plan it by itself: {why.strip()} If that does not pass, a publisher plans it on the page of the piece, "Plan for {NAME[platform]}".')
 
 
 def planned(conn: Connection, job: Mapping[str, Any]) -> str | None:
@@ -96,4 +110,4 @@ def release(conn: Connection, job: Mapping[str, Any], r: Mapping[str, Any]) -> s
     return _tell(conn, t, job["brand_id"], job["approval_id"], kind, severity, title, detail, f"release:{r['release_id']}:{r['state']}")
 
 
-__all__ = ["SUBJECT", "approved", "planned", "release"]
+__all__ = ["SUBJECT", "approved", "not_planned", "planned", "release"]
