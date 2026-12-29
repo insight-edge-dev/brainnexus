@@ -145,10 +145,13 @@ def read(engine: PublishingEngine, p: Principal, *, approval_id: str, account_id
          channel: str, check: Any, routine_piece: bool = False) -> tuple[dict[str, Any], dict[str, Any], int]:
     """``(piece, approval, earlier jobs of the piece on this channel)`` for a signed-in person with the publisher role. ``check``: the platform's own
     reading of the piece (``_check``); ``channel``: how the platform's account is called in a sentence. ``routine_piece``: only
-    ``publishing.routine`` says so, for the worker, about a piece that a standing authorization covers on this channel."""
+    ``publishing.routine`` says so, for the worker, about a piece for a channel with a standing authorization: one that a person approved, or, while
+    part 4 of the amendment is in force, one that the authorization covers."""
     if routine_piece:
         with engine.db.scoped(p.scope.tenant_id, p.scope.brand_id) as conn:
-            if routine_verdict.accepted(conn, routine.PART) is None:
+            row = AD.load(conn, approval_id)
+            if not routine.in_force(conn, p.scope.tenant_id, account_id) or (
+                    routine_verdict.accepted(conn, routine.PART) is None and (row is None or row["decision"] != "GO")):
                 raise EngineError(409, "PERSON_DECIDES", "A person plans this piece.")
     elif is_client(p) or AD.is_workload(p) or not p.human or not p.user_id:
         raise EngineError(403, "SIGNED_IN_PERSON_REQUIRED", "Only a person signed in with an own account can plan a real post.")

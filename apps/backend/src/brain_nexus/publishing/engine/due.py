@@ -6,7 +6,8 @@ permission) is looked at again after ``AGAIN_S``, or at once after a new GO. As 
 worker ran is not made up: the job is held (``DATE_PASSED``) until a person chooses a new one. An upload with an unknown end is not found
 here: ``receipts`` looks it up. Afterwards permissions that ran out unused are ended (``live_upload.tidy``).
 
-Before each round ``routine.plan_due`` plans ordinary pieces that a standing authorization covers, while part 4 of the amendment is in force.
+Before each round ``routine.plan_due`` plans, on channels with a standing authorization, the pieces a person approved, and while part 4 of the
+amendment is in force also the ordinary ones nobody was asked about. A planned piece still waits for its GO or that permission.
 
 ``read_figures``: the figures of really connected channels, read from YouTube and stored: the last 28 days of the channel and the 28 before,
 and the first 7 and 28 days of every video that is out. What is compared, proposed and learned from them stays where it was

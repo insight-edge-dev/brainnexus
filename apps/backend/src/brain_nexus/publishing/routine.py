@@ -8,7 +8,11 @@ for exactly this file and channel. The approval itself stays PENDING: nobody is 
 ends it at once.
 
 ``plan_due`` (publisher worker) plans such pieces at the time of their calendar entry, inside the hours of the policy. ``waiting`` lists the
-ones for WhatsApp that a person can take over and post. Without the acceptance both do nothing and every piece waits for a person.
+ones for WhatsApp that a person can take over and post. Without the acceptance neither touches a piece nobody approved.
+
+A piece a person approved for publication is planned as well, with or without the acceptance (Mission 48, PROPOSED ADR-0088): the decision about it
+is made, and only the typing of its job is left. Planning sends nothing. The job then waits for what every upload needs: its own review and GO,
+or the acceptance together with a passing AI verdict (``live_upload.LiveUploads._permission``).
 """
 
 from __future__ import annotations
@@ -45,9 +49,9 @@ def covered(conn: Connection, approval_id: Any, asset_sha256: str | None, accoun
     return r is not None and routine_verdict.accepted(conn, PART) is not None
 
 
-def pieces(conn: Connection, g: Mapping[str, Any], *, limit: int = 50, open_jobs: bool = False) -> list[dict[str, Any]]:
+def pieces(conn: Connection, g: Mapping[str, Any], *, limit: int = 50, open_jobs: bool = False, approved_only: bool = False) -> list[dict[str, Any]]:
     """Ordinary pieces of this brand and property, whose calendar entry names this platform, still open or approved, that have no job on this channel yet.
-    ``open_jobs``: also those whose job was never handed over (``open_job``)."""
+    ``open_jobs``: also those whose job was never handed over (``open_job``). ``approved_only``: without the ones nobody decided about."""
     return [dict(r) for r in conn.execute(text(
         "SELECT * FROM (SELECT DISTINCT ON (a.approval_id) a.approval_id, a.asset_sha256, a.subject_ref, a.decision, a.created_at, c.planned_date, c.slot_local, c.timezone, (SELECT j.job_id::text FROM"
         " publication_jobs j WHERE j.tenant_id=a.tenant_id AND j.account_id=:acc AND j.approval_id=a.approval_id AND j.state IN ('PENDING', 'HELD') AND j.attempts=0"
@@ -56,13 +60,13 @@ def pieces(conn: Connection, g: Mapping[str, Any], *, limit: int = 50, open_jobs
         " AND x.result->'state'->>'approval_id'=a.approval_id::text JOIN content_calendar_entries c ON c.tenant_id=a.tenant_id AND c.platform=:pl AND"
         " c.entry_id::text = x.result->'state'->'entry'->>'entry_id' LEFT JOIN automation_runs ar ON ar.tenant_id=a.tenant_id AND"
         " x.idempotency_key = :pre || ar.run_id::text WHERE a.tenant_id=:t AND a.brand_id=:b AND a.property_id=:p AND a.risk_class='standard' AND"
-        " a.level NOT LIKE 'L4%' AND a.decision IN ('PENDING', 'GO') AND a.created_at > now() - make_interval(days => :days) AND"
+        " a.level NOT LIKE 'L4%' AND a.decision IN ('PENDING', 'GO') AND (NOT :only OR a.decision='GO') AND a.created_at > now() - make_interval(days => :days) AND"
         " (CAST(:au AS uuid) IS NULL OR ar.automation_id=:au) AND NOT EXISTS (SELECT 1 FROM publication_jobs j"
         " WHERE j.tenant_id=a.tenant_id AND j.account_id=:acc AND (j.approval_id=a.approval_id OR j.asset_sha256=a.asset_sha256) AND NOT"
         " (:open AND j.state IN ('PENDING', 'HELD') AND j.attempts=0))"
         " ORDER BY a.approval_id, x.created_at DESC) y ORDER BY y.planned_date NULLS LAST, y.created_at LIMIT :n"),
         {"pre": _prefix(), "t": g["tenant_id"], "b": g["brand_id"], "p": g["property_id"], "pl": g["platform"], "au": g["automation_id"], "acc": g["account_id"],
-         "days": NEWEST_DAYS, "n": limit, "open": open_jobs}).mappings()]
+         "days": NEWEST_DAYS, "n": limit, "open": open_jobs, "only": approved_only}).mappings()]
 
 
 def _prefix() -> str:
@@ -121,13 +125,21 @@ def when(conn: Connection, g: Mapping[str, Any], piece: Mapping[str, Any], p: Ma
         at = datetime.combine(local.date() + timedelta(days=1), time(0), zone)
 
 
+def in_force(conn: Connection, tenant: str, account: str) -> bool:
+    """Did a person give a standing permission on this channel that still counts?"""
+    return conn.execute(text(
+        "SELECT 1 FROM upload_authorizations g WHERE g.tenant_id=:t AND g.account_id=:a AND (g.expires_at IS NULL OR g.expires_at > clock_timestamp())"
+        " AND NOT EXISTS (SELECT 1 FROM upload_authorization_ends e WHERE e.authorization_id=g.authorization_id) LIMIT 1"),
+        {"t": tenant, "a": account}).first() is not None
+
+
 def _plan_one(services: Any, g: Mapping[str, Any], piece: Mapping[str, Any]) -> str:
     from brain_nexus.publishing.engine.service import EngineError
     from brain_nexus.workflows.publication import machine_principal
 
     engine, live = services.engine, services.live
     with engine.db.scoped(g["tenant_id"], g["brand_id"]) as conn:
-        if (no := consider(conn, live, g, piece, live.clock())):
+        if piece["decision"] != "GO" and (no := consider(conn, live, g, piece, live.clock())):
             return no
         at = when(conn, g, piece, policy.newest(conn, g["tenant_id"], g["account_id"]) or {}, live.clock())
     if at > live.clock() + AHEAD:
@@ -150,12 +162,11 @@ def plan_due(services: Any) -> dict[str, int]:
     for tenant, brand, gid in found:
         try:
             with services.engine.db.scoped(tenant, brand) as conn:
-                if routine_verdict.accepted(conn, PART) is None:
-                    return out
+                free = routine_verdict.accepted(conn, PART) is not None
                 g = dict(conn.execute(text("SELECT * FROM upload_authorizations WHERE authorization_id=:g"), {"g": gid}).mappings().one())
                 if not live.sends(g["platform"]) or (p := policy.newest(conn, tenant, g["account_id"])) is None or p["state"] != "active":
                     continue
-                todo = pieces(conn, g)
+                todo = pieces(conn, g, approved_only=not free)
             for x in todo:
                 code = _plan_one(services, g, x)
                 out[code] = out.get(code, 0) + 1
@@ -170,4 +181,4 @@ def subject(piece: Mapping[str, Any]) -> str:
     return str(piece["subject_ref"] or "").split(":", 2)[-1].strip() or "Piece without a title"
 
 
-__all__ = ["NONE", "PART", "SENTENCE", "basis", "consider", "covered", "pieces", "plan_due", "subject", "when"]
+__all__ = ["NONE", "PART", "SENTENCE", "basis", "consider", "covered", "in_force", "pieces", "plan_due", "subject", "when"]
