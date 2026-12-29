@@ -80,6 +80,18 @@ def test_the_calendar_decides_the_days(env, admin_engine):  # noqa: F811
     assert [j["not_before"] for j in jobs(admin_engine, made[0])] == [first] and jobs(admin_engine, made[2]) == []
 
 
+@pytest.mark.parametrize("slot, kept", [(timedelta(days=-1), False), (timedelta(hours=1), False), (timedelta(hours=5), True)])
+def test_a_late_approval_leaves_people_the_time_for_the_release(env, admin_engine, slot, kept):  # noqa: F811
+    """A release can be asked for only before the planned time. A video approved after its slot was planned five minutes later, and then held."""
+    ready(env, admin_engine)
+    said = (NOW() + slot).replace(second=0, microsecond=0)
+    aid = video(env, admin_engine, decision="GO", at=said)
+    assert routine.plan_due(env["s"]) == {"PLANNED": 1}
+    (j,) = jobs(admin_engine, aid)
+    assert j["not_before"] == said if kept else timedelta(hours=23, minutes=55) < j["not_before"] - NOW() < timedelta(hours=60)
+    released(env, j["job_id"])  # request, review and GO, without choosing a time
+
+
 @pytest.mark.parametrize("kind", ["no permission", "ended", "stopped", "regulated", "rejected", "withdrawn", "rehearsal", "WhatsApp"])
 def test_what_is_not_planned(env, admin_engine, kind):  # noqa: F811
     account = channel(env, admin_engine) if kind == "no permission" else ready(env, admin_engine)

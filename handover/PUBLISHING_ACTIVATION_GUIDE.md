@@ -162,7 +162,7 @@ or an unclear risk always need a GO of their own.
 | Question | Answer now | Effect |
 |---|---|---|
 | Has the AI review passed this version? | no, until the brand has it switched on: page of any automation of the brand, **"Check by AI agents"**. A spoken piece also needs one person who listened to it | nothing goes out on a standing permission |
-| Is part 4 of the amendment in force? | no, until the founder, L00 and L06 recorded it (below) | a person approves each piece for publication, **and nothing is sent on the permission alone**: an approved video is planned by the worker at its calendar time, then needs its own request, review and GO (section 5). With yes, an ordinary piece is planned and sent without that |
+| Is part 4 of the amendment in force? | no, until the founder, L00 and L06 recorded it (below) | a person approves each piece for publication, **and nothing is sent on the permission alone**: an approved video is planned by the worker at its calendar time (if that is less than two hours ahead: about a day later), then needs its own request, review and GO before that time (section 5). With yes, an ordinary piece is planned and sent without that |
 | May a regulated piece go to the countries of this channel? | the rules for financial content answer; no while the compliance check of exactly this piece has not passed | it waits, and says why |
 
 **The AI Governance Center** (Platform, `/platform/ai-governance`) holds what this rests on:

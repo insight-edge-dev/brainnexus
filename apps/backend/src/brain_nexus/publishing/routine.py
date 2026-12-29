@@ -29,6 +29,9 @@ from brain_nexus.publishing.routes import ROUTES
 
 PART = 4
 AHEAD, SOON, NEWEST_DAYS = timedelta(hours=60), timedelta(minutes=5), 60
+# A release can be asked for only before the planned time, and three people act one after another: the time of the calendar stays while it leaves them
+# ``ENOUGH``; else they get a day (``TURN``), so that nobody has to choose a new time for a piece that was approved late.
+ENOUGH, TURN = timedelta(hours=2), timedelta(hours=24)
 NONE = "NOTHING_ALLOWED"
 SENTENCE = {NONE: "No standing permission covers this piece on this channel.",
             "PERSON_DECIDES": "A person has to approve this piece. That falls away only after the change of the specification is accepted."}
@@ -106,14 +109,17 @@ def consider(conn: Connection, live: Any, g: Mapping[str, Any], piece: Mapping[s
     return None
 
 
-def when(conn: Connection, g: Mapping[str, Any], piece: Mapping[str, Any], p: Mapping[str, Any], now: datetime) -> datetime:
-    """The time of its calendar entry, else the next hour the policy names, on a day on which the authorization still has room."""
+def when(conn: Connection, g: Mapping[str, Any], piece: Mapping[str, Any], p: Mapping[str, Any], now: datetime, *, by_people: bool = False) -> datetime:
+    """The time of its calendar entry, else the next hour the policy names, on a day on which the authorization still has room.
+    ``by_people``: this piece still needs its own request, review and GO."""
     zone = day_limit.zone_of(conn.execute(text("SELECT timezone FROM social_accounts WHERE tenant_id=:t AND account_id=:a"),
                                           {"t": g["tenant_id"], "a": g["account_id"]}).scalar())
-    at = now + SOON
+    at, said = now + SOON, None
     if isinstance(piece["planned_date"], date):
         said = datetime.combine(piece["planned_date"], time.fromisoformat(piece["slot_local"]), day_limit.zone_of(piece["timezone"]))
         at = max(at, said)
+    if by_people and (said is None or said < now + ENOUGH):
+        at = now + TURN
     taken = dict(conn.execute(text("SELECT (not_before AT TIME ZONE :z)::date, count(*) FROM publication_jobs WHERE tenant_id=:t AND account_id=:a AND format=:f"
                                    " AND state NOT IN ('CANCELLED', 'FAILED_TERMINAL') AND not_before >= now() - interval '1 day' GROUP BY 1"),
                               {"z": zone.key, "t": g["tenant_id"], "a": g["account_id"], "f": g["format"]}).all())
@@ -142,14 +148,15 @@ def _plan_one(services: Any, g: Mapping[str, Any], piece: Mapping[str, Any]) -> 
     with engine.db.scoped(g["tenant_id"], g["brand_id"]) as conn:
         if piece["decision"] != "GO" and (no := consider(conn, live, g, piece, live.clock())):
             return no
-        at = when(conn, g, piece, policy.newest(conn, g["tenant_id"], g["account_id"]) or {}, live.clock())
+        by_people = routine_verdict.accepted(conn, PART) is None  # then nothing is sent on the permission alone
+        at = when(conn, g, piece, policy.newest(conn, g["tenant_id"], g["account_id"]) or {}, live.clock(), by_people=by_people)
     if at > live.clock() + AHEAD:
         return "LATER"
     try:
         _made, job = ROUTES[g["platform"]].plan(engine, machine_principal(g["tenant_id"], g["brand_id"]), approval_id=str(piece["approval_id"]), g=g, at=at,
                                    key=f"routine:{g['authorization_id']}:{piece['approval_id']}:{piece['asset_sha256'][:16]}")
         with engine.db.scoped(g["tenant_id"], g["brand_id"]) as conn:
-            if routine_verdict.accepted(conn, PART) is None:  # then people release each one, and somebody has to ask for it
+            if by_people:  # somebody has to ask for the release
                 notices.planned(conn, engine._job(conn, g["tenant_id"], str(job["job_id"])))
         return "PLANNED"
     except EngineError as e:
