@@ -43,10 +43,11 @@ def test_the_dated_record_covers_every_platform_and_never_names_a_day_without_a_
     {"source_url": "http://www.whatsapp.com/legal/x"}, {"source_url": "https://whatsapp.example/legal"}, {"source_url": "https://support.google.com/x"},
     {"source_url": None}, {"sha256": "a" * 63}, {"sha256": "A" * 64}, {"sha256": None},
     {"follows": "short"}, {"follows": "x" * 801}, {"follows": None}, {"looked_on": None}, {"looked_on": "yesterday"},
-    {"looked_on": (date.today() + timedelta(days=5)).isoformat(), "until": None}, {"looked_on": (date.today() - timedelta(days=P.MAX_DAYS + 5)).isoformat(), "until": None},
-    {"until": (date.today() + timedelta(days=P.MAX_DAYS + 1)).isoformat()}, {"until": (date.today() - timedelta(days=1)).isoformat()},
+    {"looked_on": 5, "until": None}, {"looked_on": -P.MAX_DAYS - 5, "until": None}, {"until": P.MAX_DAYS + 1}, {"until": -1},
     {"applies_to": "x"}, {"text": "a copied rule"}])
 def test_every_refusal_of_a_look(bad):
+    # a number is so many days from now: counted here, for a run that begins before midnight and comes to this test after it
+    bad = {k: (date.today() + timedelta(days=v)).isoformat() if isinstance(v, int) else v for k, v in bad.items()}
     with pytest.raises(RegistryError) as e:
         validate(P.REGISTRY, CONTENT, "RECORD", looked(**bad))
     assert (e.value.status, e.value.code) == (422, "VALIDATION_FAILED")
