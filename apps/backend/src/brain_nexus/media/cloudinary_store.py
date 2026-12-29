@@ -376,9 +376,10 @@ def settings_from(env: Mapping[str, str]) -> StoreSettings:
     """A server has no settings file to keep: private delivery, every client, the limits of the recorded activation."""
     if not on_server(env):
         return StoreSettings.load(default_config_path(env))
-    from brain_nexus.config.environment import canonical_env
+    from brain_nexus.config.environment import installed_as
 
-    return StoreSettings(environment=canonical_env(env.get("BN_ENV")), allowed_tenants=(EVERY_CLIENT,), cost_basis="SERVER_RECORD")
+    # the folder of this installation: after a switch from staging to production still the first one, or its files there would be nobody's
+    return StoreSettings(environment=installed_as(env), allowed_tenants=(EVERY_CLIENT,), cost_basis="SERVER_RECORD")
 
 
 def account_tag(creds: CloudinaryCredentials) -> str:

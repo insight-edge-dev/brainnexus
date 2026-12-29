@@ -60,10 +60,15 @@ def key_id(public: bytes) -> str:
 
 
 def installation(settings) -> str:
-    """This database of this server. A copy of the envelope in another installation cannot be opened there."""
+    """This database of this server. A copy of the envelope in another installation cannot be opened there. A server that began as staging keeps
+    that name after its switch to production, or every key that a Super Admin entered would be lost by the switch."""
+    from brain_nexus.config.environment import PRODUCTION, installed_as
     from brain_nexus.core.clients import operator_tenant
 
-    return f"{settings.env}|{settings.db.name}|{operator_tenant()}"
+    env, db = settings.env, settings.db.name
+    if env == PRODUCTION and (first := installed_as()) != env:
+        env, db = first, db.replace(PRODUCTION, first)
+    return f"{env}|{db}|{operator_tenant()}"
 
 
 def _purpose(where: str, receiver: str, provider: str, version: int) -> bytes:

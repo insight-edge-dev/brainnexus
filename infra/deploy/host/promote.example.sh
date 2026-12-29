@@ -10,7 +10,8 @@
 #   install.sh start, health
 #   promote.sh back --confirm staging             the way back, before or after the first production start
 # FORM = the form of this server (server.env) with BN_DEPLOY_ENV=production, three images by digest and the bucket for the record of deletions.
-# Same as before: both addresses, every internal secret (also the key and the key id of the audit trail), certificates, rclone.conf.
+# Same as before: both addresses, every internal secret (also the key and the key id of the audit trail, and what opens the provider keys
+# that were entered on the page Providers), certificates, rclone.conf.
 # New and empty beside the old ones: containers, networks, volumes, the database cluster. move_data.sh fills them and compares every row.
 # After a production start the way back does not take along what was made in production: staging does not know it.
 set -euo pipefail
@@ -47,18 +48,20 @@ import os, sys
 how, now, new = sys.argv[1:4]
 F = {"app.env": ("BN_PROTO_APP_PASSWORD", "BN_PROTO_AUDIT_HMAC_KEY", "BN_PROTO_AUDIT_KEY_ID", "BN_MEDIA_ACCESS_SIGNING_KEY", "BN_METRICS_TOKEN", "BN_IDP_CLIENT_SECRET_VALUE"),
      "db-server.env": ("POSTGRES_PASSWORD",), "temporal.env": ("POSTGRES_PWD",), "idp.env": ("KC_DB_PASSWORD", "KC_BOOTSTRAP_ADMIN_CLIENT_SECRET"),
-     "youtube-connect.env": ("BN_YOUTUBE_TOKEN_KEY",)}
+     "youtube-connect.env": ("BN_YOUTUBE_TOKEN_KEY",), "people.env": ("BN_IDP_PEOPLE_SECRET",),
+     "generation.env": ("BN_PROVIDER_KEYBOX_SECRET",), "web.env": ("BN_WEB_KEYBOX_SECRET",), "publisher.env": ("BN_PUBLISHER_KEYBOX_SECRET",)}
 def read(p):
     return dict(l.rstrip("\r\n").split("=", 1) for l in open(p, encoding="utf-8") if "=" in l and not l.startswith("#")) if os.path.exists(p) else {}
 live = {k: read(os.path.join(now, f)).get(k, "") for f, ks in F.items() for k in ks}
 if lost := [k for k, v in live.items() if not v]: sys.exit("not found in the running settings: " + ", ".join(lost))
 have = read(new) if how == "take" else {k: read(os.path.join(new, f)).get(k, "") for f, ks in F.items() for k in ks}
 if bad := [k for k, v in live.items() if (k in have or how == "same") and have.get(k) != v]: sys.exit("another value than the one that runs now: " + ", ".join(bad))
-if how == "take" and len(have) < len(live):
+live_and_name = {**live, "BN_INSTALLED_AS": "staging"}   # not a secret: under this name the keys of the page Providers and the media outside were stored
+if how == "take" and any(k not in have for k in live_and_name):
     os.makedirs(os.path.dirname(new), mode=0o700, exist_ok=True)
     with os.fdopen(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "w", encoding="utf-8") as h:
         if not have: h.write("# Internal secrets, taken over unchanged from the staging installation of this server. Never in Git, chat or mail.\n")
-        for k, v in live.items():
+        for k, v in live_and_name.items():
             if k not in have: h.write(f"{k}={v}\n")
 print(len(live))
 '

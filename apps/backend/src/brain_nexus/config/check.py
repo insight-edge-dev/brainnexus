@@ -18,7 +18,7 @@ from brain_nexus.config import environment as E
 
 # Documented variables (docs/operations/CONFIGURATION.md). Secrets are marked so the report can say so.
 VARIABLES: dict[str, bool] = {  # name -> is_secret
-    "BN_ENV": False,
+    "BN_ENV": False, "BN_INSTALLED_AS": False,
     "BN_PG_HOST": False, "BN_PG_PORT": False, "BN_DB_NAME": False, "BN_DB_OWNER_ROLE": False,
     "BN_DB_APP_ROLE": False, "BN_PROTO_APP_PASSWORD": True,
     "POSTGRES_USER": False, "POSTGRES_PASSWORD": True, "POSTGRES_DB": False, "POSTGRES_PORT": False,

@@ -58,6 +58,7 @@ S = secret (never logged, never returned by the API, never in an image, document
 | Variable | S | Deployed | Meaning |
 |---|---|---|---|
 | `BN_ENV` | | yes | `development` \| `staging` \| `production` \| `test` |
+| `BN_INSTALLED_AS` | | set by the switch | `staging` on a production server that began as staging (`infra/deploy/host/promote.example.sh`). Provider keys entered on the page and the files at the managed media store keep their first name. Gives no right. Any other combination is refused |
 | `BN_PG_HOST` | | yes | PostgreSQL host (development default `127.0.0.1`) |
 | `BN_PG_PORT` | | yes | PostgreSQL port (development falls back to `POSTGRES_PORT`, then 5432) |
 | `BN_DB_NAME` | | yes | Application database (staging/production only; development is fixed to `bn_sandbox_dev`) |

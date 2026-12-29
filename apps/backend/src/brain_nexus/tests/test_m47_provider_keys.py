@@ -44,6 +44,45 @@ def test_a_half_that_is_no_key_is_said_and_never_repeated():
     assert KEY not in repr(e.value)
 
 
+# ---- the switch from staging to production rules ---------------------------------------------------------------------------------
+def test_what_was_stored_on_staging_stays_readable_after_the_switch_and_only_there(monkeypatch):
+    from types import SimpleNamespace as N
+
+    from brain_nexus.config.environment import ConfigError, installed_as
+    from brain_nexus.media import cloudinary_store as cs
+
+    def server(env, began=None):
+        monkeypatch.setenv("BN_ENV", env)
+        monkeypatch.delenv("BN_INSTALLED_AS", raising=False)
+        if began is not None:
+            monkeypatch.setenv("BN_INSTALLED_AS", began)
+        folder = cs.settings_from({"BN_ENV": env, "BN_CLOUDINARY_ENABLED": "1", **({"BN_INSTALLED_AS": began} if began else {})}).environment
+        return KB.installation(N(env=env, db=N(name=f"brain_nexus_{env}"))), folder
+
+    staging, fresh, switched = server("staging"), server("production"), server("production", "staging")
+    assert switched == staging and fresh != staging and fresh[1] == "production" and server("production", " ") == fresh
+    secret, what = secrets.token_bytes(32), {k: v for k, v in WHAT.items() if k != "where"}
+    shut = KB.seal(KB.public_of(secret), {"api_key": KEY}, where=staging[0], **what)
+    assert KB.unseal(secret, shut, where=switched[0], **what) == {"api_key": KEY}
+    with pytest.raises(KB.KeyboxError, match="KEY_NOT_READABLE"):
+        KB.unseal(secret, shut, where=fresh[0], **what)
+    for env, began in (("staging", "production"), ("production", "development"), ("development", "staging"), ("production", "x")):
+        with pytest.raises(ConfigError, match="BN_INSTALLED_AS"):
+            installed_as({"BN_ENV": env, "BN_INSTALLED_AS": began})
+
+
+@pytest.mark.parametrize("env, kept, line", [("production", "BN_INSTALLED_AS=staging\n", True), ("production", "", False),
+                                             ("staging", "BN_INSTALLED_AS=staging\n", False)])
+def test_the_installer_says_how_a_server_began_only_after_a_switch(form, env, kept, line):  # noqa: F811
+    own = form.dir / env
+    own.mkdir(parents=True)
+    (own / "internal-secrets.env").write_text(f"BN_WEB_KEYBOX_SECRET={'7' * 64}\n{kept}", encoding="utf-8")
+    form(BN_DEPLOY_ENV=env)
+    written = {n: (own / "etc-brain-nexus" / n).read_text(encoding="utf-8") for n in ("backend.config.env", "secrets/web.env")}
+    assert ("\nBN_INSTALLED_AS=staging\n" in written["backend.config.env"]) is line
+    assert f"BN_WEB_KEYBOX_SECRET={'7' * 64}" in written["secrets/web.env"]  # what the switch wrote there is used, not made anew
+
+
 # ---- which key counts ----------------------------------------------------------------------------------------------------------
 def _rec(*newest_first, passed=()):
     now = datetime.now(timezone.utc)
