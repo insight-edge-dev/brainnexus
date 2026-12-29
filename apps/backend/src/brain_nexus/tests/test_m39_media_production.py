@@ -522,6 +522,27 @@ def test_presenter_pipeline_without_route_is_unchanged_and_missing_narration_hol
     assert ops2.bodies == [] and st2["code"] == "PRESENTER_NARRATION_UNAVAILABLE"
 
 
+def test_the_voice_of_a_long_part_is_ordered_in_segments_the_route_accepts():
+    """A part for the presenter may have 2,376 characters, a segment of the voiceover route 2,000."""
+    from types import SimpleNamespace as NS
+
+    from brain_nexus.agents.central_brain.production_b9c import _presenter_narration
+    from brain_nexus.media.presenter_script import chunk_limit
+    from brain_nexus.sandbox.media_router import VoiceoverBody
+
+    text = " ".join(f"Sentence {n} says what the risk of one trade is." for n in range(60))[:chunk_limit()].strip()
+    asked = []
+
+    def post(path, who, body):
+        asked.append(VoiceoverBody.model_validate(body))
+        return 200, {"status": "RENDERED", "assets": [{"mime_type": "audio/wav", "duration_ms": 9000, "asset_sha256": "e" * 64}]}
+
+    ctx = NS(st={"provider_pipeline": {"narration": "mock"}}, api=NS(post=post), who="x", spec=NS(workflow_id="W08"),
+             runner=NS(brand_id=B, run_tag="12345678"))
+    assert len(text) > 2000 and _presenter_narration(ctx)(0, text)["audio_duration_ms"] == 9000
+    assert len(asked[0].segments) == 2 and " ".join(s.text for s in asked[0].segments) == text
+
+
 # ---- the new media job handlers (what the media worker runs) --------------------------------------------------------
 def _staged_ctx(work: Path):
     from brain_nexus.media import media_job_exec as X
