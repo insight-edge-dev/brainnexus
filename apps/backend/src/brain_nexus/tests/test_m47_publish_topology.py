@@ -185,3 +185,12 @@ def test_every_program_that_asks_for_the_signature_can_check_it():
         assert env["BN_RELEASE_MANIFEST"] == "${BN_RELEASE_MANIFEST:-}", name
         assert mounts["/run/brain-nexus/release-manifest.json.sig"].startswith("${BN_RELEASE_MANIFEST_SIG_FILE"), name
         assert mounts[env["BN_RELEASE_SIGNERS"]] == "./release/signers.json", name
+
+
+def test_the_way_out_of_the_upload_program_has_a_firewall_that_ends_with_a_refusal():
+    """Docker cannot limit it to Google (ADR-0083). The rule belongs to exactly its network, is there before Docker at every boot, and refuses the rest."""
+    text = (REPO / "infra/deploy/host/publisher_firewall.example.sh").read_text(encoding="utf-8")
+    rules = text[text.index("rules() {"):text.index("apply() {")]
+    assert "--dport 443 -j RETURN" in rules and rules.index("--dport 443") < rules.index("-j REJECT") and rules.count("-j RETURN") == 3  # answers, DNS, Google
+    assert "label=com.docker.compose.network=publisher-egress" in text and "publisher-egress:" in OVERLAY.read_text(encoding="utf-8")
+    assert "Before=docker.service" in text and "ExecStart=$T boot" in text

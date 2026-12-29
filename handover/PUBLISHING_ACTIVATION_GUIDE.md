@@ -76,8 +76,11 @@ For each channel: verify it by phone (own covers, long videos), and add the acco
 
 ## 3. Switch it on (operator)
 
-A security review of the way out comes first. Docker cannot limit the publisher worker to Google. The firewall of the host or provider must: port 443 to
-`oauth2.googleapis.com`, `www.googleapis.com`, `youtubeanalytics.googleapis.com` and `youtubereporting.googleapis.com`, and nothing else.
+A security review of the way out comes first. Docker cannot limit the publisher worker to Google; the firewall of the server must. It needs `oauth2.googleapis.com`,
+`www.googleapis.com`, `youtubeanalytics.googleapis.com` and `youtubereporting.googleapis.com`. They share Google's addresses, so the rule allows port 443 to the ranges Google
+publishes for its own services, and DNS, and rejects everything else: `sudo bash infra/deploy/host/publisher_firewall.example.sh`, once. After step 2 and `$I files …`, before
+`$I start`: `sudo bn up --no-start --no-deps worker-publisher && sudo brain-nexus-publisher-firewall network`. `sudo brain-nexus-publisher-firewall check` shows at any time whether
+it is in force; it also holds after a restart of the server.
 
 1. The signed release manifest (owner; the key stays with the owner, only its public part is in `infra/deploy/release/signers.json`):
 
