@@ -112,7 +112,7 @@ Addresses to register elsewhere (`<host>` = `BN_PUBLIC_HOST`):
 | `BN_OIDC_MFA_AMR_VALUES`, `BN_OIDC_MFA_ACR_VALUES` | how the provider reports two-step sign-in | O | config | no | sign-in provider | JSON lists | `["mfa"]` | `["mfa"]` and none; a provider that reports two-step sign-in differently locks out every privileged person |
 | `BN_OIDC_MFA_PRIVILEGED_ROLES` | roles that need two-step sign-in | O | config | no | installer | JSON list; can only add roles | (leave out) | built-in list applies |
 | `BN_AUTH_SESSION_IDLE_S`, `BN_AUTH_SESSION_ABSOLUTE_S` | ends a session after inactivity, or in any case | O | config | no | owner | seconds | `900, 28800` | `900`, `28800` |
-| `BN_AUTH_ADMIN_ASSIGNABLE_ROLES` | roles that an administrator may give | O | config | no | owner | JSON list | (leave out) | administrators cannot give `financial_reviewer`, `release_reviewer` or `release_human` |
+| `BN_AUTH_ADMIN_ASSIGNABLE_ROLES` | roles that an administrator may give | O | config | no | owner | JSON list | (leave out) | administrators cannot give `financial_reviewer`, `release_reviewer` or `release_human` on `/admin`. A Super Admin gives the two release roles on the team page of a client without it |
 | `BN_PLATFORM_OPERATOR_TENANT` | the operator's own client | O | config | no | leave out | client id | (leave out) | `platform-operator` |
 
 The first Super Admin is created once with `scripts/deploy_identity.py bootstrap-admin` (runbook), not with a setting or a password.

@@ -1,4 +1,11 @@
-# Current Status — updated 2026-12-28 (Mission 47: one complete release for a fresh server; Production HOLD)
+# Current Status — updated 2026-12-30 (Mission 48: one YouTube channel and one WhatsApp Channel; Production HOLD)
+
+> ### Mission 48, 2026-12-30 (branch `feat/channel-automation`, not merged, not deployed)
+>
+> - A Super Admin gives the two release roles on a client's team page or with an invitation. Before, only a setting on the server could. Database head `0135_release_roles`.
+> - The worker plans an approved video on a channel with a standing permission by itself; each still needs its own release while part 4 of the amendment is not in force.
+> - Whoever has to do the next step of a release is told in the notifications of the client.
+> - PROPOSED ADR-0088. Tested with stand-ins only: **no real provider was called, nothing was uploaded or posted.** Production HOLD (T19, T47, T50, T51).
 
 > ### Mission 47, 2026-12-28 night
 >

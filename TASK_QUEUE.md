@@ -2,6 +2,16 @@
 
 The full 52-task table is in `docs/h0/TASK_ALLOCATION.csv`. Every task is NOT_STARTED, and all owners and reviewers are PENDING.
 
+## Mission 48 (branch `feat/channel-automation`, 2026-12-30; PROPOSED ADR-0088)
+- [x] Release roles given by a Super Admin on the team page; never both for one person (migration `0135_release_roles`)
+- [x] The worker plans approved pieces of a channel with a standing permission; sending is unchanged
+- [x] Notices: who has to plan, ask, review, let go or post
+- [ ] **Integration owner:** the sign-in groups of the two roles (realm, role map, `idp_admin` script), after the sign-in fix is merged; then backup, migration, installation
+- [ ] **Owner:** name the reviewer, the release approver and the people of T19 and T47; decide part 4 of the amendment with L00 and L06
+- [ ] **Owner:** Google project and consent screen, provider keys, lasting ElevenLabs voices (the default voices end on 31 December 2026), budgets
+- [ ] First private upload (trial, T51) and first WhatsApp post, by the named people
+- [ ] Independent human review of this branch
+
 ## Mission 44 (integrated 2026-12-26; hand-over: `docs/operations/M44_MORNING_LAUNCH_HANDOFF.md`)
 - [x] All lanes merged, one migration chain to `0061`, live app upgraded with a backup, final regression, browser journeys
 - [x] An approved piece becomes a WhatsApp job with exactly its words and file; the manual release stays closed (ADR-0075)

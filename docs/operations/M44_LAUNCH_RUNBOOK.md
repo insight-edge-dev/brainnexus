@@ -62,8 +62,8 @@ At least **four** different people for a financial brand:
 | Publisher, a channel administrator | Posts and records the link | Author, independent reviewer, release approver |
 
 The app compares the people who are signed in and refuses a second role. An AI or an automation can never take one of these
-steps. The roles `financial_reviewer`, `release_reviewer` and `release_human` can be given on `/admin` only after they are added to
-`BN_AUTH_ADMIN_ASSIGNABLE_ROLES` on the server.
+steps. A Super Admin gives `release_reviewer` and `release_human` on the team page of the client (Mission 48). `financial_reviewer` can be given on
+`/admin` only after it is added to `BN_AUTH_ADMIN_ASSIGNABLE_ROLES` on the server.
 
 The app checks its own rules. "Independent of the product" is a promise that only the owner can keep.
 

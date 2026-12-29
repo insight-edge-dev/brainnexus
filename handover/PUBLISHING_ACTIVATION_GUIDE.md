@@ -132,7 +132,9 @@ is missing; it never uploads.
 - The records count for **one build and one place**. A new signed release needs T19, T47, a new trial and one new private first upload.
 - One trial at a time in the whole installation, and one open release at a time. An open release for a planned video also makes a WhatsApp release or hand-over wait.
 - A release is asked for at most 68 hours before the planned time. The GO lasts until 4 hours after it. If file, words, channel, visibility or time change, it needs a new GO.
-- The two release roles need two-step sign-in and must be named in `BN_AUTH_ADMIN_ASSIGNABLE_ROLES` before an administrator can give them.
+- The two release roles need two-step sign-in. **A Super Admin** gives them on the team page of the client, also with an invitation; an administrator of the client cannot. One person never
+  holds both (since Mission 48, migration `0135_release_roles`). No setting on the server is needed. For somebody who signs in at the sign-in provider, its groups must give the same role.
+- Whoever has to act next reads it in the notifications of the client: planned and needs its release, waits for the review, waits for the GO, post it now. Nothing is sent by e-mail.
 - Until the trial is recorded as passed, the second upload of the place waits, whatever was released.
 
 After that, each further video needs its own request, review and GO, or section 6. The next channel or brand starts at the top of this table.
@@ -160,7 +162,7 @@ or an unclear risk always need a GO of their own.
 | Question | Answer now | Effect |
 |---|---|---|
 | Has the AI review passed this version? | no, until the brand has it switched on: page of any automation of the brand, **"Check by AI agents"**. A spoken piece also needs one person who listened to it | nothing goes out on a standing permission |
-| Is part 4 of the amendment in force? | no, until the founder, L00 and L06 recorded it (below) | a person approves each piece for publication. With yes, an ordinary piece is planned and sent without that |
+| Is part 4 of the amendment in force? | no, until the founder, L00 and L06 recorded it (below) | a person approves each piece for publication, **and nothing is sent on the permission alone**: an approved video is planned by the worker at its calendar time, then needs its own request, review and GO (section 5). With yes, an ordinary piece is planned and sent without that |
 | May a regulated piece go to the countries of this channel? | the rules for financial content answer; no while the compliance check of exactly this piece has not passed | it waits, and says why |
 
 **The AI Governance Center** (Platform, `/platform/ai-governance`) holds what this rests on:
@@ -217,8 +219,8 @@ its link `https://whatsapp.com/channel/…`. No password, key or connection is s
 | Not posted, or stop | `…/not-placed`, `…/revoke` | |
 
 - Post only from a package that does **not** say `DO NOT POST`, with exactly its words and file.
-- Steps 3, 4 and 5 need three different people, none of whom made the content. The two release roles need two-step sign-in and must be named
-  in `BN_AUTH_ADMIN_ASSIGNABLE_ROLES` before an administrator can give them.
+- Steps 3, 4 and 5 need three different people, none of whom made the content. The two release roles need two-step sign-in; a Super Admin gives
+  them on the team page of the client (section 5).
 - One release at a time in the whole installation. A posted file is never released again for that channel.
 - The link of the channel is typed only the first time. The receipt is the link of the post; no time or note is needed.
 - If the person is not sure whether the post went out, they look in the channel first and then record "posted" or "not posted".
