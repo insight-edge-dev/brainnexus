@@ -5,6 +5,7 @@ Same place as ``test_m47_routine_publishing`` (throwaway database, the stand-in 
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import text
@@ -12,6 +13,7 @@ from sqlalchemy import text
 from brain_nexus.core.client_insights import ClientInsights
 from brain_nexus.publishing import notices, routine, routine_verdict
 from brain_nexus.publishing.whatsapp import from_approved as FA
+from brain_nexus.tests import m45_content_support as CS
 from brain_nexus.tests import test_m44_manual_release as R
 from brain_nexus.tests.conftest import T1
 from brain_nexus.tests.test_m44_manual_release import clean, who  # noqa: F401 (fixture)
@@ -105,3 +107,27 @@ def test_other_clients_read_nothing_of_it(env, admin_engine, settings):  # noqa:
     assert see.notifications(who("reviewer"), T1)["total"] >= 3
     with env["db"].scoped(R.OTHER) as conn:
         assert conn.execute(text("SELECT count(*) FROM client_notifications WHERE kind LIKE 'release_%'")).scalar() == 0
+
+
+def test_a_real_approval_for_publication_asks_the_publisher(db, settings, admin_engine, tmp_path_factory):
+    """Through the page and the API: the person approves, the publishers of the client read it."""
+    with CS.app(db, settings, tmp_path_factory) as c:
+        for publication in (False, True):
+            sql(admin_engine, "DELETE FROM client_notifications WHERE tenant_id=:t", t=T1)
+            piece, at = CS.finished(admin_engine, "Position size in three steps", pipeline="shorts"), datetime.now(UTC) + timedelta(days=1)
+            entry_id = uuid.uuid4()
+            with admin_engine.begin() as x:
+                x.execute(text("SET LOCAL session_replication_role = replica"))
+                x.execute(text("INSERT INTO content_calendar_entries (entry_id, tenant_id, brand_id, property_id, channel_id, platform, planned_date, slot_local, timezone,"
+                               " topic, topic_key, category, format, priority, status, source, created_by) VALUES (:e, :t, :b, :p, :c, 'youtube', :d, '10:00', 'UTC', 'note', :c,"
+                               " 'education', 'x', 1, 'PLANNED', 'manual', 'm45c-maker')"),
+                          {"e": entry_id, "t": T1, "b": CS.A, "p": CS.PROP, "c": entry_id.hex, "d": at.date()})
+            CS.change(admin_engine, piece, entry={"entry_id": str(entry_id)})
+            CS.approve(c, "approver", piece, publication=publication)
+            seen = [n for n in CS.call(c, "maker", f"clients/{T1}/notifications")["items"] if n["kind"] == "publication_to_plan"]
+            if not publication:
+                assert seen == []
+                continue
+            (n,) = seen
+            assert (n["subject_type"], n["subject_id"], n["brand_id"]) == ("content", piece["id"], CS.A) and '"Plan for YouTube"' in n["detail"]
+            assert "Position size in three steps" in n["title"] and not [x for x in CS.call(c, "neighbour", f"clients/{T1}/notifications")["items"] if x["kind"] == "publication_to_plan"]
