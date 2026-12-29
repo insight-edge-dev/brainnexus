@@ -428,15 +428,16 @@ class SandboxService:
     def brands(self, p: Principal) -> list[dict[str, Any]]:
         out = []
         with self.db.scoped(p.scope.tenant_id, p.scope.brand_id) as conn:
-            for b in self._brands_in_scope(conn, p):
-                with self.db.scoped(p.scope.tenant_id, b["brand_id"]) as bconn:
-                    count = bconn.execute(text("SELECT count(*) FROM memory_items WHERE brand_id=:b"),
-                                          {"b": b["brand_id"]}).scalar_one()
-                out.append({
-                    "brand_id": b["brand_id"], "tenant_id": b["tenant_id"], "name": b["name"],
-                    "voice_summary": f"Synthetic sandbox voice for {b['name']} (no client data).",
-                    "memory_item_count": int(count), "synthetic": True,
-                })
+            found = self._brands_in_scope(conn, p)
+        for b in found:  # one connection at a time: every running piece asks for this list
+            with self.db.scoped(p.scope.tenant_id, b["brand_id"]) as conn:
+                count = conn.execute(text("SELECT count(*) FROM memory_items WHERE brand_id=:b"),
+                                     {"b": b["brand_id"]}).scalar_one()
+            out.append({
+                "brand_id": b["brand_id"], "tenant_id": b["tenant_id"], "name": b["name"],
+                "voice_summary": f"Synthetic sandbox voice for {b['name']} (no client data).",
+                "memory_item_count": int(count), "synthetic": True,
+            })
         return out
 
     def channels(self, p: Principal) -> list[dict[str, Any]]:

@@ -1485,6 +1485,7 @@ class BudgetedHandle:
     reservation_id: uuid.UUID
     budget_units: int
     used_units: int = 0
+    _provider: str | None = field(default=None, repr=False)  # of the reservation; it never changes
 
     def generate(self, prompt: str) -> ProviderResult:
         remaining = self.budget_units - self.used_units
@@ -1496,10 +1497,11 @@ class BudgetedHandle:
 
     # ---- Batch 5 lane A: typed execute bound to this step's reservation -----------------------------------------
     def _unit_rate(self) -> int:
-        with self.gateway.db.scoped(self.principal.scope.tenant_id, self.principal.scope.brand_id) as conn:
-            pid = conn.execute(text("SELECT provider_id FROM spend_reservations WHERE reservation_id=:r"),
-                               {"r": self.reservation_id}).scalar_one_or_none()
-        spec = self.gateway.registry.get(pid or "")
+        if self._provider is None:
+            with self.gateway.db.scoped(self.principal.scope.tenant_id, self.principal.scope.brand_id) as conn:
+                self._provider = conn.execute(text("SELECT provider_id FROM spend_reservations WHERE reservation_id=:r"),
+                                              {"r": self.reservation_id}).scalar_one_or_none()
+        spec = self.gateway.registry.get(self._provider or "")
         return max(1, int(spec.rate_microcredits_per_unit or 1)) if spec else 1
 
     def remaining_microcredits(self) -> int:
@@ -1511,6 +1513,7 @@ class BudgetedHandle:
 
     def execute(self, request: ProviderRequest, *, cancel: CancelToken | None = None) -> ProviderResponse:
         """One typed provider request under this step's reservation. Raises ``ProviderError`` on any refusal."""
+        self._unit_rate()  # read now: the gateway asks for it while it holds a connection
         out = self.gateway._execute_guarded(self.principal, self.principal.scope, request, cancel or CancelToken(),
                                             handle=self)
         if out.decision is Decision.ALLOW and out.response is not None:
