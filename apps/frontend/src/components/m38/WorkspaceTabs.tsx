@@ -13,6 +13,7 @@
  * Mission 39 lane G (lane H routes): Team gains invitations, the member lifecycle (suspend / reactivate / remove with
  * a reason and expected_version, plus the member's event history) and account scope (account_ids, narrowing only).
  */
+import Link from "next/link";
 import { useCallback, useId, useState } from "react";
 import type { BrandOut } from "../../contracts/generated";
 import type { ApiMode } from "../../lib/mode";
@@ -486,7 +487,10 @@ export function useUnreadCount(mode: ApiMode, tid: string | null) {
   return { count: typeof t === "number" && Number.isFinite(t) ? t : null, refresh: s.refresh };
 }
 
-export function NotificationsTab({ mode, scope, onRead }: { mode: ApiMode; scope: WorkspaceScope; onRead: () => void }) {
+/** Notices about a step of a release (publishing/notices.py): the step is done under Publishing of that brand. */
+const RELEASE_STEP = /^(release_(needs_review|needs_go|post_now|will_be_sent)|publication_needs_release)$/;
+
+export function NotificationsTab({ mode, scope, onRead, onRelease }: { mode: ApiMode; scope: WorkspaceScope; onRead: () => void; onRelease?: (brandId: string) => void }) {
   const tid = scope.tenantId as string;
   const [unread, setUnread] = useState(false);
   const [offset, setOffset] = useState(0);
@@ -515,7 +519,7 @@ export function NotificationsTab({ mode, scope, onRead }: { mode: ApiMode; scope
                     <li key={n.notification_id} className="list-row" data-testid="ntf-row" data-unread={isUnread ? "true" : "false"} data-severity={n.severity ?? ""}>
                       <div className="grow">
                         <div className="list-title">
-                          {isUnread ? <span className="unread-dot" aria-label="unread" /> : null}
+                          {isUnread ? <span className="unread-dot" role="img" aria-label="unread" /> : null}
                           <span className={`badge ${n.severity === "critical" ? "badge-bad" : n.severity === "warning" ? "badge-warn" : "badge-info"}`}>{reported(n.severity)}</span> {reported(n.title)}
                         </div>
                         <div className="list-sub">
@@ -525,6 +529,15 @@ export function NotificationsTab({ mode, scope, onRead }: { mode: ApiMode; scope
                           {n.read_at ? ` · read ${formatUtc(n.read_at)}` : ""}
                         </div>
                       </div>
+                      {onRelease && n.brand_id && RELEASE_STEP.test(n.kind ?? "") ? (
+                        <button type="button" className="btn btn-sm" data-testid="ntf-open-publishing" onClick={() => onRelease(n.brand_id as string)}>
+                          Open Publishing
+                        </button>
+                      ) : n.kind === "publication_to_plan" && n.subject_type === "content" && n.subject_id ? (
+                        <Link className="btn btn-sm" data-testid="ntf-open-piece" href={`/content/${encodeURIComponent(n.subject_id)}${scope.tenantParam ? `?tenant=${encodeURIComponent(scope.tenantParam)}` : ""}`}>
+                          Open the piece
+                        </Link>
+                      ) : null}
                       {isUnread ? (
                         <button
                           type="button"

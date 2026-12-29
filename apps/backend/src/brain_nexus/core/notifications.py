@@ -10,6 +10,7 @@ Emitters
 * ``publishing.accounts.AccountStore.transition``: social account status changes.
 * DB trigger ``automation_runs_notify`` (0027): automation run ``failed`` / ``held`` and budget alerts when the
   month-to-date reserved ceilings reach 80 % / 100 % of the client's spending limit (deduplicated per month).
+* ``publishing.notices``: whose turn it is on the way of a piece to its publication (Mission 48).
 * Lane A (scheduler): ``escalation_hook`` registered in ``ESCALATION_HOOKS`` (``register_escalation_hook()``, called
   when the API routers are built) writes ``schedule.escalated``; any other caller uses ``notify(conn, ...)``.
 

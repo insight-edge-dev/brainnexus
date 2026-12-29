@@ -134,6 +134,7 @@ def in_force(conn: Connection, tenant: str, account: str) -> bool:
 
 
 def _plan_one(services: Any, g: Mapping[str, Any], piece: Mapping[str, Any]) -> str:
+    from brain_nexus.publishing import notices
     from brain_nexus.publishing.engine.service import EngineError
     from brain_nexus.workflows.publication import machine_principal
 
@@ -145,8 +146,11 @@ def _plan_one(services: Any, g: Mapping[str, Any], piece: Mapping[str, Any]) -> 
     if at > live.clock() + AHEAD:
         return "LATER"
     try:
-        ROUTES[g["platform"]].plan(engine, machine_principal(g["tenant_id"], g["brand_id"]), approval_id=str(piece["approval_id"]), g=g, at=at,
+        _made, job = ROUTES[g["platform"]].plan(engine, machine_principal(g["tenant_id"], g["brand_id"]), approval_id=str(piece["approval_id"]), g=g, at=at,
                                    key=f"routine:{g['authorization_id']}:{piece['approval_id']}:{piece['asset_sha256'][:16]}")
+        with engine.db.scoped(g["tenant_id"], g["brand_id"]) as conn:
+            if routine_verdict.accepted(conn, PART) is None:  # then people release each one, and somebody has to ask for it
+                notices.planned(conn, engine._job(conn, g["tenant_id"], str(job["job_id"])))
         return "PLANNED"
     except EngineError as e:
         return e.code

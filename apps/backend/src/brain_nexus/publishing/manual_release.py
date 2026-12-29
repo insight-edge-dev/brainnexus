@@ -47,7 +47,7 @@ from brain_nexus.core.contracts import PublishMode, PublishRequest, Route, forma
 from brain_nexus.core.guardian import stop
 from brain_nexus.media import media_status, output_class
 from brain_nexus.memory import revocation
-from brain_nexus.publishing import destinations, near_repeat, platform_rules, policy, routine, routine_verdict, urgent
+from brain_nexus.publishing import destinations, near_repeat, notices, platform_rules, policy, routine, routine_verdict, urgent
 from brain_nexus.publishing.day_limit import SENTENCE as WAITS, behind, zone_of
 from brain_nexus.publishing.engine.service import CLOSED, PublishingEngine, _sha
 from brain_nexus.publishing.release_platforms import ReleaseError, ReleasePath, WhatsAppPath, YouTubePath
@@ -353,6 +353,7 @@ class ManualRelease:
                      "env": canonical_env(self.engine.settings.env), "au": authors, "si": signers, "by": p.actor_id,
                      "k": key, "exp": self.clock() + REVIEW_FOR, "way": way, "at": job["not_before"] if way == WAY else None, "seen": seen})
                 self._decision(conn, p, job, rid, "REQUEST", key, reason)
+                notices.release(conn, job, {"release_id": rid, "state": "REQUESTED", "way": way, "expires_at": self.clock() + REVIEW_FOR})
                 return self._view(conn, p.scope.tenant_id, rid)
         except IntegrityError:
             raise ReleaseError(409, "ANOTHER_RELEASE_IS_OPEN", "one release at a time: another one is still open in this"
@@ -405,15 +406,17 @@ class ManualRelease:
             if key in banned:
                 raise ReleaseError(409, "SAME_PERSON", "another person must do this step: you already had a part in this"
                                    " content or this release")
+            until = r["expires_at"]
             if kind == "REVIEW":
                 self._move(conn, r["release_id"], after, reviewed_by=p.actor_id, reviewer_key=key)
             else:
-                self._move(conn, r["release_id"], after, go_by=p.actor_id, go_key=key,
-                           expires_at=min(r["expires_at"], max(self.clock(), r["planned_at"] or self.clock()) + GO_FOR))
+                until = min(until, max(self.clock(), r["planned_at"] or self.clock()) + GO_FOR)
+                self._move(conn, r["release_id"], after, go_by=p.actor_id, go_key=key, expires_at=until)
             if ref is None:
                 ref, sha = own_record(kind, release_id=r["release_id"], person=key, session=p.session_id, asset_sha256=asset, content_sha256=content,
                                       channel_url=r["channel_url"], planned_at=r["planned_at"], visibility=r["visibility"], reason=reason, at=self.clock())
             self._decision(conn, p, job, r["release_id"], kind, key, reason, ref, sha)
+            notices.release(conn, job, {**r, "state": after, "expires_at": until})
             return self._view(conn, p.scope.tenant_id, r["release_id"])
 
     @staticmethod

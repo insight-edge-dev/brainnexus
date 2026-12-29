@@ -193,7 +193,7 @@ function Connected({ mode }: { mode: ApiMode }) {
               {tab === "publishing" && (scope.brandId ? <PublishingTab key={scope.brandId} mode={mode} scope={scope} brandId={scope.brandId} /> : <NoBrand />)}
               {tab === "team" && <TeamTab mode={mode} scope={scope} />}
               {tab === "media" && <MediaTab key={scope.brandId ?? "no-brand"} mode={mode} scope={scope} />}
-              {tab === "notifications" && <NotificationsTab mode={mode} scope={scope} onRead={unread.refresh} />}
+              {tab === "notifications" && <NotificationsTab mode={mode} scope={scope} onRead={unread.refresh} onRelease={(b) => (scope.select(scope.tenantId as string, b), setTab("publishing"))} />}
               {tab === "audit" && <AuditTab mode={mode} scope={scope} />}
             </div>
             </>}

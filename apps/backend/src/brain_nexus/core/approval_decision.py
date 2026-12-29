@@ -667,6 +667,10 @@ def decide(conn: Connection, p: Principal, row: dict[str, Any], decision: str, *
             {"d": final, "k": PUBLICATION_KIND if for_publication and final == "GO" else "SANDBOX_SYNTHETIC",
              "ap": p.actor_id, "role": CONTENT_ROLE if CONTENT_ROLE in p.roles else FINANCIAL_ROLE,
              "h": p.human, "n": note, "a": uuid.UUID(aid)})
+        if for_publication and final == "GO":  # Mission 48: tell whoever plans it
+            from brain_nexus.publishing import notices
+
+            notices.approved(conn, row)
     return Outcome(decision=final, capacity=capacity, signoff_id=str(sid), state=st)
 
 
