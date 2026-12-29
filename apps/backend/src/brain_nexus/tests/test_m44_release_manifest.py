@@ -10,8 +10,8 @@ import re
 from pathlib import Path
 
 import pytest
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat, load_pem_public_key
 
 from brain_nexus.core import release_manifest as rm
 
@@ -68,5 +68,16 @@ def test_the_installation_says_what_it_knows(made, tmp_path, monkeypatch):
     assert rm.status()["state"] == "CHANGED" and rm.installed() is None
 
 
-def test_the_repository_registers_no_key_until_the_owner_does():
-    assert json.loads((ROOT / rm.SIGNERS).read_text(encoding="utf-8"))["signers"] == []
+def test_the_registered_keys_are_public_keys_named_by_role_and_open_nothing_for_another(made):
+    """The owner registered the first key on 30 December 2026 (before that the list was empty). Only a public part, a role and no name of a person."""
+    m, _ = made
+    raw = (ROOT / rm.SIGNERS).read_text(encoding="utf-8")
+    signers = json.loads(raw)["signers"]
+    assert "PRIVATE" not in raw and signers and len({s["key_id"] for s in signers}) == len(signers)
+    for s in signers:
+        assert set(s) == {"key_id", "public_key_pem", "role_ref", "valid_from", "revoked_at"} and s["role_ref"] == "account owner"
+        assert isinstance(load_pem_public_key(s["public_key_pem"].encode()), Ed25519PublicKey)
+        at = "2026-12-30T08:00:00Z"
+        stranger = Ed25519PrivateKey.generate().sign(rm.signed_bytes(m, s["key_id"], at))  # another key under the name of the owner
+        forged = {"key_id": s["key_id"], "signed_at": at, "signature": base64.b64encode(stranger).decode()}
+        assert rm.signature_state(m, forged, signers)[0] == "INVALID"

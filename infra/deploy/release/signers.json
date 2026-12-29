@@ -1,4 +1,12 @@
 {
-  "about": "Public keys that may sign a release manifest (ADR-0018, PROPOSED). Empty until the owner adds one: every release is then UNSIGNED. Entry: key_id, public_key_pem, role_ref (never a personal name), valid_from, revoked_at.",
-  "signers": []
+  "about": "Public keys that may sign a release manifest (ADR-0018, PROPOSED). Without an entry every release is UNSIGNED. A signature shows who signed; it approves nothing. Entry: key_id, public_key_pem, role_ref (never a personal name), valid_from, revoked_at.",
+  "signers": [
+    {
+      "key_id": "owner-2026-12",
+      "public_key_pem": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAu53itfn4EZubPe5/kjc6dFisrfGqystVthQ9laHH0/M=\n-----END PUBLIC KEY-----\n",
+      "role_ref": "account owner",
+      "valid_from": "2026-12-29T20:00:00Z",
+      "revoked_at": null
+    }
+  ]
 }

@@ -6,8 +6,8 @@ reads files. ``verify`` compares a stored manifest with its own digest, with the
 signature. A manifest without a signature is UNSIGNED and is shown as that: a checksum is not a signature.
 
 The private key never enters this system. Its owner creates and keeps it; ``tools/release/manifest.py sign`` reads it once
-from the path the owner gives. Only the public key goes into ``infra/deploy/release/signers.json``, which is empty until the
-owner adds one. A valid signature shows who signed these bytes; it approves nothing and opens no gate (T47-T51 stay).
+from the path the owner gives. Only the public key goes into ``infra/deploy/release/signers.json``, under a role and never
+under a name. A valid signature shows who signed these bytes; it approves nothing and opens no gate (T47-T51 stay).
 """
 
 from __future__ import annotations
