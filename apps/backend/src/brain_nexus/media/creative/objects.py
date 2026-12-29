@@ -227,6 +227,7 @@ _WORDS: tuple[tuple[str, str], ...] = (
     (r"one time\b|same (hour|time)|\bhours?\b|\bminutes?\b|get up|wake|alarm|on time|समय|मिनट", "clock"), (r"\bsleep|\bbed(time)?\b|\bnight\b|evening|नींद|रात", "night"),
     (r"every month|each month|every week|each week|\bthe week\b|after a (day|week)|\bdaily\b|with gaps|महीने|हफ़?्ते", "calendar"),
     (r"a name\b|a person\b|\bresponsib|\bowner\b|who does", "task"), (r"\binvit\w+|\b(only|few|fewer|right|which) people\b|\bcolleagues?\b|\bwho decide", "people"), (r"\bmeetings?\b|\bteams?\b|\bagenda\b|बैठक", "table"),
+    (r"\bjournals?\b|\bdiar(y|ies)\b|\bnotebooks?\b|डायरी", "checklist"),
     (r"one question|\bask\b|\bquestions?\b|decid|सवाल|पूछ", "chat"), (r"\btest yourself\b|\bstud(y|ies)\b|revis|\bexam|\bbooks?\b|\bread(ing)?\b|पढ़|किताब|परीक्षा", "books"),
     (r"\brisks?\b|\bprotect\w*|\bloss(es)?\b|जोखिम|नुकसान", "shield"), (r"automat|by itself|on its own", "gears"), (r"\blist\b|सूची", "checklist"))
 _OWN = tuple((re.compile(p, re.I), s) for p, s in _WORDS)

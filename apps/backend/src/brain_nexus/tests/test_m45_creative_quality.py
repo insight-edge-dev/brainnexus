@@ -623,6 +623,33 @@ def test_in_a_long_lesson_a_drawing_never_stands_longer_than_it_has_something_to
     assert shots[-1].end_s == seconds and all(a.end_s == b.start_s for a, b in itertools.pairwise(shots))
 
 
+def test_a_page_of_words_shows_a_whole_sentence_and_never_the_middle_of_two():
+    u = brief(units=5).units[2].model_copy(update={"presenter": False})
+    lines = ("A stop-loss order closes a position at a pre-set level to limit a loss.", "Place it where your idea is proven wrong, not where it feels comfortable.",
+             "Look at the distance first and only then at the size of the trade.")
+    say = D.estimated(f"{u.headline}. " + " ".join(lines), 20.0)
+    pages = [s.head for s in D.direct(u, 20.0, say, D.Has(diagram=True), rhythm=D.LONG) if s.kind == "type"]
+    assert pages and set(pages) <= {*lines, "Place it where your idea is proven wrong", "Not where it feels comfortable."}
+
+
+def test_a_page_across_two_sentences_shows_the_longer_said_one_and_a_long_part_fits_whole():
+    one, two = "Leverage increases both gains and losses in trading.", "Beginners should understand the size of the full position."
+    say = D.estimated(f"{one} {two}", 10.0)
+    cut = next(i for i, w in enumerate(say) if w.text == "Beginners")
+    middle = say[cut].start_s
+    assert D._whole(say, middle - 1.6, middle + 1.4, D.LONG_CHARS) == one and D._whole(say, middle - 1.4, middle + 1.6, D.LONG_CHARS) == two
+    three = D.estimated("Look first. One short word here. And then a third one follows. " * 2, 10.0)
+    assert D._whole(three, 1.0, 9.0, D.LONG_CHARS)  # none of them fills half the page
+    long = "Risk management means deciding in advance how much of your account you are prepared to lose on a single trade"
+    say = D.estimated(f"{long}, and writing that limit down before you open a position.", 12.0)
+    assert D._whole(say, 2.0, 6.0, D.LONG_CHARS) == long
+
+
+def test_a_journal_is_never_shown_as_a_boat():
+    texts = [("How to begin", ""), ("Keeping a trading journal", "A journal records why each position was opened."), ("Read it again", "")]
+    assert OB.for_piece(texts, "Trading for beginners", "markets")[1] == "checklist"
+
+
 def test_a_short_scene_of_a_long_lesson_shows_its_drawing_in_two_views_and_no_page_of_words():
     """A page of words there stood right before the closing pages: three of them in a row."""
     u = brief(units=5).units[2].model_copy(update={"presenter": False})
