@@ -392,9 +392,13 @@ class SandboxService:
 
             rc = load_runtime_config()
         temporal_ok = _port_open(*rc.temporal_host_port())
-        objectstore_ok = _port_open(*rc.objectstore_host_port())
+        from brain_nexus.media.s3_store import selected_backend
+
+        # asked only where media is kept in one: a server with its own volume or Cloudinary has none and is not half broken
+        objectstore = "not used" if rc.env in ("staging", "production") and selected_backend() != "s3" \
+            else "ok" if _port_open(*rc.objectstore_host_port()) else "unavailable"
         watchdog_ok = _port_open(*rc.watchdog_host_port())
-        status = "ok" if db_ok == "ok" and temporal_ok and objectstore_ok else "degraded"
+        status = "ok" if db_ok == "ok" and temporal_ok and objectstore != "unavailable" else "degraded"
         heartbeat, alive = self.worker_probe().read() if workers else ("not checked", None)
         if alive is False:  # queue dispatch and a worker queue nobody polls: workflow requests cannot run
             status = "degraded"
@@ -402,7 +406,7 @@ class SandboxService:
             "status": status, "service": "backend-prototype", "synthetic": True,
             "checked_at": format_utc(utc_now_ms()), "database": db_ok,
             "temporal": "ok" if temporal_ok else "unavailable",
-            "objectstore": "ok" if objectstore_ok else "unavailable",
+            "objectstore": objectstore,
             "worker_heartbeat": heartbeat,
             "watchdog_last_seen": format_utc(utc_now_ms()) if watchdog_ok else None,
             "production": "HOLD", "live_publishing": False, "paid_usage": False, "spend_cap_minor": 0,

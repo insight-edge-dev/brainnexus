@@ -81,6 +81,9 @@ DEFAULT_PRIVILEGED_ROLES = frozenset({"sandbox_approver", "approver", "billing_a
                                       "platform_admin",  # Mission 37: platform administration needs MFA
                                       "financial_reviewer",  # Mission 39 lane H: financial sign-off needs MFA
                                       "release_reviewer", "release_human"})  # Mission 44 (PROPOSED ADR-0075)
+# A deployment may let these roles, and no other, sign in with the password alone
+# (BN_OIDC_MFA_EXEMPT_ROLES; empty unless it is set). It weakens the account with the most rights: off by default.
+MFA_EXEMPTABLE_ROLES = frozenset({"platform_admin"})
 DEFAULT_MFA_AMR = frozenset({"mfa"})  # RFC 8176 "multiple-factor authentication"; configurable
 
 # Asymmetric JWS algorithms this module understands. The deployment allowlist is a subset (config).
@@ -287,7 +290,7 @@ ENV_KEYS = ("BN_OIDC_ISSUER", "BN_OIDC_CLIENT_ID", "BN_OIDC_AUTHORIZATION_ENDPOI
             "BN_OIDC_MAX_TOKEN_AGE_S", "BN_OIDC_CLIENT_SECRET_REF",
             # batch 7 lane B
             "BN_OIDC_JWKS_URI", "BN_OIDC_DISCOVERY", "BN_OIDC_HTTP_TIMEOUT_S", "BN_OIDC_JWKS_CACHE_S",
-            "BN_OIDC_MFA_PRIVILEGED_ROLES", "BN_OIDC_MFA_ACR_VALUES", "BN_OIDC_MFA_AMR_VALUES",
+            "BN_OIDC_MFA_PRIVILEGED_ROLES", "BN_OIDC_MFA_ACR_VALUES", "BN_OIDC_MFA_AMR_VALUES", "BN_OIDC_MFA_EXEMPT_ROLES",
             "BN_AUTH_SESSION_IDLE_S", "BN_AUTH_SESSION_ABSOLUTE_S", "BN_AUTH_ALLOWED_ORIGINS")
 
 
@@ -351,7 +354,8 @@ def load_oidc_config(src: ConfigSources, *, discovered: Mapping[str, Any] | None
                           "BN_OIDC_JWKS_CACHE_S must be numbers") from None
     mfa_lists = {}
     for key, default in (("BN_OIDC_MFA_PRIVILEGED_ROLES", sorted(DEFAULT_PRIVILEGED_ROLES)),
-                         ("BN_OIDC_MFA_ACR_VALUES", []), ("BN_OIDC_MFA_AMR_VALUES", sorted(DEFAULT_MFA_AMR))):
+                         ("BN_OIDC_MFA_ACR_VALUES", []), ("BN_OIDC_MFA_AMR_VALUES", sorted(DEFAULT_MFA_AMR)),
+                         ("BN_OIDC_MFA_EXEMPT_ROLES", [])):
         val = _json_setting(src, key, default)
         if not isinstance(val, list) or not all(isinstance(x, str) and x for x in val):
             raise ConfigError(f"{key} must be a JSON list of non-empty strings")
@@ -362,6 +366,9 @@ def load_oidc_config(src: ConfigSources, *, discovered: Mapping[str, Any] | None
         missing_roles = sorted(DEFAULT_PRIVILEGED_ROLES - mfa_lists["BN_OIDC_MFA_PRIVILEGED_ROLES"])
         raise ConfigError("BN_OIDC_MFA_PRIVILEGED_ROLES must keep MFA for every default privileged role; missing: "
                           + ", ".join(missing_roles))
+    exempt = mfa_lists["BN_OIDC_MFA_EXEMPT_ROLES"]
+    if exempt - MFA_EXEMPTABLE_ROLES:
+        raise ConfigError("BN_OIDC_MFA_EXEMPT_ROLES may only name: " + ", ".join(sorted(MFA_EXEMPTABLE_ROLES)))
     return OidcConfig(
         issuer=_https_url(src.get("BN_OIDC_ISSUER"), "BN_OIDC_ISSUER", allow_http_loopback=loopback_ok),
         client_id=src.get("BN_OIDC_CLIENT_ID"),
@@ -386,7 +393,7 @@ def load_oidc_config(src: ConfigSources, *, discovered: Mapping[str, Any] | None
         max_token_age_s=max_age,
         client_secret_ref=src.get("BN_OIDC_CLIENT_SECRET_REF") or None,
         jwks_uri=(_https_url(jwks_uri, "BN_OIDC_JWKS_URI", allow_http_loopback=loopback_ok) if jwks_uri else None),
-        mfa=MfaPolicy(privileged_roles=mfa_lists["BN_OIDC_MFA_PRIVILEGED_ROLES"],
+        mfa=MfaPolicy(privileged_roles=mfa_lists["BN_OIDC_MFA_PRIVILEGED_ROLES"] - exempt,
                       acr_values=mfa_lists["BN_OIDC_MFA_ACR_VALUES"],
                       amr_values=mfa_lists["BN_OIDC_MFA_AMR_VALUES"]),
         http_timeout_s=timeout,

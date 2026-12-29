@@ -21,7 +21,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 
-from brain_nexus.core.clients import ClientError, is_platform_admin, require_client_admin, target_tenant
+from brain_nexus.core.clients import PLATFORM_ADMIN_ROLE, ClientError, is_platform_admin, require_client_admin, target_tenant
 from brain_nexus.core.contracts import AnswerTimestamp
 from brain_nexus.core.sign_in_accounts import SignInAccounts
 from brain_nexus.core.team import MONEY, TEAM_ROLES, TeamStore
@@ -111,7 +111,9 @@ def person_only(svc: Any, authorization: str | None) -> None:
         raise SandboxError(401, "UNAUTHENTICATED", e.message, details={"reason": e.reason}) from None
     if rec.auth_method != "oidc" or not rec.principal.human:
         raise SandboxError(403, "ADMIN_SESSION_REQUIRED", "people are managed only by somebody who is signed in with a personal account")
-    if not rec.mfa:
+    # a Super Admin whom this deployment lets in with the password alone (BN_OIDC_MFA_EXEMPT_ROLES); everybody else needs the second step
+    needs = svc.auth_runtime.authenticator.config.mfa.privileged_roles
+    if not rec.mfa and not (is_platform_admin(rec.principal) and PLATFORM_ADMIN_ROLE not in needs):
         raise SandboxError(403, "MFA_REQUIRED", "sign in again with the second step to manage people")
 
 

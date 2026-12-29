@@ -84,3 +84,22 @@ test("an invited person accepts: the token leaves the address bar, and the callb
   await page.goto("/invitation#client=acme");
   await expect(page.getByTestId("invitation")).toHaveAttribute("data-state", "incomplete");
 });
+
+test("the state of the services is asked again right after the sign-in, and a missing sign-in is not an outage", async ({ page }) => {
+  await signedOut(page);
+  let signedIn = false;
+  const at = new Date().toISOString();
+  await page.route("**/api/auth/callback", (r) => {
+    signedIn = true;
+    return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ session_id: "s-1", actor_id: "owner", scope: { tenant_id: "platform-operator", brand_id: null, property_id: null }, roles: ["platform_admin"], auth_method: "oidc", mfa: false, created_at: at, last_seen_at: at }) });
+  });
+  await page.route("**/api/sandbox/system/health", async (r) => {
+    if (!signedIn) return r.fallback(); // 401, as from the server
+    return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ status: "ok", service: "application", synthetic: true, checked_at: at, database: null, temporal: null, objectstore: null, worker_heartbeat: null, watchdog_last_seen: null, production: "HOLD", live_publishing: false, paid_usage: false, spend_cap_minor: 0 }) });
+  });
+  await page.goto("/session");
+  await expect(page.getByTestId("health-indicator")).toContainText("Not signed in");
+  await page.goto(`/auth/callback?code=the-code&state=${"s".repeat(32)}`);
+  await expect(page.getByTestId("auth-callback")).toContainText("Signed in as");
+  await expect(page.getByTestId("health-indicator")).toContainText("Services answer", { timeout: 5_000 }); // long before the next round of the clock (30 s)
+});
