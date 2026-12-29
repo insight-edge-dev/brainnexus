@@ -2799,14 +2799,16 @@ def _presenter_narration(ctx: Any) -> Any:
     """Mission 39 lane F: per-chunk narration for the ``external_audio_lipsync`` route, through the existing voiceover
     route (ElevenLabs via the sole gateway in a real run; the mock narrator otherwise). ``None`` result = hold."""
     sel = ctx.st.get("provider_pipeline") or {}
+    from brain_nexus.media.presenter_script import chunk_script
+
     narrator = str(sel.get("narration") or "mock")
     if narrator not in ("elevenlabs", "mock"):
         return None
 
     def narration_for(i: int, text: str) -> dict[str, Any] | None:
         body = {"brand_id": ctx.runner.brand_id, "task_id": f"prod-{ctx.runner.run_tag}-presenter-{i}-vo",
-                "segments": [{"text": text}], "workflow_id": ctx.spec.workflow_id, "provider_id": narrator,
-                "submit": True}
+                "segments": [{"text": s} for s in chunk_script(text, 2000)],  # a part of a long lesson is longer than one segment may be
+                "workflow_id": ctx.spec.workflow_id, "provider_id": narrator, "submit": True}
         code, r = ctx.api.post("/sandbox/v1/creative/voiceover/prepare", ctx.who, body)
         if code != 200 or not isinstance(r, dict) or r.get("status") not in ("RENDERED", "RENDERED_WITH_ISSUES"):
             return None

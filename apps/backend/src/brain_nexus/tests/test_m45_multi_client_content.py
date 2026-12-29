@@ -66,8 +66,10 @@ def test_four_clients_get_their_own_text_at_the_same_time(c, db):
         return ok(c.post("/sandbox/v1/production/runs", headers=W.h(f"{cid}-one:editor", idem=True), json={
             "brand_id": f"{cid}-one", "pipeline": "whatsapp", "topic": FACTS[cid][2]}), 202)
 
+    before = db.engine.pool.nested
     with ThreadPoolExecutor(max_workers=4) as pool:
         made = dict(zip(W.clients, pool.map(make, W.clients), strict=True))
+    assert db.engine.pool.nested == before  # no step of a piece holds one connection while it takes another
     said = {}
     for cid, run in made.items():
         assert run["run_status"] == "AWAITING_APPROVAL" and run["published"] is False, run["errors"]
