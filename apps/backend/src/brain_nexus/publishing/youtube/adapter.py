@@ -393,7 +393,11 @@ class YouTubeAdapter:
             return DeliveryResult("FAILED_RETRYABLE", "QUOTA_EXCEEDED",
                                   retry_after_s=_seconds_to_pt_midnight(self.clock()))
         except GoogleApiError as e:
-            return DeliveryResult("FAILED_RETRYABLE", f"CHANNEL_CHECK_{e.code}"[:64])
+            if e.code == "QUOTA_EXCEEDED":  # Mission 48 (R3.12): the platform says so itself; the next try is after its new day began
+                return DeliveryResult("FAILED_RETRYABLE", e.code, retry_after_s=_seconds_to_pt_midnight(self.clock()))
+            if e.code == "PERMISSION_DENIED":  # a person has to look at the channel or its permission; another try changes nothing
+                return DeliveryResult("FAILED_TERMINAL", "ACCOUNT_PERMISSION_DENIED")
+            return DeliveryResult("FAILED_RETRYABLE", f"CHANNEL_CHECK_{e.code}"[:64], retry_after_s=e.retry_after_s)
         if who is None:
             return DeliveryResult("FAILED_TERMINAL", "ACCOUNT_CHANNEL_MISMATCH")
         token, conn_row = who
@@ -481,7 +485,7 @@ class YouTubeAdapter:
                 return DeliveryResult("FAILED_RETRYABLE", "UPLOAD_INIT_LOST")
             return DeliveryResult("FAILED_RETRYABLE" if code in RETRYABLE else "FAILED_TERMINAL", code,
                                   retry_after_s=_seconds_to_pt_midnight(self.clock()) if code == "QUOTA_EXCEEDED"
-                                  else None)
+                                  else e.retry_after_s)
         video = state.video or {}
         vid = video.get("id")
         if not vid:

@@ -56,7 +56,6 @@ def other_version(admin_engine):
         c.execute(text("UPDATE alembic_version SET version_num=:v"), {"v": was})
 
 
-@pytest.mark.xfail(strict=True, raises=(AssertionError, pytest.fail.Exception), reason="M48 defect: neither /readyz nor the start of a program compares the version of the database with the one it was built for")
 def test_r3_13_a_program_is_not_ready_on_a_database_of_another_version(db, settings, other_version):
     r = TestClient(create_app(settings=settings, db=db, authn=DevTokenAuthenticator({}))).get("/readyz")
     assert r.status_code == 503, (r.status_code, r.text[:300])

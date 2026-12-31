@@ -500,6 +500,10 @@ def _refuse_privileged_db_role(db: Any, role: str = "core") -> None:
     if row is None or row[0] or row[1]:
         raise WorkerRefused([f"the {role} worker's database role must be neither superuser nor BYPASSRLS "
                              "(forced RLS must apply)"])
+    from brain_nexus.infra import tables_version
+
+    if (why := tables_version.problem(db)) is not None:  # Mission 48 (R3.13)
+        raise WorkerRefused([f"{why}: migrate first, or restore the backup that belongs to this release"])
 
 
 def tls_config(env: Mapping[str, str]):

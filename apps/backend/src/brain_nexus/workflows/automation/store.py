@@ -147,6 +147,7 @@ TENANT_BUSY_MAX_DELAY_S = 300
 # Escalation hooks (Mission 38): callables(conn, tenant_id, brand_id, schedule_id, detail) run in the escalation
 # transaction, e.g. a notification-record writer once lane E's notification module exists. Empty by default; the
 # escalation itself is always recorded (fire row + audit event + paused schedule with a reason).
+NO_SUBJECT_LEFT = "NO_SUBJECT_LEFT"  # why an active schedule makes nothing
 ESCALATION_HOOKS: list[Callable[..., None]] = []
 RUN_STATUS = {"AWAITING_APPROVAL": "awaiting_approval", "AWAITING_EVIDENCE": "awaiting_approval",
               "AWAITING_REVIEW": "awaiting_approval", "COMPLETED": "succeeded", "COMPLETED_WITH_HOLDS": "held",
@@ -1743,7 +1744,7 @@ class AutomationStore:
             escalation = None
             if run.get("schedule_id") and run["trigger"] == "schedule" and not (
                     durable and status == "failed" and EV.retry_delay({**run, "detail": {**run["detail"], "result": result}}) is not None):
-                escalation = self._failure_bookkeeping(conn, tid, run, status, err, p.actor_id)
+                escalation = self._failure_bookkeeping(conn, tid, run, status, err, p.actor_id, result)
             out = row(conn.execute(text("SELECT * FROM automation_runs WHERE run_id=:r"),
                                    {"r": uuid.UUID(run_id)}).mappings().one())
         if escalation:
@@ -1767,14 +1768,19 @@ class AutomationStore:
                                 {"r": uuid.UUID(str(run_id))}).mappings().one())
 
     def _failure_bookkeeping(self, conn: Connection, tid: str, run: dict[str, Any], status: str, err: str | None,
-                             actor: str) -> dict[str, Any] | None:
+                             actor: str, result: dict[str, Any] | None = None) -> dict[str, Any] | None:
         """Consecutive failures per schedule; at the threshold the schedule is paused with a reason (escalation)."""
         from brain_nexus.workflows.automation.temporal_schedules import scheduler_config
 
         sid = uuid.UUID(str(run["schedule_id"]))
+        if status == "held" and str((result or {}).get("held_by")) in ("TOPIC_ALREADY_PLANNED", "TOPIC_NEARLY_PLANNED"):
+            # Mission 48 (R3.17): it stays switched on, and its page says that it makes nothing until somebody gives it a subject
+            conn.execute(text("UPDATE automation_schedules SET consecutive_failures=0, status_reason=:none, updated_at=now() WHERE schedule_id=:s AND status='active'"),
+                         {"s": sid, "none": NO_SUBJECT_LEFT})
+            return None
         if status in EXECUTED_OK:
-            conn.execute(text("UPDATE automation_schedules SET consecutive_failures=0 WHERE schedule_id=:s"),
-                         {"s": sid})
+            conn.execute(text("UPDATE automation_schedules SET consecutive_failures=0, status_reason=nullif(status_reason, :none) WHERE schedule_id=:s"),
+                         {"s": sid, "none": NO_SUBJECT_LEFT})
             return None
         if status != "failed":
             return None

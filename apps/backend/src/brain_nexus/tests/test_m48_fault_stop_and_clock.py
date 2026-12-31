@@ -42,7 +42,6 @@ def test_r3_6_an_open_critical_incident_stops_the_upload_and_the_go_of_the_appli
     assert U.code(env["api"].release.request, who("publisher"), later, reason="next", way="application") in ("INCIDENT_OPEN", "ANOTHER_RELEASE_IS_OPEN")
 
 
-@pytest.mark.xfail(strict=True, raises=(AssertionError, pytest.fail.Exception), reason="M48 defect: the release by hand never asks for open incidents; review, GO and posting go on during a critical one")
 @pytest.mark.parametrize("before", ["REQUESTED", "REVIEWED", "GO"])
 def test_r3_6_an_open_critical_incident_stops_the_next_step_of_a_post_by_hand(env, admin_engine, before):  # noqa: F811
     rel = env["rel"]
@@ -55,7 +54,6 @@ def test_r3_6_an_open_critical_incident_stops_the_next_step_of_a_post_by_hand(en
     R.refused(step, "INCIDENT_OPEN")
 
 
-@pytest.mark.xfail(strict=True, raises=(AssertionError, pytest.fail.Exception), reason="M48 defect: a GO given before an incident is good again once the incident is closed; no fresh review is asked for")
 def test_r3_6_after_an_incident_the_old_go_is_not_enough(env, admin_engine):  # noqa: F811
     account = U.channel(env, admin_engine)
     job = U.planned(env, admin_engine, account)

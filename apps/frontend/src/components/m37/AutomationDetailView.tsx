@@ -520,6 +520,10 @@ export function Schedules({ mode, scope, a, accounts, onChanged }: { mode: ApiMo
                     <div className="cell-sub" data-testid="sched-cause" data-reason="">
                       Paused by a person: it resumes only when someone resumes it.
                     </div>
+                  ) : s.status_reason === "NO_SUBJECT_LEFT" ? (
+                    <div className="cell-sub" data-testid="sched-no-subject">
+                      It is on, but every subject of this automation is already used, so it makes nothing. Add a subject.
+                    </div>
                   ) : null}
                   {!block && s.not_yours ? <div className="cell-sub" data-testid="sched-not-yours">{s.not_yours}</div> : null}
                 </div>

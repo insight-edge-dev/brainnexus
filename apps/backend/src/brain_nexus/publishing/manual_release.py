@@ -172,6 +172,11 @@ class ManualRelease:
             refuse("JOB_NOT_WAITING", "only a job that was never handed over can be released")
         if output_class.is_test_client(conn, tenant):
             refuse("DEVELOPMENT_TEST_OUTPUT", "this is an internal test client; its material is never published")
+        if way != WAY:  # Mission 48 (R3.6): an upload of the application is asked the same where its place is looked up
+            from brain_nexus.publishing.live_upload import TEXT, incident
+
+            if incident(self.engine.db, conn, tenant, brand, job["platform"]):
+                refuse("INCIDENT_OPEN", TEXT["INCIDENT_OPEN"][0])
         dp, req = self._request(p, job, release_id)
         if (why := self.engine.gate.common_refusal(conn, dp, req)):
             refuse(why, {**stop.SENTENCE, destinations.NOT_REGISTERED: "a link of this piece leads to a page that is not registered",
@@ -435,6 +440,10 @@ class ManualRelease:
                 job = self._job(conn, p, str(r["job_id"]))
                 self._same(r, job, asset_sha256, content_sha256)
                 authors, _ = self._check_item(conn, p, job, r["release_id"])
+                from brain_nexus.publishing.live_upload import TEXT, go_before_incident
+
+                if go_before_incident(self.engine.db, conn, r, job["platform"]):
+                    raise ReleaseError(409, "GO_BEFORE_INCIDENT", TEXT["GO_BEFORE_INCIDENT"][0])
                 if key in {r["reviewer_key"], r["go_key"], *r["author_keys"], *authors}:
                     raise ReleaseError(409, "SAME_PERSON", "another person must post: you made, reviewed or released this"
                                        " update")

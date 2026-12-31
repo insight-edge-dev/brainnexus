@@ -69,7 +69,6 @@ def test_r3_12_a_full_quota_at_the_upload_waits_for_the_new_day_of_the_platform(
     assert wait_s(run(env, job)) >= left - 60
 
 
-@pytest.mark.xfail(strict=True, raises=(AssertionError, pytest.fail.Exception), reason="M48 defect: a full quota at the channel check is retried after seconds, not after the reset of the quota")
 def test_r3_12_a_full_quota_at_the_channel_check_waits_for_the_new_day_too(env, admin_engine, monkeypatch):  # noqa: F811
     from brain_nexus.publishing.youtube.adapter import _seconds_to_pt_midnight
 
@@ -81,7 +80,6 @@ def test_r3_12_a_full_quota_at_the_channel_check_waits_for_the_new_day_too(env, 
     assert r["last_code"] == "QUOTA_EXCEEDED" and wait_s(r) >= left - 60, (r["last_code"], r["next_attempt_at"])
 
 
-@pytest.mark.xfail(strict=True, raises=(AssertionError, pytest.fail.Exception), reason="M48 defect: a refused permission at the channel check is tried again instead of being held for a person")
 def test_r3_12_a_refused_permission_at_the_channel_check_is_not_repeated(env, admin_engine, monkeypatch):  # noqa: F811
     mock = env["mock"]
     _, job = job_of(env, admin_engine, "perm-check")
@@ -94,7 +92,6 @@ def answered(status: int, retry_after: str) -> TransportResponse:
                              b'{"error": {"code": 429, "errors": [{"reason": "rateLimitExceeded"}]}}')
 
 
-@pytest.mark.xfail(strict=True, raises=(AssertionError, pytest.fail.Exception), reason="M48 defect: the YouTube client does not read Retry-After; it waits by its own rule only")
 def test_r2_2_the_pause_the_platform_asks_for_is_kept(env, admin_engine, monkeypatch):  # noqa: F811
     mock = env["mock"]
     _, job = job_of(env, admin_engine, "pause")

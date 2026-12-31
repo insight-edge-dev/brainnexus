@@ -111,6 +111,9 @@ S = secret (never logged, never returned by the API, never in an image, document
 | `BN_DESTINATION_CHECKS_ENABLED` | | | `0` (default) or `1`: open approved links every six hours. While it is off no link counts as checked, and **a post that carries a link waits** |
 | `BN_ALERT_DELIVERY_ENABLED` | | | `0` (default) or `1`: send alerts to the receivers that a person switched on. Otherwise alerts are only shown in the application |
 | `BN_ALERT_<NAME>` | S | per receiver | Key, chat or address of one alert receiver. The page Alert receivers holds only the name. Loaded by the API and the core worker |
+| `BN_RESEARCH_COLLECTION` | | | `1`: approved websites are read, by the research worker alone. API and core worker only learn that it is on. `0` as shipped |
+| `BN_RESEARCH_QUEUE` / `BN_RESEARCH_WORKER_ENABLED` | | | Task queue of the research worker (default `proto-research`), and its own switch. Set by `compose.research.yml` and `./dev.sh` from the value above |
+| `BN_CONNECTOR_EGRESS_ENABLED` / `BN_CONNECTOR_EGRESS_CONFIG` | | | The way out to approved addresses (research worker only), and the file with the addresses of the page Knowledge Sources. Without the file none is allowed there |
 | `BN_WATCH_WORKER_GENERATION` / `BN_WATCH_WORKER_PUBLISHER` | | | `1`: the Guardian says so when this worker stands still. Set by the compose files from the worker's own switch; gives no right |
 | `BN_PUBLIC_ORIGIN` | | | Address of this application (`https://...`), put in front of the page named in an alert |
 | `BN_MAX_RUNNING_RUNS` | | | Automation runs at work at once, for all clients (default 8) |

@@ -63,6 +63,8 @@ TEXT: dict[str, tuple[str, str]] = {
                             " server, the independent check, a launch check without a serious failure, and a started trial.",
                             "the named people of the release (page Releases)"),
     "INCIDENT_OPEN": ("An incident is open for this client, this brand or the platform.", "the people who repair and close incidents"),
+    "GO_BEFORE_INCIDENT": ("There was a critical incident after the GO. Take this release back and ask for a new one: people look at it again.",
+                           f"{PUBLISHER} asks again, then {REVIEWER} and {GO_GIVER}"),
     "TRIAL_WAITS": ("The first upload of this place is made. The next one waits until the trial is recorded as passed.",
                     "the person of the first check (page Releases), after looking at it on the platform"),
     "TRIAL_WITHOUT_UPLOAD": ("The trial of this version was passed without an upload by the application. A new trial has to be started for it.",
@@ -114,6 +116,26 @@ def own_record(kind: str, **facts: Any) -> tuple[str, str]:
     checksum. The checksum covers everything the person decided about."""
     said = {k: format_utc(v) if isinstance(v, datetime) else None if v is None else str(v) for k, v in facts.items()}
     return f"recorded in this application: {kind.lower()} by a signed-in person", _sha({"kind": kind, **said})
+
+
+def incident(db: Any, conn: Connection, tenant: str, brand: str, platform: str, since: datetime | None = None) -> bool:
+    """An open incident of the client or the brand, or one of the platform or of everything, which stands with the operator. ``since``: a critical one
+    that began after this moment, also when it is closed by now."""
+    q = "SELECT 1 FROM guardian_incidents WHERE tenant_id=:t AND " + ("state <> 'closed' AND (state = 'open' OR severity = 'critical')" if since is None
+                                                                       else "severity = 'critical' AND opened_at > :s") + " AND "
+    if conn.execute(text(q + "(brand_id IS NULL OR brand_id=:b) LIMIT 1"), {"t": tenant, "b": brand, "s": since}).first() is not None:
+        return True
+    with db.scoped(operator_tenant()) as own:
+        return own.execute(text(q + "(scope_level='global' OR (scope_level='platform' AND scope_key=:pl) OR (scope_level='tenant' AND"
+                                    " scope_key=:c) OR (scope_level='brand' AND scope_key=:b)) LIMIT 1"),
+                           {"t": operator_tenant(), "c": tenant, "b": brand, "pl": platform, "s": since}).first() is not None
+
+
+def go_before_incident(db: Any, conn: Connection, release: Mapping[str, Any], platform: str) -> bool:
+    """Mission 48 (R3.6): what people released before a critical incident is looked at again after it."""
+    at = conn.execute(text("SELECT max(created_at) FROM manual_release_decisions WHERE tenant_id=:t AND release_id=:r AND kind='GO'"),
+                      {"t": release["tenant_id"], "r": release["release_id"]}).scalar()
+    return at is not None and incident(db, conn, release["tenant_id"], release["brand_id"], platform, since=at)
 
 
 @dataclass(frozen=True)
@@ -190,14 +212,7 @@ class LiveUploads:
 
     # ---- the place ---------------------------------------------------------------------------------------
     def _incident(self, conn: Connection, tenant: str, brand: str, platform: str) -> bool:
-        """An open incident of the client or the brand, or one of the platform or of everything, which stands with the operator."""
-        q = "SELECT 1 FROM guardian_incidents WHERE tenant_id=:t AND state <> 'closed' AND (state = 'open' OR severity = 'critical') AND "
-        if conn.execute(text(q + "(brand_id IS NULL OR brand_id=:b) LIMIT 1"), {"t": tenant, "b": brand}).first() is not None:
-            return True
-        with self.engine.db.scoped(operator_tenant()) as own:
-            return own.execute(text(q + "(scope_level='global' OR (scope_level='platform' AND scope_key=:pl) OR (scope_level='tenant' AND"
-                                        " scope_key=:c) OR (scope_level='brand' AND scope_key=:b)) LIMIT 1"),
-                               {"t": operator_tenant(), "c": tenant, "b": brand, "pl": platform}).first() is not None
+        return incident(self.engine.db, conn, tenant, brand, platform)
 
     def by_hand(self, conn: Connection, tenant: str, brand: str, prop: str | None, account: str) -> Place | str:
         """The place of a WhatsApp channel whose first real post was made and passed, or the code of what is missing."""
@@ -294,7 +309,7 @@ class LiveUploads:
         if mine is not None and mine["record_id"] != place.record["release_id"]:
             raise _No("PERMISSION_CHANGED")  # begun under another trial: ``tidy`` ends it when nothing can exist on YouTube
         go = self._go(conn, job, place, seen)
-        if isinstance(go, str) and (place.canary or go in ("GO_PENDING", "GO_FOR_SOMETHING_ELSE")):
+        if isinstance(go, str) and (place.canary or go in ("GO_PENDING", "GO_FOR_SOMETHING_ELSE", "GO_BEFORE_INCIDENT")):
             raise _No(go)
         authors, _ = self.release.check_for_upload(conn, worker(job), job, standing=isinstance(go, str))
         gates = tuple(self._gate(place, g) for g in ("T19", "T47"))
@@ -360,7 +375,9 @@ class LiveUploads:
                 ROUTES[job["platform"]].link(place.channel))
         if same != (r["asset_sha256"], r["content_sha256"], str(r["approval_id"]), r["account_id"], r["planned_at"], r["visibility"], r["channel_url"]):
             return "GO_FOR_SOMETHING_ELSE"
-        return dict(r) if r["state"] in ("GO", "PLACED") else "GO_PENDING"
+        if r["state"] not in ("GO", "PLACED"):
+            return "GO_PENDING"
+        return "GO_BEFORE_INCIDENT" if go_before_incident(self.engine.db, conn, r, job["platform"]) else dict(r)
 
     # ---- standing authorizations -------------------------------------------------------------------------
     def _automation(self, conn: Connection, job: Mapping[str, Any]) -> tuple[uuid.UUID | None, set[str]]:

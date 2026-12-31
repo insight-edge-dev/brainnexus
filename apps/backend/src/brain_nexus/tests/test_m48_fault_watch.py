@@ -90,7 +90,6 @@ def test_r3_1_a_stopped_worker_is_an_alert_until_it_is_back(world, runs, db, set
     assert dead() == []
 
 
-@pytest.mark.xfail(strict=True, raises=(AssertionError, pytest.fail.Exception), reason="M48 defect: the heartbeat asks for core, scheduler and media only; a stopped publisher or generation worker is never seen")
 @pytest.mark.parametrize("role", ["publisher", "generation"])
 def test_r3_1_a_stopped_publisher_or_generation_worker_is_seen(monkeypatch, role):
     monkeypatch.setenv(f"BN_{role.upper()}_WORKER_ENABLED", "1")  # each has a switch of its own
@@ -132,7 +131,6 @@ def test_r3_15_the_first_receiver_is_down_and_the_second_gets_every_notice(world
         q(admin_engine, "UPDATE guardian_receivers SET enabled=false WHERE name LIKE 'M48 %'")
 
 
-@pytest.mark.xfail(strict=True, raises=(AssertionError, pytest.fail.Exception), reason="M48 defect: a receiver that failed five times is no alert of its own; only its own page shows it")
 def test_r3_15_a_receiver_that_does_not_answer_is_reported_itself(world, db, settings, c, monkeypatch, admin_engine):  # noqa: F811
     r = ok(c.post(f"{G}/receivers", headers=H("one"), json={"kind": "webhook", "name": "M48 third", "secret_name": "BN_ALERT_M48_THIRD", "min_severity": "critical"}), 201)
     ok(c.post(f"{G}/receivers/{r['receiver_id']}", headers=H("one"), json={"version": 1, "enabled": True, "min_severity": "critical"}))

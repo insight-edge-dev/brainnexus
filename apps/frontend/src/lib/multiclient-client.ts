@@ -500,7 +500,7 @@ export function secondsText(s: number | null | undefined): string {
 }
 /** Plain words for a schedule's pause cause (core/schedule_resume.py; store.EXPLAIN). */
 export function pauseCauseText(reason: string | null | undefined): string | null {
-  if (!reason) return null;
+  if (!reason || reason === "NO_SUBJECT_LEFT") return null; // that one belongs to a schedule that is on
   if (reason.startsWith("CASCADE:")) {
     const c = reason.slice("CASCADE:".length);
     const what = c === "YOUTUBE_REVOKED" ? "the YouTube channel connection was revoked" : c.startsWith("BRAND_") ? `the brand is ${c.slice(6).toLowerCase()}` : c.startsWith("ACCOUNT_") ? `the account is ${c.slice(8).toLowerCase()}` : c.toLowerCase();
