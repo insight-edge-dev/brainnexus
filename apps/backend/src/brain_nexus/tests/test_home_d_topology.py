@@ -210,7 +210,7 @@ def test_validator_rejects_each_invariant_violation(mutate, code):
 
 def test_the_way_out_of_the_guardian_checks_belongs_to_the_core_worker_and_is_off():
     cfg = _minimal_app()
-    cfg["networks"]["guardian-egress"] = {}
+    cfg["networks"]["guardian-egress"] = {"enable_ipv6": False, "driver_opts": {"com.docker.network.bridge.name": "bng-staging"}}
     cfg["services"]["worker-core"]["networks"]["guardian-egress"] = None
     core = cfg["services"]["worker-core"]["environment"]
     core.update({"BN_DESTINATION_CHECKS_ENABLED": "0", "BN_ALERT_DELIVERY_ENABLED": "0"})

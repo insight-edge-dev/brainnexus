@@ -77,7 +77,8 @@ KEYS = ("OPENAI_API_KEY", "ELEVENLABS_API_KEY", "HEYGEN_API_KEY", "HEYGEN_WEBHOO
 
 
 SWITCHES = ("BN_REAL_CONTENT_ENABLED", "BN_CLIENT_SPENDING_ENABLED", "BN_MANUAL_RELEASE_ENABLED", "BN_YOUTUBE_CONNECT_ENABLED", "BN_YOUTUBE_PUBLISH_ENABLED",
-            "BN_CLOUDINARY_ENABLED", "BN_SUPER_ADMIN_PASSWORD_ONLY")
+            "BN_CLOUDINARY_ENABLED", "BN_SUPER_ADMIN_PASSWORD_ONLY", "BN_RESEARCH_COLLECTION", "BN_ALERT_DELIVERY_ENABLED")
+ALERTS = ("BN_ALERT_SENDER", "BN_ALERT_CHAT", "BN_ALERT_CHAT_SECOND", "BN_ALERT_WEBHOOK", "BN_ALERT_WEBHOOK_SECOND")
 CLOUDINARY = ("CLOUDINARY_CLOUD_NAME", "CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET")
 # One box each for the generation worker, the web backend and the publisher worker (PROPOSED ADR-0085)
 BOXES = ("PROVIDER", "WEB", "PUBLISHER")
@@ -159,6 +160,8 @@ def main(form):
             raise SystemExit("belong together, fill all three or none: missing " + ", ".join(gone))
     if on["BN_YOUTUBE_PUBLISH_ENABLED"] == "1" and on["BN_YOUTUBE_CONNECT_ENABLED"] != "1":
         raise SystemExit("BN_YOUTUBE_PUBLISH_ENABLED=1 needs BN_YOUTUBE_CONNECT_ENABLED=1: only a connected channel can receive a video")
+    if on["BN_ALERT_DELIVERY_ENABLED"] == "1" and not (o.get("BN_ALERT_WEBHOOK") or (o.get("BN_ALERT_SENDER") and o.get("BN_ALERT_CHAT"))):
+        raise SystemExit("BN_ALERT_DELIVERY_ENABLED=1 needs BN_ALERT_SENDER and BN_ALERT_CHAT (Telegram), or BN_ALERT_WEBHOOK")
     os.umask(0o077)
     staging, root = env == "staging", ov.parent / env
     out = root / "etc-brain-nexus"
@@ -226,6 +229,7 @@ def main(form):
         "BN_CLIENT_SPENDING_ENABLED": on["BN_CLIENT_SPENDING_ENABLED"], "BN_YOUTUBE_CONNECT_ENABLED": on["BN_YOUTUBE_CONNECT_ENABLED"],
         "BN_YOUTUBE_PUBLISH_ENABLED": on["BN_YOUTUBE_PUBLISH_ENABLED"], "BN_PUBLISHER_WORKER_ENABLED": on["BN_YOUTUBE_PUBLISH_ENABLED"],
         "BN_CLOUDINARY_ENABLED": on["BN_CLOUDINARY_ENABLED"],
+        "BN_RESEARCH_COLLECTION": on["BN_RESEARCH_COLLECTION"], "BN_ALERT_DELIVERY_ENABLED": on["BN_ALERT_DELIVERY_ENABLED"],
         **({"BN_RELEASE_MANIFEST": "/run/brain-nexus/release-manifest.json",
             "BN_RELEASE_MANIFEST_FILE": "/etc/brain-nexus/generation/release-manifest.json"} if manifest else {}),
         **({"BN_RELEASE_MANIFEST_SIG_FILE": "/etc/brain-nexus/generation/release-manifest.json.sig"} if signature else {}),
@@ -267,7 +271,7 @@ def main(form):
         "secrets/generation.env": fill(template("secrets/generation.env.example"), {"BN_PROVIDER_KEYBOX_SECRET": s["BN_PROVIDER_KEYBOX_SECRET"],
                                        **given("OPENAI_API_KEY", "ELEVENLABS_API_KEY", "HEYGEN_API_KEY")}, add=False),
         "secrets/media.env": fill(template("secrets/media.env.example"), given(*CLOUDINARY), add=False),
-        "secrets/guardian.env": fill(template("secrets/guardian.env.example"), given("BN_ALERT_SENDER", "BN_ALERT_CHAT"), add=False),
+        "secrets/guardian.env": fill(template("secrets/guardian.env.example"), given(*ALERTS), add=False),
         "secrets/youtube-connect.env": fill(template("secrets/youtube-connect.env.example"), {"BN_YOUTUBE_TOKEN_KEY": s["BN_YOUTUBE_TOKEN_KEY"],
                                             **given("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET")}, add=False),
         "secrets/publisher.env": fill(template("secrets/publisher.env.example"), {"BN_YOUTUBE_TOKEN_KEY": s["BN_YOUTUBE_TOKEN_KEY"],
