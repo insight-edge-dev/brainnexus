@@ -17811,6 +17811,8 @@ export interface QueueItem {
   "brand_id": string;
   "created_at": string;
   "name": string;
+  /** it counts as running, but nothing has moved in it since then */
+  "no_progress_since": string | null;
   "priority": number;
   "priority_name": string;
   "run_id": string;

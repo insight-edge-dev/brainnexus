@@ -111875,6 +111875,18 @@
             "title": "Name",
             "type": "string"
           },
+          "no_progress_since": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "it counts as running, but nothing has moved in it since then",
+            "title": "No Progress Since"
+          },
           "priority": {
             "title": "Priority",
             "type": "integer"
@@ -111951,7 +111963,8 @@
           "started_at",
           "attempt",
           "why",
-          "why_text"
+          "why_text",
+          "no_progress_since"
         ],
         "title": "QueueItem",
         "type": "object"
