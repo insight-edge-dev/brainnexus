@@ -58,6 +58,8 @@ CONNECTORS: dict[str, Connector] = {
     "knowledge_website_fetch": Connector("Pages of websites", ("read",), _PAGES),
     "knowledge_public_api": Connector("Public interfaces", ("read",), _PAGES),
     "knowledge_youtube_channel": Connector("Feeds of YouTube channels", ("read",), _PAGES),
+    "company_research": Connector("Public pages for the company research", ("read",), "Public pages, feeds and documents of the sources that a client's people "
+                                  "approved for the history and news of their company. Each source is approved by a second person."),
     "youtube": Connector("YouTube channels of clients", ("read", "send"), "Connect a channel, read its videos and results, upload and change videos."),
 }
 
