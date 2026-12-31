@@ -21,7 +21,7 @@ from brain_nexus.core.clients import ClientError, claim, row
 from brain_nexus.core.separation import SELF_APPROVAL, own_accounts
 from brain_nexus.core.taxonomy import uuid_or_422
 from brain_nexus.intelligence import rules as R
-from brain_nexus.intelligence.profiles import SYSTEM, ProfileIn, Research
+from brain_nexus.intelligence.profiles import SYSTEM, CiProfileIn, Research
 
 RULES = "rules-1"
 PER_PAGE, BULK = 40, 100
@@ -69,7 +69,7 @@ def figures(sentence: str) -> list[dict[str, Any]]:
     return out[:10]
 
 
-def subject_of(sentence: str, s: ProfileIn, source: dict[str, Any]) -> tuple[str | None, bool]:
+def subject_of(sentence: str, s: CiProfileIn, source: dict[str, Any]) -> tuple[str | None, bool]:
     """(who it is about, was it named). A page of the company or of a competitor that says "we" speaks about itself."""
     low = sentence.lower()
     for x in (*s.competitors, *s.names, *s.products, *s.people, *s.regulators):
@@ -82,7 +82,7 @@ def subject_of(sentence: str, s: ProfileIn, source: dict[str, Any]) -> tuple[str
     return None, False
 
 
-def candidates(s: ProfileIn, source: dict[str, Any], title: str, body: str) -> list[dict[str, Any]]:
+def candidates(s: CiProfileIn, source: dict[str, Any], title: str, body: str) -> list[dict[str, Any]]:
     """What the fixed rules find: a sentence with a kind of event or a figure, about somebody or something the profile names. The statement is the sentence itself."""
     from brain_nexus.memory.enrichment import entities_of
 
@@ -109,7 +109,7 @@ def candidates(s: ProfileIn, source: dict[str, Any], title: str, body: str) -> l
     return out[:PER_PAGE]
 
 
-def store(conn: Connection, tenant: str, brand: str, s: ProfileIn, *, source_id: str, document_id: str, version: int, found: Iterable[dict[str, Any]], by: str, proposed_by: str,
+def store(conn: Connection, tenant: str, brand: str, s: CiProfileIn, *, source_id: str, document_id: str, version: int, found: Iterable[dict[str, Any]], by: str, proposed_by: str,
           held: str | None, synthetic: bool, now: datetime) -> int:
     n = 0
     for f in found:
@@ -132,7 +132,7 @@ def store(conn: Connection, tenant: str, brand: str, s: ProfileIn, *, source_id:
     return n
 
 
-def take_out(conn: Connection, tenant: str, brand: str, s: ProfileIn, *, source: dict[str, Any], document_id: str, version: int, title: str, body: str, published: datetime | None,
+def take_out(conn: Connection, tenant: str, brand: str, s: CiProfileIn, *, source: dict[str, Any], document_id: str, version: int, title: str, body: str, published: datetime | None,
              held: str | None, synthetic: bool, now: datetime) -> int:
     n = store(conn, tenant, brand, s, source_id=str(source["source_id"]), document_id=document_id, version=version, found=candidates(s, source, title, body), by=RULES,
               proposed_by=SYSTEM, held=held, synthetic=synthetic, now=now)
@@ -246,7 +246,7 @@ class Facts(Research):
                 self.audit(conn, p, tenant, brand, "facts_decided", done[0], {"decision": decision, "fact_ids": done, "note": note})
         return {"decision": decision, "results": results, "decided": len(done)}
 
-    def _project(self, conn: Connection, tenant: str, brand: str, s: ProfileIn, f: dict[str, Any], by: str) -> str:
+    def _project(self, conn: Connection, tenant: str, brand: str, s: CiProfileIn, f: dict[str, Any], by: str) -> str:
         """The approved statement as an entry of the library, for this brand alone."""
         from brain_nexus.memory import enrichment
         from brain_nexus.memory.embeddings import SyntheticHashingEmbedder, vec_literal

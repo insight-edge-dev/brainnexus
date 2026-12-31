@@ -27,7 +27,7 @@ SYSTEM = "system:company-research"
 Short = str
 
 
-class ProfileIn(BaseModel):
+class CiProfileIn(BaseModel):
     """The settings of one company. No key, no password and no price stands here."""
 
     model_config = ConfigDict(extra="forbid")
@@ -82,7 +82,7 @@ class ProfileIn(BaseModel):
         return v
 
     @model_validator(mode="after")
-    def _range(self) -> ProfileIn:
+    def _range(self) -> CiProfileIn:
         if self.history_from.year < 1900 or self.history_from > date.today() or (self.history_to and self.history_to < self.history_from):
             raise ValueError("the history starts on a day that has been, and ends after it starts")
         return self
@@ -134,7 +134,7 @@ class Research:
             "SELECT p.profile_id, p.tenant_id, p.brand_id, p.status, p.version, p.next_refresh_at, p.last_refresh_at, p.created_by, p.created_at, p.updated_at,"
             " v.history_from, v.history_to, v.part, v.frequency, v.config, v.created_by AS version_by, v.created_at AS version_at FROM ci_profiles p"
             " JOIN ci_profile_versions v ON v.tenant_id=p.tenant_id AND v.brand_id=p.brand_id AND v.version=p.version" + (" FOR UPDATE OF p" if lock else ""))).mappings().first()
-        return None if r is None else {**dict(r), "settings": ProfileIn.model_validate(r["config"])}
+        return None if r is None else {**dict(r), "settings": CiProfileIn.model_validate(r["config"])}
 
     def need_profile(self, conn: Connection, *, lock: bool = False) -> dict[str, Any]:
         p = self.profile(conn, lock=lock)
@@ -164,7 +164,7 @@ class Profiles(Research):
                 "range": {"from": lo.date().isoformat(), "to": hi.date().isoformat(), "moves_along": pr["history_to"] is None,
                           "parts": len(R.windows(lo, hi, pr["part"]))}}
 
-    def save(self, p: Principal, tenant: str, brand: str, body: ProfileIn, *, expected_version: int | None = None) -> dict[str, Any]:
+    def save(self, p: Principal, tenant: str, brand: str, body: CiProfileIn, *, expected_version: int | None = None) -> dict[str, Any]:
         """The first profile or a new version. ``expected_version``: refused when somebody else changed it in between."""
         self.writer(p, tenant, brand)
         with self.scope(tenant, brand) as conn:
@@ -213,4 +213,4 @@ class Profiles(Research):
         return {"profile": self.view(pr)}
 
 
-__all__ = ["ProfileIn", "Profiles", "Research", "SYSTEM", "window"]
+__all__ = ["CiProfileIn", "Profiles", "Research", "SYSTEM", "window"]

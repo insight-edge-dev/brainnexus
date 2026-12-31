@@ -19,7 +19,7 @@ from brain_nexus.core.redaction import secret_kinds
 from brain_nexus.core.separation import SELF_APPROVAL, is_same_person
 from brain_nexus.core.taxonomy import uuid_or_422
 from brain_nexus.intelligence import rules as R
-from brain_nexus.intelligence.profiles import SYSTEM, ProfileIn, Research
+from brain_nexus.intelligence.profiles import SYSTEM, CiProfileIn, Research
 
 COLLECTOR = "company_research"
 MAX_SOURCES = 2000  # for one company: a list nobody can look through is no list
@@ -42,7 +42,7 @@ def static_check(url: str) -> str:
     return clean
 
 
-def judge(url: str, name: str, words: str, s: ProfileIn) -> tuple[int, list[str], str, str | None]:
+def judge(url: str, name: str, words: str, s: CiProfileIn) -> tuple[int, list[str], str, str | None]:
     """How well an address fits (0-100) with the reasons, its kind of source and the competitor it belongs to. Fixed rules, no model."""
     host, hay = (urlsplit(url).hostname or "").removeprefix("www."), f"{url} {name} {words}".lower()
     points, why, category, rival = 10, [], "industry", None
@@ -71,7 +71,7 @@ def judge(url: str, name: str, words: str, s: ProfileIn) -> tuple[int, list[str]
     return max(0, min(100, points)), why, category, rival
 
 
-def add(conn: Connection, tenant: str, brand: str, s: ProfileIn, *, url: str, name: str, kind: str, found_by: str, found_at: str | None, evidence: str,
+def add(conn: Connection, tenant: str, brand: str, s: CiProfileIn, *, url: str, name: str, kind: str, found_by: str, found_at: str | None, evidence: str,
         by: str, category: str | None = None, competitor: str | None = None, terms_url: str | None = None, full_text: bool = False,
         synthetic: bool = False) -> str | None:
     """A candidate. None: this address is known already, whatever was decided about it (a refused one does not come back by itself)."""
@@ -185,7 +185,7 @@ class Sources(Research):
         from brain_nexus.sandbox.knowledge_acquisition import PERMISSION_BASES
 
         pr = self.need_profile(conn)
-        s: ProfileIn = pr["settings"]
+        s: CiProfileIn = pr["settings"]
         terms = body.get("terms_url") or cur["terms_url"]
         if not terms or not body.get("terms_read"):
             raise ClientError(422, "COMPLIANCE_REQUIRED", "name the page with the terms of this site and say that you read it")

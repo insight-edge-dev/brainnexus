@@ -62,6 +62,9 @@ POLICY_EXCEPTIONS = {
     # Mission 45 (0079): fed knowledge that waits for a worker is found across tenants. Owner-role only SELECT used solely
     # inside the SECURITY DEFINER function knowledge_feed_waiting, which returns ids and no content (as in 0051 above).
     ("knowledge_feed_jobs", "knowledge_feed_jobs_relay"): ("SELECT", "{" + OWNER_ROLE + "}", "app.knowledge_feed_relay"),
+    # Mission 48 (0136; PROPOSED ADR-0089): parts of the company research that wait for a worker are found across tenants. Owner-role only SELECTs used
+    # solely inside the SECURITY DEFINER functions ci_waiting, ci_due and ci_model_waiting: client, brand and number of the record, no content.
+    **{(t, f"{t}_relay"): ("SELECT", "{" + OWNER_ROLE + "}", "app.ci_relay") for t in ("ci_profiles", "ci_jobs", "ci_batches", "ci_sources", "ci_model_orders")},
     # Mission 41 Lane D (0042; operator-approved beyond RC4, OP-05): the Industry/Category/Subcategory/Niche taxonomy
     # is a platform-owned catalogue (names, slugs, keywords; never client data), like the plan catalogue above. Every
     # client may read it (a client's usable subtree comes from its own tenant-predicated authorizations, and the

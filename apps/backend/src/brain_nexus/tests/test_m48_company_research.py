@@ -13,7 +13,7 @@ from sqlalchemy import text
 from brain_nexus.core.clients import ClientError
 from brain_nexus.intelligence.facts import Facts
 from brain_nexus.intelligence.jobs import Jobs
-from brain_nexus.intelligence.profiles import ProfileIn, Profiles
+from brain_nexus.intelligence.profiles import CiProfileIn, Profiles
 from brain_nexus.intelligence.reader import Reader
 from brain_nexus.intelligence.sources import Sources
 from brain_nexus.memory.category_knowledge import CategoryKnowledgeAdapter
@@ -49,7 +49,7 @@ def c(db, settings):
 
 
 def profile(c, **more):
-    return ProfileIn(**{"history_from": "2018-01-01", "website": f"https://{M.OWN}/", "names": ["Harbour School"], "competitors": ["Riverbank Academy"], "topics": ["risk"],
+    return CiProfileIn(**{"history_from": "2018-01-01", "website": f"https://{M.OWN}/", "names": ["Harbour School"], "competitors": ["Riverbank Academy"], "topics": ["risk"],
                         "regulators": ["Example Conduct Authority"], "node_id": c.node, "part": "year", "depth": 1, **more})
 
 

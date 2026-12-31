@@ -14,7 +14,7 @@ from brain_nexus.core.contracts import Scope
 from brain_nexus.intelligence.facts import Facts
 from brain_nexus.intelligence.jobs import Jobs
 from brain_nexus.intelligence.keeping import Pages
-from brain_nexus.intelligence.profiles import ProfileIn, Profiles
+from brain_nexus.intelligence.profiles import CiProfileIn, Profiles
 from brain_nexus.intelligence.questions import Questions
 from brain_nexus.intelligence.reader import Reader
 from brain_nexus.intelligence.sources import Sources
@@ -54,7 +54,7 @@ class Brand:
 
     def profile(self, **more):
         body = {"history_from": "2018-01-01", "names": ["Harbour School"], "competitors": ["Riverbank Academy"], "topics": ["risk"], "node_id": self.c.node, "part": "year", "depth": 1, **more}
-        return self.at(Profiles).save(self.one, self.tenant, self.brand, ProfileIn(**body))
+        return self.at(Profiles).save(self.one, self.tenant, self.brand, CiProfileIn(**body))
 
     def source(self, url=f"https://{HOST}/", kind="website", **more):
         s = self.at(Sources)

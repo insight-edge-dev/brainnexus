@@ -17,7 +17,7 @@ from brain_nexus.core.clients import ClientError, row
 from brain_nexus.core.contracts import format_utc
 from brain_nexus.intelligence import rules as R
 from brain_nexus.intelligence.jobs import pages_used
-from brain_nexus.intelligence.profiles import ProfileIn, Research, window
+from brain_nexus.intelligence.profiles import CiProfileIn, Research, window
 from brain_nexus.intelligence.sources import SEARCH_OFF
 
 MEANING = "Shares of the pages that the approved sources list themselves. What stands elsewhere on the internet is not known and not counted."
@@ -174,7 +174,7 @@ class Overview(Research):
         """What the profile asks for and nothing approved answers yet."""
         cov = self.coverage(p, tenant, brand)
         with self.scope(tenant, brand) as conn:
-            s: ProfileIn = self._pr(conn)["settings"]
+            s: CiProfileIn = self._pr(conn)["settings"]
             rows = conn.execute(text(f"SELECT lower(f.statement), lower(coalesce(f.subject, '')), f.topics{JOINED} WHERE {IN_FORCE} LIMIT 20000")).all()
             cats = {r[0] for r in conn.execute(text("SELECT DISTINCT category FROM ci_sources WHERE state='approved'"))}
             open_q = conn.execute(text("SELECT count(*) FROM ci_gaps WHERE state='open'")).scalar_one()

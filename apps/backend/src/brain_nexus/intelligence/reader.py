@@ -33,7 +33,7 @@ from brain_nexus.intelligence import facts as F
 from brain_nexus.intelligence import rules as R
 from brain_nexus.intelligence import sources as S
 from brain_nexus.intelligence.jobs import SOURCE_OPEN, Jobs, backoff
-from brain_nexus.intelligence.profiles import SYSTEM, ProfileIn, window
+from brain_nexus.intelligence.profiles import SYSTEM, CiProfileIn, window
 
 CONNECTOR = "company_research"
 AGENT = "brain-nexus-connector"
@@ -158,7 +158,7 @@ class Turn:
 
     b: dict[str, Any]
     src: dict[str, Any]
-    s: ProfileIn
+    s: CiProfileIn
     span: tuple[datetime, datetime]
     hosts: frozenset[str]
     counts: dict[str, int] = field(default_factory=dict)

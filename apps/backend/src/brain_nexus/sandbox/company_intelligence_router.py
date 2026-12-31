@@ -19,7 +19,7 @@ from brain_nexus.intelligence.ideas import History, Ideas
 from brain_nexus.intelligence.jobs import Jobs
 from brain_nexus.intelligence.keeping import Keeping, Pages
 from brain_nexus.intelligence.overview import Overview
-from brain_nexus.intelligence.profiles import ProfileIn, Profiles
+from brain_nexus.intelligence.profiles import CiProfileIn, Profiles
 from brain_nexus.intelligence.questions import Questions
 from brain_nexus.intelligence.sources import Sources
 from brain_nexus.sandbox.category_router import STANDARD_ERRORS
@@ -72,7 +72,7 @@ class CiProfile(_Out):
     updated_at: str
     version_by: str
     version_at: str
-    settings: ProfileIn
+    settings: CiProfileIn
     range: CiRange
 
 
@@ -92,7 +92,7 @@ class CiProfileRead(_Out):
 
 
 class CiProfileSave(_In):
-    settings: ProfileIn
+    settings: CiProfileIn
     expected_version: int | None = Field(default=None, ge=1, description="refused when somebody else changed the profile in between")
 
 
