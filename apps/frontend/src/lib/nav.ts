@@ -123,6 +123,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/workspace/strategy", label: "Content Strategy", icon: "file" },
       { href: "/platform/strategies", label: "All Content Strategies", icon: "users" },
       { href: "/intelligence/center", label: "Training Center", icon: "cpu" },
+      { href: "/intelligence/company", label: "Company Intelligence", icon: "search" },
       { href: "/intelligence/feed", label: "Feed Knowledge", icon: "inbox" },
       { href: "/intelligence/library", label: "Knowledge Library", icon: "database" },
       { href: "/intelligence/sources", label: "Knowledge Sources", icon: "refresh" },
