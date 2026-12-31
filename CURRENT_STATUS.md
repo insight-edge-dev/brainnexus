@@ -1,6 +1,16 @@
-# Current Status — updated 2026-12-30 (Mission 48: one YouTube channel and one WhatsApp Channel; Production HOLD)
+# Current Status — updated 2026-12-31 (Mission 48: company research, Telegram and Facebook, repairs; Production HOLD)
 
-> ### Mission 48, 2026-12-30 (branch `feat/channel-automation`, not merged, not deployed)
+> ### Mission 48, 2026-12-31 (branch `mission/m48-integration`, pull request 18, not merged, not deployed)
+>
+> - **Company research** (ADR-0089): a client's company, its approved websites, a history from a chosen first day, looks at intervals, statements that a second person approves,
+>   twenty pages, subjects for content planning. Guide: `handover/COMPANY_RESEARCH_GUIDE.md`.
+> - **Telegram channels and Facebook Pages** (ADR-0090): connect, plan, release, post, receipt, figures. `handover/PUBLISHING_ACTIVATION_GUIDE.md`, section 12.
+> - **Topic queue** without a fixed number of subjects; a schedule without a subject says so.
+> - The defects D1 to D11 of the 52 fault scenarios are repaired: `docs/sandbox/M48_FAULT_SCENARIOS.md`. The 627 requirements one by one: `docs/sandbox/M48_REQUIREMENTS_627.md`.
+> - Everything new is switched off as shipped. Database head `0137_telegram_facebook` (order: 0135, 0136, 0138, 0139, 0137).
+> - Tested with stand-ins and made-up websites only: **no real website, provider or platform was reached.** No independent human review. Production HOLD (T19, T47, T50, T51).
+
+> ### Mission 48, 2026-12-30 (merged and installed as `5ec74e857`)
 >
 > - A Super Admin gives the two release roles on a client's team page or with an invitation. Before, only a setting on the server could. Database head `0135_release_roles`.
 > - The worker plans an approved video on a channel with a standing permission by itself; each still needs its own release while part 4 of the amendment is not in force.
