@@ -7,6 +7,7 @@ person posts. The stand-ins of the platforms answer; nothing leaves this compute
 from __future__ import annotations
 
 import secrets
+import threading
 import uuid
 from datetime import timedelta
 
@@ -15,6 +16,7 @@ from fastapi.testclient import TestClient
 
 from brain_nexus.app import create_app
 from brain_nexus.core.authz import DevTokenAuthenticator
+from brain_nexus.publishing import progress
 from brain_nexus.publishing.destinations import NAMES
 from brain_nexus.publishing.engine import due
 from brain_nexus.publishing.platforms.channel_figures import ChannelFigures, read_due
@@ -207,6 +209,52 @@ def test_figures_are_what_the_platform_says_and_nothing_else(env, admin_engine):
     assert x["level"] == "post" and x["figures"]["post_media_view"] == 7 and x["job_id"] == job
     assert read_due(env["s"]) == {"read": 2, "not_read": 0}
     assert code(ChannelFigures(env["api"].telegram_adapter).fetch, who("reviewer"), tg) == "FORBIDDEN"
+
+
+class NotAsked:
+    """The figures of YouTube: whoever looks at them fails."""
+
+    def __getattr__(self, name):
+        raise AssertionError(f"YouTube was asked: {name}")
+
+
+def round_of(services, monkeypatch):
+    """What the worker does in one round of its figures loop; ``None``: the loop does not start."""
+    got = {}
+    monkeypatch.setattr(due, "_loop", lambda _n, _s, _d, _l, once, *_a, **_kw: got.setdefault("once", once))
+    monkeypatch.setattr(services, "youtube_analytics", NotAsked())
+    due.start_figures_loop(services, threading.Event(), {}.get)
+    return got.get("once")
+
+
+def test_the_figures_loop_asks_only_where_the_own_switch_is_on(env, admin_engine, db, settings, monkeypatch):
+    tg, fb = telegram(env, admin_engine)[0], facebook(env, admin_engine)
+    asked = lambda: sorted(str(r["account_id"]) for r in sql(admin_engine, "SELECT account_id FROM channel_readings WHERE account_id = ANY(:a)", a=[tg, fb]))
+    standins = {p: env[p] for p in M.PLATFORMS}
+    for p in M.PLATFORMS:
+        env[p].seen.clear()
+    off = M.on_a_server(db, settings, env["assets"], standins, uploads=True, environ={k: v for k, v in M.SERVER.items() if "PUBLISH" not in k})
+    assert round_of(off, monkeypatch) is None  # and even when somebody starts it:
+    assert due.read_figures(off) == read_due(off) == {"read": 0, "not_read": 0}
+    assert asked() == [] and not env["telegram"].seen and not env["facebook"].seen
+    one = M.on_a_server(db, settings, env["assets"], standins, uploads=True, environ={k: v for k, v in M.SERVER.items() if "PUBLISH" not in k or "TELEGRAM" in k})
+    assert one.live.on("telegram") and not one.live.on("facebook") and not one.live.on("youtube")
+    assert round_of(one, monkeypatch)() == ({"read": 0, "not_read": 0}, {"read": 1, "not_read": 0})
+    assert asked() == [tg] and env["telegram"].seen and not env["facebook"].seen
+    # a channel whose connection was taken back is not asked either
+    env["api"].telegram.revoke(who("publisher"), tg, "we stop")
+    env["telegram"].seen.clear()
+    assert read_due(one) == {"read": 0, "not_read": 0} and not env["telegram"].seen
+
+
+@pytest.mark.parametrize(("platform", "receipt", "label"), [
+    ("facebook", "private", "Posted, not public"), ("telegram", "public", "Published"), ("youtube", "private", "Uploaded, private")])
+def test_where_a_post_stands_is_told_in_the_words_of_its_platform(platform, receipt, label):
+    job = {"platform": platform, "state": "PUBLISHED", "synthetic": False, "platform_ref": "x", "receipt": {"source": "PROVIDER", "privacy_status": receipt}}
+    now = progress.of(job, progress.HUMAN)
+    assert now["label"] == label and ("YouTube" in now["text"]) is (platform == "youtube")
+    waits = progress.of({**job, "state": "PENDING"}, progress.HUMAN, {"state": "GO", "way": "application", "expires_at": U.NOW() + timedelta(hours=1)})
+    assert waits["key"] == "WILL_BE_SENT" and ("upload" in waits["text"]) is (platform == "youtube")
 
 
 def test_the_practice_sign_in_works_over_the_api_and_is_marked(env, admin_engine):

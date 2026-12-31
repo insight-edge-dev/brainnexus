@@ -134,6 +134,7 @@ def forget(admin_engine) -> None:
         for t in ("publish_records", "publication_job_events", "publication_jobs", *CHANNELS):
             c.execute(text(f"DELETE FROM {t} WHERE brand_id=:b"), {"b": R.B})
         c.execute(text("DELETE FROM automation_schedules WHERE brand_id=:b"), {"b": R.B})
+        c.execute(text("DELETE FROM platform_token_vault WHERE brand_id=:b AND ref LIKE ANY(ARRAY['%/telegram/%', '%/facebook/%'])"), {"b": R.B})
 
 
 def stage(admin_engine, state: str, platform: str) -> None:
