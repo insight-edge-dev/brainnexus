@@ -89,7 +89,7 @@ def _channel_route(platform: str, statement: str, link: Callable[[str], str], po
     from brain_nexus.publishing.platforms import channel_release as C
 
     add(Route(platform=platform, statement=statement, on=C.on(platform), sends=C.sends(platform), channel=C.channel(platform), link=link, post_link=post_link,
-              plain=lambda c: c.get("paid_promotion") is False, maybe_sent=C.maybe_sent, plan=C.plan(platform), path=C.ChannelPath(platform, link), **kw))
+              plain=lambda c: c.get("paid_promotion") is False and (platform != "facebook" or c.get("media_type") != "video" or c.get("contains_synthetic_media") is True), maybe_sent=C.maybe_sent, plan=C.plan(platform), path=C.ChannelPath(platform, link), **kw))
 
 
 _channel_route(

@@ -86,7 +86,7 @@ function ChannelRow({ mode, platform, acc, block, client, reader }: { mode: ApiM
           const c = h.connection;
           const stand = READINESS_TEXT[h.readiness];
           const live = c?.status === "connected" || c?.status === "needs_reauth";
-          const shut = acc.status === "archived" ? "This account is archived." : !h.can_connect ? `Connecting ${say.name} is switched off on this server.` : null;
+          const shut = acc.status === "archived" ? "This account is archived." : !h.can_connect ? (h.blockers.some((b) => b.code === "PLATFORM_CLOSED") ? `${say.name} is closed. A Super Admin opens it.` : `Connecting ${say.name} is switched off on this server.`) : null;
           return (
             <div className="stack" data-testid={`${platform}-state`} data-readiness={h.readiness}>
               <div className="row" style={{ justifyContent: "space-between", gap: "0.75rem", flexWrap: "wrap" }}>
@@ -112,7 +112,7 @@ function ChannelRow({ mode, platform, acc, block, client, reader }: { mode: ApiM
                   type="button"
                   className="btn btn-sm"
                   data-testid={`${platform}-check`}
-                  disabled={!!block || act.busy || !live}
+                  disabled={!!block || act.busy || !live || h.blockers.some((b) => b.code === "PLATFORM_CLOSED")}
                   title={live ? undefined : `No ${say.unit} is connected`}
                   onClick={() =>
                     void act.run(async () => {

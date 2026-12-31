@@ -182,7 +182,12 @@ class ChannelAdapter:
     @staticmethod
     def confirm_absent(conn: Any, ctx: DeliveryContext) -> None:
         """A second person looked at the channel and says that there is no such post: the unclear send does not block a new one any more."""
-        if (r := posts.newest(conn, ctx.job_id)) is not None and r["state"] == posts.UNCERTAIN:
+        r = posts.newest(conn, ctx.job_id)
+        if r is not None and r["state"] == posts.SENT:
+            from brain_nexus.publishing.engine.service import EngineError
+
+            raise EngineError(409, "POST_IS_KNOWN", "the platform confirmed this post when it was sent: record it as published, also when somebody deleted it later")
+        if r is not None and r["state"] == posts.UNCERTAIN:
             posts.note(conn, ctx.job_id, r["attempt"], posts.NOT_SENT, code="PERSON_SAW_NO_POST")
 
     def _receipt(self, ctx: DeliveryContext, ref: str, answer: dict[str, Any], channel: str, **more: Any) -> dict[str, Any]:

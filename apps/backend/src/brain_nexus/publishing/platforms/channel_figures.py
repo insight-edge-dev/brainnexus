@@ -58,6 +58,8 @@ class ChannelFigures:
             may = property_gate.check(conn, tenant, acct["brand_id"], "analytics", acct["property_id"])
             if not may.allowed:
                 raise ChannelError(409, str(may.code), str(may.message))
+        self.store.open_or_refused(tenant)
+        with self.store.db.scoped(tenant) as conn:
             jobs = conn.execute(text(
                 "SELECT j.job_id, j.platform_ref, s.kind FROM publication_jobs j JOIN channel_sends s ON s.tenant_id=j.tenant_id AND s.job_id=j.job_id AND s.state='SENT'"
                 " WHERE j.tenant_id=:t AND j.account_id=:a AND j.state='PUBLISHED' AND s.synthetic=:syn ORDER BY s.sent_at DESC LIMIT :n"),

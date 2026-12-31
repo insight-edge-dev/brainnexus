@@ -4,7 +4,7 @@
 2. ``callback``: the same person comes back. Meta says which app the token belongs to and what was granted; the Pages of the person are shown by name.
 3. ``choose``: the person picks exactly one Page. Its own token goes into the vault only when Meta confirms that it belongs to exactly this Page and app and
    that the person may post there. The token of the person is kept encrypted between step 2 and 3 and counts here for ten minutes. It is destroyed with
-   the choice, and when nobody chose, with the next sign-in of this client.
+   the choice, and when nobody chose, at the latest by the next check of the Guardian (``end_choices``).
 
 Pages of people who have no role in the app at Meta need Meta's App Review and Business Verification first. Meta offers no request that tells the
 application whether it was granted, so the page says it as what a person has to look up.
@@ -32,6 +32,7 @@ from brain_nexus.publishing.platforms.channel_store import (
     make_ref,
 )
 from brain_nexus.publishing.platforms.channel_transport import ChannelApiError
+from brain_nexus.publishing.youtube.vault import TokenVault, VaultError
 
 REQUIRED = ("pages_manage_posts", "pages_read_engagement", "pages_show_list")
 INSIGHTS = "read_insights"
@@ -39,6 +40,16 @@ TASK = "CREATE_CONTENT"
 CHOOSE_FOR = timedelta(minutes=10)
 STAND_IN_APP = ("1000000000000001", "0" * 32)
 STAND_IN_BACK = "http://127.0.0.1:3000/oauth/facebook"
+
+
+def end_choices(conn: Connection, tenant: str, now: datetime, account_id: str | None = None) -> int:
+    """The access of a person who signed in and chose no Page is destroyed. It needs no key, so the Guardian can do it too."""
+    rows = conn.execute(text("SELECT session_id, user_token_ref FROM channel_oauth_sessions WHERE tenant_id=:t AND outcome='CHOOSE_PAGE' AND (account_id=:a OR"
+                             " consumed_at < :old) FOR UPDATE"), {"t": tenant, "a": account_id, "old": now - CHOOSE_FOR}).all()
+    for sid, ref in rows:
+        TokenVault.destroy(conn, tenant_id=tenant, ref=ref)
+        conn.execute(text("UPDATE channel_oauth_sessions SET outcome='NOT_CHOSEN', user_token_ref=NULL WHERE session_id=:i"), {"i": sid})
+    return len(rows)
 
 
 def _when(v: Any) -> datetime | None:
@@ -113,11 +124,7 @@ class FacebookStore(ChannelStore):
 
     def _forget(self, conn: Connection, tenant: str, account_id: str) -> None:
         """Tokens of people between sign-in and choice: those of this account, and every one whose ten minutes are over."""
-        vault = self.vault()
-        for r in conn.execute(text("SELECT session_id, user_token_ref FROM channel_oauth_sessions WHERE tenant_id=:t AND outcome='CHOOSE_PAGE' AND (account_id=:a OR"
-                                   " consumed_at < :old) FOR UPDATE"), {"t": tenant, "a": account_id, "old": self.clock() - CHOOSE_FOR}).all():
-            vault.destroy(conn, tenant_id=tenant, ref=r[1])
-            conn.execute(text("UPDATE channel_oauth_sessions SET outcome='NOT_CHOSEN', user_token_ref=NULL WHERE session_id=:i"), {"i": r[0]})
+        end_choices(conn, tenant, self.clock(), account_id)
 
     def stand_in_consent(self, p: Principal, state: str) -> dict[str, Any]:
         """Only with the stand-in: what a person does at Facebook."""
@@ -150,11 +157,13 @@ class FacebookStore(ChannelStore):
             raise ChannelError(*bad[1:])
         return dict(s)
 
-    def _end_session(self, s: dict[str, Any], tenant: str, outcome: str, ref: str | None = None) -> None:
+    def _end_session(self, s: dict[str, Any], tenant: str, outcome: str) -> None:
         with self.db.scoped(tenant, s["brand_id"]) as conn:
-            if ref is None:
-                self.vault().destroy(conn, tenant_id=tenant, ref=s.get("user_token_ref"))
-            conn.execute(text("UPDATE channel_oauth_sessions SET outcome=:o, user_token_ref=:r WHERE session_id=:i"), {"o": outcome, "r": ref, "i": s["session_id"]})
+            self.vault().destroy(conn, tenant_id=tenant, ref=s.get("user_token_ref"))
+            conn.execute(text("UPDATE channel_oauth_sessions SET outcome=:o, user_token_ref=NULL WHERE session_id=:i"), {"o": outcome, "i": s["session_id"]})
+
+    def _revoked(self, conn: Connection, tenant: str, account_id: str) -> None:
+        self._forget(conn, tenant, account_id)
 
     def _said(self, api: FacebookApi, token: str) -> dict[str, Any]:
         """What Meta says about a token, or the refusal: another app, over, or without a permission that posting needs."""
@@ -192,9 +201,9 @@ class FacebookStore(ChannelStore):
             self._end_session(s, tenant, "NO_PAGE")
             raise ChannelError(409, "NO_PAGE", "Facebook shows no Page of this person to the application. Give the app access to the Page during the sign-in")
         ref = make_ref(tenant, self.platform, "access-token", f"choice-{s['session_id']}")
-        with self.db.scoped(tenant, s["brand_id"]) as conn:
+        with self.db.scoped(tenant, s["brand_id"]) as conn:  # both or neither: no key stays that nothing names
             self.vault().put(conn, tenant_id=tenant, brand_id=s["brand_id"], ref=ref, kind="access_token", secret=token, expires_at=self.clock() + CHOOSE_FOR)
-        self._end_session(s, tenant, "CHOOSE_PAGE", ref)
+            conn.execute(text("UPDATE channel_oauth_sessions SET outcome='CHOOSE_PAGE', user_token_ref=:r WHERE session_id=:i"), {"r": ref, "i": s["session_id"]})
         return {"session_id": str(s["session_id"]), "account_id": s["account_id"], "choose_until": format_utc(self.clock() + CHOOSE_FOR), "synthetic": self.transport.synthetic,
                 "pages": [{"page_id": str(x["id"]), "name": x.get("name"), "may_post": TASK in (x.get("tasks") or [])} for x in pages]}
 
@@ -222,7 +231,10 @@ class FacebookStore(ChannelStore):
         self.to_connect(p, s["account_id"])
         api = self.api()
         with self.db.scoped(tenant) as conn:
-            token = self.vault().get(conn, tenant_id=tenant, ref=s["user_token_ref"])[0]
+            try:
+                token = self.vault().get(conn, tenant_id=tenant, ref=s["user_token_ref"])[0]
+            except VaultError as e:
+                raise ChannelError(409, "OAUTH_STATE_EXPIRED", "the stored access of this sign-in cannot be opened any more: start again") from e
         try:
             page = next((x for x in api.pages(token) if str(x["id"]) == page_id), None)
             if page is None:
@@ -260,4 +272,4 @@ class FacebookStore(ChannelStore):
         return self._found(self.api(), token, c["external_id"])
 
 
-__all__ = ["INSIGHTS", "REQUIRED", "TASK", "FacebookStore"]
+__all__ = ["INSIGHTS", "REQUIRED", "TASK", "FacebookStore", "end_choices"]

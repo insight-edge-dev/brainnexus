@@ -45,7 +45,9 @@ export function ChannelPlan({ platform, approvalId, brandId, onDone }: { platfor
   const act = useAction();
   const items = (accounts.data?.items ?? []).filter((i) => i.platform === platform);
   const chosen = account || (items.length === 1 ? items[0].account_id : "");
-  const complete = !!chosen && !!paid;
+  const state = useCallback(() => (chosen ? channelsApi(platform).health(chosen) : Promise.resolve(null)), [chosen, platform]);
+  const closed = useSandbox("connected-sandbox", state).state.data?.blockers.find((b) => b.code === "PLATFORM_CLOSED")?.detail;
+  const complete = !!chosen && !!paid && !closed;
   const change = <T,>(set: (v: T) => void) => (v: T) => {
     set(v);
     setPreview(null); // what is changed needs a new preview
@@ -124,6 +126,7 @@ export function ChannelPlan({ platform, approvalId, brandId, onDone }: { platfor
             <input className="input" type="datetime-local" value={at} onChange={(e) => change(setAt)(e.target.value)} data-testid={`${platform}-plan-at`} />
             <span className="field-hint">Nothing goes out before it, and nothing goes out without a release.</span>
           </label>
+          {closed ? <Notice tone="warn">{closed}</Notice> : null}
           <div className="btn-row">
             <button type="button" className="btn btn-sm" disabled={!complete || act.busy} onClick={() => void look()} data-testid={`${platform}-plan-preview`}>
               Show exactly what would be sent

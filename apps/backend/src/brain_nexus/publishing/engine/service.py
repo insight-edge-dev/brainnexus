@@ -832,6 +832,10 @@ class PublishingEngine:
         if published:
             if not platform_ref:
                 raise EngineError(422, "VALIDATION_FAILED", "platform_ref is required when published=true")
+            if hasattr(ad, "reference") and (c := ad.store.connection(tenant, job["account_id"])) is not None:  # Telegram, Facebook: also the link of the post
+                if (named := ad.reference(c, platform_ref)) is None:
+                    raise EngineError(409, "PLATFORM_REF_NOT_CONFIRMED", "this is not the link of a post in the channel of this account")
+                platform_ref = named
             r = ad.reconcile(ctx, platform_ref=platform_ref)
             if r.found is not True:
                 raise EngineError(409, "PLATFORM_REF_NOT_CONFIRMED", "the platform does not confirm this reference")

@@ -75,6 +75,8 @@ export const facebookApi = {
   callback: (body: FacebookCallbackBody, client?: string | null) => sandboxPost<FacebookPages>(`facebook/oauth/callback${tenant(client)}`, body, intentKey("facebook-callback")),
   choose: (sessionId: string, pageId: string, client?: string | null) =>
     sandboxPost<ChannelConnectionView>(`facebook/oauth/${seg(sessionId)}/choose${tenant(client)}`, { page_id: pageId }, intentKey("facebook-choose")),
+  /** The person chooses no Page: the access they gave is destroyed at once. */
+  giveUp: (sessionId: string, client?: string | null) => sandboxPost<null>(`facebook/oauth/${seg(sessionId)}/give-up${tenant(client)}`, {}, intentKey("facebook-give-up")),
 };
 
 /** The state of a route in plain words. Only a connection that the platform confirmed is called connected. */

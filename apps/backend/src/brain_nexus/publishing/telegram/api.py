@@ -77,7 +77,7 @@ class TelegramApi:
         n = got["error_code"] if isinstance(got.get("error_code"), int) else r.status
         wait = (got.get("parameters") or {}).get("retry_after")
         raise ChannelApiError({401: "UNAUTHENTICATED", 403: "FORBIDDEN", 429: "RATE_LIMITED", 400: "REJECTED", 404: "UNAUTHENTICATED", 413: "REJECTED"}.get(
-            n, "TEMPORARY" if n >= 500 else "UNREADABLE"), retry_after_s=float(wait) if isinstance(wait, (int, float)) and wait >= 0 else None, said=n)
+            n, "TEMPORARY" if n >= 500 else "UNREADABLE"), retry_after_s=min(float(wait), 86400.0) if isinstance(wait, (int, float)) and wait >= 0 else None, said=n)
 
     # ---- reading --------------------------------------------------------------------------------------------------
     def me(self) -> dict[str, Any]:

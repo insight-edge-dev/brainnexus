@@ -101,6 +101,8 @@ PUBLISHER_ENABLED_ENV, VAULT_KEY = "BN_PUBLISHER_WORKER_ENABLED", "BN_YOUTUBE_TO
 # What the publisher needs to renew an access token of a connected channel. Nothing else, and no other role.
 PUBLISHER_CREDENTIALS = (VAULT_KEY, "BN_YOUTUBE_TOKEN_KEY_ID", "GOOGLE_CLIENT_SECRET", "BN_PUBLISHER_KEYBOX_SECRET")
 PUBLISH_ENV = "BN_YOUTUBE_PUBLISH_ENABLED"  # Mission 47 (PROPOSED): uploads by the application, on a server only
+CHANNEL_PUBLISH_ENVS = ("BN_TELEGRAM_PUBLISH_ENABLED", "BN_FACEBOOK_PUBLISH_ENABLED")  # Mission 48 (PROPOSED): the same for these two platforms
+CONNECT_ENVS = ("BN_YOUTUBE_CONNECT_ENABLED", "BN_TELEGRAM_CONNECT_ENABLED", "BN_FACEBOOK_CONNECT_ENABLED")
 GENERATION_ENABLED_ENV = "BN_GENERATION_WORKER_ENABLED"
 GENERATION_CREDENTIALS = ("OPENAI_API_KEY", "ELEVENLABS_API_KEY", "HEYGEN_API_KEY")
 KEYBOX = "BN_PROVIDER_KEYBOX_SECRET"  # opens the provider keys that the Super Admin stored on the page (PROPOSED ADR-0085)
@@ -177,6 +179,11 @@ def _canonical_env(raw: str | None) -> str:
     return canonical_env(raw)
 
 
+def sends_here(env: Mapping[str, str]) -> bool:
+    """One switch is enough: a server that posts only to Telegram uploads nothing to YouTube."""
+    return any((env.get(k) or "0").strip() == "1" for k in (PUBLISH_ENV, *CHANNEL_PUBLISH_ENVS))
+
+
 def guard(role: str, env: Mapping[str, str]) -> list[str]:
     """Return the violations (names only) for ``role`` under ``env``. Empty list = allowed. Pure and deterministic."""
     if role not in ROLES:
@@ -198,8 +205,20 @@ def guard(role: str, env: Mapping[str, str]) -> list[str]:
         cred = [k for k in cred if k not in MEDIA_S3_CREDENTIALS]
     if backend == "cloudinary" and scoped:
         cred = [k for k in cred if k not in MEDIA_CLOUDINARY_CREDENTIALS]
-    if (env.get("BN_YOUTUBE_CONNECT_ENABLED") or "").strip().lower() in TRUTHY:
-        out.append("BN_YOUTUBE_CONNECT_ENABLED belongs to the API alone (connecting a channel is a person's action)")
+    out += [f"{k} belongs to the API alone (connecting a channel is a person's action)" for k in CONNECT_ENVS if (env.get(k) or "").strip().lower() in TRUTHY]
+    for k in CHANNEL_PUBLISH_ENVS:
+        said = (env.get(k) or "0").strip()
+        if said not in ("0", "1"):
+            out.append(f"{k} must be 0 or 1")
+        elif said == "1" and role != "publisher":
+            out.append(f"{k} belongs to the publisher worker (and to the API, which only shows what is missing)")
+        elif said == "1":
+            if not _present(env, "BN_ENV") or _canonical_env(env.get("BN_ENV")) not in DEPLOYED:
+                out.append(f"{k}=1 is only for a staging or production server")
+            if not _present(env, VAULT_KEY):
+                out.append(f"{k}=1 needs {VAULT_KEY}")
+            if k.startswith("BN_FACEBOOK") and not _present(env, PUBLISHER_KEYBOX):
+                out.append(f"{k}=1 needs {PUBLISHER_KEYBOX}: the app at Meta is entered on the page Providers, never in the settings of this worker")
     publish = (env.get(PUBLISH_ENV) or "0").strip()
     if publish not in ("0", "1"):
         out.append(f"{PUBLISH_ENV} must be 0 or 1")
@@ -591,10 +610,10 @@ def _build_workers(role: str, client: Any, executor: ThreadPoolExecutor,
         settings = load_settings()
         db = Database(settings.app_dsn())
         _refuse_privileged_db_role(db, role)
-        if (env.get(PUBLISH_ENV) or "0").strip() == "1":
+        if sends_here(env):
             from brain_nexus.publishing.youtube.transport import this_is_the_worker
 
-            this_is_the_worker()  # Mission 47: this program, and no other, may start an upload
+            this_is_the_worker()  # Mission 47: this program, and no other, may start an upload or a post
         from brain_nexus.connectors import app_secrets
 
         app_secrets.install(app_secrets.AppSecrets(db, settings, "publisher", env))  # Mission 47: before anything reads the app of a platform

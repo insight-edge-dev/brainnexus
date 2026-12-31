@@ -306,9 +306,16 @@ class ChannelStore:
             self._audit(conn, tenant, c["brand_id"], f"system:{self.platform}-check", f"{self.platform}.connection.unhealthy", c["account_id"],
                         {"connection_id": str(c["connection_id"]), "code": code}, ok=False)
 
+    def open_or_refused(self, tenant: str) -> None:
+        """A closed platform is not asked anything, not even read. Only an unclear send is still looked up (``channel_adapter``)."""
+        with self.db.scoped(tenant) as conn:
+            if closed := switches.closed(conn, tenant, self.platform):
+                raise ChannelError(403, CLOSED_CODE, closed)
+
     def check(self, p: Principal, account_id: str) -> dict[str, Any]:
         """A person asks the platform again, for example after the right was given back there."""
         self.managed(p, account_id)
+        self.open_or_refused(p.scope.tenant_id)
         try:
             self.verified(p.scope.tenant_id, account_id, broken=True)
         except ChannelError as e:
@@ -377,7 +384,7 @@ class ChannelStore:
                 "readiness": ("UNHEALTHY" if c else "NOT_CONNECTED") if not healthy else "HELD" if not ready else "SANDBOX_PUBLISH_READY" if c["synthetic"] else
                 "CONNECTED_RELEASE_NEEDED" if real and self.config.publish_flag else "CONNECTED_PUBLISHING_OFF",
                 "live_enabled": False, "blockers": out, "transport": self.transport.name, "synthetic": self.transport.synthetic,
-                "can_connect": self.transport.synthetic and canonical_env(self.settings.env) != PRODUCTION or not self.transport.synthetic and self.config.connect_flag}
+                "can_connect": not closed and (self.transport.synthetic and canonical_env(self.settings.env) != PRODUCTION or not self.transport.synthetic and self.config.connect_flag)}
 
     # ---- take it back -------------------------------------------------------------------------------------------
     @staticmethod
@@ -385,6 +392,9 @@ class ChannelStore:
         vault.destroy(conn, tenant_id=tenant, ref=c["token_ref"])
         conn.execute(text("UPDATE channel_connections SET status='revoked', token_ref=NULL, token_expires_at=NULL, revoked_by=:u, revoked_at=now(),"
                           " last_health_code=:c, version=version+1, updated_at=now() WHERE connection_id=:i"), {"u": actor, "c": code[:64], "i": c["connection_id"]})
+
+    def _revoked(self, conn: Connection, tenant: str, account_id: str) -> None:
+        """What else of this account ends with its connection."""
 
     AT_THE_PLATFORM = ""  # what a person still does there; no request for it exists that would touch only this one channel
 
@@ -398,6 +408,7 @@ class ChannelStore:
             self._end(conn, vault, tenant, c, p.actor_id, "REVOKED_HERE")
             conn.execute(text("UPDATE social_accounts SET authorization_state='revoked', credential_ref=NULL, version=version+1, updated_at=now()"
                               " WHERE tenant_id=:t AND account_id=:a"), {"t": tenant, "a": account_id})
+            self._revoked(conn, tenant, account_id)
             paused = [str(r) for r in conn.execute(text(
                 "UPDATE automation_schedules SET status='paused', status_reason=:cause, version=version+1, updated_at=now() WHERE tenant_id=:t AND account_id=:a"
                 " AND status='active' RETURNING schedule_id"), {"t": tenant, "a": account_id, "cause": CHANNEL_REVOKED}).scalars().all()]

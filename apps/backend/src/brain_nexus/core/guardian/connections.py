@@ -72,6 +72,17 @@ def read(conn: Connection, tenant: str) -> list[dict[str, Any]]:
                     # Google does not say how long a permission lasts: said as it is, not guessed
                     "ends_at": None})
     for r in conn.execute(text(
+            "SELECT c.account_id, c.brand_id, c.platform, c.status, c.last_health_code, c.last_checked_at, c.connected_at, c.synthetic, c.data_access_expires_at, s.display_name"
+            " FROM channel_connections c JOIN social_accounts s ON s.account_id = c.account_id AND s.tenant_id = c.tenant_id WHERE c.tenant_id=:t AND c.status <> 'revoked'"
+            " ORDER BY s.display_name"), {"t": tenant}).mappings():  # Telegram and Facebook (Mission 48, PROPOSED)
+        lost = r["status"] == "needs_reauth"
+        out.append({"platform": r["platform"], "account_id": r["account_id"], "brand_id": r["brand_id"], "name": r["display_name"],
+                    "state": "critical" if lost else "ok", "posts_wait": lost,
+                    "text": "The platform does not confirm the access or the right to post. A person must look at it and connect the account again." if lost else "Connected.",
+                    "code": r["last_health_code"], "renewed_at": r["last_checked_at"].isoformat() if r["last_checked_at"] else None,
+                    "since": r["connected_at"].isoformat(), "test_connection": bool(r["synthetic"]),
+                    "ends_at": r["data_access_expires_at"].isoformat() if r["data_access_expires_at"] else None})
+    for r in conn.execute(text(
             "SELECT g.account_id, g.brand_id, g.connection_state, g.enforcement_code, g.enforcement_until, g.updated_at, g.synthetic,"
             " s.display_name FROM whatsapp_gateway_accounts g JOIN social_accounts s ON s.account_id = g.account_id AND"
             " s.tenant_id = g.tenant_id WHERE g.tenant_id=:t AND g.mode = 'experimental' ORDER BY s.display_name"),
@@ -95,7 +106,10 @@ def read(conn: Connection, tenant: str) -> list[dict[str, Any]]:
 
 
 def check(db: Any, tenant: str) -> int:
+    from brain_nexus.publishing.facebook.connections import end_choices
+
     with db.scoped(tenant) as conn:
+        end_choices(conn, tenant, datetime.now(timezone.utc))  # the access of a person who signed in at Facebook and chose no Page
         found = [AL.Finding(SOURCE, f"connection.{x['platform']}", f"connection:{x['account_id']}", x["state"],
                             f"{x['name']} on {x['platform'].capitalize()}: the connection needs a person"
                             if x["state"] == "critical" else f"{x['name']}: the last renewal of the connection failed",

@@ -22,6 +22,7 @@ type Phase =
   | { kind: "missing" }
   | { kind: "failed"; error: unknown; denied: boolean }
   | { kind: "choose"; pages: FacebookPages; client: string | null }
+  | { kind: "none" }
   | { kind: "done"; c: ChannelConnectionView };
 
 const Header = () => (
@@ -74,7 +75,8 @@ function Connected() {
             <ActionError error={phase.error} testId="fb-cb-error" />
           </>
         ) : null}
-        {phase.kind === "choose" ? <Choose p={phase.pages} client={phase.client} onDone={(c) => setPhase({ kind: "done", c })} /> : null}
+        {phase.kind === "choose" ? <Choose p={phase.pages} client={phase.client} onDone={(c) => setPhase({ kind: "done", c })} onNone={() => setPhase({ kind: "none" })} /> : null}
+        {phase.kind === "none" ? <p role="status" data-testid="fb-cb-none">No Page was connected. The access you gave at Facebook was deleted here.</p> : null}
         {phase.kind === "done" ? (
           <div role="status" data-testid="fb-cb-done">
             <Notice tone={phase.c.status === "connected" ? "ok" : "warn"}>
@@ -93,7 +95,7 @@ function Connected() {
   );
 }
 
-function Choose({ p, client, onDone }: { p: FacebookPages; client: string | null; onDone: (c: ChannelConnectionView) => void }) {
+function Choose({ p, client, onDone, onNone }: { p: FacebookPages; client: string | null; onDone: (c: ChannelConnectionView) => void; onNone: () => void }) {
   const act = useAction();
   const [page, setPage] = useState("");
   return (
@@ -125,6 +127,9 @@ function Choose({ p, client, onDone }: { p: FacebookPages; client: string | null
       <div className="btn-row">
         <button type="submit" className="btn btn-sm btn-primary" disabled={!page || act.busy} data-testid="fb-choose-go">
           Connect this Page
+        </button>
+        <button type="button" className="btn btn-sm" disabled={act.busy} data-testid="fb-choose-none" onClick={() => void act.run(async () => { await facebookApi.giveUp(p.session_id, client); onNone(); })}>
+          Cancel, connect no Page
         </button>
       </div>
       <ChannelStatus a={act} testId="fb-choose" />
