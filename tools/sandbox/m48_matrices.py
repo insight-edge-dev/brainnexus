@@ -150,14 +150,15 @@ def scenarios(data, results, wording=None):
             "defects": "; ".join(f"{d}: {defects[d]['what']} ({defects[d]['place']})" for d in s["defects"]) or "none",
             "still_needed": s["still_needed"], "reviewer": "PENDING", "status": s["status"]})
     for s in data["intelligence"]:
+        if s["status"] not in STATUS:
+            refuse(f"{s['id']}: status {s['status']}")
         rows.append({
             "scenario_id": s["id"], "injected_condition": s["condition"], "expected_result": "as the directive of 2026-12-31, section 10, says",
-            "observed_result": "The intelligence engine is not in this commit (lane core builds it)."
-                               + (" The named tests show the present neighbour of this scenario only." if s["tests"] else ""),
+            "observed_result": s["observed"],
             "kind_of_test": "automatic, offline, stand-ins" if s["tests"] else "none", "test_outcome": outcome(s["tests"], results),
             "exact_commit": results["commit"], "environment": results["environment"], "route_and_scope": "company intelligence engine",
             "evidence_location": "; ".join(node(t) for t in s["tests"]) or "none", "defects": "none",
-            "still_needed": "A test together with the engine.", "reviewer": "PENDING", "status": "NOT COVERED"})
+            "still_needed": s["still_needed"], "reviewer": "PENDING", "status": s["status"]})
     if wording:
         for r in rows:
             r.update(wording.get(r["scenario_id"], {}))
@@ -252,7 +253,7 @@ def requirements(read, results):
             "how_checked": "CHECKED BY READING" if seen else "CARRIED OVER",
             "blockers": ", ".join(seen["blockers"]) if seen else "", "seen_in_the_code": " ".join(dict.fromkeys(
                 [*(f["seen"] for f in facts), *([seen["note"]] if seen and seen.get("note") else [])])),
-            "remaining_work": s["remaining_technical_work"]})
+            "remaining_work": (seen or {}).get("remaining") or s["remaining_technical_work"]})
     if len(rows) != 627 or len({r["requirement_id"] for r in rows}) != 627:
         refuse(f"{len(rows)} requirements, not 627")
     return rows
@@ -312,11 +313,11 @@ def summary(data, results, faults, leaves):
             f"The results of each test are in `M48_FAULT_RESULTS.json`. {results['note']}".rstrip(),
             ("A scenario is NOT COVERED as soon as one part of its expected result is not shown, or a test shows that the product "
             "does not do it."), "", "## Count", "",
-            *grid(("Status", "52 scenarios"), Counter(r["status"] for r in faults[:52]).most_common()), "",
-            "The 20 further scenarios of the intelligence engine (IE-01 to IE-20) are NOT COVERED: the engine is not in this commit.", "",
+            *grid(("Status", "52 scenarios", "20 of the intelligence engine (IE-01 to IE-20)"),
+                  [(k, *(sum(r["status"] == k for r in part) for part in (faults[:52], faults[52:]))) for k in STATUS]), "",
             "## Defects", "",
-            "A test that shows a defect is marked as an expected failure. It fails loudly once the product is repaired; the mark then goes away.", "",
-            *grid(("ID", "What", "Place", "Smallest repair", "Shown by", "On the integration branch, 2026-12-31"),
+            "What the scenarios found in the product, and where it stands now. The test of each one failed before its repair.", "",
+            *grid(("ID", "What", "Place", "Repair", "Shown by", "State"),
                   [(d["id"], d["what"], d["place"], d["fix"], d["shown_by"], d["integration"]) for d in data["defects"]]), "",
             "## Scenarios", "",
             *grid(("ID", "Condition", "Status", "Observed", "Still needed"),

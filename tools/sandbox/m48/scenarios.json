@@ -21,11 +21,12 @@
    "expected": "The wrong destination is refused",
    "scope": "telegram / channel",
    "tests": [
-    "m39_yt_api::disabled_platforms_provably_deny"
+    "m48_telegram::a_group_a_missing_right_or_a_wrong_key_connects_nothing",
+    "m48_telegram::the_record_of_the_account_names_the_channel_and_a_renewal_cannot_change_it"
    ],
-   "status": "NOT COVERED",
-   "observed": "At this commit Telegram has no adapter: every request is refused before anything is read. The identity of a channel is not checked anywhere yet.",
-   "still_needed": "The Telegram adapter of lane platforms with a test for the wrong target; then a real bot and channel.",
+   "status": "TESTED OFFLINE",
+   "observed": "A group, a private chat, a wrong key or a bot without the right to post connects nothing. The account is bound to the number of the channel, not to its name.",
+   "still_needed": "A real bot and a real channel.",
    "defects": []
   },
   {
@@ -34,11 +35,13 @@
    "expected": "Refused before anything is sent",
    "scope": "facebook / Page",
    "tests": [
-    "m39_yt_api::disabled_platforms_provably_deny"
+    "m48_facebook::a_person_signs_in_and_chooses_exactly_one_page",
+    "m48_facebook::every_step_of_the_sign_in_is_refused_when_it_is_not_the_right_one",
+    "m48_facebook::a_renewed_access_stays_with_the_same_page"
    ],
-   "status": "NOT COVERED",
-   "observed": "At this commit Facebook has no adapter: every request is refused. The identity of a Page is not checked anywhere yet.",
-   "still_needed": "The Facebook adapter of lane platforms with a test for the wrong Page; then a real Page.",
+   "status": "TESTED OFFLINE",
+   "observed": "The person chooses exactly one Page; its access is kept only when the platform confirms Page, app and right. A renewal cannot change the Page.",
+   "still_needed": "A real Page and the app at Meta.",
    "defects": []
   },
   {
@@ -190,14 +193,13 @@
     "m43_production_design::a_real_piece_without_approved_knowledge_on_its_topic_orders_no_media",
     "m38i_revocation::revocation_writes_a_tombstone_and_retrieval_never_serves_it",
     "m38i_revocation::derived_package_and_its_approval_are_held_after_a_source_revocation",
-    "m45_recorded_facts::a_withdrawn_or_replaced_entry_is_out_of_use_at_once_and_stays_in_the_history"
+    "m45_recorded_facts::a_withdrawn_or_replaced_entry_is_out_of_use_at_once_and_stays_in_the_history",
+    "m48_intake_path::what_is_allowed_for_ai_but_not_approved_is_shown_to_people_and_not_used"
    ],
-   "status": "NOT COVERED",
-   "observed": "No media is ordered without an approved note on the subject, a withdrawn note is never found again and pieces made from it are held. But a text nobody approved was still given to the writer as background.",
-   "still_needed": "The repair 2586bbd5b in the tested commit, and approved facts of the real brand (B-01).",
-   "defects": [
-    "D11"
-   ]
+   "status": "TESTED OFFLINE",
+   "observed": "No media is ordered without an approved note on the subject, a withdrawn note is never found again, pieces made from it are held, and the writer gets approved entries only.",
+   "still_needed": "Approved facts of the real brand (B-01).",
+   "defects": []
   },
   {
    "id": "R1.14",
@@ -270,19 +272,19 @@
    "id": "R2.2",
    "condition": "The platform answers that there were too many requests (the scenario names Telegram)",
    "expected": "The pause of the platform is kept; no blind repeat",
-   "scope": "telegram (no adapter yet); shown with youtube",
+   "scope": "telegram, facebook, youtube / sending",
    "tests": [
     "m39_yt_api::too_many_requests_waits_and_other_channels_go_on",
     "m39_yt_api::a_channel_that_reached_the_quota_of_the_day_needs_a_person",
     "m48_fault_platform_answers::r2_2_a_platform_that_is_slow_does_not_stop_the_other_platform",
-    "m48_fault_platform_answers::r2_2_the_pause_the_platform_asks_for_is_kept"
+    "m48_fault_platform_answers::r2_2_the_pause_the_platform_asks_for_is_kept",
+    "m48_telegram::a_wait_that_telegram_names_is_kept",
+    "m48_facebook::the_wait_that_facebook_names_is_kept"
    ],
-   "status": "NOT COVERED",
-   "observed": "YouTube: one try, a pause by the own rule, at most the allowed number of tries, others go on. The pause the platform names is not read.",
-   "still_needed": "The Telegram adapter with its own pause; reading the header for YouTube.",
-   "defects": [
-    "D5"
-   ]
+   "status": "TESTED OFFLINE",
+   "observed": "The pause a platform names is kept, at most a day; the number of tries is limited and other routes go on.",
+   "still_needed": "The real platforms.",
+   "defects": []
   },
   {
    "id": "R2.3",
@@ -290,11 +292,13 @@
    "expected": "This route failed; the results of the others stay",
    "scope": "facebook / post",
    "tests": [
-    "m39_yt_api::disabled_platforms_provably_deny"
+    "m48_facebook::a_refusal_is_a_failure_and_a_lost_picture_is_no_post",
+    "m48_facebook::a_film_that_facebook_refuses_is_a_failure_and_is_not_sent_again",
+    "m48_channel_api::one_route_that_is_closed_does_not_stop_the_other"
    ],
-   "status": "NOT COVERED",
-   "observed": "No adapter at this commit.",
-   "still_needed": "The Facebook adapter with its refusals; then a real Page.",
+   "status": "TESTED OFFLINE",
+   "observed": "The post has failed with its reason and is not sent again. A lost picture makes no post. Other routes go on.",
+   "still_needed": "A real Page.",
    "defects": []
   },
   {
@@ -490,11 +494,13 @@
    "expected": "Failed or held; no other target; others go on",
    "scope": "telegram / post",
    "tests": [
-    "m39_yt_api::disabled_platforms_provably_deny"
+    "m48_telegram::what_is_lost_after_the_approval_holds_the_post",
+    "m48_telegram::a_photo_that_telegram_refuses_ends_the_job",
+    "m48_telegram::a_post_of_another_job_or_channel_settles_nothing"
    ],
-   "status": "NOT COVERED",
-   "observed": "No adapter at this commit.",
-   "still_needed": "The Telegram adapter; then a real bot and channel.",
+   "status": "TESTED OFFLINE",
+   "observed": "What was lost after the approval holds the post, a refused photo ends the job, and nothing goes to another target.",
+   "still_needed": "A real bot and channel.",
    "defects": []
   },
   {
@@ -503,11 +509,13 @@
    "expected": "Published only when the public state says so",
    "scope": "facebook / post",
    "tests": [
-    "m39_yt_api::disabled_platforms_provably_deny"
+    "m48_facebook::a_film_waits_until_facebook_says_that_the_reel_is_there",
+    "m48_facebook::a_post_that_is_not_as_approved_is_no_success",
+    "m48_facebook::a_lost_answer_for_a_public_post_is_looked_up_and_never_sent_again"
    ],
-   "status": "NOT COVERED",
-   "observed": "No adapter at this commit.",
-   "still_needed": "The Facebook adapter; then a real Page.",
+   "status": "TESTED OFFLINE",
+   "observed": "A reel counts only when the platform says that it is there. A post that differs from what was approved is no success. A lost answer is looked up and never sent again.",
+   "still_needed": "A real Page.",
    "defects": []
   },
   {
@@ -557,12 +565,10 @@
     "m48_fault_watch::r3_1_a_stopped_publisher_or_generation_worker_is_seen",
     "m45_guardian_db::a_check_that_fails_warns_and_closes_nothing"
    ],
-   "status": "NOT COVERED",
-   "observed": "Old waiting work is one alert that gets worse and ends. The workers for publishing and generation are not in the list that is watched.",
-   "still_needed": "The two workers in the list; the installed monitoring (B-21).",
-   "defects": [
-    "D3"
-   ]
+   "status": "TESTED OFFLINE",
+   "observed": "Old waiting work is one alert that gets worse and ends. Every worker that is switched on is watched.",
+   "still_needed": "The installed monitoring (B-21).",
+   "defects": []
   },
   {
    "id": "R3.2",
@@ -603,14 +609,13 @@
     "m47_release_updater::a_broken_release_goes_back_by_itself_and_is_never_tried_again",
     "m47_release_updater::before_anything_is_changed_it_only_stops",
     "m47_release_updater::the_power_goes_at_every_single_command",
-    "m47_release_updater::a_way_back_that_does_not_work_waits_for_a_person"
+    "m47_release_updater::a_way_back_that_does_not_work_waits_for_a_person",
+    "m48_fault_release::r3_13_a_program_is_not_ready_on_a_database_of_another_version"
    ],
-   "status": "NOT COVERED",
-   "observed": "The update goes back by itself, also when the power goes at any command (stand-in server). That a worker on other tables stays still is not shown: nothing compares them.",
-   "still_needed": "A check of the table version at the start; the rehearsal of the release and an update on the server (B-20).",
-   "defects": [
-    "D6"
-   ]
+   "status": "TESTED OFFLINE",
+   "observed": "The update goes back by itself, also when the power goes at any command (stand-in server). A program on tables of another version is not ready and a worker does not start.",
+   "still_needed": "The rehearsal of the release and an update on the server (B-20).",
+   "defects": []
   },
   {
    "id": "R3.5",
@@ -622,14 +627,15 @@
     "watchdog::missed_ack_escalates_up_the_chain_then_exhausts",
     "watchdog::total_primary_outage_detected_by_separate_process",
     "watchdog::real_or_secret_bearing_sinks_refused",
-    "m38_h_infra_devex::watchdog_alerts_with_backend_down_in_a_clean_environment"
+    "m38_h_infra_devex::watchdog_alerts_with_backend_down_in_a_clean_environment",
+    "m48_watchdog_delivery::an_outage_reaches_the_first_person_and_unanswered_the_second",
+    "m48_watchdog_delivery::one_dead_receiver_stops_neither_the_other_nor_the_watching",
+    "m48_watchdog_delivery::off_as_shipped_and_nothing_of_that_time_is_sent_later"
    ],
    "status": "NEEDS STAGING",
-   "observed": "The watchdog runs alone and goes up the chain. It has only stand-in receivers: at this commit no real person gets its message.",
-   "still_needed": "A real receiver for the watchdog on a second machine, two named people, and one alert that is really answered (B-21).",
-   "defects": [
-    "D8"
-   ]
+   "observed": "The watchdog runs alone, tells the first person itself and, without an answer, the second. A receiver that is down stops nothing.",
+   "still_needed": "Two named people, the watchdog on a second machine, and one alert that is really answered (B-21).",
+   "defects": []
   },
   {
    "id": "R3.6",
@@ -642,13 +648,10 @@
     "m48_fault_stop_and_clock::r3_6_an_open_critical_incident_stops_the_next_step_of_a_post_by_hand",
     "m48_fault_stop_and_clock::r3_6_after_an_incident_the_old_go_is_not_enough"
    ],
-   "status": "NOT COVERED",
-   "observed": "Uploads of the application stop. A post by hand does not: review, GO and posting go on. After the incident the old GO is good again.",
-   "still_needed": "The two corrections.",
-   "defects": [
-    "D1",
-    "D2"
-   ]
+   "status": "TESTED OFFLINE",
+   "observed": "Uploads of the application and posts by hand stop at review, GO and posting. A GO from before the incident is not enough afterwards.",
+   "still_needed": "The same with a real incident on the server. Telegram and Facebook ask the same common rule; a test of their own is not named here.",
+   "defects": []
   },
   {
    "id": "R3.7",
@@ -749,12 +752,10 @@
     "gateway_db::circuit_opens_refuses_without_reservation_then_half_open_probe_closes",
     "gateway_hardening::retry_classification"
    ],
-   "status": "NOT COVERED",
-   "observed": "The paid providers do it right. YouTube does it right at the upload, but at the check of the channel a full quota and a refused permission are tried again after seconds.",
-   "still_needed": "The correction at the check of the channel.",
-   "defects": [
-    "D4"
-   ]
+   "status": "TESTED OFFLINE",
+   "observed": "Each fault has its own end, for the paid providers and for YouTube, at the upload and at the check of the channel.",
+   "still_needed": "The real platforms.",
+   "defects": []
   },
   {
    "id": "R3.13",
@@ -766,12 +767,10 @@
     "m47_release_updater::the_power_goes_at_every_single_command",
     "m45_releases::live_stays_shut_for_every_other_place_build_and_after_a_rollback"
    ],
-   "status": "NOT COVERED",
-   "observed": "Another build cannot send for real. But a program that meets tables of another version says that it is ready.",
-   "still_needed": "The check of the table version.",
-   "defects": [
-    "D6"
-   ]
+   "status": "TESTED OFFLINE",
+   "observed": "Another build cannot send for real. A program that meets tables of another version is not ready, and its worker does not start.",
+   "still_needed": "An update on the server (B-20).",
+   "defects": []
   },
   {
    "id": "R3.14",
@@ -782,14 +781,14 @@
     "m48_fault_watch::r3_14_a_run_without_progress_is_an_alert",
     "m48_fault_watch::r3_1_work_that_waits_too_long_is_one_alert_that_gets_worse_and_ends",
     "m45_guardian_db::one_client_that_is_overloaded_does_not_stop_another",
-    "m45_guardian_db::an_automation_that_should_have_run_and_did_not"
+    "m45_guardian_db::an_automation_that_should_have_run_and_did_not",
+    "m48_fault_watch::r3_14_the_alert_belongs_to_the_run_of_its_client_and_ends_with_it",
+    "m48_fault_watch::r3_14_the_limits_are_those_of_the_work_itself"
    ],
-   "status": "NOT COVERED",
-   "observed": "Waiting work and missed times are reported, the queue is fair. A run that runs for nine hours is not reported and after four hours is not even counted.",
-   "still_needed": "An alert for work without progress.",
-   "defects": [
-    "D7"
-   ]
+   "status": "TESTED OFFLINE",
+   "observed": "Waiting work, missed times and runs without progress are reported, each to its own client, and the queue is fair.",
+   "still_needed": "A measured load on the server (B-21).",
+   "defects": []
   },
   {
    "id": "R3.15",
@@ -800,15 +799,13 @@
     "m48_fault_watch::r3_15_the_first_receiver_is_down_and_the_second_gets_every_notice",
     "m48_fault_watch::r3_15_a_receiver_that_does_not_answer_is_reported_itself",
     "m45_guardian_db::an_alert_nobody_saw_is_raised_again_and_becomes_critical",
-    "watchdog::missed_ack_escalates_up_the_chain_then_exhausts"
+    "watchdog::missed_ack_escalates_up_the_chain_then_exhausts",
+    "m48_watchdog_delivery::the_application_says_that_messages_of_the_watchdog_do_not_arrive"
    ],
-   "status": "NOT COVERED",
-   "observed": "The second receiver gets each notice although the first is down. That a receiver no longer works is no alert, so an old contact is not found.",
-   "still_needed": "An alert for a receiver that fails; two real receivers and one answered alert (B-21).",
-   "defects": [
-    "D9",
-    "D8"
-   ]
+   "status": "TESTED OFFLINE",
+   "observed": "The second receiver gets each notice although the first is down, and a receiver that no longer works is an alert itself.",
+   "still_needed": "Two real receivers and one answered alert (B-21).",
+   "defects": []
   },
   {
    "id": "R3.16",
@@ -836,14 +833,13 @@
     "m48_fault_topics::r3_17_a_list_holds_at_most_twenty_subjects",
     "m48_fault_topics::r3_17_with_no_subject_left_every_run_is_held_and_nothing_is_made",
     "m48_fault_topics::r3_17_the_schedule_itself_says_that_it_has_no_subject_left",
-    "m43_automation_events::a_planned_run_passes_over_a_nearly_equal_subject_and_does_not_stop"
+    "m43_automation_events::a_planned_run_passes_over_a_nearly_equal_subject_and_does_not_stop",
+    "m48_topic_queue::each_run_takes_the_next_subject_and_an_empty_queue_starts_nothing"
    ],
-   "status": "NOT COVERED",
-   "observed": "Each run is held with its reason and nothing is made. The schedule itself stays active and goes on firing.",
-   "still_needed": "The schedule paused or marked; the filling of the list (B-18, lane topics).",
-   "defects": [
-    "D10"
-   ]
+   "status": "TESTED OFFLINE",
+   "observed": "Each run is held with its reason, nothing is made, and the schedule itself says that it has no subject left.",
+   "still_needed": "Approved subjects of the real brand (B-18).",
+   "defects": []
   }
  ],
  "intelligence": [
@@ -851,113 +847,213 @@
    "id": "IE-01",
    "condition": "Retrieval across companies",
    "tests": [
-    "m41_isolation_matrix::api_matrix"
-   ]
+    "m48_company_research::a_history_from_2018_is_read_in_years_reviewed_and_used"
+   ],
+   "status": "TESTED OFFLINE",
+   "observed": "A person or question of another client finds nothing: pages, statements and answers are bound to the client and the brand by the tables themselves.",
+   "still_needed": "Two real clients."
   },
   {
    "id": "IE-02",
    "condition": "Edges of a date range",
-   "tests": []
+   "tests": [
+    "m48_company_edges::the_first_and_the_last_second_of_the_range_belong_to_it_in_the_time_of_the_reader"
+   ],
+   "status": "TESTED OFFLINE",
+   "observed": "The first and the last second belong to the range, in the time zone of the reader.",
+   "still_needed": "None."
   },
   {
    "id": "IE-03",
    "condition": "Unknown date of publication",
-   "tests": []
+   "tests": [
+    "m48_company_research::a_history_from_2018_is_read_in_years_reviewed_and_used",
+    "m48_company_model::the_overview_counts_and_never_says_more_than_it_knows"
+   ],
+   "status": "TESTED OFFLINE",
+   "observed": "A page without a date is kept, marked as undated, and counted apart. No date is guessed.",
+   "still_needed": "None."
   },
   {
    "id": "IE-04",
    "condition": "Orders hidden in documents",
    "tests": [
-    "m39_lane_j_gaps::injection_matrix_is_flagged_quarantined_and_never_retrieved"
-   ]
+    "m48_company_faults::text_that_speaks_to_a_program_is_held_and_a_credential_is_not_kept"
+   ],
+   "status": "TESTED OFFLINE",
+   "observed": "The statement is held and a person has to give a reason to approve it. A page with a credential is not kept.",
+   "still_needed": "None."
   },
   {
    "id": "IE-05",
    "condition": "Redirects that nobody approved",
    "tests": [
-    "m46_feed_reader::no_way_to_an_internal_address_also_not_by_a_redirect"
-   ]
+    "m48_company_edges::a_redirect_to_an_address_nobody_approved_is_not_followed"
+   ],
+   "status": "TESTED OFFLINE",
+   "observed": "The redirect is not followed and the page is named with the reason.",
+   "still_needed": "None."
   },
   {
    "id": "IE-06",
    "condition": "The same thing collected twice",
    "tests": [
-    "m46_feed_reader::what_is_known_is_not_kept_twice_and_a_correction_replaces_the_earlier_text"
-   ]
+    "m48_company_research::a_history_from_2018_is_read_in_years_reviewed_and_used",
+    "m48_company_faults::another_first_day_deletes_nothing_and_reads_only_what_is_new"
+   ],
+   "status": "TESTED OFFLINE",
+   "observed": "The same address or the same text is kept once. Another first day reads only what is new.",
+   "still_needed": "None."
   },
   {
    "id": "IE-07",
    "condition": "Content of a source that changed",
-   "tests": []
+   "tests": [
+    "m48_company_faults::a_look_asks_with_the_mark_of_the_page_and_a_changed_page_takes_its_statement_out_of_use"
+   ],
+   "status": "TESTED OFFLINE",
+   "observed": "A changed page is a new version; a statement whose words are gone is out of use until a person decides.",
+   "still_needed": "None."
   },
   {
    "id": "IE-08",
    "condition": "Rights of a source taken away",
    "tests": [
-    "m38i_revocation::revocation_writes_a_tombstone_and_retrieval_never_serves_it"
-   ]
+    "m48_company_research::a_history_from_2018_is_read_in_years_reviewed_and_used",
+    "m48_company_faults::what_a_source_brought_is_out_of_use_when_the_library_record_is_closed"
+   ],
+   "status": "TESTED OFFLINE",
+   "observed": "What the source brought is out of use at once and stays in the history.",
+   "still_needed": "A real owner of rights who takes them back."
   },
   {
    "id": "IE-09",
    "condition": "Money used up at the same moment",
-   "tests": []
+   "tests": [
+    "m48_company_edges::two_orders_in_one_moment_are_one_order_and_the_money_of_the_other_is_free",
+    "m48_company_model::on_a_server_nothing_is_ordered_without_money_in_the_profile_and_in_the_budget",
+    "m48_company_faults::the_page_budget_stops_the_work_and_more_budget_goes_on_with_it"
+   ],
+   "status": "TESTED OFFLINE",
+   "observed": "The limit is reserved before a call. Two orders in one moment become one, and the money of the other is free again.",
+   "still_needed": "A paid run that people allowed."
   },
   {
    "id": "IE-10",
    "condition": "A long backfill that is interrupted",
-   "tests": []
+   "tests": [
+    "m48_company_research::a_history_from_2018_is_read_in_years_reviewed_and_used",
+    "m48_company_faults::the_page_budget_stops_the_work_and_more_budget_goes_on_with_it",
+    "m48_company_faults::a_site_that_is_down_is_asked_less_and_less_and_only_its_own_parts_wait"
+   ],
+   "status": "TESTED OFFLINE",
+   "observed": "The parts that are done stay done; the work goes on with the next part.",
+   "still_needed": "A long history on the server."
   },
   {
    "id": "IE-11",
    "condition": "Restart of a worker",
-   "tests": []
+   "tests": [
+    "m48_company_research::a_history_from_2018_is_read_in_years_reviewed_and_used"
+   ],
+   "status": "TESTED OFFLINE",
+   "observed": "Another worker takes the part over and nothing is read twice.",
+   "still_needed": "A restart on the server."
   },
   {
    "id": "IE-12",
    "condition": "A part of a document cannot be read",
-   "tests": []
+   "tests": [
+    "m48_company_edges::a_file_that_cannot_be_read_is_named_and_the_others_are_read",
+    "m48_company_faults::a_pdf_and_a_feed_are_read_and_a_strange_file_is_not"
+   ],
+   "status": "TESTED OFFLINE",
+   "observed": "The file is named with its reason; the others are read. Text in pictures is not read.",
+   "still_needed": "None."
   },
   {
    "id": "IE-13",
    "condition": "Embedding fails",
-   "tests": []
+   "tests": [
+    "m48_company_edges::when_the_entry_cannot_be_stored_the_statement_still_waits_and_can_be_approved_later"
+   ],
+   "status": "TESTED OFFLINE",
+   "observed": "The statement still waits and can be approved later. The index is made on this computer without a provider.",
+   "still_needed": "A real embedding provider, if one is chosen."
   },
   {
    "id": "IE-14",
    "condition": "The search service limits requests",
-   "tests": []
+   "tests": [
+    "m48_company_faults::a_site_that_says_wait_is_left_alone_as_long_as_it_says"
+   ],
+   "status": "HELD",
+   "observed": "A website that says wait is left alone as long as it says. There is no search service: addresses come from people, site maps and feeds.",
+   "still_needed": "A search provider is a decision of the owner; then the same test for it."
   },
   {
    "id": "IE-15",
    "condition": "Very large history",
-   "tests": []
+   "tests": [
+    "m48_company_edges::every_view_of_a_very_large_history_answers_and_its_numbers_are_whole",
+    "m48_company_faults::a_long_history_of_one_client_does_not_stop_the_others"
+   ],
+   "status": "TESTED OFFLINE",
+   "observed": "60,000 pages and 24,000 statements: every view answers and its numbers are whole. One client does not stop the others.",
+   "still_needed": "A measured load on the server."
   },
   {
    "id": "IE-16",
    "condition": "Knowledge that is out of date",
-   "tests": []
+   "tests": [
+    "m48_company_model::words_end_after_their_time_and_a_removed_page_leaves_nothing_behind",
+    "m48_company_faults::a_look_asks_with_the_mark_of_the_page_and_a_changed_page_takes_its_statement_out_of_use"
+   ],
+   "status": "TESTED OFFLINE",
+   "observed": "A statement ends after its time and is not used any more.",
+   "still_needed": "None."
   },
   {
    "id": "IE-17",
    "condition": "Facts that contradict each other",
-   "tests": []
+   "tests": [
+    "m48_company_model::two_figures_for_the_same_thing_are_shown_side_by_side"
+   ],
+   "status": "TESTED OFFLINE",
+   "observed": "Both stand side by side with their sources; a person decides. The comparison looks at statements about the same thing with different figures; contradictions in words alone are not found.",
+   "still_needed": "Statements of a real company."
   },
   {
    "id": "IE-18",
    "condition": "Collection is cancelled",
-   "tests": []
+   "tests": [
+    "m48_company_faults::cancel_ends_the_work_and_keeps_what_was_read"
+   ],
+   "status": "TESTED OFFLINE",
+   "observed": "The work ends and what was read stays.",
+   "still_needed": "None."
   },
   {
    "id": "IE-19",
    "condition": "Deletion of the client",
    "tests": [
     "m45_commercial_api::a_deletion_needs_another_person_time_and_no_hold_and_then_leaves_nothing"
-   ]
+   ],
+   "status": "TESTED OFFLINE",
+   "observed": "Every table the rules name is empty afterwards, and a table without a rule stops the deletion. The client of this test had no company research of its own.",
+   "still_needed": "A deletion of a client with a history."
   },
   {
    "id": "IE-20",
    "condition": "A subject approved without a person",
-   "tests": []
+   "tests": [
+    "m48_topic_queue::nobody_approves_their_own_subject",
+    "m48_topic_queue::a_suggestion_of_the_program_waits_for_a_person",
+    "m48_company_api::the_whole_way_over_the_api"
+   ],
+   "status": "TESTED OFFLINE",
+   "observed": "A subject from the research waits in the queue. Only another person approves it.",
+   "still_needed": "None."
   }
  ],
  "defects": [
@@ -966,80 +1062,80 @@
    "what": "A post by hand goes on during an open critical incident",
    "place": "publishing/manual_release.py, _check_item",
    "fix": "Ask live_upload._incident there and refuse with INCIDENT_OPEN, for review, GO and posting.",
-   "shown_by": "a test of this lane, marked as an expected failure",
-   "integration": "Still there on 765e65a20 (its test ran there)."
+   "shown_by": "a test that failed before the repair",
+   "integration": "Repaired (fc5cb4391); its test passes on the commit named above."
   },
   {
    "id": "D2",
    "what": "A GO from before an incident is good again after it was closed",
    "place": "publishing/live_upload.py, _go; the same in manual_release._check_item",
    "fix": "Refuse a GO older than the newest incident of this place (as INCIDENT_SINCE in core/release_center.py).",
-   "shown_by": "a test of this lane, marked as an expected failure",
-   "integration": "Still there on 765e65a20 (its test ran there)."
+   "shown_by": "a test that failed before the repair",
+   "integration": "Repaired (fc5cb4391); its test passes on the commit named above."
   },
   {
    "id": "D3",
    "what": "The workers for publishing and generation are not watched",
    "place": "workflows/worker_heartbeat.py, ROLES and _queues",
    "fix": "Add both queues when they are switched on.",
-   "shown_by": "a test of this lane, marked as an expected failure",
-   "integration": "Repaired on 765e65a20: its test passes there, so the mark has to go."
+   "shown_by": "a test that failed before the repair",
+   "integration": "Repaired (0b03e7320); its test passes on the commit named above."
   },
   {
    "id": "D4",
    "what": "A full quota or a refused permission at the check of the YouTube channel is tried again after seconds",
    "place": "publishing/youtube/adapter.py, the except of _token_of_channel in deliver",
    "fix": "QUOTA_EXCEEDED with the wait until the new day; a refused permission as ACCOUNT_... so that the engine holds it.",
-   "shown_by": "a test of this lane, marked as an expected failure",
-   "integration": "Still there on 765e65a20 (its test ran there)."
+   "shown_by": "a test that failed before the repair",
+   "integration": "Repaired (fc5cb4391); its test passes on the commit named above."
   },
   {
    "id": "D5",
    "what": "The pause YouTube asks for (Retry-After) is not read",
    "place": "publishing/youtube/google_api.py, GoogleApiError; adapter.py",
    "fix": "Carry the header, bounded, into retry_after_s of the result.",
-   "shown_by": "a test of this lane, marked as an expected failure",
-   "integration": "Still there on 765e65a20 (its test ran there)."
+   "shown_by": "a test that failed before the repair",
+   "integration": "Repaired (fc5cb4391); its test passes on the commit named above."
   },
   {
    "id": "D6",
    "what": "No program compares the version of the tables with its own",
    "place": "app.py, readyz; workflows/worker_main.py",
    "fix": "Compare alembic_version with the head of the package: not ready, and a worker does not start.",
-   "shown_by": "a test of this lane, marked as an expected failure",
-   "integration": "Still there on 765e65a20 (its test ran there)."
+   "shown_by": "a test that failed before the repair",
+   "integration": "Repaired (fc5cb4391); its test passes on the commit named above."
   },
   {
    "id": "D7",
    "what": "A run without progress is not reported",
    "place": "core/guardian/capacity.py, check; automation_load of migration 0069",
    "fix": "An alert for runs that are older than their limit and still running.",
-   "shown_by": "a test of this lane, marked as an expected failure",
-   "integration": "Still there on 765e65a20 (its test ran there)."
+   "shown_by": "a test that failed before the repair",
+   "integration": "Repaired (merge 379bed707); its test passes on the commit named above."
   },
   {
    "id": "D8",
    "what": "The independent watchdog has only stand-in receivers",
    "place": "analytics/watchdog (real receivers are refused)",
    "fix": "A real receiver, as in core/guardian/receivers.py, with its own key on the second machine.",
-   "shown_by": "the existing test watchdog::real_or_secret_bearing_sinks_refused, which asks for the refusal",
-   "integration": "The code of the watchdog is unchanged on 765e65a20 (read, not run there)."
+   "shown_by": "m48_watchdog_delivery",
+   "integration": "Repaired (merge 379bed707); its test passes on the commit named above."
   },
   {
    "id": "D9",
    "what": "A receiver that failed five times is no alert",
    "place": "core/guardian/receivers.py, deliver",
    "fix": "Raise one alert for the receiver, and end it at its next success.",
-   "shown_by": "a test of this lane, marked as an expected failure",
-   "integration": "Repaired on 765e65a20: its test passes there, so the mark has to go."
+   "shown_by": "a test that failed before the repair",
+   "integration": "Repaired (0b03e7320); its test passes on the commit named above."
   },
   {
    "id": "D10",
    "what": "A schedule without a subject left stays active and says nothing",
    "place": "workflows/automation/store.py, _failure_bookkeeping (only failed runs count)",
    "fix": "Pause it, or give it a reason, when all subjects are planned.",
-   "shown_by": "a test of this lane, marked as an expected failure",
-   "integration": "Still there on 765e65a20 for an automation with a list of its own (its test ran there). An automation fed by the new topic queue shows the reason."
+   "shown_by": "a test that failed before the repair",
+   "integration": "Repaired (fc5cb4391); its test passes on the commit named above."
   },
   {
    "id": "D11",
@@ -1047,7 +1143,7 @@
    "place": "memory/category_knowledge.py, context_value; agents/central_brain/role_context.py, find",
    "fix": "Done on the integration branch in 2586bbd5b: what content is made from asks for approved entries only.",
    "shown_by": "found by lane core; read in the code of this commit; its test is test_m48_intake_path.py on the integration branch",
-   "integration": "Repaired in 2586bbd5b; its test was not run by this lane."
+   "integration": "Repaired (2586bbd5b); its test passes on the commit named above."
   }
  ]
 }

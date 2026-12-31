@@ -303,7 +303,7 @@
     "m39_yt_api::too_many_requests_waits_and_other_channels_go_on",
     "m48_fault_platform_answers::r2_2_the_pause_the_platform_asks_for_is_kept"
    ],
-   "seen": "Limits, quota and refused sign-ins have their own ends. The pause the platform names is not read (defect D5)."
+   "seen": "Limits, quota and refused sign-ins have their own ends, and the pause the platform names is kept."
   },
   "whatsapp": {
    "file": "apps/backend/src/brain_nexus/publishing/release_platforms.py",
@@ -412,7 +412,7 @@
     "m48_fault_watch::r3_1_work_that_waits_too_long_is_one_alert_that_gets_worse_and_ends",
     "m48_fault_watch::r3_14_a_run_without_progress_is_an_alert"
    ],
-   "seen": "Waiting work, memory, disk and workers are watched. A run that shows no progress is no alert (defect D7)."
+   "seen": "Waiting work, memory, disk, workers and runs without progress are watched."
   },
   "heartbeat": {
    "file": "apps/backend/src/brain_nexus/workflows/worker_heartbeat.py",
@@ -421,7 +421,7 @@
     "m48_fault_watch::r3_1_a_stopped_worker_is_an_alert_until_it_is_back",
     "m48_fault_watch::r3_1_a_stopped_publisher_or_generation_worker_is_seen"
    ],
-   "seen": "A stopped core, scheduler or media worker is an alert. The publisher and generation workers are not looked at (defect D3)."
+   "seen": "A stopped worker is an alert, also the publisher and the generation worker when they are switched on."
   },
   "receivers": {
    "file": "apps/backend/src/brain_nexus/core/guardian/receivers.py",
@@ -430,7 +430,7 @@
     "m48_fault_watch::r3_15_the_first_receiver_is_down_and_the_second_gets_every_notice",
     "m48_fault_watch::r3_15_a_receiver_that_does_not_answer_is_reported_itself"
    ],
-   "seen": "Every receiver gets every notice, five tries each. A receiver that never answers is no alert (defect D9)."
+   "seen": "Every receiver gets every notice, five tries each. A receiver that never answers is an alert itself."
   },
   "watchdog": {
    "file": "apps/backend/src/brain_nexus/analytics/watchdog/notify.py",
@@ -438,9 +438,10 @@
    "tests": [
     "watchdog::real_or_secret_bearing_sinks_refused",
     "watchdog::total_primary_outage_detected_by_separate_process",
-    "watchdog::missed_ack_escalates_up_the_chain_then_exhausts"
+    "watchdog::missed_ack_escalates_up_the_chain_then_exhausts",
+    "m48_watchdog_delivery::an_outage_reaches_the_first_person_and_unanswered_the_second"
    ],
-   "seen": "A separate program sees the outage and climbs the chain. It has stand-in receivers only (defect D8)."
+   "seen": "A separate program sees the outage, tells the first person itself and, without an answer, the second."
   },
   "backup": {
    "file": "apps/backend/src/brain_nexus/core/guardian/backups.py",
@@ -534,15 +535,6 @@
     "m44_release_manifest::the_manifest_names_what_the_release_is_made_of"
    ],
    "seen": "A release names its parts and is signed only by the registered key."
-  },
-  "off_platform": {
-   "file": "apps/backend/src/brain_nexus/publishing/gate.py",
-   "anchor": "\"PLATFORM_DISABLED\"",
-   "tests": [
-    "m39_yt_api::disabled_platforms_provably_deny",
-    "m46_places::a_platform_that_is_off_refuses_every_format_at_every_door"
-   ],
-   "seen": "A platform outside the settings is refused at the first question. There is no sender for it at this commit."
   },
   "w01_iso": {
    "file": "apps/backend/src/brain_nexus/agents/central_brain/skills_onboarding.py",
@@ -866,6 +858,65 @@
     "cb_b6f_commercial::w31_s2_unsigned_duplicate_replay_rejected_pending_never_mints"
    ],
    "seen": "A notice of a payment without a signature is refused; no real gateway is connected."
+  },
+  "facebook_send": {
+   "file": "apps/backend/src/brain_nexus/publishing/facebook/adapter.py",
+   "anchor": "class FacebookAdapter(",
+   "tests": [
+    "m48_facebook::the_first_post_is_not_public_and_the_next_one_is",
+    "m48_facebook::an_album_is_one_post_with_its_pictures_in_order",
+    "m48_facebook::a_lost_answer_for_a_public_post_is_looked_up_and_never_sent_again",
+    "m48_facebook::a_post_that_is_not_as_approved_is_no_success"
+   ],
+   "seen": "A post of an approved piece leaves once, after every gate, and its receipt is read back from the platform."
+  },
+  "facebook_reel": {
+   "file": "apps/backend/src/brain_nexus/publishing/facebook/adapter.py",
+   "anchor": "def reel_state(",
+   "tests": [
+    "m48_facebook::a_film_waits_until_facebook_says_that_the_reel_is_there",
+    "m48_facebook::a_film_that_facebook_refuses_is_a_failure_and_is_not_sent_again",
+    "m48_facebook::thirty_reels_a_day_are_the_most_a_page_takes"
+   ],
+   "seen": "A film counts when the platform says that it is there; the mark for AI is part of it."
+  },
+  "facebook_page": {
+   "file": "apps/backend/src/brain_nexus/publishing/facebook/connections.py",
+   "anchor": "REQUIRED = (",
+   "tests": [
+    "m48_facebook::a_person_signs_in_and_chooses_exactly_one_page",
+    "m48_facebook::the_dashboard_says_what_is_missing_at_meta"
+   ],
+   "seen": "A person connects exactly one Page."
+  },
+  "telegram_send": {
+   "file": "apps/backend/src/brain_nexus/publishing/telegram/adapter.py",
+   "anchor": "class TelegramAdapter(",
+   "tests": [
+    "m48_telegram::the_first_post_of_a_place_from_the_request_to_its_receipt",
+    "m48_telegram::a_film_and_an_album_leave_as_they_are",
+    "m48_telegram::an_unclear_send_is_never_repeated",
+    "m48_telegram::a_wait_that_telegram_names_is_kept"
+   ],
+   "seen": "A post of an approved piece leaves once, after every gate; an unclear one is settled by a person who looked."
+  },
+  "telegram_channel": {
+   "file": "apps/backend/src/brain_nexus/publishing/telegram/connections.py",
+   "anchor": "RIGHT = \"can_post_messages\"",
+   "tests": [
+    "m48_telegram::a_group_a_missing_right_or_a_wrong_key_connects_nothing",
+    "m48_telegram::taking_the_access_back_destroys_the_key_and_works_with_a_closed_platform"
+   ],
+   "seen": "Only a channel where the bot may post is connected."
+  },
+  "channel_figures": {
+   "file": "apps/backend/src/brain_nexus/publishing/platforms/channel_figures.py",
+   "anchor": "class ChannelFigures",
+   "tests": [
+    "m48_channel_api::figures_are_what_the_platform_says_and_nothing_else",
+    "m48_telegram::another_client_sees_neither_the_connection_nor_the_send"
+   ],
+   "seen": "Figures are what the platform says; what it does not say is \"not reported\". Each client sees its own."
   }
  },
  "leaves": {
@@ -949,48 +1000,63 @@
     "ROUTE-FACEBOOK"
    ],
    "facts": [
-    "off_platform"
-   ]
+    "facebook_send"
+   ],
+   "status": "not live-validated",
+   "remaining": "A real Page, and the app that Meta reviewed."
   },
   "CA44-C090": {
    "blockers": [
     "ROUTE-FACEBOOK"
    ],
    "facts": [
-    "off_platform"
-   ]
+    "facebook_reel"
+   ],
+   "status": "not live-validated",
+   "remaining": "A real Page, and the app that Meta reviewed."
   },
   "CA44-C091": {
    "blockers": [
     "ROUTE-FACEBOOK"
    ],
    "facts": [
-    "off_platform"
-   ]
+    "facebook_page"
+   ],
+   "status": "missing",
+   "remaining": "Reading and answering comments, with a person for each answer. A real Page, and the app that Meta reviewed.",
+   "note": "Comments are neither read nor answered."
   },
   "CA44-C092": {
    "blockers": [
     "ROUTE-FACEBOOK"
    ],
    "facts": [
-    "off_platform"
-   ]
+    "facebook_page"
+   ],
+   "status": "partial",
+   "remaining": "The profile of the Page by a person, or a page for it here. A real Page, and the app that Meta reviewed.",
+   "note": "The Page is connected and named. Its description and pictures are kept by people at Facebook."
   },
   "CA44-C093": {
    "blockers": [
     "ROUTE-FACEBOOK"
    ],
    "facts": [
-    "off_platform"
-   ]
+    "facebook_send"
+   ],
+   "status": "partial",
+   "remaining": "The description of pictures for people who do not see them. A real Page, and the app that Meta reviewed.",
+   "note": "Words and the mark for AI are sent as approved. A text for people who do not see the picture is not sent."
   },
   "CA44-C094": {
    "blockers": [
     "ROUTE-FACEBOOK"
    ],
    "facts": [
-    "off_platform"
-   ]
+    "channel_figures"
+   ],
+   "status": "not live-validated",
+   "remaining": "A real Page, and the app that Meta reviewed."
   },
   "CA44-C096": {
    "blockers": [
@@ -1021,64 +1087,86 @@
     "ROUTE-TELEGRAM"
    ],
    "facts": [
-    "off_platform"
-   ]
+    "telegram_channel"
+   ],
+   "status": "partial",
+   "remaining": "The description of the real channel by a person. A real bot and a real channel.",
+   "note": "Name and description of the channel are kept by people at Telegram."
   },
   "CA44-C105": {
    "blockers": [
     "ROUTE-TELEGRAM"
    ],
    "facts": [
-    "off_platform"
-   ]
+    "telegram_channel"
+   ],
+   "status": "missing",
+   "remaining": "Pinned posts, by a person or by the program. A real bot and a real channel.",
+   "note": "Nothing is pinned by the program."
   },
   "CA44-C106": {
    "blockers": [
     "ROUTE-TELEGRAM"
    ],
    "facts": [
-    "off_platform"
-   ]
+    "telegram_send"
+   ],
+   "status": "not live-validated",
+   "remaining": "A real bot and a real channel."
   },
   "CA44-C107": {
    "blockers": [
     "ROUTE-TELEGRAM"
    ],
    "facts": [
-    "off_platform"
-   ]
+    "telegram_channel"
+   ],
+   "status": "missing",
+   "remaining": "Reading and moderating a discussion group. A real bot and a real channel.",
+   "note": "Discussion groups are neither read nor answered."
   },
   "CA44-C108": {
    "blockers": [
     "ROUTE-TELEGRAM"
    ],
    "facts": [
-    "off_platform"
-   ]
+    "telegram_send",
+    "telegram_channel"
+   ],
+   "status": "not live-validated",
+   "remaining": "A real bot and a real channel."
   },
   "CA44-C109": {
    "blockers": [
     "ROUTE-TELEGRAM"
    ],
    "facts": [
-    "off_platform"
-   ]
+    "channel_figures"
+   ],
+   "status": "not live-validated",
+   "remaining": "A real bot and a real channel."
   },
   "CA44-C110": {
    "blockers": [
     "ROUTE-TELEGRAM"
    ],
    "facts": [
-    "off_platform"
-   ]
+    "channel_figures"
+   ],
+   "status": "partial",
+   "remaining": "Observations of a person. A real bot and a real channel.",
+   "note": "Only the number of subscribers is read; a bot is told nothing about search."
   },
   "CA44-C111": {
    "blockers": [
     "ROUTE-TELEGRAM"
    ],
    "facts": [
-    "off_platform"
-   ]
+    "telegram_send"
+   ],
+   "status": "partial",
+   "remaining": "A journey with a real page as its end. A real bot and a real channel.",
+   "note": "A checked link can stand in the text of a post. Where a reader goes from there is not measured."
   },
   "D47-01": {
    "blockers": [
@@ -1196,16 +1284,22 @@
     "ROUTE-TELEGRAM"
    ],
    "facts": [
-    "off_platform"
-   ]
+    "telegram_send",
+    "telegram_channel"
+   ],
+   "status": "not live-validated",
+   "remaining": "A real bot and a real channel."
   },
   "D47-18": {
    "blockers": [
     "ROUTE-FACEBOOK"
    ],
    "facts": [
-    "off_platform"
-   ]
+    "facebook_send",
+    "facebook_reel"
+   ],
+   "status": "not live-validated",
+   "remaining": "A real Page, and the app that Meta reviewed."
   },
   "D47-19": {
    "blockers": [
@@ -1719,9 +1813,7 @@
     "receivers",
     "alert",
     "incident_stop"
-   ],
-   "note": "Real receivers are refused by the watchdog, so nobody outside is told.",
-   "status": "partial"
+   ]
   },
   "QA501-Q09-05": {
    "blockers": [
@@ -2105,9 +2197,7 @@
    "facts": [
     "heartbeat",
     "capacity"
-   ],
-   "note": "A stopped publisher or generation worker is not seen, so this is only partly there.",
-   "status": "partial"
+   ]
   },
   "T084": {
    "blockers": [
@@ -2164,9 +2254,7 @@
    "facts": [
     "limits",
     "signals"
-   ],
-   "note": "The pause a platform names is not read, so this is only partly there.",
-   "status": "partial"
+   ]
   },
   "TR17-01": {
    "blockers": [
@@ -2284,9 +2372,7 @@
    "facts": [
     "v03",
     "watchdog"
-   ],
-   "note": "Real receivers are refused by the program itself, so the last step cannot be shown.",
-   "status": "partial"
+   ]
   },
   "V4TEST04": {
    "blockers": [
@@ -2337,9 +2423,7 @@
    "facts": [
     "v09",
     "capacity"
-   ],
-   "note": "A run without progress is not seen.",
-   "status": "partial"
+   ]
   },
   "V4TEST10": {
    "blockers": [
