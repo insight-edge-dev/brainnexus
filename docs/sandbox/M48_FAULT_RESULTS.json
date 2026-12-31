@@ -1,6 +1,6 @@
 {
- "commit": "07dbb16f33a9a22aed6de57e6fb379fe5fcc635f",
- "note": "Most tests ran on b74fd0424. After that only two test files changed, test_m48_fault_watch.py and test_m48_fault_topics.py, and both were run again as they are in the commit named here. Files whose tests build on each other were run whole, because they fail when single tests are picked out of them.",
+ "commit": "b949861f3253cb410455e0a9dc2d128ebd2a1dec",
+ "note": "All tests of the matrices ran on the commit named here. While they ran, test_m39_yt_unit.py and the CI workflow were edited. Three of the test files read that workflow (test_fm7_security.py, test_m45_launch_bundle.py, test_m47_release_rules.py); they were run again on 0a3b92d3d, the commit with the edits, and passed. Files whose tests build on each other were run whole, because they fail when single tests are picked out of them.",
  "environment": "throwaway PostgreSQL 16 and Temporal in Docker on a development computer; stand-ins for every outside party; no network",
  "tests": {
   "api_authz::foreign_tenant_scope_claim_denied": {
@@ -217,7 +217,7 @@
    "passed": 1
   },
   "m38i_egress::resolved_private_and_special_addresses_are_refused": {
-   "passed": 21
+   "passed": 22
   },
   "m38i_revocation::derived_package_and_its_approval_are_held_after_a_source_revocation": {
    "passed": 1
@@ -248,9 +248,6 @@
   },
   "m39_yt_api::ambiguous_final_chunk_is_reconciled_not_reuploaded": {
    "passed": 1
-  },
-  "m39_yt_api::disabled_platforms_provably_deny": {
-   "passed": 5
   },
   "m39_yt_api::granted_scopes_are_verified": {
    "passed": 1
@@ -567,16 +564,10 @@
   "m46_feed_reader::another_person_approves_exactly_this_address": {
    "passed": 1
   },
-  "m46_feed_reader::no_way_to_an_internal_address_also_not_by_a_redirect": {
-   "passed": 1
-  },
   "m46_feed_reader::nothing_is_open_as_shipped": {
    "passed": 1
   },
   "m46_feed_reader::switched_off_nothing_is_asked_even_when_everything_else_is_there": {
-   "passed": 1
-  },
-  "m46_feed_reader::what_is_known_is_not_kept_twice_and_a_correction_replaces_the_earlier_text": {
    "passed": 1
   },
   "m46_orders_on_their_way::an_unclear_order_is_priced_by_rate_only_when_a_person_has_settled_it": {
@@ -584,9 +575,6 @@
   },
   "m46_places::a_format_of_another_platform_is_never_registered": {
    "passed": 9
-  },
-  "m46_places::a_platform_that_is_off_refuses_every_format_at_every_door": {
-   "passed": 20
   },
   "m46_platform_rules::a_look_counts_for_one_quarter_when_no_earlier_day_is_named": {
    "passed": 1
@@ -690,23 +678,137 @@
   "m47_spending_budgets_db::two_starts_of_two_clients_never_share_the_last_cent": {
    "passed": 1
   },
+  "m48_channel_api::figures_are_what_the_platform_says_and_nothing_else": {
+   "passed": 1
+  },
+  "m48_channel_api::one_route_that_is_closed_does_not_stop_the_other": {
+   "passed": 1
+  },
+  "m48_company_api::the_whole_way_over_the_api": {
+   "passed": 1
+  },
+  "m48_company_edges::a_file_that_cannot_be_read_is_named_and_the_others_are_read": {
+   "passed": 1
+  },
+  "m48_company_edges::a_redirect_to_an_address_nobody_approved_is_not_followed": {
+   "passed": 1
+  },
+  "m48_company_edges::every_view_of_a_very_large_history_answers_and_its_numbers_are_whole": {
+   "passed": 1
+  },
+  "m48_company_edges::the_first_and_the_last_second_of_the_range_belong_to_it_in_the_time_of_the_reader": {
+   "passed": 1
+  },
+  "m48_company_edges::two_orders_in_one_moment_are_one_order_and_the_money_of_the_other_is_free": {
+   "passed": 1
+  },
+  "m48_company_edges::when_the_entry_cannot_be_stored_the_statement_still_waits_and_can_be_approved_later": {
+   "passed": 1
+  },
+  "m48_company_faults::a_long_history_of_one_client_does_not_stop_the_others": {
+   "passed": 1
+  },
+  "m48_company_faults::a_look_asks_with_the_mark_of_the_page_and_a_changed_page_takes_its_statement_out_of_use": {
+   "passed": 1
+  },
+  "m48_company_faults::a_pdf_and_a_feed_are_read_and_a_strange_file_is_not": {
+   "passed": 1
+  },
+  "m48_company_faults::a_site_that_is_down_is_asked_less_and_less_and_only_its_own_parts_wait": {
+   "passed": 1
+  },
+  "m48_company_faults::a_site_that_says_wait_is_left_alone_as_long_as_it_says": {
+   "passed": 1
+  },
+  "m48_company_faults::another_first_day_deletes_nothing_and_reads_only_what_is_new": {
+   "passed": 1
+  },
+  "m48_company_faults::cancel_ends_the_work_and_keeps_what_was_read": {
+   "passed": 1
+  },
+  "m48_company_faults::text_that_speaks_to_a_program_is_held_and_a_credential_is_not_kept": {
+   "passed": 1
+  },
+  "m48_company_faults::the_page_budget_stops_the_work_and_more_budget_goes_on_with_it": {
+   "passed": 1
+  },
+  "m48_company_faults::what_a_source_brought_is_out_of_use_when_the_library_record_is_closed": {
+   "passed": 1
+  },
+  "m48_company_model::on_a_server_nothing_is_ordered_without_money_in_the_profile_and_in_the_budget": {
+   "passed": 1
+  },
+  "m48_company_model::the_overview_counts_and_never_says_more_than_it_knows": {
+   "passed": 1
+  },
+  "m48_company_model::two_figures_for_the_same_thing_are_shown_side_by_side": {
+   "passed": 1
+  },
+  "m48_company_model::words_end_after_their_time_and_a_removed_page_leaves_nothing_behind": {
+   "passed": 1
+  },
+  "m48_company_research::a_history_from_2018_is_read_in_years_reviewed_and_used": {
+   "passed": 1
+  },
+  "m48_facebook::a_film_that_facebook_refuses_is_a_failure_and_is_not_sent_again": {
+   "passed": 1
+  },
+  "m48_facebook::a_film_waits_until_facebook_says_that_the_reel_is_there": {
+   "passed": 1
+  },
+  "m48_facebook::a_lost_answer_for_a_public_post_is_looked_up_and_never_sent_again": {
+   "passed": 2
+  },
+  "m48_facebook::a_person_signs_in_and_chooses_exactly_one_page": {
+   "passed": 1
+  },
+  "m48_facebook::a_post_that_is_not_as_approved_is_no_success": {
+   "passed": 5
+  },
+  "m48_facebook::a_refusal_is_a_failure_and_a_lost_picture_is_no_post": {
+   "passed": 5
+  },
+  "m48_facebook::a_renewed_access_stays_with_the_same_page": {
+   "passed": 1
+  },
+  "m48_facebook::an_album_is_one_post_with_its_pictures_in_order": {
+   "passed": 1
+  },
+  "m48_facebook::an_open_incident_holds_the_post_and_the_go_from_before_it_is_not_enough": {
+   "passed": 1
+  },
+  "m48_facebook::every_step_of_the_sign_in_is_refused_when_it_is_not_the_right_one": {
+   "passed": 1
+  },
+  "m48_facebook::the_dashboard_says_what_is_missing_at_meta": {
+   "passed": 1
+  },
+  "m48_facebook::the_first_post_is_not_public_and_the_next_one_is": {
+   "passed": 1
+  },
+  "m48_facebook::the_wait_that_facebook_names_is_kept": {
+   "passed": 1
+  },
+  "m48_facebook::thirty_reels_a_day_are_the_most_a_page_takes": {
+   "passed": 1
+  },
   "m48_fault_platform_answers::r2_2_a_platform_that_is_slow_does_not_stop_the_other_platform": {
    "passed": 1
   },
   "m48_fault_platform_answers::r2_2_the_pause_the_platform_asks_for_is_kept": {
-   "shows the defect": 1
+   "passed": 1
   },
   "m48_fault_platform_answers::r2_4_mixed_results_stay_each_on_its_own": {
    "passed": 1
   },
   "m48_fault_platform_answers::r3_12_a_full_quota_at_the_channel_check_waits_for_the_new_day_too": {
-   "shows the defect": 1
+   "passed": 1
   },
   "m48_fault_platform_answers::r3_12_a_full_quota_at_the_upload_waits_for_the_new_day_of_the_platform": {
    "passed": 1
   },
   "m48_fault_platform_answers::r3_12_a_refused_permission_at_the_channel_check_is_not_repeated": {
-   "shows the defect": 1
+   "passed": 1
   },
   "m48_fault_platform_answers::r3_12_every_answer_of_youtube_before_the_upload_has_its_own_end": {
    "passed": 7
@@ -724,7 +826,7 @@
    "passed": 7
   },
   "m48_fault_release::r3_13_a_program_is_not_ready_on_a_database_of_another_version": {
-   "shows the defect": 1
+   "passed": 1
   },
   "m48_fault_release::r3_8_the_runner_of_the_repository_gives_the_result_of_the_tests_on": {
    "passed": 3
@@ -745,10 +847,10 @@
    "passed": 1
   },
   "m48_fault_stop_and_clock::r3_6_after_an_incident_the_old_go_is_not_enough": {
-   "shows the defect": 1
+   "passed": 1
   },
   "m48_fault_stop_and_clock::r3_6_an_open_critical_incident_stops_the_next_step_of_a_post_by_hand": {
-   "shows the defect": 3
+   "passed": 3
   },
   "m48_fault_stop_and_clock::r3_6_an_open_critical_incident_stops_the_upload_and_the_go_of_the_application": {
    "passed": 1
@@ -757,27 +859,93 @@
    "passed": 1
   },
   "m48_fault_topics::r3_17_the_schedule_itself_says_that_it_has_no_subject_left": {
-   "shows the defect": 1
+   "passed": 1
   },
   "m48_fault_topics::r3_17_with_no_subject_left_every_run_is_held_and_nothing_is_made": {
    "passed": 1
   },
   "m48_fault_watch::r3_14_a_run_without_progress_is_an_alert": {
-   "shows the defect": 1
+   "passed": 1
+  },
+  "m48_fault_watch::r3_14_the_alert_belongs_to_the_run_of_its_client_and_ends_with_it": {
+   "passed": 1
+  },
+  "m48_fault_watch::r3_14_the_limits_are_those_of_the_work_itself": {
+   "passed": 1
   },
   "m48_fault_watch::r3_15_a_receiver_that_does_not_answer_is_reported_itself": {
-   "shows the defect": 1
+   "passed": 1
   },
   "m48_fault_watch::r3_15_the_first_receiver_is_down_and_the_second_gets_every_notice": {
    "passed": 1
   },
   "m48_fault_watch::r3_1_a_stopped_publisher_or_generation_worker_is_seen": {
-   "shows the defect": 2
+   "passed": 2
   },
   "m48_fault_watch::r3_1_a_stopped_worker_is_an_alert_until_it_is_back": {
    "passed": 1
   },
   "m48_fault_watch::r3_1_work_that_waits_too_long_is_one_alert_that_gets_worse_and_ends": {
+   "passed": 1
+  },
+  "m48_intake_path::what_is_allowed_for_ai_but_not_approved_is_shown_to_people_and_not_used": {
+   "passed": 1
+  },
+  "m48_telegram::a_film_and_an_album_leave_as_they_are": {
+   "passed": 2
+  },
+  "m48_telegram::a_group_a_missing_right_or_a_wrong_key_connects_nothing": {
+   "passed": 8
+  },
+  "m48_telegram::a_photo_that_telegram_refuses_ends_the_job": {
+   "passed": 1
+  },
+  "m48_telegram::a_post_of_another_job_or_channel_settles_nothing": {
+   "passed": 1
+  },
+  "m48_telegram::a_wait_that_telegram_names_is_kept": {
+   "passed": 1
+  },
+  "m48_telegram::an_open_incident_holds_the_post_and_the_go_from_before_it_is_not_enough": {
+   "passed": 1
+  },
+  "m48_telegram::an_unclear_send_is_never_repeated": {
+   "passed": 4
+  },
+  "m48_telegram::another_client_sees_neither_the_connection_nor_the_send": {
+   "passed": 1
+  },
+  "m48_telegram::taking_the_access_back_destroys_the_key_and_works_with_a_closed_platform": {
+   "passed": 1
+  },
+  "m48_telegram::the_first_post_of_a_place_from_the_request_to_its_receipt": {
+   "passed": 1
+  },
+  "m48_telegram::the_record_of_the_account_names_the_channel_and_a_renewal_cannot_change_it": {
+   "passed": 1
+  },
+  "m48_telegram::what_is_lost_after_the_approval_holds_the_post": {
+   "passed": 6
+  },
+  "m48_topic_queue::a_suggestion_of_the_program_waits_for_a_person": {
+   "passed": 1
+  },
+  "m48_topic_queue::each_run_takes_the_next_subject_and_an_empty_queue_starts_nothing": {
+   "passed": 1
+  },
+  "m48_topic_queue::nobody_approves_their_own_subject": {
+   "passed": 1
+  },
+  "m48_watchdog_delivery::an_outage_reaches_the_first_person_and_unanswered_the_second": {
+   "passed": 1
+  },
+  "m48_watchdog_delivery::off_as_shipped_and_nothing_of_that_time_is_sent_later": {
+   "passed": 1
+  },
+  "m48_watchdog_delivery::one_dead_receiver_stops_neither_the_other_nor_the_watching": {
+   "passed": 1
+  },
+  "m48_watchdog_delivery::the_application_says_that_messages_of_the_watchdog_do_not_arrive": {
    "passed": 1
   },
   "memory_b6_intelligence::cross_brand_and_cross_tenant_denied_app_and_rls": {
