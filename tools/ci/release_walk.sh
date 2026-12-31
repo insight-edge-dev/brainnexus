@@ -158,6 +158,7 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.execute("DROP VIEW rehearsal_$1")
 M
+sed -i 's/^SCHEMA_REVISION = .*/SCHEMA_REVISION = "9000_rehearsal_$1"/' '$ROOT/apps/backend/src/brain_nexus/core/content_items.py'   # as every real change of the tables (test_b8e_revision_read.py); without it the program refuses its tables
 P
 }
 revision() { ask "SELECT version_num FROM alembic_version"; }
