@@ -151,6 +151,13 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - name: Finished images first, as release-images.yml gives them to this part (it once failed only there)
+        if: matrix.part == 'release'
+        run: |
+          docker build -q -f apps/backend/Dockerfile -t brain-nexus-backend:given .
+          docker build -q -f apps/backend/Dockerfile --target media --build-arg BUILD_JOBS=4 -t brain-nexus-media:given .
+          docker build -q -f apps/frontend/Dockerfile -t brain-nexus-frontend:given .
+          echo "BN_WALK_IMAGES=brain-nexus-backend:given brain-nexus-media:given brain-nexus-frontend:given" >> "$GITHUB_ENV"
       - name: The installation, step by step
         run: sudo -E bash tools/ci/install_walk.sh ${{ matrix.part }}
 

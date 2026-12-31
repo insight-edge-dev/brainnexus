@@ -30,7 +30,9 @@ def docker(*a: str) -> str:
 
 def image(repo: Path, base: str, ref: str, commit: str, backend: bool) -> str:
     """The image of this commit: the tested one with the few files that the rehearsal changes. Its real digest in the registry."""
-    copy = ("USER 0\nCOPY apps/backend/src /app/src\nCOPY apps/backend/migrations /app/migrations\nCOPY apps/backend/scripts/release_desk.py /app/scripts/\nUSER 10001:10001\n"
+    # the bytecode in the image is never compared with its source (Dockerfile: unchecked-hash), so it is made again for the files on top
+    copy = ("USER 0\nCOPY apps/backend/src /app/src\nCOPY apps/backend/migrations /app/migrations\nCOPY apps/backend/scripts/release_desk.py /app/scripts/\n"
+            "RUN python -m compileall -q -f --invalidation-mode unchecked-hash /app/src /app/scripts\nUSER 10001:10001\n"
             if backend else "")
     with tempfile.NamedTemporaryFile("w", suffix=".Dockerfile", delete=False) as f:
         f.write(f"FROM {base}\n{copy}LABEL org.opencontainers.image.revision={commit}\n")
