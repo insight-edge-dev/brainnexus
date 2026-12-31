@@ -154,7 +154,7 @@ class Jobs(Research):
     # ---- the worker ----------------------------------------------------------------------------------------------------------------------
     def due(self, limit: int = 50) -> dict[str, int]:
         """What time brings: a look that is due, a budget that is open again, work whose last part is done."""
-        done = {"refresh": 0, "budget": 0, "finish": 0, "refused": 0}
+        done = {"refresh": 0, "budget": 0, "keeping": 0, "finish": 0, "refused": 0}
         with self.db.engine.begin() as conn:
             rows = [tuple(r) for r in conn.execute(text("SELECT tenant_id, brand_id, what FROM ci_due(:n)"), {"n": limit})]
         for tenant, brand, what in rows:
@@ -185,6 +185,15 @@ class Jobs(Research):
             if pages_used(conn, self.clock()) < s.pages_month:
                 conn.execute(text("UPDATE ci_jobs SET state='running', reason=NULL, updated_at=now() WHERE state='budget' AND max_pages > (SELECT coalesce(sum(u.requests), 0) FROM"
                                   " ci_usage u WHERE u.job_id = ci_jobs.job_id AND u.kind='page')"))
+
+    def _keeping(self, tenant: str, brand: str) -> None:
+        from brain_nexus.intelligence.keeping import sweep
+
+        with self.scope(tenant, brand) as conn:
+            pr, now = self.need_profile(conn, lock=True), self.clock()
+            conn.execute(text("UPDATE ci_profiles SET kept_at=:n"), {"n": now})
+            if n := sweep(conn, pr["settings"].keep_text_days, now):
+                self.audit(conn, None, tenant, brand, "texts_ended", brand, {"texts": n, "after_days": pr["settings"].keep_text_days})
 
     def _finish(self, tenant: str, brand: str) -> None:
         with self.scope(tenant, brand) as conn:

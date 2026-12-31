@@ -49,6 +49,7 @@ CREATE TABLE ci_profiles (
   version integer NOT NULL DEFAULT 1 CHECK (version >= 1),
   next_refresh_at timestamptz NULL,
   last_refresh_at timestamptz NULL,
+  kept_at timestamptz NULL,
   created_by text NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
@@ -286,6 +287,29 @@ CREATE TABLE ci_gaps (
   updated_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (tenant_id, brand_id, question_key)
 );
+CREATE TABLE ci_model_orders (
+  order_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  {HEAD},
+  state text NOT NULL DEFAULT 'waiting' CHECK (state IN ('waiting', 'running', 'done', 'held', 'cancelled')),
+  document_ids uuid[] NOT NULL CHECK (cardinality(document_ids) BETWEEN 1 AND 50),
+  done_ids uuid[] NOT NULL DEFAULT '{{}}',
+  max_microcredits bigint NOT NULL CHECK (max_microcredits >= 0),
+  spent_microcredits bigint NOT NULL DEFAULT 0 CHECK (spent_microcredits >= 0),
+  statements integer NOT NULL DEFAULT 0 CHECK (statements >= 0),
+  real boolean NOT NULL,
+  execution_id uuid NULL,
+  why text NULL CHECK (length(why) <= 400),
+  lease_until timestamptz NULL,
+  attempts integer NOT NULL DEFAULT 0,
+  idempotency_key text NULL CHECK (length(idempotency_key) BETWEEN 8 AND 200),
+  ordered_by text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  finished_at timestamptz NULL,
+  UNIQUE (tenant_id, brand_id, idempotency_key),
+  CHECK ((finished_at IS NOT NULL) = (state IN ('done', 'held', 'cancelled'))),
+  CHECK (NOT real OR (execution_id IS NOT NULL AND max_microcredits > 0))
+);
+CREATE UNIQUE INDEX ci_model_orders_one_open ON ci_model_orders (tenant_id, brand_id) WHERE finished_at IS NULL;
 CREATE TABLE ci_usage (
   seq bigserial PRIMARY KEY,
   {HEAD},
@@ -357,19 +381,32 @@ BEGIN
   UNION ALL
   (SELECT j.tenant_id, j.brand_id, 'budget'::text FROM public.ci_jobs j WHERE j.state = 'budget' ORDER BY j.updated_at LIMIT 200)
   UNION ALL
+  (SELECT p.tenant_id, p.brand_id, 'keeping'::text FROM public.ci_profiles p WHERE p.kept_at IS NULL OR p.kept_at < now() - interval '1 day' ORDER BY p.kept_at NULLS FIRST LIMIT 50)
+  UNION ALL
   (SELECT DISTINCT j.tenant_id, j.brand_id, 'finish'::text FROM public.ci_jobs j WHERE j.state = 'running'
       AND NOT EXISTS (SELECT 1 FROM public.ci_batches b WHERE b.job_id = j.job_id AND b.tenant_id = j.tenant_id AND b.state IN ('waiting', 'running')) LIMIT 200);
   PERFORM set_config('app.ci_relay', '', true);
 END $$;
+
+CREATE FUNCTION ci_model_waiting(p_limit integer)
+  RETURNS TABLE (tenant_id text, brand_id text, order_id uuid)
+  LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  PERFORM set_config('app.ci_relay', 'on', true);
+  RETURN QUERY SELECT o.tenant_id, o.brand_id, o.order_id FROM public.ci_model_orders o
+    WHERE o.real AND (o.state = 'waiting' OR (o.state = 'running' AND o.lease_until < now())) ORDER BY o.created_at LIMIT least(greatest(coalesce(p_limit, 5), 1), 50);
+  PERFORM set_config('app.ci_relay', '', true);
+END $$;
 """
 TABLES = ("ci_profiles", "ci_profile_versions", "ci_sources", "ci_jobs", "ci_batches", "ci_documents", "ci_document_versions", "ci_facts", "ci_entities",
-          "ci_relations", "ci_gaps", "ci_usage")
+          "ci_relations", "ci_gaps", "ci_model_orders", "ci_usage")
 ADD_ONLY = ("ci_profile_versions", "ci_usage", "ci_relations")
 ERASED = {"ci_profiles": "what a company wants to know about its market", "ci_profile_versions": "the earlier settings of that", "ci_sources": "addresses that were proposed or approved for reading",
           "ci_jobs": "orders to read", "ci_batches": "parts of those orders", "ci_documents": "pages that were found", "ci_document_versions": "texts of pages that were read",
           "ci_facts": "statements with the words they rest on", "ci_entities": "names in those statements", "ci_relations": "how those names belong together",
-          "ci_gaps": "questions without an approved answer", "ci_usage": "what the reading used"}
-RELAY = ("ci_profiles", "ci_jobs", "ci_batches", "ci_sources")
+          "ci_gaps": "questions without an approved answer", "ci_model_orders": "orders to let a model read pages", "ci_usage": "what the reading used"}
+RELAY = ("ci_profiles", "ci_jobs", "ci_batches", "ci_sources", "ci_model_orders")
+FUNCTIONS = ("ci_waiting(integer, integer)", "ci_due(integer)", "ci_model_waiting(integer)")
 
 
 def _in(xs: tuple[str, ...]) -> str:
@@ -393,7 +430,7 @@ def upgrade() -> None:
     op.execute(f'GRANT USAGE ON SEQUENCE ci_usage_seq_seq TO "{APP_ROLE}"')
     for t in RELAY:
         op.execute(f"CREATE POLICY {t}_relay ON {t} FOR SELECT TO \"{OWNER_ROLE}\" USING (current_setting('app.ci_relay', true) = 'on')")
-    for f in ("ci_waiting(integer, integer)", "ci_due(integer)"):
+    for f in FUNCTIONS:
         op.execute(f"REVOKE ALL ON FUNCTION {f} FROM PUBLIC")
         op.execute(f'GRANT EXECUTE ON FUNCTION {f} TO "{APP_ROLE}"')
     _rules("INSERT INTO privacy_rules (table_name, rule, what) VALUES " + ", ".join(f"('{t}', 'ERASE', '{w}')" for t, w in ERASED.items())
@@ -410,8 +447,8 @@ def downgrade() -> None:
       RAISE EXCEPTION 'downgrade refused: company profiles are recorded'; END IF; END $$""")
     op.execute("ALTER TABLE ci_profiles FORCE ROW LEVEL SECURITY")
     _rules(f"DELETE FROM privacy_rules WHERE table_name IN ({_in(TABLES)})")
-    op.execute("DROP FUNCTION ci_waiting(integer, integer)")
-    op.execute("DROP FUNCTION ci_due(integer)")
+    for f in FUNCTIONS:
+        op.execute(f"DROP FUNCTION {f}")
     for t in reversed(TABLES):
         op.execute(f"DROP TABLE {t}")
     for f in ("ci_append_only", "ci_words_kept", "ci_fact_kept"):

@@ -62,9 +62,9 @@ def figures(sentence: str) -> list[dict[str, Any]]:
     for m in _FIGURE.finditer(sentence):
         cur, num, unit = m[1], m[2], (m[3] or "").lower().replace(" ", "")
         value = float(num.replace(",", "")) * _SCALE.get(unit, 1)
-        if not cur and not unit and (1900 <= value <= 2100 or value < 10):
-            continue  # a year or a day of the month
-        what = " ".join(w for w in R.words(sentence[:m.start()])[-4:] if len(w) > 2)
+        if not cur and not unit and "," not in num and (1900 <= value <= 2100 or value < 10):
+            continue  # a year or a day of the month; "1,900" is neither
+        what = " ".join([w for w in R.words(sentence[:m.start()])[-4:] if len(w) > 2] + [w for w in R.words(sentence[m.end():])[:2] if len(w) > 2])
         out.append({"value": value, "unit": "percent" if unit in ("%", "percent") else (cur or "").upper() or "count", "text": m[0].strip()[:60], "about": what[:80]})
     return out[:10]
 

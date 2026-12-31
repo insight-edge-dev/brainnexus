@@ -356,7 +356,7 @@ class Reader(Jobs):
         root = f"https://{urlsplit(url).hostname}"
         maps = [m for x in (rules.site_maps() or []) if (m := R.clean_url(x)) and (urlsplit(m).hostname or "") in t.hosts] or [f"{root}/sitemap.xml"]
         listed = self._maps(t, maps, urlsplit(url).path.rsplit("/", 1)[0] + "/")
-        full = listed > 0 and not t.counts.get("over_limit")
+        full = listed > 0 and not t.counts.get("over_limit") and not t.counts.get("lists_not_read") and len(maps) <= SITEMAPS
         self._crawl(t, url, deep=listed == 0)
         with self.scope(t.b["tenant_id"], t.b["brand_id"]) as conn:
             conn.execute(text("UPDATE ci_sources SET listed_all=:f WHERE source_id=:s"), {"f": full, "s": t.b["source_id"]})
