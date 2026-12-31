@@ -45,7 +45,8 @@ def one(c, many, db, settings):
     brand = f"{A}-b{secrets.token_hex(3)}"
     r = c.post(f"/sandbox/v1/clients/{A}/brands", headers=W.h(f"{A}:admin1"), json={"brand_id": brand, "name": f"Brand {brand}"})
     assert r.status_code == 201, r.text
-    return Brand(c, db, settings, A, brand)
+    yield Brand(c, db, settings, A, brand)
+    C.tidy(db, A, brand)
 
 
 class Brand:

@@ -8,7 +8,7 @@ import { SCREENS, act, happened, pathOf, perYear, profileErrors, safeHref, toFor
 import { SandboxApiError } from "../src/lib/sandbox-client";
 import { usable } from "./fixtures/a11y";
 import { CTX_EDITOR, CTX_VIEWER, err, installM37, posts, type Handler } from "./fixtures/m37-backend";
-import { ANSWER, AT, HOLD, IDEAS, PROFILE, REVIEW, STALE, STATUS, WAITS, allGets, fact, job } from "./fixtures/m48-company";
+import { ANSWER, AT, GAPS, HOLD, IDEAS, PROFILE, REVIEW, SOURCES, STALE, STATUS, WAITS, allGets, fact, job } from "./fixtures/m48-company";
 
 async function open(page: Page, screen: string, o: { ctx?: unknown; kind?: "editor" | "viewer"; over?: Record<string, unknown>; handler?: Handler } = {}) {
   const log = await installM37(page, allGets(o.ctx ?? CTX_EDITOR, o.kind ?? "editor", o.over), (c, r) => {
@@ -17,7 +17,6 @@ async function open(page: Page, screen: string, o: { ctx?: unknown; kind?: "edit
     // one address, three lists: what waits, what is out of date, what is known
     if (c.method === "GET" && c.path === `${AT}/statements`) {
       const q = new URLSearchParams(c.search);
-      if (q.get("limit") === "1") return { body: { ...REVIEW, facts: [], total: { "evening courses": 6, "boat licences": 2 }[q.get("q") ?? ""] ?? 0 } };
       if (q.get("state") === "waiting") return { body: REVIEW };
       if (q.get("stale") === "true") return { body: STALE };
     }
@@ -253,7 +252,7 @@ test("a refusal is shown in words and nothing of the research stands beside it",
 test("an account that only reads sees the statements and no button that would be refused", async ({ page }) => {
   const closed = (f: CiFact) => ({ ...f, may_decide: false });
   const handler: Handler = (c) => (c.method === "GET" && c.path === `${AT}/statements` ? { body: { ...REVIEW, may_change: false, facts: [fact(1), fact(2)].map(closed) } } : undefined);
-  await open(page, "review", { ctx: CTX_VIEWER, kind: "viewer", handler });
+  await open(page, "review", { ctx: CTX_VIEWER, kind: "viewer", handler, over: { "questions/open": { ...GAPS, may_ask: false, may_change: false } } });
   await expect(page.getByTestId("review-row")).toHaveCount(2);
   await expect(page.getByTestId("looks-only")).toBeVisible();
   await expect(page.locator('main input[type="checkbox"]')).toHaveCount(0);
@@ -267,4 +266,53 @@ test("the Training Center leads to it", async ({ page }) => {
   await page.goto("/intelligence/company?brand=fx-brand-a");
   await expect(page.getByTestId("page-tabs").getByRole("link", { name: "Company research" })).toHaveAttribute("aria-current", "page");
   await expect(page.getByTestId("page-tabs").getByRole("link", { name: "Training Center" })).toBeVisible();
+});
+
+test("what the company is and what its research may do is sent whole, and a domain that is no domain is named at its field", async ({ page }) => {
+  const log = await open(page, "configuration", { handler: (c) => (c.method === "PUT" ? { body: { profile: PROFILE.profile, changed: ["audience", "uses"] } } : undefined) });
+  await page.getByTestId("profile-description").fill("A school at the harbour.");
+  await page.getByTestId("profile-industry").fill("Adult education");
+  await page.getByTestId("profile-audience").fill("people who start to save\nparents");
+  await page.getByTestId("profile-leave_out_domains").fill("https://gossip.example/x");
+  await page.getByTestId("profile-use-model_reading").uncheck();
+  await page.getByTestId("profile-save").click();
+  await expect(page.getByTestId("field-error")).toHaveText("Only names such as example.com, one in each line.");
+  await page.getByTestId("profile-leave_out_domains").fill("gossip.example");
+  await page.getByTestId("profile-save").click();
+  await expect(page.getByTestId("profile-done")).toContainText("Saved. Changed: audience, what this research may do.");
+  const sent = posts(log.calls, `${AT}/profile`, "PUT")[0].body as { settings: Record<string, unknown> };
+  expect(sent.settings).toMatchObject({ description: "A school at the harbour.", industry: "Adult education", audience: ["people who start to save", "parents"], leave_out_domains: ["gossip.example"], uses: ["find_sources", "read_history", "look_again", "suggest_topics"] });
+});
+
+test("the answer for AI of an open source is changed with a reason, and the list counts what its filters find", async ({ page }) => {
+  const log = await open(page, "sources", { handler: (c) => (c.path.endsWith("/ai-use") ? { body: SOURCES.sources[2] } : c.path === `${AT}/sources` && c.search.includes("category=competitor") ? { body: { ...SOURCES, sources: [SOURCES.sources[3]], total: 1 } } : undefined) });
+  await expect(page.locator('[data-source="s4"]').getByTestId("source-ai")).toHaveCount(0); // it is not open yet
+  await page.locator('[data-source="s1"]').getByTestId("source-ai").click();
+  await page.getByTestId("source-ai-dialog-reason").fill("the owner took it back");
+  await page.getByTestId("source-ai-dialog-submit").click();
+  await expect(page.getByTestId("sources-done")).toContainText("AI may not read it any more");
+  expect(posts(log.calls, `${AT}/sources/s1/ai-use`)[0].body).toEqual({ answer: "refused", note: "the owner took it back" });
+  await page.getByLabel("About", { exact: true }).selectOption("competitor");
+  await expect(page.getByTestId("registry")).toContainText("1 address");
+});
+
+test("subjects are counted by year and lead to their statements; what is switched off says so", async ({ page }) => {
+  const log = await open(page, "topics");
+  const row = page.getByTestId("topic-years").getByRole("row").filter({ hasText: "evening courses" });
+  await expect(row.getByRole("cell")).toHaveText(["6", "2", "3", "1"]);
+  await expect(page.getByTestId("topic-years").getByRole("link", { name: "sailing" })).toHaveCount(0);
+  await row.getByRole("link").click();
+  await expect(page.getByTestId("facts")).toContainText("Only statements that name evening courses.");
+  expect(log.calls.some((c) => c.path === `${AT}/statements` && new URLSearchParams(c.search).get("topic") === "evening courses")).toBe(true);
+  await open(page, "planning", { over: { ideas: { ...IDEAS, ideas: [], closed_because: "suggesting subjects is switched off in the profile" } } });
+  await expect(page.getByTestId("ideas-off")).toContainText("Suggesting subjects is switched off in the profile.");
+});
+
+test("who may not ask is told so, and every screen is found by its own name", async ({ page }) => {
+  await open(page, "ask", { over: { "questions/open": { ...GAPS, may_ask: false } } });
+  await expect(page.getByTestId("looks-only")).toContainText("Only people of this brand or client can ask.");
+  await expect(page.getByTestId("ask-send")).toHaveCount(0);
+  await page.getByTestId("find-open").click();
+  await page.getByRole("dialog").getByRole("combobox").or(page.getByRole("dialog").getByRole("searchbox")).or(page.getByRole("dialog").getByRole("textbox")).first().fill("backfill");
+  await expect(page.getByRole("dialog")).toContainText("Historical Backfill");
 });

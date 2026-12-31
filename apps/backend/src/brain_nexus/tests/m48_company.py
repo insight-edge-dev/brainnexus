@@ -54,6 +54,13 @@ def rows(db, tenant, brand, sql, **par):
         return [dict(x) for x in conn.execute(text(sql), par).mappings()]
 
 
+def tidy(db, tenant, brand):
+    """Open work of a test is ended after it: the next test, or the next file on this database, does not find it."""
+    with db.scoped(tenant, brand) as conn:
+        conn.execute(text("UPDATE ci_batches SET state='cancelled', lease_until=NULL, finished_at=now() WHERE state IN ('waiting', 'running')"))
+        conn.execute(text("UPDATE ci_jobs SET state='cancelled', finished_at=now() WHERE finished_at IS NULL"))
+
+
 def of(prefix: str) -> SimpleNamespace:
     W = S.world(prefix)
     A, B = W.clients
@@ -74,6 +81,8 @@ def of(prefix: str) -> SimpleNamespace:
                     assert r.status_code == 201, r.text
                 client.node = nodes[S.FOREX]["node_id"]
                 yield client
+                for t, b in ((A, ONE), (A, TWO), (B, OTHER)):
+                    tidy(db, t, b)
         finally:
             os.environ.pop("BN_TEMPORAL_DISPATCH") if before is None else os.environ.update(BN_TEMPORAL_DISPATCH=before)
 

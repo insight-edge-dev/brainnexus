@@ -296,7 +296,7 @@ second layer with the same rules.
   P1 outage is still detected (A9).
 - **What it probes.** Over the mesh, and over public HTTPS for the ingress: `core`, `data`, `media` services, cadence
   60 s, 2 missed → degraded, 3 → P0 (A8/A9). New definition and state volume (F4).
-- **Notification.** It needs a real channel. **B-13 is pending**: mock sinks only until the owner chooses one, so T22
+- **Notification.** It needs a real channel. Telegram and a webhook are built and off (MONITORING.md section 9). **B-13 is pending** until the owner chooses who is told, so T22
   acceptance ("prove independent notification receipt") cannot pass yet.
 - **Local watchdog on SV01.** The existing compose `watchdog` service can stay as a local process watchdog. It does not
   replace the external one.
@@ -390,7 +390,7 @@ The template is `infra/deploy/backup/backup.example.sh`, run by `brain-nexus-bac
 - **R19-01 / A7 "no … media render here" / R07-06:** render runs on the same host as the control plane and the DB.
 - **A6/A10 RPO 15 min:** only with WAL archiving configured. Without it, the nightly dump gives an RPO of up to 24 h.
   The RTO 2 h is unmeasured.
-- **A9/T22:** notification receipt can't be proven until B-13 is resolved (mock sinks).
+- **A9/T22:** notification receipt can't be proven until B-13 is resolved (the real channels are built and off).
 - **T19 → T47 → T50 → T51:** none is met by buying hardware. Staging evidence also needs the IdP (D-1), signed H0,
   named independent reviewers (B-03/B-04) and route entitlements (B-07).
 - **Separation:** once production exists, this host stays staging and must not double as production (A13).

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import os
 import uuid
+from datetime import datetime, timezone
 from typing import Any
 
 from sqlalchemy import Connection, text
@@ -103,6 +104,8 @@ class Queue:
         self.db, self.store = db, ClientStore(db, settings)
 
     def _client(self, tenant: str, brand: str | None) -> list[dict[str, Any]]:
+        from brain_nexus.core.guardian.work_state import quiet_runs
+
         with self.db.scoped(tenant) as conn:
             cap = conn.execute(text("SELECT max_concurrent_runs FROM client_entitlements WHERE tenant_id=:t"), {"t": tenant}).scalar()
             rows = [dict(r) for r in conn.execute(text(
@@ -111,13 +114,14 @@ class Queue:
                 " a.tenant_id = r.tenant_id WHERE r.tenant_id=:t AND r.status IN ('running', 'queued') ORDER BY r.status DESC,"
                 " r.priority, r.created_at LIMIT 200"), {"t": tenant}).mappings()]
             running = sum(1 for r in rows if r["status"] == "running")
+            still = {r["id"]: r["moved"] for r in quiet_runs(conn, tenant, datetime.now(timezone.utc)) if r["kind"] == "automation"}  # Mission 48 (R3.14)
             out = []
             for r in rows:
                 if brand and r["brand_id"] != brand:
                     continue
                 stop = r.pop("error_code")
                 why = None if r["status"] == "running" else stop if stop == "BUDGET_WAIT" else why_wait(conn, tenant, r, running=running, client_limit=int(cap or 2)) or "STARTING"
-                out.append({**row(r), "priority_name": NAMES[int(r["priority"])], "why": why, "why_text": TEXT[why] if why else None})
+                out.append({**row({**r, "no_progress_since": still.get(str(r["run_id"]))}), "priority_name": NAMES[int(r["priority"])], "why": why, "why_text": TEXT[why] if why else None})
         return out
 
     def read(self, p: Principal, tenant_id: str | None) -> dict[str, Any]:

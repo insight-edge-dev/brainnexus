@@ -1,6 +1,9 @@
 """Work that fails and sources that are no longer read (Mission 48, B-21; T28/T42, PROPOSED where it goes beyond RC4; sandbox, pre-T00).
 
-Two questions nobody asked before, both answered from the rows the workers write:
+Questions nobody asked before, answered from the rows the workers write:
+
+* ``check_stuck``: which run counts as running although nothing has moved in it for longer than one step may take (``QUIET``), or than the
+  whole run may take (``RUN_LIMIT``, after which Temporal ends its work and nobody goes on with it). It still holds a place of its client.
 
 * ``check_failed``: how many runs of a client's automations and how many of its posts failed for good in the last day. One failed run is no
   alert (its own page says it); several of them together are.
@@ -22,10 +25,12 @@ from brain_nexus.core.clients import operator_tenant
 from brain_nexus.core.guardian import alerts as AL
 from brain_nexus.core.guardian import measure as ME
 
-FAILED, COLLECTION = "failed_work", "collection"
+FAILED, COLLECTION, STUCK = "failed_work", "collection", "stuck_work"
 SWITCH_ENV = "BN_RESEARCH_COLLECTION"
 FEW, MANY = 3, 5            # failed runs of one day: a warning from here, critical from there
 LATE, IN_A_ROW = 3, 3       # intervals without an answer; failures one after the other
+QUIET = timedelta(minutes=90)     # one attempt of a step ends after an hour (workflows/automation/runs.py); the rest is time to start it again
+RUN_LIMIT = timedelta(hours=4)    # the execution_timeout of a run there; automation_load() does not count an older one either
 NETWORK = ["rss", "website_fetch", "public_api", "youtube_channel"]  # the rest a person brings in; nobody waits for it
 
 
@@ -60,6 +65,53 @@ def check_failed(db: Any, tenants: list[str], now: datetime | None = None) -> in
         worst = max(worst, *(f.severity for f in found), key=lambda s: {"ok": -1, **AL.RANK}[s]) if found else worst
     with db.scoped(op) as conn:
         ME.store(conn, op, "failed_work", "all", float(total), "runs and posts", worst, "runs and posts of the last day", at)
+    return n
+
+
+# ---- runs without progress -------------------------------------------------------------------------------------------------------------
+# A run started by an automation moves with its production; one started by a person is a production alone. What waits for a person or for a
+# decision is no running work. ``started_at`` stays the first start when a stopped run goes on, so the newest movement counts.
+_QUIET = (
+    "SELECT * FROM (SELECT 'automation' AS kind, r.run_id::text AS id, r.brand_id, a.name, greatest(r.started_at, r.created_at, e.updated_at) AS moved"
+    " FROM automation_runs r JOIN automations a ON a.automation_id = r.automation_id AND a.tenant_id = r.tenant_id LEFT JOIN brain_executions e ON"
+    " e.tenant_id = r.tenant_id AND e.idempotency_key = 'production-b9c:automation:' || r.run_id::text WHERE r.tenant_id=:t AND r.status='running'"
+    " UNION ALL SELECT 'production', e.execution_id::text, e.brand_id, coalesce(nullif(e.result->'state'->>'selected_topic', ''),"
+    " nullif(e.objective->>'topic', ''), 'Content production'), e.updated_at FROM brain_executions e WHERE e.tenant_id=:t AND e.status='RUNNING' AND"
+    " e.objective->>'kind'='production_run_b9c' AND coalesce(e.idempotency_key, '') NOT LIKE 'production-b9c:automation:%' AND"
+    " coalesce(e.result->'waiting_for', 'null'::jsonb) = 'null'::jsonb) q WHERE moved < :q ORDER BY moved LIMIT 100")
+
+
+def quiet_runs(conn: Any, tenant: str, now: datetime) -> list[dict[str, Any]]:
+    """The caller has the client's claim."""
+    return [dict(r) for r in conn.execute(text(_QUIET), {"t": tenant, "q": now - QUIET}).mappings()]
+
+
+def _lasts(d: timedelta) -> str:
+    m = int(d.total_seconds() // 60)
+    return f"{m} minutes" if m < 120 else f"{m // 60} hours"
+
+
+def check_stuck(db: Any, tenants: list[str], now: datetime | None = None) -> int:
+    """One alert for each run, for its client. It ends when the run ends or moves again."""
+    at, op, n, worst = now or datetime.now(timezone.utc), operator_tenant(), 0, "ok"
+    for t in tenants:
+        with db.scoped(t) as conn:
+            found = []
+            for r in quiet_runs(conn, t, at):
+                over = at - r["moved"] > RUN_LIMIT
+                auto = r["kind"] == "automation"
+                found.append(AL.Finding(
+                    STUCK, "stuck_work.run", f"stuck:{r['kind']}:{r['id']}", "critical" if over else "warning",
+                    f"\"{r['name'][:120]}\" has made no progress for {_lasts(at - r['moved'])}",
+                    ("It counts as running, but its time is over and nobody works on it any more." if over else "One step may take an hour. This one takes longer.")
+                    + (" It uses one of the client's places meanwhile." if auto else ""),
+                    "Look whether the workers run. " + ("If they do, open the run, cancel it and start it again." if auto else "If they do, it is handed to one again by itself; open it to see where it stands."),
+                    f"/executions/{r['kind']}/{r['id']}", "run", r["id"], r["brand_id"]))
+                worst = "critical" if over or worst == "critical" else "warning"
+            AL.settle(conn, t, STUCK, found, how="the run ended or goes on")
+        n += len(found)
+    with db.scoped(op) as conn:
+        ME.store(conn, op, STUCK, "all", float(n), "runs", worst, "runs of all clients", at)
     return n
 
 
@@ -122,4 +174,4 @@ def check_collection(db: Any, tenants: list[str], now: datetime | None = None, *
     return n
 
 
-__all__ = ["check_collection", "check_failed", "collecting", "judge", "late"]
+__all__ = ["QUIET", "RUN_LIMIT", "check_collection", "check_failed", "check_stuck", "collecting", "judge", "late", "quiet_runs"]

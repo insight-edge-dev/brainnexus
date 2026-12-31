@@ -160,7 +160,7 @@ services:
   watchdog:
     <<: *app
     image: ${BN_BACKEND_IMAGE:?set to brain-nexus-backend@sha256:...}
-    # Independent process (T22): monitoring only, mock sinks, never restarts anything. Probes only the
+    # Independent process (T22): monitoring only, never restarts anything. It tells people only with topology/compose.guardian-egress.yml. Probes only the
     # allow-listed internal hosts. Registers the expected services before running.
     # Mission 39 lane I: one Python process, no shell (`watchdog serve` = register, then run); works on a shell-less
     # image. A config/registration error exits 2 before any probe runs.

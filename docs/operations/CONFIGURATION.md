@@ -109,8 +109,8 @@ S = secret (never logged, never returned by the API, never in an image, document
 | `BN_AGE_PROGRAM` | | | Path of the program `age`, when it is not on the `PATH` |
 | `BN_GUARDIAN_CHECK_MINUTES` | | | How often the core worker runs the Guardian checks (1..60, default 5). After three missed passes the pages say that the values are old |
 | `BN_DESTINATION_CHECKS_ENABLED` | | | `0` (default) or `1`: open approved links every six hours. While it is off no link counts as checked, and **a post that carries a link waits** |
-| `BN_ALERT_DELIVERY_ENABLED` | | | `0` (default) or `1`: send alerts to the receivers that a person switched on. Otherwise alerts are only shown in the application |
-| `BN_ALERT_<NAME>` | S | per receiver | Key, chat or address of one alert receiver. The page Alert receivers holds only the name. Loaded by the API and the core worker |
+| `BN_ALERT_DELIVERY_ENABLED` | | | `0` (default) or `1`: send alerts to the receivers that a person switched on. The watchdog reads it from its own environment and then tells people too. Otherwise alerts are only shown in the application |
+| `BN_ALERT_<NAME>` | S | per receiver | Key, chat or address of one alert receiver. The page Alert receivers holds only the name. Loaded by the API, the core worker and the watchdog. A watchdog on another computer has a file of its own |
 | `BN_RESEARCH_COLLECTION` | | | `1`: approved websites are read, by the research worker alone. API and core worker only learn that it is on. `0` as shipped |
 | `BN_RESEARCH_QUEUE` / `BN_RESEARCH_WORKER_ENABLED` | | | Task queue of the research worker (default `proto-research`), and its own switch. Set by `compose.research.yml` and `./dev.sh` from the value above |
 | `BN_CONNECTOR_EGRESS_ENABLED` / `BN_CONNECTOR_EGRESS_CONFIG` | | | The way out to approved addresses (research worker only), and the file with the addresses of the page Knowledge Sources. Without the file none is allowed there |

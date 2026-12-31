@@ -42,7 +42,7 @@ NAMES = {"ai_reviews": "AI reviews of finished pieces", "content_rules": "Rules 
          "waiting_runs": "Runs that wait too long", "budgets": "Budgets and what waits for them", "knowledge_feed": "Imports of knowledge", "planted_orders": "Hidden orders in sources", "runway": "Balances of the providers", "provider_errors": "Errors of the providers", "open_orders": "Orders without a known outcome",
          "served_models": "Models the providers used", "provider_plans": "Plans of the providers",
          "watchdog": "Watchdog", "unusual_figures": "Unusual figures of the day", "event_keeping": "Clearing of old events",
-         "failed_work": "Runs and posts that failed", "collection": "Sources that are read regularly",
+         "stuck_work": "Runs without progress", "failed_work": "Runs and posts that failed", "collection": "Sources that are read regularly",
          "backups": "Backups", "capacity": "Server and workers", "orchestration": "Hand-overs and double posts", "reminders": "Reminders", "receivers": "Sending of alerts"}
 
 
@@ -147,6 +147,7 @@ class Checks:
         self._one("refused_requests", op, lambda: self.refusals.check(at), failed)
         self._one("capacity", op, lambda: self.capacity.check(at), failed)
         self._one("orchestration", op, lambda: orchestration.check(self.db, tenants, at), failed)
+        self._one("stuck_work", op, lambda: work_state.check_stuck(self.db, tenants, at), failed)
         self._one("failed_work", op, lambda: work_state.check_failed(self.db, tenants, at), failed)
         self._one("collection", op, lambda: work_state.check_collection(self.db, tenants, at), failed)
         self._one("event_keeping", op, lambda: self.keeping.clear(tenants, at), failed)

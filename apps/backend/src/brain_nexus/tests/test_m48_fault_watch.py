@@ -1,7 +1,6 @@
 """Mission 48, fault scenarios: work that waits, work that hangs, workers that stopped, a receiver that is down (PROPOSED, beyond RC4).
 
 Scenario IDs: R3.1, R3.14, R3.15. The Guardian on the throwaway database with made-up values; no alert leaves this computer.
-``xfail(strict)`` marks an expected result the product does not give yet.
 """
 
 from __future__ import annotations
@@ -14,6 +13,7 @@ from sqlalchemy import text
 
 from brain_nexus.core.guardian import alerts as AL
 from brain_nexus.core.guardian import receivers as RC
+from brain_nexus.core.guardian import work_state as WS
 from brain_nexus.core.guardian.receivers import Receivers
 from brain_nexus.tests.test_m45_guardian_db import (  # noqa: F401 (fixture)
     OP,
@@ -70,7 +70,6 @@ def test_r3_1_work_that_waits_too_long_is_one_alert_that_gets_worse_and_ends(wor
     assert waiting() == []
 
 
-@pytest.mark.xfail(strict=True, raises=(AssertionError, pytest.fail.Exception), reason="M48 defect: a run that shows no progress for hours is no alert, and after four hours it is not even counted as running")
 def test_r3_14_a_run_without_progress_is_an_alert(world, runs, db, settings):
     alerts = lambda: {a["alert_id"]: a["kind"] for t in (OP, A) for a in open_alerts(db, t)}
     checks(db, settings).run()
@@ -79,6 +78,52 @@ def test_r3_14_a_run_without_progress_is_an_alert(world, runs, db, settings):
     checks(db, settings).run()
     new = [k for i, k in alerts().items() if i not in before and k not in ("capacity.memory_used", "capacity.disk_used", "capacity.disk_soon")]
     assert new, "a run that has been running for nine hours is not reported"
+
+
+def test_r3_14_the_alert_belongs_to_the_run_of_its_client_and_ends_with_it(world, runs, db, settings, admin_engine, c):  # noqa: F811
+    def stuck(t: str) -> dict:
+        return {a["subject_id"]: (a["severity"], a["brand_id"]) for a in open_alerts(db, t, WS.STUCK)}
+
+    one, two = runs(A, "running", 60 * 9), runs(A, "running", 100)
+    runs(A, "running", 60)  # an hour is allowed
+    runs(B, "queued", 60 * 9)  # waiting is another question
+    checks(db, settings).run()
+    assert stuck(A) == {one: ("critical", f"{A}-one"), two: ("warning", f"{A}-one")} and stuck(B) == {} == stuck(OP)
+    with db.scoped(OP) as conn:
+        m = conn.execute(text("SELECT value, state FROM guardian_measurements WHERE measure='stuck_work' ORDER BY seq DESC LIMIT 1")).one()
+    assert (m[0], m[1]) == (2.0, "critical")
+    items = {x["run_id"]: x["no_progress_since"] is not None for x in ok(c.get(f"{G}/queue", headers=H("one")))["items"] if x["tenant_id"] == A}
+    assert items[one] and items[two] and sum(items.values()) == 2  # the operator's list of places says it too
+    # a run whose production moves is at work, however long ago it began: a stopped run keeps the time of its first start
+    q(admin_engine, "INSERT INTO brain_executions (execution_id, tenant_id, brand_id, actor_id, correlation_id, idempotency_key, request_sha256, temporal_workflow_id, spec_workflow_id, status, objective,"
+      " context, plan, steps, updated_at) VALUES (gen_random_uuid(), :t, :b, 'm48', :c, :k, repeat('0', 64), 'm48-none', 'WF-M48', 'RUNNING', CAST('{\"kind\": \"production_run_b9c\"}' AS jsonb), '{}', '{}', '[]', now())",
+      t=A, b=f"{A}-one", c=f"m48-{one}", k=f"production-b9c:automation:{one}")
+    q(admin_engine, "UPDATE automation_runs SET status='cancelled', finished_at=now() WHERE run_id=:r", r=uuid.UUID(two))
+    try:
+        checks(db, settings).run()
+        assert stuck(A) == {}
+        # the production of a person's own order has no automation behind it
+        q(admin_engine, "UPDATE brain_executions SET idempotency_key='m48-own', updated_at=now() - interval '2 hours' WHERE actor_id='m48'")
+        q(admin_engine, "UPDATE automation_runs SET status='cancelled' WHERE created_by='m48'")
+        checks(db, settings).run()
+        assert [s for s, _ in stuck(A).values()] == ["warning"]
+        q(admin_engine, """UPDATE brain_executions SET result=CAST('{"waiting_for": {"stage": "approval"}}' AS jsonb) WHERE actor_id='m48'""")
+        checks(db, settings).run()
+        assert stuck(A) == {}  # it waits for a person, that is no standstill
+    finally:
+        with admin_engine.begin() as x:
+            x.execute(text("SET LOCAL session_replication_role = replica"))
+            x.execute(text("DELETE FROM brain_executions WHERE actor_id='m48'"))
+
+
+def test_r3_14_the_limits_are_those_of_the_work_itself():
+    from pathlib import Path
+
+    from brain_nexus.workflows.automation import runs as R
+
+    src = Path(R.__file__).read_text(encoding="utf-8")
+    assert WS.RUN_LIMIT == timedelta(hours=4) and src.count("execution_timeout=timedelta(hours=4)") == src.count("execution_timeout=") == 2
+    assert WS.QUIET > timedelta(hours=1) and "start_to_close_timeout=timedelta(hours=1)" in src
 
 
 def test_r3_1_a_stopped_worker_is_an_alert_until_it_is_back(world, runs, db, settings):
@@ -92,8 +137,9 @@ def test_r3_1_a_stopped_worker_is_an_alert_until_it_is_back(world, runs, db, set
 
 @pytest.mark.parametrize("role", ["publisher", "generation"])
 def test_r3_1_a_stopped_publisher_or_generation_worker_is_seen(monkeypatch, role):
-    monkeypatch.setenv(f"BN_{role.upper()}_WORKER_ENABLED", "1")  # each has a switch of its own
-    assert role in WH._queues()
+    assert role not in WH._queues()  # nobody switched it on, so nobody misses it
+    monkeypatch.setenv(f"BN_{role.upper()}_WORKER_ENABLED", "1")
+    assert role in WH._queues() and WH.summarize("queue", {"core": 1, "scheduler": 1, "media": 1, role: 0})[1] is False
 
 
 def test_r3_15_the_first_receiver_is_down_and_the_second_gets_every_notice(world, db, settings, c, monkeypatch, admin_engine):  # noqa: F811

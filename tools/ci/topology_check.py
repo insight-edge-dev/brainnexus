@@ -32,7 +32,8 @@ staging and production templates, then checks statically:
   P16 the overlay for connecting YouTube channels (compose.youtube-connect.yml, PROPOSED, in no default command): the switch,
       the key for the stored grants and its file reach the API alone; off unless switched on; publishing stays pinned off
   P17 the overlay for link checks and alert receivers (compose.guardian-egress.yml, PROPOSED, in no default command): only the
-      core worker gets its way out, only it and the API load the receivers file, both switches off unless switched on
+      core worker gets its way out, only it, the API and the watchdog load the receivers file, both switches off unless switched on;
+      the external watchdog has a file of its own on its own computer
   P15 the sign-in provider overlay (compose.idp.yml, PROPOSED, in no default command): the provider publishes its console
       on loopback only and shares networks with nothing but the proxy (`idp-web`) and PostgreSQL (`idp-db`, internal);
       its host name is fixed and https, and the proxy answers for that name inside the server
@@ -359,12 +360,12 @@ def check_project(cfg: dict[str, Any], *, kind: str, mesh_addr: str | None = Non
                 v.append(f"P16 backend does not pin {k}=0 beside the connection switch")
     # P17 link checks and alert receivers (Mission 45, PROPOSED). ``guardian``: None = without the overlay, else switched on or off
     on = sorted(n for n, s in services.items() if GUARDIAN_EGRESS in _nets(s))
-    if on != ([] if guardian is None else ["worker-core"]) or (guardian is None and GUARDIAN_EGRESS in networks):
+    if on != ([] if guardian is None or kind != "app" else ["worker-core"]) or (guardian is None and GUARDIAN_EGRESS in networks):
         v.append(f"P17 {GUARDIAN_EGRESS} belongs to the core worker in its own overlay, found {on}")
     for name, svc in services.items():
         senv = svc.get("environment") or {}
         if held := sorted(k for k in senv if k.startswith("BN_ALERT_")):
-            if name not in ("backend", "worker-core") or guardian is None:
+            if name not in ("backend", "worker-core", "watchdog", "watchdog-external") or guardian is None:
                 v.append(f"P17 {name} receives {held}")
         if guardian is False and any(str(senv.get(k) or "0") != "0" for k in GUARDIAN_SWITCHES):
             v.append(f"P17 {name}: link checks or alerts are not off by default")
@@ -712,6 +713,10 @@ def run_all() -> dict[str, Any]:
                 for name in ("backend", "worker-core"):
                     got = cfg["services"][name].get("environment") or {}
                     found += [f"P17 {name} does not receive {n}" for n in (*GUARDIAN_SWITCHES, *(names if on else ())) if not got.get(n)]
+                got = cfg["services"]["watchdog"].get("environment") or {}  # it tells people itself when the application is gone
+                found += [f"P17 watchdog does not receive {n}" for n in (GUARDIAN_SWITCHES[1], *(names if on else ())) if not got.get(n)]
+                if _nets(cfg["services"]["watchdog"]) != {"edge"}:
+                    found.append("P17 the watchdog left its network")
                 report["combinations"].append({"name": f"{label} ({env_name})", "services": sorted(cfg["services"]),
                                                "violations": found})
                 report["violations"] += [f"[{label} ({env_name})] {x}" for x in found]
@@ -759,12 +764,19 @@ def run_all() -> dict[str, Any]:
             report["combinations"].append({"name": f"media host ({env_name})", "services": sorted(cfg["services"]),
                                            "violations": found})
             report["violations"] += [f"[media host ({env_name})] {x}" for x in found]
-        env = render_env(TOPO / "watchdog-host.env.example", tmp)
-        cfg = compose_config([TOPO / "compose.watchdog-host.yml"], env, [])
-        found = check_project(cfg, kind="watchdog-host")
-        report["combinations"].append({"name": "watchdog host", "services": sorted(cfg["services"]),
-                                       "violations": found})
-        report["violations"] += [f"[watchdog host] {x}" for x in found]
+        for on in (False, True):  # messages to people: off as rendered, then switched on with values filled in
+            label = f"watchdog host{', alerts on' if on else ''}"
+            env, keys = render_env(TOPO / "watchdog-host.env.example", tmp), tmp / "watchdog-alerts.placeholder"
+            names = re.findall(r"^([A-Z][A-Z0-9_]+)=$", (DEPLOY / "secrets" / "watchdog-alerts.env.example").read_text(encoding="utf-8"), re.M)
+            keys.write_text("".join(f"{n}={'x' * 40}\n" for n in names) if on else "", encoding="utf-8")
+            text = re.sub(r"(?m)^BN_WATCHDOG_ALERTS_FILE=.*$", lambda _: f"BN_WATCHDOG_ALERTS_FILE={keys.as_posix()}", env.read_text(encoding="utf-8"))
+            env.write_text(text.replace("BN_ALERT_DELIVERY_ENABLED=0", f"BN_ALERT_DELIVERY_ENABLED={int(on)}"), encoding="utf-8")
+            cfg = compose_config([TOPO / "compose.watchdog-host.yml"], env, [])
+            found = check_project(cfg, kind="watchdog-host", guardian=on)
+            got = cfg["services"]["watchdog-external"].get("environment") or {}
+            found += [f"P17 watchdog-external does not receive {n}" for n in (GUARDIAN_SWITCHES[1], *(names if on else ())) if not got.get(n)]
+            report["combinations"].append({"name": label, "services": sorted(cfg["services"]), "violations": found})
+            report["violations"] += [f"[{label}] {x}" for x in found]
     for x in check_dockerfiles() + template_paths_outside_repo():
         report["violations"].append(x)
     report["dockerfiles_checked"] = ["apps/backend/Dockerfile", "apps/frontend/Dockerfile"]
