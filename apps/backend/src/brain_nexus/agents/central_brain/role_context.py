@@ -46,7 +46,7 @@ def agent(role_id: str, tenant: str, brand: str) -> Principal:
 def find(db: Any, settings: Any, tenant: str, brand: str, role_id: str, question: str, levels: tuple[str, ...]) -> dict[str, Any]:
     from brain_nexus.memory.find import find_knowledge
 
-    return find_knowledge(db, settings, agent(role_id, tenant, brand), tenant, brand, question, agent_role=role_id, levels=levels, k=8)
+    return find_knowledge(db, settings, agent(role_id, tenant, brand), tenant, brand, question, agent_role=role_id, levels=levels, k=8, approved_only=True)
 
 
 def _entry(it: dict[str, Any]) -> dict[str, Any]:
