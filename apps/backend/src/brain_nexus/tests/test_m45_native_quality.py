@@ -93,7 +93,8 @@ def test_a_version_for_another_platform_has_its_own_words_approval_and_passport(
     v = native(c, p)
     can = {f["format"]: f for f in v["formats"]}
     assert can["video"]["available"] and can["short"]["available"] and not can["long_video"]["available"]
-    assert can["long_video"]["reason"] == "This piece has no wide video." and {x["platform"] for x in v["off"]} >= {"instagram", "website", "telegram"}
+    assert can["long_video"]["reason"] == "This piece has no wide video." and {x["platform"] for x in v["off"]} >= {"instagram", "website", "x"}
+    assert {x["platform"] for x in v["formats"]} == {"whatsapp", "youtube", "telegram", "facebook"}  # the last two since Mission 48
     native(c, p, body={"platform": "instagram", "format": "reel"}, code=409, error="PLATFORM_OFF")
     native(c, p, body={"platform": "youtube", "format": "long_video"}, code=409, error="FORMAT_NOT_POSSIBLE")
     (n,) = native(c, p, body={"platform": "whatsapp", "format": "video"})["versions"]
@@ -148,7 +149,7 @@ def test_settings_of_a_brand_and_a_property(c, admin_engine):
     path = f"content/items/{p['id']}/native-settings"
     S.call(c, "maker", path, {"platform": "whatsapp", "format": "text", "settings": {"max_title": 5000}}, code=422, error="VALIDATION_FAILED")
     S.call(c, "maker", path, {"platform": "whatsapp", "format": "text", "settings": {"colour": "red"}}, code=422, error="VALIDATION_FAILED")
-    S.call(c, "maker", path, {"platform": "telegram", "format": "text", "settings": {}}, code=409, error="PLATFORM_OFF")
+    S.call(c, "maker", path, {"platform": "instagram", "format": "text", "settings": {}}, code=409, error="PLATFORM_OFF")
     for who, code in (("viewer", 403), ("approver", 403), ("neighbour", 404), ("stranger", 404)):
         S.call(c, who, path, {"platform": "whatsapp", "format": "text", "settings": {}}, code=code)
     S.call(c, "maker", path, {"platform": "whatsapp", "format": "text", "settings": {"footer": "All of us."}, "whole_brand": True})
