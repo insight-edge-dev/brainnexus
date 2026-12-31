@@ -69,7 +69,7 @@ export function settingsErrors(s: DefSettings, opts: { spendLimit?: number | nul
     if (ar.min_approvers !== undefined && (!isInt(ar.min_approvers) || ar.min_approvers < 1 || ar.min_approvers > 3)) e.push("Approval: 1 to 3 independent approvers");
   }
   const tr = s.topic_rotation ?? [];
-  if (tr.length > 20) e.push("Topic rotation: at most 20 topics");
+  if (tr.length > 20) e.push("Topic rotation: at most 20 topics here. Add more under “Subjects for the next pieces”, where there is no limit");
   if (tr.some((t) => t.trim().length < 3 || t.length > 200)) e.push("Topic rotation: each topic 3–200 characters");
   if (new Set(tr.map((t) => t.trim().toLowerCase())).size !== tr.length) e.push("Topic rotation: topics must be different");
   const mr = s.budget_limits?.max_runs_per_day;

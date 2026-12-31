@@ -20,6 +20,7 @@ import type { ApiMode } from "../../lib/mode";
 import { INLINE_AUDIO_TYPES, INLINE_IMAGE_TYPES, INLINE_VIDEO_TYPES, assetPreviewUrl } from "../../lib/creative-client";
 import {
   TEAM_ROLES,
+  automationHref,
   mayGive,
   moneyRoleError,
   releaseRoleError,
@@ -536,6 +537,10 @@ export function NotificationsTab({ mode, scope, onRead, onRelease }: { mode: Api
                       ) : n.kind === "publication_to_plan" && n.subject_type === "content" && n.subject_id ? (
                         <Link className="btn btn-sm" data-testid="ntf-open-piece" href={`/content/${encodeURIComponent(n.subject_id)}${scope.tenantParam ? `?tenant=${encodeURIComponent(scope.tenantParam)}` : ""}`}>
                           Open the piece
+                        </Link>
+                      ) : n.kind?.startsWith("topics.") && n.brand_id ? (
+                        <Link className="btn btn-sm" data-testid="ntf-open-topics" href={n.subject_type === "automation" && n.subject_id ? automationHref(n.subject_id, scope.tenantParam, n.brand_id) : `/calendar?brand=${encodeURIComponent(n.brand_id)}`}>
+                          Open the subjects
                         </Link>
                       ) : null}
                       {isUnread ? (
