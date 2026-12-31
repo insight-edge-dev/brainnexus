@@ -90,7 +90,7 @@ test("client team navigation: content first, a fixed list of real pages, nothing
 
 test("read-only client navigation: only pages whose endpoints accept a client principal", () => {
   const got = hrefs(portalNav("client_viewer"));
-  expect(got).toEqual(["/", "/content", "/activity", "/content/requests", "/content/corrections", "/content/published", "/universe", "/workspace", "/settings/content", "/avatar-studio", "/automations", "/executions", "/cockpit", "/plan", "/session"]);
+  expect(got).toEqual(["/", "/content", "/activity", "/content/requests", "/content/corrections", "/content/published", "/universe", "/workspace", "/settings/content", "/avatar-studio", "/automations", "/executions", "/cockpit", "/intelligence/company", "/plan", "/session"]);
   for (const h of ["/approvals", "/studio", "/platform", "/spend", "/health", "/memory", "/credits"]) expect(got).not.toContain(h);
 });
 
