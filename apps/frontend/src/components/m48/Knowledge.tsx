@@ -321,7 +321,7 @@ function Contradictions({ c }: { c: Ctx }) {
                 {[p.one, p.other].map((x) => <div key={x.fact_id} className="co-item is-plain" style={{ padding: "0.4rem 0" }}><Statement f={x} /></div>)}
               </li>
             ))}
-            {d.more ? <li><Muted>There are more. The first 100 are shown.</Muted></li> : null}
+            {d.more ? <li><Muted>There may be more. At most 100 pairs are shown, from the newest 20,000 statements.</Muted></li> : null}
           </ul>
         ) : <div className="card-body"><EmptyState icon="check" title="The rules found no statements that disagree" /></div>}
       </SectionGate>

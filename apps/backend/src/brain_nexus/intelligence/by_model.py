@@ -17,6 +17,7 @@ from datetime import timedelta
 from typing import Any
 
 from sqlalchemy import Connection, text
+from sqlalchemy.exc import IntegrityError
 
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import ClientError, row
@@ -109,12 +110,18 @@ class ModelReading(Research):
             if real and (max_microcredits <= 0 or self.spent(conn) + max_microcredits > month):
                 raise ClientError(409, "MODEL_MONEY_USED_UP", "the amount of the profile for reading by a model does not cover this order in this month")
         run = self._open(p, tenant, brand, ids, max_microcredits, code) if real else None
-        with self.scope(tenant, brand) as conn:
-            oid = str(conn.execute(text(
-                "INSERT INTO ci_model_orders (tenant_id, brand_id, document_ids, max_microcredits, real, execution_id, idempotency_key, ordered_by) VALUES (:t, :b, CAST(:i AS uuid[]), :m,"
-                " :r, CAST(:e AS uuid), :k, :a) RETURNING order_id"),
-                {"t": tenant, "b": brand, "i": ids, "m": max_microcredits if real else 0, "r": real, "e": run, "k": idempotency_key, "a": p.actor_id}).scalar_one())
-            self.audit(conn, p, tenant, brand, "model_ordered", oid, {"order_id": oid, "pages": len(ids), "max_microcredits": max_microcredits if real else 0, "simulated": not real})
+        try:
+            with self.scope(tenant, brand) as conn:
+                oid = str(conn.execute(text(
+                    "INSERT INTO ci_model_orders (tenant_id, brand_id, document_ids, max_microcredits, real, execution_id, idempotency_key, ordered_by) VALUES (:t, :b, CAST(:i AS uuid[]), :m,"
+                    " :r, CAST(:e AS uuid), :k, :a) RETURNING order_id"),
+                    {"t": tenant, "b": brand, "i": ids, "m": max_microcredits if real else 0, "r": real, "e": run, "k": idempotency_key, "a": p.actor_id}).scalar_one())
+                self.audit(conn, p, tenant, brand, "model_ordered", oid, {"order_id": oid, "pages": len(ids), "max_microcredits": max_microcredits if real else 0, "simulated": not real})
+        except Exception as e:
+            self._close(tenant, brand, run)  # nothing was ordered: the money that was set aside is free again
+            if isinstance(e, IntegrityError) and getattr(e.orig, "sqlstate", None) == "23505":  # somebody else ordered in the same moment
+                raise ClientError(409, "WORK_OPEN", "a model is reading for this company already") from e
+            raise
         if not real:
             self.work(tenant, brand, oid)
         with self.scope(tenant, brand) as conn:

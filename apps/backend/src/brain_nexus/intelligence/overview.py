@@ -6,8 +6,11 @@ says it. A part of time without a page is named as such, not filled."""
 from __future__ import annotations
 
 import re
-from collections import defaultdict
-from datetime import date
+from bisect import bisect_left
+from collections import Counter, defaultdict
+from collections.abc import Iterator
+from datetime import date, time, timedelta
+from itertools import accumulate, islice
 from typing import Any
 
 from sqlalchemy import Connection, text
@@ -25,6 +28,8 @@ STATES = ("found", "read", "outside", "skipped", "gone", "failed", "deleted")
 IN_FORCE = "f.state='approved' AND f.stale_since IS NULL AND (f.good_until IS NULL OR f.good_until > now())"
 FACT = ("f.fact_id, f.kind, f.statement, f.quote, f.subject, f.event_from, f.event_to, f.event_confidence, f.confidence, f.state, f.figures, f.synthetic, CAST(f.also_in AS text[]) AS also_in, d.url, d.title AS page_title,"
         " d.published_at, d.published_confidence, s.name AS source, s.category")
+EVENTS = ("launch", "acquisition", "leadership", "funding")
+MOST_COMPARED, MOST_PAIRS, MOST_LOOKS = 20_000, 100, 1_000_000  # statements that are compared, pairs that are shown, looks at a pair in one request
 JOINED = " FROM ci_facts f JOIN ci_documents d USING (document_id) JOIN ci_sources s ON s.source_id=f.source_id"
 
 
@@ -58,13 +63,15 @@ class Overview(Research):
             state = {(r[0], r[1]): (r[2], r[3], r[4]) for r in conn.execute(text(
                 "SELECT b.window_start, b.window_end, count(*) FILTER (WHERE b.state='done'), count(*) FILTER (WHERE b.state='failed'), count(*) FROM ci_batches b WHERE b.step='read' AND b.job_id ="
                 " (SELECT job_id FROM ci_jobs WHERE kind='history' AND state <> 'cancelled' ORDER BY created_at DESC LIMIT 1) GROUP BY 1, 2"))}
-            pages = conn.execute(text("SELECT published_at, state FROM ci_documents WHERE published_at IS NOT NULL AND state IN ('read', 'found')")).all()
-            facts = conn.execute(text(f"SELECT f.event_from, count(*) FROM ci_facts f WHERE {IN_FORCE} AND f.event_from IS NOT NULL GROUP BY 1")).all()
+            pages = [r[0] for r in conn.execute(text("SELECT published_at FROM ci_documents WHERE published_at IS NOT NULL AND state='read' ORDER BY published_at")).all()]
+            facts = conn.execute(text(f"SELECT f.event_from, count(*) FROM ci_facts f WHERE {IN_FORCE} AND f.event_from IS NOT NULL GROUP BY 1 ORDER BY 1")).all()
+            days, upto = [r[0] for r in facts], [0, *accumulate(r[1] for r in facts)]
             parts = []
             for a, z in R.windows(lo, hi, pr["part"]):
                 done, failed, total = state.get((a, z), (0, 0, 0))
-                n = sum(1 for d, st in pages if st == "read" and a <= d < z)
-                parts.append({"from": a.date().isoformat(), "to": (z - (z - a) / 10**9).date().isoformat(), "pages_read": n, "statements": sum(c for d, c in facts if a.date() <= d < z.date() or d == a.date()),
+                n = bisect_left(pages, z) - bisect_left(pages, a)
+                end = z.date() + timedelta(days=1 if z.time() != time.min else 0)  # the part that ends now holds today
+                parts.append({"from": a.date().isoformat(), "to": (z - (z - a) / 10**9).date().isoformat(), "pages_read": n, "statements": upto[bisect_left(days, end)] - upto[bisect_left(days, a.date())],
                               "work": "not_started" if not total else "failed" if failed else "done" if done == total else "open",
                               "note": "no page with a day in this part of time was found" if total and done == total and not n else None})
             total = {x: sum(s[x] for s in sources) for x in (*STATES, "undated", "same")}
@@ -124,13 +131,12 @@ class Overview(Research):
             for name in s.competitors:
                 par = {"n": name}
                 facts = [row(r) for r in conn.execute(text(f"SELECT {FACT}{JOINED} WHERE {IN_FORCE} AND (lower(f.subject)=lower(:n) OR lower(s.competitor)=lower(:n)) ORDER BY f.event_from DESC"
-                                                           " NULLS LAST, f.fact_id LIMIT 200"), par).mappings()]
-                kinds: dict[str, int] = defaultdict(int)
-                for f in facts:
-                    kinds[f["kind"]] += 1
+                                                           " NULLS LAST, f.fact_id LIMIT 5"), par).mappings()]
+                kinds = {r[0]: r[1] for r in conn.execute(text(f"SELECT f.kind, count(*){JOINED} WHERE {IN_FORCE} AND (lower(f.subject)=lower(:n) OR lower(s.competitor)=lower(:n)) GROUP BY 1"
+                                                               " ORDER BY 1"), par)}
                 src = [row(r) for r in conn.execute(text("SELECT source_id, name, host, state FROM ci_sources WHERE lower(competitor)=lower(:n) ORDER BY state, name"), par).mappings()]
                 wait = conn.execute(text(f"SELECT count(*){JOINED} WHERE f.state='waiting' AND (lower(f.subject)=lower(:n) OR lower(s.competitor)=lower(:n))"), par).scalar_one()
-                out.append({"name": name, "statements": len(facts), "waiting": wait, "kinds": dict(kinds), "latest": facts[:5], "sources": src,
+                out.append({"name": name, "statements": sum(kinds.values()), "waiting": wait, "kinds": kinds, "latest": facts, "sources": src,
                             "note": None if any(x["state"] == "approved" for x in src) else "no approved source about this competitor is open"})
         return {"competitors": out}
 
@@ -139,18 +145,27 @@ class Overview(Research):
         Fixed rules find the pair; which of them is right is for a person."""
         self.reader(p, tenant, brand)
         with self.scope(tenant, brand) as conn:
-            rows = [row(r) for r in conn.execute(text(f"SELECT {FACT}{JOINED} WHERE f.state IN ('waiting', 'approved') AND f.stale_since IS NULL AND f.subject IS NOT NULL ORDER BY f.fact_id LIMIT"
-                                                      " 5000")).mappings()]
-        groups: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
-        for r in rows:
-            groups[(r["subject"].lower(), r["kind"])].append(r)
-        pairs = []
-        for same in groups.values():
-            for i, a in enumerate(same):
-                for b in same[i + 1:]:
-                    if len(pairs) < 100 and (why := _differs(a, b)):
-                        pairs.append({"why": why, "one": a, "other": b})
-        return {"pairs": pairs, "more": len(pairs) == 100}
+            rows = [row(r) for r in conn.execute(text(f"SELECT {FACT}{JOINED} WHERE f.state IN ('waiting', 'approved') AND f.stale_since IS NULL AND f.subject IS NOT NULL ORDER BY"
+                                                      " f.created_at DESC, f.fact_id LIMIT :n"), {"n": MOST_COMPARED + 1}).mappings()]
+        left, looks = len(rows) > MOST_COMPARED, 0
+
+        def differ() -> Iterator[dict[str, Any]]:
+            nonlocal left, looks
+            seen: set[tuple[str, str]] = set()
+            for same in _alike(rows[:MOST_COMPARED]):
+                for i, a in enumerate(same):
+                    for b in same[i + 1:]:
+                        looks += 1
+                        if looks > MOST_LOOKS:
+                            left = True
+                            return
+                        k = (a["fact_id"], b["fact_id"]) if a["fact_id"] < b["fact_id"] else (b["fact_id"], a["fact_id"])
+                        if k not in seen and (why := _differs(a, b)):
+                            seen.add(k)
+                            yield {"why": why, "one": a, "other": b}
+
+        pairs = list(islice(differ(), MOST_PAIRS))
+        return {"pairs": pairs, "more": left or len(pairs) == MOST_PAIRS}
 
     def seasons(self, p: Principal, tenant: str, brand: str) -> dict[str, Any]:
         """Months in which the same kind of thing happened in more than one year. A count of what was read, no forecast."""
@@ -204,6 +219,29 @@ def _same_time(a: dict[str, Any], b: dict[str, Any]) -> bool:
     return bool(a["event_from"] and b["event_from"] and str(a["event_from"]) <= str(b["event_to"]) and str(b["event_from"]) <= str(a["event_to"]))
 
 
+def _plain(statement: str) -> set[str]:
+    """The words of a statement without its days and numbers."""
+    return {w for w in R.words(statement) if not any(c.isdigit() for c in w) and w not in R._MONTHS}
+
+
+def _alike(rows: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
+    """Groups in which two statements can differ at all, so that a long history is not compared each with each. Every pair that ``_differs`` finds stands together in one of them:
+    the same figure of the same year shares a unit and a word; the same event shares at least nine of ten words, so one of its rarest ones."""
+    groups: dict[tuple[Any, ...], list[dict[str, Any]]] = defaultdict(list)
+    plain = {r["fact_id"]: _plain(r["statement"]) for r in rows if r["kind"] in EVENTS and r["event_from"]}
+    often = Counter(w for ws in plain.values() for w in ws)
+    for r in rows:
+        who = (r["subject"].lower(), r["kind"])
+        if r["event_from"]:
+            years = range(int(str(r["event_from"])[:4]), int(str(r["event_to"])[:4]) + 1)
+            for k in {(*who, x["unit"], w, y) for x in r["figures"] for w in x["about"].split() for y in years}:
+                groups[k].append(r)
+        if ws := plain.get(r["fact_id"]):
+            for w in sorted(ws, key=lambda w: (often[w], w))[: len(ws) // 10 + 1]:
+                groups[(*who, w)].append(r)
+    return [g for g in groups.values() if len(g) > 1]
+
+
 def _differs(a: dict[str, Any], b: dict[str, Any]) -> str | None:
     if _same_time(a, b):
         for x in a["figures"]:
@@ -212,9 +250,9 @@ def _differs(a: dict[str, Any], b: dict[str, Any]) -> str | None:
                 if x["unit"] == y["unit"] and wx and len(wx & wy) >= max(1, min(len(wx), len(wy)) // 2 + 1) and abs(x["value"] - y["value"]) > 0.01 * max(abs(x["value"]), abs(y["value"])):
                     return f"another figure for \"{' '.join(sorted(wx & wy))}\": {x['text']} and {y['text']}"
         return None
-    if a["kind"] in ("launch", "acquisition", "leadership", "funding") and a["event_from"] and b["event_from"]:
+    if a["kind"] in EVENTS and a["event_from"] and b["event_from"]:
         # the same words but for the days and numbers: one event with two days
-        wa, wb = ({w for w in R.words(z["statement"]) if not any(c.isdigit() for c in w) and w not in R._MONTHS} for z in (a, b))
+        wa, wb = _plain(a["statement"]), _plain(b["statement"])
         if len(wa & wb) >= 0.9 * max(len(wa), len(wb), 1):
             return f"another day for the same event: {a['event_from']} and {b['event_from']}"
     return None
