@@ -18,15 +18,18 @@ from brain_nexus.intelligence.overview import MEANING, Overview
 from brain_nexus.intelligence.profiles import Profiles
 from brain_nexus.intelligence.questions import Questions
 from brain_nexus.intelligence.sources import Sources
+from brain_nexus.tests import m48_company as C
 from brain_nexus.tests import m48_web as M
-from brain_nexus.tests.test_m48_company_research import (A, B, ONE, OTHER, TWO, W, YES, approve_source, c, profile, reader, refused,  # noqa: F401
-                                                         rows, run)
+from brain_nexus.tests.m48_company import YES, profile, reader, refused, rows, run
+
+X = C.of("m48cm")
+A, B, ONE, OTHER, TWO, W, approve_source, c = X.A, X.B, X.ONE, X.OTHER, X.TWO, X.W, X.approve_source, X.c
 
 UTC = timezone.utc
 
 
 @pytest.fixture(scope="module")
-def read(c, db, settings):  # noqa: F811
+def read(c, db, settings):
     """Two sites read from 2018 on for one brand; nothing approved yet."""
     web, ed, ad = M.Web(M.harbour(), M.riverbank()), W.p(f"{ONE}:editor"), W.p(f"{A}:admin1")
     Profiles(db, settings).save(ed, A, ONE, profile(c, topics=["risk", "night course"], competitors=["Riverbank Academy", "Hillside College"]))

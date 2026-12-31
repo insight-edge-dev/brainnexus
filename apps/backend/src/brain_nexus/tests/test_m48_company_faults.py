@@ -19,8 +19,12 @@ from brain_nexus.intelligence.questions import Questions
 from brain_nexus.intelligence.reader import Reader
 from brain_nexus.intelligence.sources import Sources
 from brain_nexus.tests import m45_files as Files
+from brain_nexus.tests import m48_company as C
 from brain_nexus.tests import m48_web as M
-from brain_nexus.tests.test_m48_company_research import A, B, OTHER, W, YES, c, refused, rows, run  # noqa: F401
+from brain_nexus.tests.m48_company import YES, refused, rows, run
+
+X = C.of("m48cf")
+A, B, OTHER, W, c = X.A, X.B, X.OTHER, X.W, X.c
 
 UTC = timezone.utc
 HOST = "paper.example.com"
@@ -28,7 +32,7 @@ FACT = "Harbour School launched its evening course number {n} on {n} March 2020 
 
 
 @pytest.fixture(scope="module")
-def many(c):  # noqa: F811
+def many(c):
     """Room for a brand per test."""
     now = c.get(f"/sandbox/v1/clients/{A}", headers=W.h("padmin1")).json()["entitlements"]["version"]
     r = c.put(f"/sandbox/v1/platform/clients/{A}/limits", headers=W.h("padmin1"), json={"max_brands": 60, "expected_version": now})
@@ -36,7 +40,7 @@ def many(c):  # noqa: F811
 
 
 @pytest.fixture
-def one(c, many, db, settings):  # noqa: F811
+def one(c, many, db, settings):
     """A brand with a profile and one approved site; ``make(pages)`` gives the site its pages."""
     brand = f"{A}-b{secrets.token_hex(3)}"
     r = c.post(f"/sandbox/v1/clients/{A}/brands", headers=W.h(f"{A}:admin1"), json={"brand_id": brand, "name": f"Brand {brand}"})
@@ -45,7 +49,7 @@ def one(c, many, db, settings):  # noqa: F811
 
 
 class Brand:
-    def __init__(self, c, db, settings, tenant, brand):  # noqa: F811
+    def __init__(self, c, db, settings, tenant, brand):
         self.c, self.db, self.settings, self.tenant, self.brand = c, db, settings, tenant, brand
         self.one, self.two = W.p(f"{tenant}:admin1"), W.p(f"{tenant}:admin2")
 
@@ -337,7 +341,7 @@ def test_a_person_adds_a_statement_and_another_person_approves_it(one):
     assert F.decide(one.two, one.tenant, one.brand, [fid], "approve", None)["decided"] == 1
 
 
-def test_a_long_history_of_one_client_does_not_stop_the_others(one, c, db, settings):  # noqa: F811
+def test_a_long_history_of_one_client_does_not_stop_the_others(one, c, db, settings):
     one.profile(history_from="2001-01-01", part="month")
     one.source()
     one.start()

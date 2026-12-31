@@ -134,7 +134,7 @@ function Parts({ j, c }: { j: CiJob; c: Ctx }) {
   const id = j.job_id;
   const s = useSandbox<CiBatches>(c.mode, useCallback(() => c.api.parts(id, { state, offset: from, limit: PARTS }), [c.api, id, state, from]));
   usePoll(s.poll, c.every, isOpen(j));
-  const total = state ? j.parts[state] ?? 0 : j.parts_total;
+  const total = s.state.data?.total ?? (state ? j.parts[state] ?? 0 : j.parts_total);
   return (
     <div className="stack" style={{ gap: "0.5rem" }} data-testid="work-parts-list">
       <FilterRow count={plural(total, "part", "parts")}>
@@ -187,6 +187,7 @@ export function Coverage({ c }: { c: Ctx }) {
               <KpiCard icon="file" label="Pages read" value={t.read ?? 0} note={t.undated ? `${t.undated} of them name no day` : "every one names a day"} />
               <KpiCard icon="clock" label="Found, not read yet" value={t.found ?? 0} note="they belong to the range" />
               <KpiCard icon="alert" tone={t.failed ? "red" : ""} label="Could not be read" value={t.failed ?? 0} note={<Link href={`${pathOf("library")}?state=failed`}>See these pages</Link>} />
+              <KpiCard icon="layers" label="Duplicates skipped" value={t.same ?? 0} note="the same text stood in another page" />
               <KpiCard icon="ban" label="Left out" value={(t.skipped ?? 0) + (t.outside ?? 0)} note={`${t.outside ?? 0} outside the range, ${t.skipped ?? 0} for another reason`} />
             </div>
             <Section title="What this covers" testId="coverage-meaning">

@@ -12,6 +12,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import Connection, text
@@ -25,6 +26,10 @@ from brain_nexus.intelligence import rules as R
 UTC = timezone.utc
 SYSTEM = "system:company-research"
 Short = str
+Use = Literal["find_sources", "read_history", "look_again", "model_reading", "suggest_topics"]
+USES: dict[str, str] = {"find_sources": "looking for new addresses", "read_history": "reading the history", "look_again": "looking at sources again", "model_reading": "reading by a model",
+                        "suggest_topics": "suggesting subjects for content"}
+WORK_USE = {"history": "read_history", "refresh": "look_again", "reread": "look_again", "discovery": "find_sources"}
 
 
 class CiProfileIn(BaseModel):
@@ -35,6 +40,10 @@ class CiProfileIn(BaseModel):
     history_to: date | None = None  # None: up to today, and it moves along
     part: Literal["month", "quarter", "year"] = "month"
     frequency: Literal["manual", "six_hours", "daily", "weekly", "monthly"] = "manual"
+    description: str | None = Field(default=None, max_length=2000)            # for people who decide; no rule reads it
+    industry: str | None = Field(default=None, max_length=120)
+    sub_industries: list[Short] = Field(default_factory=list, max_length=20)  # with the industry: an address that names one fits better
+    audience: list[Short] = Field(default_factory=list, max_length=20)        # goes with every idea for content
     website: str | None = Field(default=None, max_length=2048)
     domains: list[Short] = Field(default_factory=list, max_length=20)
     names: list[Short] = Field(default_factory=list, max_length=20)          # how the company is written
@@ -44,10 +53,12 @@ class CiProfileIn(BaseModel):
     regulators: list[Short] = Field(default_factory=list, max_length=20)
     topics: list[Short] = Field(default_factory=list, max_length=60)
     leave_out: list[Short] = Field(default_factory=list, max_length=60)      # words whose texts are not kept
+    leave_out_domains: list[Short] = Field(default_factory=list, max_length=60)  # and everything below them: never proposed, approved or read
     languages: list[Short] = Field(default_factory=list, max_length=20)      # empty: every language
-    regions: list[Short] = Field(default_factory=list, max_length=40)
+    regions: list[Short] = Field(default_factory=list, max_length=40)        # an address that names one fits better
     categories: list[Literal["company", "competitor", "partner", "regulator", "industry", "news", "social"]] = Field(
         default_factory=lambda: ["company", "competitor", "regulator", "industry", "news"])
+    uses: list[Use] = Field(default_factory=lambda: ["find_sources", "read_history", "look_again", "model_reading", "suggest_topics"])  # what this research may do
     node_id: str | None = Field(default=None, max_length=64)                 # the subject its facts belong to in the library
     undated: Literal["keep", "leave_out"] = "keep"
     fresh_days: int = Field(default=365, ge=1, le=3650)                      # how long a fact is good without a new look
@@ -58,7 +69,8 @@ class CiProfileIn(BaseModel):
     pages_month: int = Field(default=10_000, ge=1, le=1_000_000)
     money_month_microcredits: int = Field(default=0, ge=0, le=1_500_000_000)  # for reading by a model; 0: never, only the fixed rules read
 
-    @field_validator("domains", "names", "products", "people", "competitors", "regulators", "topics", "leave_out", "languages", "regions")
+    @field_validator("domains", "names", "products", "people", "competitors", "regulators", "topics", "leave_out", "languages", "regions", "domains", "leave_out_domains",
+                     "sub_industries", "audience")
     @classmethod
     def _words(cls, v: list[str]) -> list[str]:
         out = list(dict.fromkeys(" ".join(x.split())[:120] for x in v if x.strip()))
@@ -66,7 +78,20 @@ class CiProfileIn(BaseModel):
             raise ValueError("a field looks like it contains a credential")
         return out
 
-    @field_validator("domains")
+    @field_validator("description", "industry")
+    @classmethod
+    def _said(cls, v: str | None) -> str | None:
+        v = v.strip() if v else None
+        if v and secret_kinds(v):
+            raise ValueError("a field looks like it contains a credential")
+        return v or None
+
+    @field_validator("uses", "categories")
+    @classmethod
+    def _once(cls, v: list[str]) -> list[str]:
+        return list(dict.fromkeys(v))
+
+    @field_validator("domains", "leave_out_domains")
     @classmethod
     def _hosts(cls, v: list[str]) -> list[str]:
         for h in v:
@@ -85,7 +110,15 @@ class CiProfileIn(BaseModel):
     def _range(self) -> CiProfileIn:
         if self.history_from.year < 1900 or self.history_from > date.today() or (self.history_to and self.history_to < self.history_from):
             raise ValueError("the history starts on a day that has been, and ends after it starts")
+        for h in (*self.domains, *([urlsplit(self.website).hostname or ""] if self.website else [])):
+            if self.left_out(h):
+                raise ValueError(f"{h} belongs to the company and is left out at the same time")
         return self
+
+    def left_out(self, host: str | None) -> bool:
+        """The domain, or one below it, is among those that are never read."""
+        h = (host or "").lower().removeprefix("www.")
+        return any(h == d or h.endswith("." + d) for d in (x.removeprefix("www.") for x in self.leave_out_domains))
 
 
 @dataclass
@@ -143,6 +176,11 @@ class Research:
         return p
 
 
+def need_use(s: CiProfileIn, use: str) -> None:
+    if use not in s.uses:
+        raise ClientError(409, "USE_OFF", f"{USES[use]} is switched off in the profile of this company")
+
+
 def window(pr: dict[str, Any], now: datetime) -> tuple[datetime, datetime]:
     """The range as it is today: with no last day it ends now."""
     end = R.at(pr["history_to"]) + timedelta(days=1) if pr["history_to"] else now
@@ -193,9 +231,21 @@ class Profiles(Research):
             else:
                 conn.execute(text("UPDATE ci_profiles SET version=:v, updated_at=now(), next_refresh_at=CASE WHEN :same THEN next_refresh_at ELSE CAST(:n AS"
                                   " timestamptz) END"), {"v": v, "n": due, "same": old["frequency"] == body.frequency})
-            self.audit(conn, p, tenant, brand, "profile_saved", brand, {"version": v, "changed": changed, "history_from": new["history_from"], "history_to": new["history_to"]})
+            stopped = self._switch(conn, body, p.actor_id)
+            self.audit(conn, p, tenant, brand, "profile_saved", brand, {**stopped, "version": v, "changed": changed, "history_from": new["history_from"], "history_to": new["history_to"]})
             pr = self.need_profile(conn)
         return {"profile": self.view(pr), "changed": changed}
+
+    @staticmethod
+    def _switch(conn: Connection, s: CiProfileIn, actor: str) -> dict[str, int]:
+        """What the new version no longer allows ends its turn now: open work is paused, a source below a domain that is left out is paused. Nothing is deleted."""
+        off = [k for k, use in WORK_USE.items() if use not in s.uses]
+        jobs = conn.execute(text("UPDATE ci_jobs SET state='paused', reason='switched off in the profile', changed_by=:a, updated_at=now() WHERE kind = ANY(:k) AND state IN ('running',"
+                                 " 'budget')"), {"a": actor, "k": off}).rowcount if off else 0
+        shut = [r[0] for r in conn.execute(text("SELECT source_id, host FROM ci_sources WHERE state='approved'")) if s.left_out(r[1])] if s.leave_out_domains else []
+        if shut:
+            conn.execute(text("UPDATE ci_sources SET state='paused' WHERE source_id = ANY(:i)"), {"i": shut})
+        return {k: n for k, n in (("work_paused", jobs), ("sources_paused", len(shut))) if n}
 
     def set_status(self, p: Principal, tenant: str, brand: str, status: str, reason: str) -> dict[str, Any]:
         """Pause: nothing new is read; what is approved stays usable. Archive: the same, and it disappears from the lists of work."""
@@ -213,4 +263,4 @@ class Profiles(Research):
         return {"profile": self.view(pr)}
 
 
-__all__ = ["CiProfileIn", "Profiles", "Research", "SYSTEM", "window"]
+__all__ = ["CiProfileIn", "Profiles", "Research", "SYSTEM", "USES", "WORK_USE", "need_use", "window"]

@@ -15,7 +15,7 @@ from sqlalchemy import text
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import ClientError, row
 from brain_nexus.intelligence.overview import IN_FORCE
-from brain_nexus.intelligence.profiles import Research
+from brain_nexus.intelligence.profiles import Research, need_use
 
 NEW_DAYS, AHEAD_DAYS, MOST = 120, 45, 60
 ACTION = "client.research."
@@ -45,13 +45,14 @@ class Ideas(Research):
         self.reader(p, tenant, brand)
         with self.scope(tenant, brand) as conn:
             s = self.need_profile(conn)["settings"]
-            out = self._make(self._rows(conn), s)
+            on = "suggest_topics" in s.uses
+            out = self._make(self._rows(conn), s) if on else []
             there = There(conn, tenant, brand)
             for x in out:
                 q = there.queued("en", None)
                 x["known"] = ("in_the_queue" if q.same_as(x["subject"]) else "refused" if there.queued("en", None, True).same_as(x["subject"]) else
                               "planned" if there.planned(None).same_as(x["subject"]) else None)
-        return {"ideas": out, "may_change": self.may_write(p, tenant, brand)}
+        return {"ideas": out, "audience": s.audience, "closed_because": None if on else "suggesting subjects is switched off in the profile", "may_change": self.may_write(p, tenant, brand)}
 
     def _make(self, rows: list[dict[str, Any]], s: Any) -> list[dict[str, Any]]:
         today = self.clock().date()
@@ -87,7 +88,7 @@ class Ideas(Research):
                 add("story", f"{who} from {years[0]} to {years[-1]}: what changed", f"{len(fs)} approved statements of the kind \"{kind}\" about {who} cover {len(years)} years.", fs)
         for topic in s.topics:
             if fs := [f for f in rows if topic in (f["topics"] or [])]:
-                add("topic", f"{topic[:1].upper()}{topic[1:]}: what the record shows", f"{len(fs)} approved statements name this subject of the profile.", fs)
+                add("topic", f"{topic[:1].upper()}{topic[1:]}: what the record shows", f"{len(fs)} approved {'statement names' if len(fs) == 1 else 'statements name'} this subject of the profile.", fs)
         return out
 
     def take(self, p: Principal, tenant: str, brand: str, keys: list[str]) -> dict[str, Any]:
@@ -98,10 +99,13 @@ class Ideas(Research):
         chosen = list(dict.fromkeys(keys))
         if not 1 <= len(chosen) <= 50:
             raise ClientError(422, "VALIDATION_FAILED", "choose between 1 and 50 ideas")
-        have = {x["key"]: x for x in self.listing(p, tenant, brand)["ideas"]}
+        got = self.listing(p, tenant, brand)
+        have = {x["key"]: x for x in got["ideas"]}
+        if got["closed_because"]:
+            raise ClientError(409, "USE_OFF", got["closed_because"])
         if gone := [k for k in chosen if k not in have]:
             raise ClientError(409, "IDEA_GONE", f"{len(gone)} of the chosen ideas rest on something that is no longer approved; read the list again")
-        subjects = [{"subject": x["subject"], "reason": x["reason"], "use_by": x["use_by"], "detail": {"from": "company_research", "kind": x["kind"], "fact_ids": [f["fact_id"] for f in x["statements"]]},
+        subjects = [{"subject": x["subject"], "reason": x["reason"], "use_by": x["use_by"], "detail": {"from": "company_research", "audience": got["audience"], "kind": x["kind"], "fact_ids": [f["fact_id"] for f in x["statements"]]},
                      "references": [{"ref": f"kn:client:{f['item_id']}", "title": f["source"], "says": f["statement"]} for f in x["statements"]]} for x in (have[k] for k in chosen)]
         with self.scope(tenant, brand) as conn:
             got = propose(conn, tenant, brand, subjects, "intelligence", asked_by=p.actor_id, settings=self.settings)

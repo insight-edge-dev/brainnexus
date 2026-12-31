@@ -188,12 +188,15 @@ def take_back(conn: Connection, settings: Any, tenant: str, brand: str, where: s
 # ---- people decide -------------------------------------------------------------------------------------------------------------------------
 class Facts(Research):
     def listing(self, p: Principal, tenant: str, brand: str, *, state: str | None = None, kind: str | None = None, category: str | None = None, subject: str | None = None,
-                source_id: str | None = None, q: str | None = None, date_from: date | None = None, date_to: date | None = None, stale: bool | None = None, limit: int = 50,
+                source_id: str | None = None, document_id: str | None = None, fact_id: str | None = None, topic: str | None = None, q: str | None = None, date_from: date | None = None,
+                date_to: date | None = None, stale: bool | None = None, limit: int = 50,
                 offset: int = 0) -> dict[str, Any]:
         self.reader(p, tenant, brand)
         w, par = ["true"], {"n": limit, "o": offset}
         for sql, k, v in (("f.state = :state", "state", state), ("f.kind = :kind", "kind", kind), ("s.category = :category", "category", category), ("f.subject = :subject", "subject", subject),
                           ("f.source_id = CAST(:source AS uuid)", "source", source_id and uuid_or_422(source_id, "source_id")),
+                          ("f.document_id = CAST(:doc AS uuid)", "doc", document_id and uuid_or_422(document_id, "document_id")),
+                          ("f.fact_id = CAST(:fact AS uuid)", "fact", fact_id and uuid_or_422(fact_id, "fact_id")), (":topic = ANY(f.topics)", "topic", topic),
                           ("(f.statement ILIKE :q OR d.title ILIKE :q)", "q", q and "%" + re.sub(r"([%_\\])", r"\\\1", q) + "%"),
                           ("f.event_to >= :df", "df", date_from), ("f.event_from <= :dt", "dt", date_to)):
             if v is not None and v != "":

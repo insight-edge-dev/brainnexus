@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useCallback, useId, useState, type ReactNode } from "react";
 import type { CiModel, CiModelOrder, CiProfile, CiProfileRead, ClientTaxonomy } from "../../contracts/generated";
 import { clientKnowledgeApi } from "../../lib/category-intel";
-import { CATEGORY, FREQUENCY, PART, fieldText, jobText, orderState, pathOf, plural, profileErrors, sentence, toForm, toSettings, type ProfileForm } from "../../lib/company-client";
+import { CATEGORY, FREQUENCY, PART, USES, fieldText, jobText, orderState, pathOf, plural, profileErrors, sentence, toForm, toSettings, type ProfileForm } from "../../lib/company-client";
 import { formatUtc } from "../../lib/format";
 import { microcredits } from "../../lib/multiclient-client";
 import { dateText } from "../../lib/studio-client";
@@ -57,6 +57,17 @@ function Form({ c, part, profile, can, busy, onSave }: { c: Ctx; part: Part; pro
   const number = (k: Keys<string>, label: string, hint?: string) => (
     <Field id={`${id}-${k}`} label={label} hint={hint} error={e.shown[k]}><input id={`${id}-${k}`} className="input" inputMode="numeric" value={f[k]} onChange={(x) => set(k, x.target.value.replace(/[\s,]/g, ""))} data-testid={`profile-${k}`} /></Field>
   );
+  const boxes = (k: "categories" | "uses", label: string, options: Record<string, string>, hint?: string) => (
+    <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }} data-invalid={e.shown[k] ? true : undefined}>
+      <legend style={{ padding: 0 }}>{label}</legend>
+      <div className="btn-row">
+        {Object.entries(options).map(([v, l]) => (
+          <label className="check-row" key={v}><input type="checkbox" checked={f[k].includes(v)} onChange={(x) => set(k, x.target.checked ? [...f[k], v] : f[k].filter((y) => y !== v))} data-testid={`profile-${k === "uses" ? "use" : "category"}-${v}`} /> <span>{l}</span></label>
+        ))}
+      </div>
+      {e.shown[k] ? <span className="field-error">{e.shown[k]}</span> : hint ? <span className="small muted">{hint}</span> : null}
+    </fieldset>
+  );
   const lines = (k: Keys<string>, label: string, hint?: string) => (
     <Field id={`${id}-${k}`} label={label} hint={hint ?? "One in each line."} error={e.shown[k]}><textarea id={`${id}-${k}`} className="textarea" rows={3} value={f[k]} onChange={(x) => set(k, x.target.value)} data-testid={`profile-${k}`} /></Field>
   );
@@ -84,7 +95,11 @@ function Form({ c, part, profile, can, busy, onSave }: { c: Ctx; part: Part; pro
         <legend className="sr-only">Settings</legend>
         {part === "company" ? (
           <>
+            {lines("description", "What the company does", "Shown to the person who approves a source. No rule reads it.")}
             <div className="form-grid">
+              {field("industry", "Industry", "A site that names it fits better.")}
+              {lines("sub_industries", "Special fields", "Parts of the industry, one in each line.")}
+              {lines("audience", "Audience", "Whom content is for, one in each line. It goes with every suggested subject.")}
               {field("website", "Website of the company", "It starts with https://", "url")}
               <Subject c={c} id={`${id}-node`} value={f.node_id} onChange={(v) => set("node_id", v)} />
               {lines("names", "How the company is written", "Every spelling, one in each line.")}
@@ -95,18 +110,12 @@ function Form({ c, part, profile, can, busy, onSave }: { c: Ctx; part: Part; pro
               {lines("regulators", "Authorities that matter")}
               {lines("topics", "Subjects to watch", "Also the words of your field, one in each line.")}
               {lines("leave_out", "Words to leave out", "A page that names one of them is not kept. One in each line.")}
+              {lines("leave_out_domains", "Domains to leave out", "Never proposed, approved or read, with everything below them. An approved source there is paused when you save.")}
               {lines("languages", "Languages", "Short codes such as en or hi. Empty means every language.")}
-              {lines("regions", "Regions")}
+              {lines("regions", "Countries and regions", "A site that names one fits better. One in each line.")}
             </div>
-            <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }} data-invalid={e.shown.categories ? true : undefined}>
-              <legend style={{ padding: 0 }}>What is looked for</legend>
-              <div className="btn-row">
-                {Object.entries(CATEGORY).map(([v, l]) => (
-                  <label className="check-row" key={v}><input type="checkbox" checked={f.categories.includes(v)} onChange={(x) => set("categories", x.target.checked ? [...f.categories, v] : f.categories.filter((y) => y !== v))} data-testid={`profile-category-${v}`} /> <span>{l}</span></label>
-                ))}
-              </div>
-              {e.shown.categories ? <span className="field-error">{e.shown.categories}</span> : null}
-            </fieldset>
+            {boxes("categories", "What is looked for", CATEGORY)}
+            {boxes("uses", "What this research may do", USES, "What you switch off is refused by the server from the moment you save; open work of that kind is paused.")}
             {profile ? null : <><h3>How far back</h3>{range}</>}
           </>
         ) : null}
@@ -269,6 +278,7 @@ function ModelMoney({ c }: { c: Ctx }) {
                 <Kv label="Used this month" value={microcredits(d.used_microcredits)} />
                 <Kv label="Limit for one month" value={microcredits(d.month_microcredits)} />
                 <Kv label="Pages a model may read" value={d.readable_pages} />
+                <Kv label="Estimated cost of one page" value={d.average_page_microcredits === null ? "not known until a model has read a first page" : `about ${microcredits(d.average_page_microcredits)}, measured on this company's own pages`} testId="model-average" />
               </dl>
               <Muted><Link href={pathOf("library")}>Choose pages in the library</Link></Muted>
               <Outcome a={a} testId="model" />

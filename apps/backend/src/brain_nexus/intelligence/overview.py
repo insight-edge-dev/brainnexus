@@ -90,7 +90,7 @@ class Overview(Research):
                 " (SELECT max(collected_at) FROM ci_documents) AS last_read_at")).mappings().one())
             used = pages_used(conn, self.clock())
         s = pr["settings"] if pr else None
-        return {**one, "profile": pr is not None, "profile_status": pr["status"] if pr else None, "statements": facts, "sources": src, "next_look_at": _iso(pr["next_refresh_at"]) if pr else None,
+        return {**one, "about": s.description if s else None, "profile": pr is not None, "profile_status": pr["status"] if pr else None, "statements": facts, "sources": src, "next_look_at": _iso(pr["next_refresh_at"]) if pr else None,
                 "last_look_at": _iso(pr["last_refresh_at"]) if pr else None, "pages_this_month": used, "pages_month": s.pages_month if s else None,
                 "search": {"connected": False, "why": SEARCH_OFF[1]}, "way_out": self._way_out()}
 
@@ -169,6 +169,19 @@ class Overview(Research):
         out = [{**m, "years": sorted(m["years"]), "subjects": sorted(m["subjects"])[:20], "fact_ids": m["fact_ids"][:50]} for m in months.values() if len(m["years"]) >= 2]
         out.sort(key=lambda m: (-len(m["years"]), m["month"], m["kind"]))
         return {"repeats": out, "years_seen": sorted({r[2].year for r in rows}), "meaning": "How often something was read for the same month of different years. It is no forecast."}
+
+    def topics(self, p: Principal, tenant: str, brand: str) -> dict[str, Any]:
+        """How often approved statements name each subject of the profile, by the year of what happened. A count of what was read, no trend and no forecast."""
+        self.reader(p, tenant, brand)
+        with self.scope(tenant, brand) as conn:
+            s: CiProfileIn = self._pr(conn)["settings"]
+            got: dict[str, dict[int | None, int]] = {x: {} for x in s.topics}
+            for name, year, n in conn.execute(text("SELECT x, CAST(extract(year FROM f.event_from) AS int), count(*) FROM ci_facts f, unnest(f.topics) x WHERE"
+                                                   f" {IN_FORCE} AND x = ANY(CAST(:n AS text[])) GROUP BY 1, 2"), {"n": s.topics}).all():
+                got[name][year] = n
+        return {"topics": [{"topic": x, "statements": sum(c.values()), "without_a_day": c.get(None, 0),
+                            "years": [{"year": y, "statements": n} for y, n in sorted((y, n) for y, n in c.items() if y is not None)]} for x, c in got.items()],
+                "meaning": "How many approved statements name a subject. It says how much was read, not how much the subject matters."}
 
     def missing(self, p: Principal, tenant: str, brand: str) -> dict[str, Any]:
         """What the profile asks for and nothing approved answers yet."""

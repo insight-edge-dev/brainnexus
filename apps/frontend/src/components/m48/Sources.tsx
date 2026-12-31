@@ -18,7 +18,7 @@ import { Away, Facts, LooksOnly, Muted, Next, Outcome, Section, at, useDo, type 
 
 const pairs = (o: Record<string, string>) => Object.entries(o) as [string, string][];
 type Change = "pause" | "go_on" | "revoke";
-type Asked = { s: CiSourceRow; what: "approve" | "refuse" | Change };
+type Asked = { s: CiSourceRow; what: "approve" | "refuse" | "ai" | Change };
 
 function useSources(c: Ctx, q: Record<string, string | number | null>) {
   const { state, category, offset } = q;
@@ -52,7 +52,7 @@ export function Discovery({ c }: { c: Ctx }) {
               </>
             ) : <LooksOnly what="An editor of the brand or an administrator of the client can add and approve addresses." />}
             <Section title="Waiting for approval" note="The mark from 0 to 100 comes from fixed rules. It says how well an address fits the profile." testId="candidates">
-              <List c={c} d={d} a={a} total={d.counts.candidate ?? 0} offset={offset} setOffset={setOffset} none="No address waits. Take some from the profile, or write one yourself." />
+              <List c={c} d={d} a={a} total={d.total} offset={offset} setOffset={setOffset} none="No address waits. Take some from the profile, or write one yourself." />
             </Section>
           </>
         )}
@@ -95,19 +95,17 @@ export function Registry({ c }: { c: Ctx }) {
   const [offset, setOffset] = useState(0);
   const s = useSources(c, { state: state || null, category: category || null, offset });
   const all = s.state.data?.counts ?? c.status.sources;
-  const sum = Object.values(all).reduce((x, y) => x + y, 0);
   return (
     <Section title="All addresses" testId="registry" right={<Next c={c} href="/intelligence/sources">Sources of the whole client</Next>}>
-      <FilterRow count={category ? undefined : plural(state ? all[state] ?? 0 : sum, "address", "addresses")} onReset={state || category ? () => { setState(""); setCategory(""); setOffset(0); } : undefined}>
+      <FilterRow count={s.state.data ? plural(s.state.data.total, "address", "addresses") : undefined} onReset={state || category ? () => { setState(""); setCategory(""); setOffset(0); } : undefined}>
         <FilterSelect label="State" value={state} onChange={(v) => { setState(v); setOffset(0); }} testId="registry-filter-state" options={[{ value: "", label: "Every state" }, ...["candidate", "approved", "paused", "refused", "revoked"].map((x) => ({ value: x, label: `${sourceState(x)[0]} (${all[x] ?? 0})` }))]} />
         <FilterSelect label="About" value={category} onChange={(v) => { setCategory(v); setOffset(0); }} options={[{ value: "", label: "About anything" }, ...pairs(CATEGORY).map(([value, label]) => ({ value, label }))]} />
       </FilterRow>
-      {/* the number of addresses is known only without the second filter; there the length of the page says whether more follow */}
       <SectionGate state={s.state} retry={s.retry} what="The addresses" testId="registry-state">
         {(d) => (
           <>
             <div className="card-body" style={{ paddingBlock: s.a.done || s.a.error ? undefined : 0 }}><Outcome a={s.a} testId="sources" /></div>
-            <List c={c} d={d} a={s.a} total={category ? offset + d.sources.length + (d.sources.length === PAGE ? 1 : 0) : state ? d.counts[state] ?? 0 : sum} offset={offset} setOffset={setOffset} none={state || category ? "Nothing fits these filters." : "No address is in the list yet. Go to Source Discovery first."} />
+            <List c={c} d={d} a={s.a} total={d.total} offset={offset} setOffset={setOffset} none={state || category ? "Nothing fits these filters." : "No address is in the list yet. Go to Source Discovery first."} />
           </>
         )}
       </SectionGate>
@@ -127,7 +125,13 @@ function List({ c, d, a, total, offset, setOffset, none }: { c: Ctx; d: CiSource
       </ul>
       {total > PAGE ? <div className="card-body"><Pager total={total} limit={PAGE} offset={offset} onChange={setOffset} /></div> : null}
       {ask?.what === "approve" ? <Approve s={ask.s} c={c} a={a} onClose={done} /> : null}
-      {ask && ask.what !== "approve" ? (
+      {ask?.what === "ai" ? (
+        <ReasonDialog title={ask.s.ai_use === "allowed" ? `May AI no longer read ${ask.s.name}?` : `May AI read ${ask.s.name}?`} confirmLabel={ask.s.ai_use === "allowed" ? "AI may not read it" : "AI may read it"} tone={ask.s.ai_use === "allowed" ? "danger" : "primary"} busy={a.busy} testId="source-ai-dialog" onCancel={done}
+          onConfirm={(note) => void a.go(async () => { const answer = ask.s.ai_use === "allowed" ? "refused" as const : "allowed" as const; await c.api.sourceForAi(ask.s.source_id, answer, note); return `${ask.s.name}: AI ${answer === "allowed" ? "may read it now" : "may not read it any more"}.`; }).then(done)}>
+          <p>{ask.s.ai_use === "allowed" ? "Answers and new content stop using its statements at once. People still see them." : "Answers and content may use its approved statements. Write what this rests on: a contract, the terms, or the word of the owner."}</p>
+        </ReasonDialog>
+      ) : null}
+      {ask && ask.what !== "approve" && ask.what !== "ai" ? (
         <ReasonDialog title={`${{ refuse: "Refuse", pause: "Pause", go_on: "Go on with", revoke: "Revoke" }[ask.what]} ${ask.s.name}?`} confirmLabel={{ refuse: "Refuse it", pause: "Pause it", go_on: "Go on", revoke: "Revoke it for good" }[ask.what]} tone={ask.what === "refuse" || ask.what === "revoke" ? "danger" : "primary"} busy={a.busy} testId="source-dialog"
           onCancel={done} onConfirm={(reason) => void (ask.what === "refuse" ? a.go(async () => { await c.api.decideSource(ask.s.source_id, { decision: "refuse", note: reason }); return `${ask.s.name} is refused. It is not read.`; }).then(done) : change(ask.s, ask.what as Change, reason))}>
           <p>{{ refuse: "It is not read, and it stays in the list as refused.", pause: "Nothing new is read there. Its approved statements can still be used.", go_on: "The next work reads it again.", revoke: "This cannot be undone. Nothing is read there any more, and every statement from it is out of use at once." }[ask.what]}</p>
@@ -163,6 +167,7 @@ function Source({ s, may, busy, onAsk }: { s: CiSourceRow; may: boolean; busy: b
           {s.may_decide ? <><button type="button" className="btn btn-sm btn-success" disabled={busy} onClick={() => onAsk("approve")} data-testid="source-approve">Approve…</button><button type="button" className="btn btn-sm" disabled={busy} onClick={() => onAsk("refuse")} data-testid="source-refuse">Refuse…</button></> : null}
           {s.state === "approved" ? <button type="button" className="btn btn-sm" disabled={busy} onClick={() => onAsk("pause")} data-testid="source-pause">Pause…</button> : null}
           {s.state === "paused" ? <button type="button" className="btn btn-sm" disabled={busy} onClick={() => onAsk("go_on")} data-testid="source-go-on">Go on…</button> : null}
+          {open ? <button type="button" className="btn btn-sm" disabled={busy} onClick={() => onAsk("ai")} data-testid="source-ai">{s.ai_use === "allowed" ? "AI may not read it…" : "AI may read it…"}</button> : null}
           {open ? <button type="button" className="btn btn-sm btn-danger" disabled={busy} onClick={() => onAsk("revoke")} data-testid="source-revoke">Revoke…</button> : null}
           {s.pages_found ? <Link className="btn btn-sm" href={`${pathOf("library")}?source=${s.source_id}`}>Its pages</Link> : null}
         </div>
@@ -186,6 +191,7 @@ function Approve({ s, c, a, onClose }: { s: CiSourceRow; c: Ctx; a: ReturnType<t
     <ConfirmDialog title={`Approve ${s.name}?`} confirmLabel="Approve this source" confirmTone="success" busy={a.busy} confirmDisabled={!ok} onCancel={onClose} onConfirm={() => void send()} testId="approve-dialog">
       <div className="stack">
         <p style={{ margin: 0 }}><Away url={s.url} /></p>
+        {c.status.about ? <details><summary>What the company does</summary><p style={{ whiteSpace: "pre-line", marginBottom: 0 }}>{c.status.about}</p></details> : null}
         <Text label="Page with the terms of this site" type="url" max={2048} value={f.terms} onChange={set("terms")} testId="approve-terms" />
         <label className="check-row"><input type="checkbox" checked={f.read} onChange={(e) => setF((x) => ({ ...x, read: e.target.checked }))} data-testid="approve-read" /> <span>I read the terms, and they allow it.</span></label>
         <Choice label="On which right is it read?" value={f.basis} options={[["", "Choose one"], ...pairs(BASIS_TEXT)]} onChange={set("basis")} testId="approve-basis" />

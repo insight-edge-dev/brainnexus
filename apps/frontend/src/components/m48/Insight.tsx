@@ -3,12 +3,12 @@
 /** Company and Industry Timeline, Competitor Intelligence, Topic and Trend Intelligence, Content Planning Integration (Mission 48, PROPOSED ADR-0089). Everything here is counted from approved statements; nothing is a forecast. */
 import Link from "next/link";
 import { useCallback, useState, type ReactNode } from "react";
-import type { CiCompetitor, CiCompetitors, CiEvent, CiIdea, CiIdeas, CiMissing, CiPart, CiProfileRead, CiSeasons, CiTimeline } from "../../contracts/generated";
+import type { CiCompetitor, CiCompetitors, CiEvent, CiIdea, CiIdeas, CiMissing, CiPart, CiProfileRead, CiSeasons, CiTimeline, CiTopicCount, CiTopicCounts } from "../../contracts/generated";
 import { CATEGORY, KIND, categoryText, kindText, monthName, partName, pathOf, perYear, plural, sentence, sourceState } from "../../lib/company-client";
 import { dateText } from "../../lib/studio-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import { SectionGate } from "../m41/common";
-import { FilterRow, FilterSelect, StateTag, type StateName } from "../ui/kit";
+import { DataTable, FilterRow, FilterSelect, StateTag, type StateName } from "../ui/kit";
 import { EmptyState, Notice } from "../ui/primitives";
 import { Away, Bars, LooksOnly, Muted, Next, Outcome, Pick, Section, Statement, useDo, type Ctx } from "./parts";
 
@@ -94,7 +94,7 @@ export function Topics({ c }: { c: Ctx }) {
   const several = (xs: CiPart[]) => (xs.length ? `${xs.slice(0, 12).map((x) => partName(x.from, part)).join(", ")}${xs.length > 12 ? ` and ${xs.length - 12} more` : ""}` : null);
   return (
     <>
-      <SectionGate state={p.state} retry={p.retry} what="The subjects" testId="topics-profile">{(d) => <Counts c={c} topics={d.profile?.settings.topics ?? []} />}</SectionGate>
+      <Counts c={c} />
       <Section title="What comes back in the same month" testId="seasons">
         <SectionGate state={s.state} retry={s.retry} what="The months" testId="seasons-gate">
           {(d) => (
@@ -132,22 +132,26 @@ export function Topics({ c }: { c: Ctx }) {
   );
 }
 
-/** The engine gives no count for a subject, so each one is counted by asking for the approved statements whose words contain it, a few at a time. */
-function Counts({ c, topics }: { c: Ctx; topics: string[] }) {
-  const words = topics.join("\n");
-  const s = useSandbox<{ name: string; value: number }[]>(c.mode, useCallback(async () => {
-    const all = words ? words.split("\n") : [], out: { name: string; value: number }[] = [];
-    for (let i = 0; i < all.length; i += 5) out.push(...(await Promise.all(all.slice(i, i + 5).map(async (name) => ({ name, value: (await c.api.facts({ state: "approved", stale: false, q: name, limit: 1 })).total })))));
-    return out.sort((x, y) => y.value - x.value);
-  }, [c.api, words]));
+/** Counted by the server: whole words of the subject in approved statements, for the year in which it happened. */
+function Counts({ c }: { c: Ctx }) {
+  const s = useSandbox<CiTopicCounts>(c.mode, useCallback(() => c.api.topicCounts(), [c.api]));
   return (
-    <Section title="How often each subject is named" note="Approved statements whose words, or the title of their page, contain it. Other words for the same thing are not counted." testId="topic-counts">
+    <Section title="How often each subject is named" note="Other words for the same thing are not counted." testId="topic-counts">
       <SectionGate state={s.state} retry={s.retry} what="The numbers" testId="topic-counts-gate">
-        {(d) => (
-          <div className="card-body stack">
-            {d.length ? <><Bars lying label="Approved statements that name each subject" unit="statements" head="Subject" data={d} /><div className="row small" style={{ gap: "0.3rem 1rem", flexWrap: "wrap" }}>{d.filter((x) => x.value).map((x) => <Link key={x.name} href={factsAbout({ q: x.name })}>Statements with {x.name}</Link>)}</div></> : <EmptyState title="No subject is named in the profile"><Link href={pathOf("configuration")}>Name them in the configuration</Link></EmptyState>}
-          </div>
-        )}
+        {(d) => {
+          const all = [...d.topics].sort((x, y) => y.statements - x.statements), years = [...new Set(all.flatMap((t) => t.years.map((y) => y.year)))].sort((x, y) => x - y);
+          return all.length ? (
+            <div className="card-body stack">
+              <Muted>{d.meaning}</Muted>
+              <Bars lying label="Approved statements that name each subject" unit="statements" head="Subject" data={all.map((t) => ({ name: t.topic, value: t.statements }))} />
+              <DataTable caption="Approved statements for each subject and year" rows={all} rowKey={(t) => t.topic} none={null} testId="topic-years" columns={[
+                { id: "t", head: "Subject", cell: (t) => (t.statements ? <Link href={factsAbout({ topic: t.topic })}>{t.topic}</Link> : t.topic) }, { id: "all", head: "All", num: true, cell: (t) => t.statements },
+                ...years.map((y) => ({ id: String(y), head: String(y), num: true, cell: (t: CiTopicCount) => t.years.find((x) => x.year === y)?.statements ?? 0 })),
+                { id: "none", head: "Day not known", num: true, cell: (t) => t.without_a_day },
+              ]} />
+            </div>
+          ) : <div className="card-body"><EmptyState title="No subject is named in the profile"><Link href={pathOf("configuration")}>Name them in the configuration</Link></EmptyState></div>;
+        }}
       </SectionGate>
     </Section>
   );
@@ -174,6 +178,7 @@ export function Planning({ c }: { c: Ctx }) {
       <SectionGate state={s.state} retry={s.retry} what="The subjects" testId="ideas-gate">
         {(d) => (
           <>
+            {d.closed_because ? <div className="card-body"><Notice tone="warn"><span data-testid="ideas-off">{sentence(d.closed_because)} <Link href={pathOf("configuration")}>Change it in the configuration</Link></span></Notice></div> : d.audience.length ? <div className="card-body"><Muted>For: {d.audience.join(", ")}.</Muted></div> : null}
             {d.may_change ? null : <div className="card-body"><LooksOnly what="An editor of the brand or an administrator of the client can send subjects to the queue." /></div>}
             {d.ideas.length ? d.ideas.map((x) => {
               const known = x.known ? KNOWN[x.known] : null;
@@ -188,7 +193,7 @@ export function Planning({ c }: { c: Ctx }) {
                   </div>
                 </article>
               );
-            }) : <div className="card-body"><EmptyState icon="zap" title="No subject comes out of the approved statements yet">Approve statements first. Their source must be open for AI.</EmptyState></div>}
+            }) : d.closed_because ? null : <div className="card-body"><EmptyState icon="zap" title="No subject comes out of the approved statements yet">Approve statements first. Their source must be open for AI.</EmptyState></div>}
             {chosen.length ? (
               <div className="co-chosen" data-testid="ideas-chosen">
                 <strong role="status">{plural(chosen.length, "subject", "subjects")} chosen</strong>

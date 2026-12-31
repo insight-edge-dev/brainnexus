@@ -9,7 +9,7 @@ from typing import Any
 
 from sqlalchemy import Connection, text
 
-from brain_nexus.core.authz import Principal
+from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import ClientError, row
 from brain_nexus.core.redaction import secret_kinds
 from brain_nexus.core.taxonomy import brand_principal, uuid_or_422
@@ -70,7 +70,12 @@ class Questions(Research):
         with self.scope(tenant, brand) as conn:
             rows = [row(r) for r in conn.execute(text("SELECT gap_id, question, why, times, state, created_by, closed_by, created_at, updated_at FROM ci_gaps WHERE (CAST(:s AS text) IS NULL OR"
                                                       " state=:s) ORDER BY times DESC, updated_at DESC LIMIT :n"), {"s": state, "n": limit}).mappings()]
-        return {"gaps": rows, "may_change": self.may_write(p, tenant, brand)}
+        try:
+            brand_principal(p, tenant, brand)
+            asks = not is_client(p)
+        except ClientError:
+            asks = False  # an administrator of the platform reads the lists; the answers belong to people of the brand
+        return {"gaps": rows, "may_ask": asks, "may_change": self.may_write(p, tenant, brand)}
 
     def dismiss(self, p: Principal, tenant: str, brand: str, gap_id: str) -> dict[str, Any]:
         self.writer(p, tenant, brand)

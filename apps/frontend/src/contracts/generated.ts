@@ -2911,6 +2911,7 @@ export interface CiBatch {
 export interface CiBatches {
   "batches": CiBatch[];
   "job": CiJob;
+  "total": number;
 }
 
 export interface CiChange {
@@ -3128,6 +3129,7 @@ export interface CiGapState {
 
 export interface CiGaps {
   "gaps": CiGap[];
+  "may_ask": boolean;
   "may_change": boolean;
 }
 
@@ -3157,6 +3159,8 @@ export interface CiIdeaFact {
 }
 
 export interface CiIdeas {
+  "audience": string[];
+  "closed_because": string | null;
   "ideas": CiIdea[];
   "may_change": boolean;
 }
@@ -3224,6 +3228,8 @@ export interface CiMissing {
 }
 
 export interface CiModel {
+  /** measured from the paid orders of this company; null: none yet, so no estimate is given */
+  "average_page_microcredits": number | null;
   "closed_because": string | null;
   "may_change": boolean;
   "month_microcredits": number;
@@ -3381,17 +3387,21 @@ export interface CiProfile {
 }
 
 export interface CiProfileIn {
+  "audience"?: string[];
   "categories"?: ("company" | "competitor" | "partner" | "regulator" | "industry" | "news" | "social")[];
   "competitors"?: string[];
   "depth"?: number;
+  "description"?: string | null;
   "domains"?: string[];
   "frequency"?: "manual" | "six_hours" | "daily" | "weekly" | "monthly";
   "fresh_days"?: number;
   "history_from": string;
   "history_to"?: string | null;
+  "industry"?: string | null;
   "keep_text_days"?: number;
   "languages"?: string[];
   "leave_out"?: string[];
+  "leave_out_domains"?: string[];
   "money_month_microcredits"?: number;
   "names"?: string[];
   "node_id"?: string | null;
@@ -3403,8 +3413,10 @@ export interface CiProfileIn {
   "products"?: string[];
   "regions"?: string[];
   "regulators"?: string[];
+  "sub_industries"?: string[];
   "topics"?: string[];
   "undated"?: "keep" | "leave_out";
+  "uses"?: ("find_sources" | "read_history" | "look_again" | "model_reading" | "suggest_topics")[];
   "website"?: string | null;
 }
 
@@ -3518,6 +3530,12 @@ export interface CiSource {
   "url": string;
 }
 
+export interface CiSourceAi {
+  "answer": "allowed" | "refused";
+  /** what the answer rests on: a contract, the terms, the word of the owner */
+  "note": string;
+}
+
 export interface CiSourceChange {
   "action": "pause" | "go_on" | "revoke";
   "reason": string;
@@ -3593,9 +3611,13 @@ export interface CiSources {
   "may_change": boolean;
   "search": CiSearch;
   "sources": CiSourceRow[];
+  /** with the chosen filters, on all pages of the list */
+  "total": number;
 }
 
 export interface CiStatus {
+  /** what the company does, in the words of the profile */
+  "about": string | null;
   /** false: the research worker is not switched on at this installation, so nothing is read */
   "collecting": boolean;
   "last_look_at": string | null;
@@ -3634,10 +3656,27 @@ export interface CiTopicAdded {
   "topic_id": string;
 }
 
+export interface CiTopicCount {
+  "statements": number;
+  "topic": string;
+  "without_a_day": number;
+  "years": CiTopicYear[];
+}
+
+export interface CiTopicCounts {
+  "meaning": string;
+  "topics": CiTopicCount[];
+}
+
 export interface CiTopicRefused {
   "code": string;
   "subject": string;
   "why": string;
+}
+
+export interface CiTopicYear {
+  "statements": number;
+  "year": number;
 }
 
 export interface CiWayOut {

@@ -419,6 +419,8 @@ class Reader(Jobs):
 
     def _candidates(self, t: Turn, url: str, page: Page) -> None:
         """Feeds of the page, and links to other sites that fit the profile. They wait for a person; nothing of them is read."""
+        if "find_sources" not in t.s.uses:
+            return
         with self.scope(t.b["tenant_id"], t.b["brand_id"]) as conn:
             for href, title in page.feeds[:10]:
                 if (u := R.clean_url(href, url)) and S.add(conn, t.b["tenant_id"], t.b["brand_id"], t.s, url=u, name=title or f"Feed of {t.src['name']}", kind="feed",

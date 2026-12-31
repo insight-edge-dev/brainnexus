@@ -160,6 +160,7 @@ class CiSearch(_Out):
 
 class CiSources(_Out):
     sources: list[CiSourceRow]
+    total: int = Field(description="with the chosen filters, on all pages of the list")
     counts: dict[str, int]
     may_change: bool
     search: CiSearch
@@ -192,6 +193,11 @@ class CiSourceDecision(_In):
 class CiSourceChange(_In):
     action: Literal["pause", "go_on", "revoke"]
     reason: str = Field(min_length=3, max_length=500)
+
+
+class CiSourceAi(_In):
+    answer: Literal["allowed", "refused"]
+    note: str = Field(min_length=3, max_length=1000, description="what the answer rests on: a contract, the terms, the word of the owner")
 
 
 class CiProposed(_Out):
@@ -259,6 +265,7 @@ class CiBatch(_Out):
 class CiBatches(_Out):
     job: CiJob
     batches: list[CiBatch]
+    total: int
 
 
 # ---- pages -----------------------------------------------------------------------------------------------------------------------------
@@ -474,6 +481,7 @@ class CiGap(_Out):
 
 class CiGaps(_Out):
     gaps: list[CiGap]
+    may_ask: bool
     may_change: bool
 
 
@@ -489,6 +497,7 @@ class CiWayOut(_Out):
 
 
 class CiStatus(_Out):
+    about: str | None = Field(description="what the company does, in the words of the profile")
     profile: bool
     profile_status: str | None
     statements: dict[str, int]
@@ -641,6 +650,23 @@ class CiSeasons(_Out):
     meaning: str
 
 
+class CiTopicYear(_Out):
+    year: int
+    statements: int
+
+
+class CiTopicCount(_Out):
+    topic: str
+    statements: int
+    without_a_day: int
+    years: list[CiTopicYear]
+
+
+class CiTopicCounts(_Out):
+    topics: list[CiTopicCount]
+    meaning: str
+
+
 class CiMissing(_Out):
     topics: list[str]
     competitors: list[str]
@@ -676,6 +702,7 @@ class CiModel(_Out):
     readable_pages: int
     month_microcredits: int
     used_microcredits: int
+    average_page_microcredits: int | None = Field(description="measured from the paid orders of this company; null: none yet, so no estimate is given")
     simulated: bool = Field(description="true: this installation is no server; a stand-in answers and nothing is paid")
     closed_because: str | None
     may_change: bool
@@ -709,6 +736,8 @@ class CiIdea(_Out):
 
 class CiIdeas(_Out):
     ideas: list[CiIdea]
+    audience: list[str]
+    closed_because: str | None
     may_change: bool
 
 
@@ -790,6 +819,10 @@ def build_company_intelligence_router(svc: Any) -> APIRouter:
     def change_source(tenant_id: str, brand_id: str, source_id: str, body: CiSourceChange, authorization: Auth = None) -> Any:
         return guarded(of(Sources).change, who(authorization, True), tenant_id, brand_id, source_id, body.action, body.reason)
 
+    @r.post("/sources/{source_id}/ai-use", response_model=CiSource, operation_id="ci_source_ai_use")
+    def source_ai_use(tenant_id: str, brand_id: str, source_id: str, body: CiSourceAi, authorization: Auth = None) -> Any:
+        return guarded(of(Sources).ai, who(authorization, True), tenant_id, brand_id, source_id, body.answer, body.note)
+
     # work
     @r.get("/work", response_model=CiJobs, operation_id="ci_work")
     def work(tenant_id: str, brand_id: str, limit: Annotated[int, Query(ge=1, le=100)] = 20, authorization: Auth = None) -> Any:
@@ -834,9 +867,9 @@ def build_company_intelligence_router(svc: Any) -> APIRouter:
 
     # statements
     @r.get("/statements", response_model=CiFacts, operation_id="ci_facts")
-    def facts(tenant_id: str, brand_id: str, state: FactState | None = None, kind: Q = None, category: Category | None = None, subject: Q = None, source_id: Q = None, q: Q = None,
-              date_from: date | None = None, date_to: date | None = None, stale: bool | None = None, limit: Limit = 50, offset: Offset = 0, authorization: Auth = None) -> Any:
-        return guarded(of(Facts).listing, who(authorization), tenant_id, brand_id, state=state, kind=kind, category=category, subject=subject, source_id=source_id, q=q,
+    def facts(tenant_id: str, brand_id: str, state: FactState | None = None, kind: Q = None, category: Category | None = None, subject: Q = None, source_id: Q = None, document_id: Q = None,
+              fact_id: Q = None, topic: Q = None, q: Q = None, date_from: date | None = None, date_to: date | None = None, stale: bool | None = None, limit: Limit = 50, offset: Offset = 0, authorization: Auth = None) -> Any:
+        return guarded(of(Facts).listing, who(authorization), tenant_id, brand_id, state=state, kind=kind, category=category, subject=subject, source_id=source_id, document_id=document_id, fact_id=fact_id, topic=topic, q=q,
                        date_from=date_from, date_to=date_to, stale=stale, limit=limit, offset=offset)
 
     @r.post("/statements/decisions", response_model=CiDecisions, operation_id="ci_facts_decide")
@@ -887,6 +920,10 @@ def build_company_intelligence_router(svc: Any) -> APIRouter:
     @r.get("/seasons", response_model=CiSeasons, operation_id="ci_seasons")
     def seasons(tenant_id: str, brand_id: str, authorization: Auth = None) -> Any:
         return guarded(of(Overview).seasons, who(authorization), tenant_id, brand_id)
+
+    @r.get("/topics", response_model=CiTopicCounts, operation_id="ci_topic_counts")
+    def topic_counts(tenant_id: str, brand_id: str, authorization: Auth = None) -> Any:
+        return guarded(of(Overview).topics, who(authorization), tenant_id, brand_id)
 
     @r.get("/missing", response_model=CiMissing, operation_id="ci_missing")
     def missing(tenant_id: str, brand_id: str, authorization: Auth = None) -> Any:

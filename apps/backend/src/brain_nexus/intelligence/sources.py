@@ -56,7 +56,8 @@ def judge(url: str, name: str, words: str, s: CiProfileIn) -> tuple[int, list[st
             points, category, rival = max(points, 60), "competitor", r
             why.append(f"names the competitor {r}")
             break
-    for label, given, plus in (("the company", s.names, 40), ("a regulator", s.regulators, 40), ("a product", s.products, 20), ("a topic", s.topics, 15)):
+    for label, given, plus in (("the company", s.names, 40), ("a regulator", s.regulators, 40), ("a product", s.products, 20), ("a topic", s.topics, 15),
+                               ("the industry", [*([s.industry] if s.industry else []), *s.sub_industries], 15), ("a region", s.regions, 5)):
         if hit := next((x for x in given if len(x) >= 3 and x.lower() in hay), None):
             points += plus
             why.append(f"names {label}: {hit}")
@@ -68,7 +69,15 @@ def judge(url: str, name: str, words: str, s: CiProfileIn) -> tuple[int, list[st
     if any(x.lower() in hay for x in s.leave_out):
         points = 0
         why.append("names something the profile leaves out")
+    if s.left_out(host):
+        points = 0
+        why.append("a domain that the profile leaves out")
     return max(0, min(100, points)), why, category, rival
+
+
+def not_left_out(s: CiProfileIn, host: str | None) -> None:
+    if s.left_out(host):
+        raise ClientError(409, "DOMAIN_LEFT_OUT", f"the profile leaves out {host}; change the profile first")
 
 
 def add(conn: Connection, tenant: str, brand: str, s: CiProfileIn, *, url: str, name: str, kind: str, found_by: str, found_at: str | None, evidence: str,
@@ -76,6 +85,8 @@ def add(conn: Connection, tenant: str, brand: str, s: CiProfileIn, *, url: str, 
         synthetic: bool = False) -> str | None:
     """A candidate. None: this address is known already, whatever was decided about it (a refused one does not come back by itself)."""
     if conn.execute(text("SELECT count(*) FROM ci_sources")).scalar_one() >= MAX_SOURCES:
+        return None
+    if s.left_out(urlsplit(url).hostname):
         return None
     points, why, cat, rival = judge(url, name, evidence, s)
     if (least := {"person": (50, "named by a person"), "profile": (90, "stands in the profile of the company")}.get(found_by)) is not None:
@@ -106,10 +117,11 @@ class Sources(Research):
                 f" FROM ci_sources s LEFT JOIN knowledge_sources k ON k.source_id = s.knowledge_source_id WHERE {where}"
                 " ORDER BY (s.state = 'candidate') DESC, s.relevance DESC, s.proposed_at DESC, s.source_id LIMIT :n OFFSET :o"), par).mappings()]
             counts = {r[0]: r[1] for r in conn.execute(text("SELECT state, count(*) FROM ci_sources GROUP BY 1"))}
+            total = conn.execute(text(f"SELECT count(*) FROM ci_sources s WHERE {where}"), par).scalar_one()
         may = self.may_write(p, tenant, brand)
         for r in rows:
             r["may_decide"] = may and r["state"] == "candidate" and r["proposed_by"] != p.actor_id
-        return {"sources": rows, "counts": counts, "may_change": may, "search": {"connected": False, "why": SEARCH_OFF[1]}}
+        return {"sources": rows, "total": total, "counts": counts, "may_change": may, "search": {"connected": False, "why": SEARCH_OFF[1]}}
 
     def propose(self, p: Principal, tenant: str, brand: str, body: dict[str, Any]) -> dict[str, Any]:
         self.writer(p, tenant, brand)
@@ -128,6 +140,7 @@ class Sources(Research):
                 raise ClientError(422, e.code, e.message) from None
         with self.scope(tenant, brand) as conn:
             s = self.need_profile(conn)["settings"]
+            not_left_out(s, urlsplit(url).hostname)
             sid = add(conn, tenant, brand, s, url=url, name=body.get("name") or urlsplit(url).hostname or url, kind=body["kind"], found_by="person", found_at=None,
                       evidence=body.get("why") or "named by a person", by=p.actor_id, category=body.get("category"), competitor=body.get("competitor"),
                       terms_url=terms, full_text=bool(body.get("full_text")))
@@ -186,6 +199,7 @@ class Sources(Research):
 
         pr = self.need_profile(conn)
         s: CiProfileIn = pr["settings"]
+        not_left_out(s, cur["host"])
         terms = body.get("terms_url") or cur["terms_url"]
         if not terms or not body.get("terms_read"):
             raise ClientError(422, "COMPLIANCE_REQUIRED", "name the page with the terms of this site and say that you read it")
@@ -217,6 +231,8 @@ class Sources(Research):
             allowed = {"pause": ("approved",), "go_on": ("paused",), "revoke": ("candidate", "approved", "paused")}[action]
             if cur["state"] not in allowed:
                 raise ClientError(409, "INVALID_STATE", f"this source is {cur['state']}")
+            if action == "go_on":
+                not_left_out(self.need_profile(conn)["settings"], cur["host"])
             new = {"pause": "paused", "go_on": "approved", "revoke": "revoked"}[action]
             conn.execute(text("UPDATE ci_sources SET state=:n, failures=0, open_again_at=NULL WHERE source_id=:s"), {"n": new, "s": sid})
             if cur["knowledge_source_id"]:
@@ -233,6 +249,27 @@ class Sources(Research):
         from brain_nexus.memory import withdrawals
 
         withdrawals.publish(self.settings, entries)
+        return self.one(p, tenant, brand, sid)
+
+    def ai(self, p: Principal, tenant: str, brand: str, source_id: str, answer: str, note: str) -> dict[str, Any]:
+        """Another answer to "may AI read it" for a source that is open. A no holds at once for everything that came from it; a yes needs somebody else than the person who
+        proposed the source, as at the approval."""
+        self.writer(p, tenant, brand)
+        sid = uuid_or_422(source_id, "source_id")
+        said = ai_use.stated(p, answer, note)
+        with self.scope(tenant, brand) as conn:
+            cur = self._get(conn, sid, lock=True)
+            if cur["state"] not in ("approved", "paused") or not cur["knowledge_source_id"]:
+                raise ClientError(409, "INVALID_STATE", f"this source is {cur['state']}")
+            if answer == "allowed" and is_same_person(conn, tenant, p, cur["proposed_by"]):
+                raise ClientError(403, SELF_APPROVAL, "the person who proposed a source cannot open it for AI")
+            claim(conn, tenant)
+            before = conn.execute(text("SELECT ai_use FROM knowledge_sources WHERE source_id=:k FOR UPDATE"), {"k": cur["knowledge_source_id"]}).scalar_one()
+            conn.execute(text("UPDATE knowledge_sources SET ai_use=:ai_use, ai_use_by=:ai_use_by, ai_use_at=:ai_use_at, ai_use_note=:ai_use_note, updated_at=now() WHERE source_id=:k"),
+                         {**said, "k": cur["knowledge_source_id"]})
+            ai_use.to_copies(conn, tenant, "source_id", cur["knowledge_source_id"], answer)
+            claim(conn, tenant, brand)
+            self.audit(conn, p, tenant, brand, "source_ai_use", sid, {"source_id": sid, "from": before, "to": answer, "rests_on": note})
         return self.one(p, tenant, brand, sid)
 
 

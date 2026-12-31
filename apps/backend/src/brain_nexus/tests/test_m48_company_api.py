@@ -11,8 +11,12 @@ from datetime import datetime, timezone
 from sqlalchemy import text
 
 from brain_nexus.memory.category_knowledge import CategoryKnowledgeAdapter
+from brain_nexus.tests import m48_company as C
 from brain_nexus.tests import m48_web as M
-from brain_nexus.tests.test_m48_company_research import A, B, ONE, OTHER, TWO, W, c, reader, run  # noqa: F401
+from brain_nexus.tests.m48_company import reader, run
+
+X = C.of("m48ca")
+A, B, ONE, OTHER, TWO, W, c = X.A, X.B, X.ONE, X.OTHER, X.TWO, X.W, X.c
 
 SETTINGS = {"history_from": "2018-01-01", "website": f"https://{M.OWN}/", "names": ["Harbour School"], "competitors": ["Riverbank Academy"], "topics": ["risk"],
             "regulators": ["Example Conduct Authority"], "part": "quarter", "frequency": "daily", "depth": 1}
@@ -36,7 +40,7 @@ def base(tenant=A, brand=ONE):
 
 
 class Caller:
-    def __init__(self, c, who, root=None):  # noqa: F811
+    def __init__(self, c, who, root=None):
         self.c, self.h, self.root = c, W.h(who), root or base()
 
     def __call__(self, method, path, code=200, key=None, **kw):
@@ -49,7 +53,7 @@ class Caller:
         assert r.json()["error_code"] == error and (code is None or r.status_code == code), (method, path, r.status_code, r.text[:400])
 
 
-def test_the_whole_way_over_the_api(c, db, settings, capsys):  # noqa: F811
+def test_the_whole_way_over_the_api(c, db, settings, capsys):
     ed, ad, see = Caller(c, f"{ONE}:editor"), Caller(c, f"{A}:admin1"), Caller(c, f"{ONE}:viewer")
     web = M.Web(M.harbour(), M.riverbank())
     assert ed("GET", "/profile")["profile"] is None and ed("GET", "/status")["profile"] is False

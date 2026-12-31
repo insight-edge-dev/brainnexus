@@ -22,13 +22,17 @@ from brain_nexus.intelligence.profiles import Profiles
 from brain_nexus.intelligence.sources import Sources
 from brain_nexus.sandbox import knowledge_collectors as KC
 from brain_nexus.tests import m48_web as M
-from brain_nexus.tests.test_m48_company_research import A, ONE, W, YES, c, profile, rows  # noqa: F401
+from brain_nexus.tests import m48_company as C
+from brain_nexus.tests.m48_company import YES, profile, rows
 from brain_nexus.tests.test_m48_intake_path import Feed, HOST
 from brain_nexus.workflows import company_research as CR
 from brain_nexus.workflows import feed_collection as FC
 from brain_nexus.workflows import knowledge_schedules as KS
 from brain_nexus.workflows import research_schedules as RS
 from brain_nexus.workflows import worker_main as wm
+
+X = C.of("m48cw")
+A, ONE, W, c = X.A, X.ONE, X.W, X.c
 
 GOOD = {"BN_ENV": "dev", "BN_RESEARCH_WORKER_ENABLED": "1", "BN_CONNECTOR_EGRESS_ENABLED": "1"}
 
@@ -119,7 +123,7 @@ def work(db, settings, monkeypatch):
         yield w
 
 
-def test_one_pass_reads_a_history_and_the_next_one_finds_nothing_to_do(c, work, db, settings, capsys):  # noqa: F811
+def test_one_pass_reads_a_history_and_the_next_one_finds_nothing_to_do(c, work, db, settings, capsys):
     ed, ad, S1 = W.p(f"{ONE}:editor"), W.p(f"{A}:admin1"), Sources(db, settings)
     Profiles(db, settings).save(ed, A, ONE, profile(c))
     S1.decide(ad, A, ONE, S1.from_profile(ed, A, ONE)[0], YES)
@@ -153,7 +157,7 @@ def test_the_schedule_is_made_once_and_a_pass_that_runs_is_not_started_twice(wor
     assert d.schedule.policy.overlap == ScheduleOverlapPolicy.SKIP and d.schedule.spec.intervals[0].every == timedelta(minutes=1)
 
 
-def test_a_feed_that_a_person_asks_for_is_read_by_the_worker_and_keeps_the_name_of_the_person(c, work, db, settings):  # noqa: F811
+def test_a_feed_that_a_person_asks_for_is_read_by_the_worker_and_keeps_the_name_of_the_person(c, work, db, settings):
     h = W.h(f"{A}:admin1")
     body = {"node_id": c.node, "name": "School news", "collector": "rss", "url": f"https://{HOST}/feed.xml", "ai_use": "allowed", "terms_url": f"https://{HOST}/terms",
             "terms_reviewed": True, "robots_policy": "allowed", "permission_basis": "public_api_terms"}

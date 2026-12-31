@@ -5,7 +5,7 @@
 import type {
   CiAnswers, CiBatches, CiCompetitors, CiContradictions, CiCoverage, CiDecideIn, CiDecisions, CiFactIn, CiFacts, CiFactState, CiGaps, CiGapState, CiHistory, CiIdeas, CiIdeasTaken, CiJob, CiJobIn, CiJobs,
   CiMissing, CiModel, CiModelIn, CiModelOrder, CiPageOne, CiPages, CiProfile, CiProfileRead, CiProfileSave, CiProfileSaved, CiProposed, CiRemoved, CiSeasons, CiSource, CiSourceDecision, CiSourceIn, CiSources,
-  CiStatus, CiTimeline,
+  CiStatus, CiTimeline, CiTopicCounts,
 } from "../contracts/generated";
 import { ldKey, qs, seg } from "./category-intel";
 import { humanize } from "./format";
@@ -47,6 +47,7 @@ export function companyApi(tenant: string, brand: string) {
     fromProfile: () => act<CiProposed>(`${at}/sources/from-profile`, {}),
     decideSource: (id: string, body: CiSourceDecision) => act<CiSource>(`${at}/sources/${seg(id)}/decision`, body),
     changeSource: (id: string, action: "pause" | "go_on" | "revoke", reason: string) => act<CiSource>(`${at}/sources/${seg(id)}/change`, { action, reason }),
+    sourceForAi: (id: string, answer: "allowed" | "refused", note: string) => act<CiSource>(`${at}/sources/${seg(id)}/ai-use`, { answer, note }),
     work: () => sandboxGet<CiJobs>(`${at}/work`),
     start: (body: CiJobIn) => act<CiJob>(`${at}/work`, body),
     parts: (id: string, q: Asked = {}) => sandboxGet<CiBatches>(`${at}/work/${seg(id)}/parts${qs(q)}`),
@@ -67,6 +68,7 @@ export function companyApi(tenant: string, brand: string) {
     competitors: () => sandboxGet<CiCompetitors>(`${at}/competitors`),
     contradictions: () => sandboxGet<CiContradictions>(`${at}/contradictions`),
     seasons: () => sandboxGet<CiSeasons>(`${at}/seasons`),
+    topicCounts: () => sandboxGet<CiTopicCounts>(`${at}/topics`),
     missing: () => sandboxGet<CiMissing>(`${at}/missing`),
     ideas: () => sandboxGet<CiIdeas>(`${at}/ideas`),
     takeIdeas: (keys: string[]) => act<CiIdeasTaken>(`${at}/ideas/propose`, { keys }),
@@ -164,13 +166,14 @@ export const HINT: Record<string, string> = {
 export const FLAG = text({ instruction_like: "It contains sentences that speak to a program. They were not followed.", text_not_kept: "The words were not kept." });
 
 const LABEL: Record<string, string> = {
+  description: "description", industry: "industry", sub_industries: "special fields", audience: "audience", leave_out_domains: "domains to leave out", uses: "what this research may do",
   history_from: "first day", history_to: "last day", part: "size of the parts", frequency: "how often", website: "website", domains: "own domains", names: "names", products: "products", people: "people", competitors: "competitors", regulators: "authorities",
   topics: "subjects", leave_out: "words to leave out", languages: "languages", regions: "regions", categories: "kinds of sources", node_id: "subject area", undated: "pages without a day", fresh_days: "how long a statement is good", keep_text_days: "how long texts are kept",
   depth: "links followed", pages_per_source: "pages for each source", pages_history: "pages for one history", pages_month: "pages in a month", money_month_microcredits: "amount for a model",
 };
 export const fieldText = text(LABEL);
 export const actionText = text({
-  profile_saved: "Saved the profile", profile_status: "Changed the state of the research", source_proposed: "Proposed a source", source_decided: "Decided about a source", source_changed: "Changed a source", source_left_alone: "A source is left alone for a while",
+  profile_saved: "Saved the profile", profile_status: "Changed the state of the research", source_proposed: "Proposed a source", source_decided: "Decided about a source", source_changed: "Changed a source", source_ai_use: "Changed whether AI may read a source", source_left_alone: "A source is left alone for a while",
   work_started: "Started reading", work_changed: "Changed the work", work_retried: "Tried failed parts again", work_finished: "Finished reading", look_skipped: "A planned look was left out", budget_used_up: "The pages were used up", texts_ended: "Old texts were removed after their time",
   facts_decided: "Decided about statements", fact_revoked: "Took a statement back", fact_added: "Added a statement", page_removed: "Removed a page", gap_dismissed: "Closed an open question", ideas_taken: "Sent subjects to the queue", exported: "Exported everything",
   model_ordered: "Asked a model to read pages", model_cancelled: "Cancelled the reading by a model", model_finished: "A model finished reading",
@@ -205,31 +208,36 @@ export function partName(from: string, part: string): string {
 }
 
 // ---- the profile as a form ----------------------------------------------------------------------------------------------------------------
-export const LISTS = ["names", "products", "people", "competitors", "regulators", "topics", "leave_out", "domains", "languages", "regions"] as const;
+export const LISTS = ["names", "products", "people", "competitors", "regulators", "topics", "leave_out", "domains", "languages", "regions", "sub_industries", "audience", "leave_out_domains"] as const;
 const NUMBERS = { fresh_days: [1, 3650], keep_text_days: [30, 3650], depth: [0, 5], pages_per_source: [1, 100_000], pages_history: [1, 1_000_000], pages_month: [1, 1_000_000] } as const;
-const MOST: Record<(typeof LISTS)[number], number> = { names: 20, products: 60, people: 60, competitors: 40, regulators: 20, topics: 60, leave_out: 60, domains: 20, languages: 20, regions: 40 };
+const MOST: Record<(typeof LISTS)[number], number> = { names: 20, products: 60, people: 60, competitors: 40, regulators: 20, topics: 60, leave_out: 60, domains: 20, languages: 20, regions: 40, sub_industries: 20, audience: 20, leave_out_domains: 60 };
 type ListKey = (typeof LISTS)[number];
 type NumberKey = keyof typeof NUMBERS;
 export type ProfileForm = Record<ListKey | NumberKey, string> & {
-  website: string; history_from: string; history_to: string; rolling: boolean; part: NonNullable<Settings["part"]>; frequency: NonNullable<Settings["frequency"]>; categories: string[]; node_id: string; undated: NonNullable<Settings["undated"]>; money: string;
+  description: string; industry: string; uses: string[]; website: string; history_from: string; history_to: string; rolling: boolean; part: NonNullable<Settings["part"]>; frequency: NonNullable<Settings["frequency"]>; categories: string[]; node_id: string; undated: NonNullable<Settings["undated"]>; money: string;
 };
+/** What the research of this company may do; each one is checked by the server where the work begins. */
+export const USES = {
+  find_sources: "Look for new addresses on approved sites", read_history: "Read the history", look_again: "Look at approved sources again", model_reading: "Let a model read chosen pages", suggest_topics: "Suggest subjects for content",
+} as const;
 /** What the server fills in where a new profile says nothing (ProfileIn). */
 const START: Required<Omit<Settings, "history_from">> = {
   history_to: null, part: "month", frequency: "manual", website: null, domains: [], names: [], products: [], people: [], competitors: [], regulators: [], topics: [], leave_out: [], languages: [], regions: [],
+  description: null, industry: null, sub_industries: [], audience: [], leave_out_domains: [], uses: Object.keys(USES) as (keyof typeof USES)[],
   categories: ["company", "competitor", "regulator", "industry", "news"], node_id: null, undated: "keep", fresh_days: 365, keep_text_days: 1095, depth: 2, pages_per_source: 500, pages_history: 20_000, pages_month: 10_000, money_month_microcredits: 0,
 };
 export function toForm(saved: Partial<Settings> | null): ProfileForm {
   const x = { ...START, history_from: "", ...saved };
   return {
     ...(Object.fromEntries(LISTS.map((k) => [k, x[k].join("\n")])) as Record<ListKey, string>), ...(Object.fromEntries(Object.keys(NUMBERS).map((k) => [k, String(x[k as NumberKey])])) as Record<NumberKey, string>),
-    website: x.website ?? "", history_from: x.history_from, history_to: x.history_to ?? "", rolling: !x.history_to, part: x.part, frequency: x.frequency, categories: x.categories, node_id: x.node_id ?? "", undated: x.undated, money: String(x.money_month_microcredits),
+    description: x.description ?? "", industry: x.industry ?? "", uses: x.uses, website: x.website ?? "", history_from: x.history_from, history_to: x.history_to ?? "", rolling: !x.history_to, part: x.part, frequency: x.frequency, categories: x.categories, node_id: x.node_id ?? "", undated: x.undated, money: String(x.money_month_microcredits),
   };
 }
 export const lines = (t: string): string[] => [...new Set(t.split("\n").map((x) => x.trim().replace(/\s+/g, " ")).filter(Boolean))];
 export function toSettings(f: ProfileForm): Settings {
   return {
     ...(Object.fromEntries(LISTS.map((k) => [k, lines(f[k])])) as Record<ListKey, string[]>), ...(Object.fromEntries(Object.keys(NUMBERS).map((k) => [k, Number(f[k as NumberKey])])) as Record<NumberKey, number>),
-    website: f.website.trim() || null, history_from: f.history_from, history_to: f.rolling ? null : f.history_to, part: f.part, frequency: f.frequency, categories: f.categories as Settings["categories"], node_id: f.node_id || null, undated: f.undated,
+    description: f.description.trim() || null, industry: f.industry.trim() || null, uses: f.uses as Settings["uses"], website: f.website.trim() || null, history_from: f.history_from, history_to: f.rolling ? null : f.history_to, part: f.part, frequency: f.frequency, categories: f.categories as Settings["categories"], node_id: f.node_id || null, undated: f.undated,
     money_month_microcredits: Number(f.money || "0"),
   };
 }
@@ -242,7 +250,9 @@ export function profileErrors(f: ProfileForm, today = new Date().toISOString().s
   else if (!f.rolling && f.history_to < f.history_from) e.history_to = "The last day is before the first one.";
   if (f.website.trim() && !/^https:\/\/[^\s/]+\.[^\s]+$/.test(f.website.trim())) e.website = "The address starts with https://";
   for (const k of LISTS) if (lines(f[k]).length > MOST[k]) e[k] = `At most ${MOST[k]} lines.`;
-  if (lines(f.domains).some((d) => !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(d))) e.domains = "Only names such as example.com, one in each line.";
+  for (const k of ["domains", "leave_out_domains"] as const) if (lines(f[k]).some((d) => !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(d))) e[k] = "Only names such as example.com, one in each line.";
+  if (f.description.length > 2000) e.description = "At most 2,000 characters.";
+  if (f.industry.length > 120) e.industry = "At most 120 characters.";
   if (!f.categories.length) e.categories = "Choose at least one kind of source.";
   for (const [k, [least, most]] of Object.entries(NUMBERS) as [NumberKey, readonly [number, number]][]) if (!/^\d+$/.test(f[k].trim()) || Number(f[k]) < least || Number(f[k]) > most) e[k] = `A whole number from ${least} to ${most.toLocaleString("en")}.`;
   if (!/^\d*$/.test(f.money) || Number(f.money) > 1_500_000_000) e.money = "An amount from 0 to 1,500 credits.";

@@ -17813,11 +17813,16 @@
           },
           "job": {
             "$ref": "#/components/schemas/CiJob"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
           }
         },
         "required": [
           "job",
-          "batches"
+          "batches",
+          "total"
         ],
         "title": "CiBatches",
         "type": "object"
@@ -19173,6 +19178,10 @@
             "title": "Gaps",
             "type": "array"
           },
+          "may_ask": {
+            "title": "May Ask",
+            "type": "boolean"
+          },
           "may_change": {
             "title": "May Change",
             "type": "boolean"
@@ -19180,6 +19189,7 @@
         },
         "required": [
           "gaps",
+          "may_ask",
           "may_change"
         ],
         "title": "CiGaps",
@@ -19329,6 +19339,24 @@
       "CiIdeas": {
         "additionalProperties": false,
         "properties": {
+          "audience": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Audience",
+            "type": "array"
+          },
+          "closed_because": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed Because"
+          },
           "ideas": {
             "items": {
               "$ref": "#/components/schemas/CiIdea"
@@ -19343,6 +19371,8 @@
         },
         "required": [
           "ideas",
+          "audience",
+          "closed_because",
           "may_change"
         ],
         "title": "CiIdeas",
@@ -19723,6 +19753,18 @@
       "CiModel": {
         "additionalProperties": false,
         "properties": {
+          "average_page_microcredits": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "measured from the paid orders of this company; null: none yet, so no estimate is given",
+            "title": "Average Page Microcredits"
+          },
           "closed_because": {
             "anyOf": [
               {
@@ -19768,6 +19810,7 @@
           "readable_pages",
           "month_microcredits",
           "used_microcredits",
+          "average_page_microcredits",
           "simulated",
           "closed_because",
           "may_change"
@@ -20782,6 +20825,14 @@
         "additionalProperties": false,
         "description": "The settings of one company. No key, no password and no price stands here.",
         "properties": {
+          "audience": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Audience",
+            "type": "array"
+          },
           "categories": {
             "items": {
               "enum": [
@@ -20812,6 +20863,18 @@
             "minimum": 0.0,
             "title": "Depth",
             "type": "integer"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
           },
           "domains": {
             "items": {
@@ -20857,6 +20920,18 @@
             ],
             "title": "History To"
           },
+          "industry": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Industry"
+          },
           "keep_text_days": {
             "default": 1095,
             "maximum": 3650.0,
@@ -20878,6 +20953,14 @@
             },
             "maxItems": 60,
             "title": "Leave Out",
+            "type": "array"
+          },
+          "leave_out_domains": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 60,
+            "title": "Leave Out Domains",
             "type": "array"
           },
           "money_month_microcredits": {
@@ -20970,6 +21053,14 @@
             "title": "Regulators",
             "type": "array"
           },
+          "sub_industries": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Sub Industries",
+            "type": "array"
+          },
           "topics": {
             "items": {
               "type": "string"
@@ -20986,6 +21077,20 @@
             ],
             "title": "Undated",
             "type": "string"
+          },
+          "uses": {
+            "items": {
+              "enum": [
+                "find_sources",
+                "read_history",
+                "look_again",
+                "model_reading",
+                "suggest_topics"
+              ],
+              "type": "string"
+            },
+            "title": "Uses",
+            "type": "array"
           },
           "website": {
             "anyOf": [
@@ -21609,6 +21714,32 @@
         "title": "CiSource",
         "type": "object"
       },
+      "CiSourceAi": {
+        "additionalProperties": false,
+        "properties": {
+          "answer": {
+            "enum": [
+              "allowed",
+              "refused"
+            ],
+            "title": "Answer",
+            "type": "string"
+          },
+          "note": {
+            "description": "what the answer rests on: a contract, the terms, the word of the owner",
+            "maxLength": 1000,
+            "minLength": 3,
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "answer",
+          "note"
+        ],
+        "title": "CiSourceAi",
+        "type": "object"
+      },
       "CiSourceChange": {
         "additionalProperties": false,
         "properties": {
@@ -22190,10 +22321,16 @@
             },
             "title": "Sources",
             "type": "array"
+          },
+          "total": {
+            "description": "with the chosen filters, on all pages of the list",
+            "title": "Total",
+            "type": "integer"
           }
         },
         "required": [
           "sources",
+          "total",
           "counts",
           "may_change",
           "search"
@@ -22204,6 +22341,18 @@
       "CiStatus": {
         "additionalProperties": false,
         "properties": {
+          "about": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what the company does, in the words of the profile",
+            "title": "About"
+          },
           "collecting": {
             "description": "false: the research worker is not switched on at this installation, so nothing is read",
             "title": "Collecting",
@@ -22322,6 +22471,7 @@
           }
         },
         "required": [
+          "about",
           "profile",
           "profile_status",
           "statements",
@@ -22420,6 +22570,60 @@
         "title": "CiTopicAdded",
         "type": "object"
       },
+      "CiTopicCount": {
+        "additionalProperties": false,
+        "properties": {
+          "statements": {
+            "title": "Statements",
+            "type": "integer"
+          },
+          "topic": {
+            "title": "Topic",
+            "type": "string"
+          },
+          "without_a_day": {
+            "title": "Without A Day",
+            "type": "integer"
+          },
+          "years": {
+            "items": {
+              "$ref": "#/components/schemas/CiTopicYear"
+            },
+            "title": "Years",
+            "type": "array"
+          }
+        },
+        "required": [
+          "topic",
+          "statements",
+          "without_a_day",
+          "years"
+        ],
+        "title": "CiTopicCount",
+        "type": "object"
+      },
+      "CiTopicCounts": {
+        "additionalProperties": false,
+        "properties": {
+          "meaning": {
+            "title": "Meaning",
+            "type": "string"
+          },
+          "topics": {
+            "items": {
+              "$ref": "#/components/schemas/CiTopicCount"
+            },
+            "title": "Topics",
+            "type": "array"
+          }
+        },
+        "required": [
+          "topics",
+          "meaning"
+        ],
+        "title": "CiTopicCounts",
+        "type": "object"
+      },
       "CiTopicRefused": {
         "additionalProperties": false,
         "properties": {
@@ -22442,6 +22646,25 @@
           "why"
         ],
         "title": "CiTopicRefused",
+        "type": "object"
+      },
+      "CiTopicYear": {
+        "additionalProperties": false,
+        "properties": {
+          "statements": {
+            "title": "Statements",
+            "type": "integer"
+          },
+          "year": {
+            "title": "Year",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "year",
+          "statements"
+        ],
+        "title": "CiTopicYear",
         "type": "object"
       },
       "CiWayOut": {
@@ -183241,6 +183464,162 @@
         ]
       }
     },
+    "/sandbox/v1/clients/{tenant_id}/brands/{brand_id}/company-intelligence/sources/{source_id}/ai-use": {
+      "post": {
+        "operationId": "ci_source_ai_use",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "title": "Brand Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "source_id",
+            "required": true,
+            "schema": {
+              "title": "Source Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CiSourceAi"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CiSource"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Source Ai Use",
+        "tags": [
+          "company-intelligence"
+        ]
+      }
+    },
     "/sandbox/v1/clients/{tenant_id}/brands/{brand_id}/company-intelligence/sources/{source_id}/change": {
       "post": {
         "operationId": "ci_source_change",
@@ -183672,6 +184051,57 @@
                 }
               ],
               "title": "Source Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "document_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Document Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "fact_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Fact Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "topic",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Topic"
             }
           },
           {
@@ -184532,6 +184962,143 @@
           }
         },
         "summary": "Timeline",
+        "tags": [
+          "company-intelligence"
+        ]
+      }
+    },
+    "/sandbox/v1/clients/{tenant_id}/brands/{brand_id}/company-intelligence/topics": {
+      "get": {
+        "operationId": "ci_topic_counts",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "title": "Brand Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CiTopicCounts"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Topic Counts",
         "tags": [
           "company-intelligence"
         ]

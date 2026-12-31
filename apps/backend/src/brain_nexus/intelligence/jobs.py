@@ -16,7 +16,7 @@ from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import ClientError, row
 from brain_nexus.core.taxonomy import uuid_or_422
 from brain_nexus.intelligence import rules as R
-from brain_nexus.intelligence.profiles import SYSTEM, Research, window
+from brain_nexus.intelligence.profiles import SYSTEM, WORK_USE, Research, need_use, window
 
 LEASE = timedelta(minutes=5)
 TRIES = 5
@@ -58,6 +58,7 @@ class Jobs(Research):
         if st in ("suspended", "archived"):
             raise ClientError(403, f"CLIENT_{st.upper()}", f"this client is {st}: nothing new is read")
         s = pr["settings"]
+        need_use(s, WORK_USE[kind])
         if conn.execute(text("SELECT 1 FROM ci_jobs WHERE kind=:k AND finished_at IS NULL"), {"k": kind}).first():
             raise ClientError(409, "WORK_OPEN", "this work is open already; pause, continue or cancel it")
         lo, hi = window(pr, now)
@@ -93,9 +94,12 @@ class Jobs(Research):
         self.writer(p, tenant, brand)
         jid = uuid_or_422(job_id, "job_id")
         with self.scope(tenant, brand) as conn:
-            cur = conn.execute(text("SELECT state FROM ci_jobs WHERE job_id=:j FOR UPDATE"), {"j": jid}).scalar()
-            if cur is None:
+            r = conn.execute(text("SELECT state, kind FROM ci_jobs WHERE job_id=:j FOR UPDATE"), {"j": jid}).first()
+            if r is None:
                 raise ClientError(404, "NOT_FOUND", "this work does not exist")
+            cur = r[0]
+            if action == "go_on":
+                need_use(self.need_profile(conn)["settings"], WORK_USE[r[1]])
             if cur not in {"pause": ("running", "budget"), "go_on": ("paused", "budget"), "cancel": ("running", "paused", "budget")}[action]:
                 raise ClientError(409, "INVALID_STATE", f"this work is {cur}")
             new = {"pause": "paused", "go_on": "running", "cancel": "cancelled"}[action]
@@ -117,6 +121,7 @@ class Jobs(Research):
             if j["state"] == "cancelled" or (j["state"] in ("done", "failed") and conn.execute(
                     text("SELECT 1 FROM ci_jobs WHERE kind=:k AND finished_at IS NULL"), {"k": j["kind"]}).first()):
                 raise ClientError(409, "INVALID_STATE", "this work cannot go on; start it again")
+            need_use(self.need_profile(conn)["settings"], WORK_USE[j["kind"]])
             n = conn.execute(text("UPDATE ci_batches SET state='waiting', attempts=0, next_try_at=NULL, finished_at=NULL WHERE job_id=:j AND state='failed'"), {"j": jid}).rowcount
             if not n:
                 raise ClientError(409, "NOTHING_FAILED", "no part of this work failed")
@@ -142,7 +147,8 @@ class Jobs(Research):
                 "SELECT b.batch_id, b.source_id, s.name AS source, s.host, b.step, b.window_start, b.window_end, b.state, b.attempts, b.next_try_at, b.counts, b.error_code,"
                 " b.error, b.started_at, b.finished_at FROM ci_batches b JOIN ci_sources s USING (source_id) WHERE b.job_id=:j AND (CAST(:st AS text) IS NULL OR b.state=:st)"
                 " ORDER BY b.window_start DESC, s.name, b.step LIMIT :n OFFSET :o"), {"j": job_id, "st": state, "n": limit, "o": offset}).mappings()]
-        return {"job": out, "batches": rows}
+            total = conn.execute(text("SELECT count(*) FROM ci_batches WHERE job_id=:j AND (CAST(:st AS text) IS NULL OR state=:st)"), {"j": job_id, "st": state}).scalar_one()
+        return {"job": out, "batches": rows, "total": total}
 
     @staticmethod
     def _view(conn: Connection, jid: str) -> dict[str, Any]:

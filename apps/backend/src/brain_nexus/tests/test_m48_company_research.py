@@ -4,88 +4,22 @@ Every page is invented and answers from memory (``m48_web``); no request leaves 
 
 from __future__ import annotations
 
-import os
 from datetime import datetime, timedelta, timezone
 
-import pytest
 from sqlalchemy import text
 
-from brain_nexus.core.clients import ClientError
 from brain_nexus.intelligence.facts import Facts
 from brain_nexus.intelligence.jobs import Jobs
-from brain_nexus.intelligence.profiles import CiProfileIn, Profiles
-from brain_nexus.intelligence.reader import Reader
+from brain_nexus.intelligence.profiles import Profiles
 from brain_nexus.intelligence.sources import Sources
 from brain_nexus.memory.category_knowledge import CategoryKnowledgeAdapter
-from brain_nexus.scenarios import inprocess
-from brain_nexus.tests import m41ld_support as S
+from brain_nexus.tests import m48_company as C
 from brain_nexus.tests import m48_web as M
+from brain_nexus.tests.m48_company import YES, profile, reader, refused, rows, run
 
 UTC = timezone.utc
-W = S.world("m48ci")
-A, B = W.clients
-ONE, TWO, OTHER = f"{A}-one", f"{A}-two", f"{B}-one"
-YES = {"decision": "approve", "terms_url": "https://harbour-school.example.com/terms", "terms_read": True, "permission_basis": "own_property", "ai_use": "allowed", "full_text": True,
-       "min_delay_ms": 0}
-
-
-@pytest.fixture(scope="module")
-def c(db, settings):
-    from brain_nexus.tests.conftest import TOKEN_TABLE
-
-    before = os.environ.get("BN_TEMPORAL_DISPATCH")
-    os.environ["BN_TEMPORAL_DISPATCH"] = "queue"
-    try:
-        with inprocess.build_client(settings, db, {**TOKEN_TABLE, **W.table}) as client:
-            S.onboard(client, W)
-            nodes = S.seed(client, W)
-            for t in (A, B):
-                r = client.post(f"/sandbox/v1/platform/clients/{t}/taxonomy", headers=W.h("padmin1"), json={"node_id": nodes[S.FOREX]["node_id"]})
-                assert r.status_code == 201, r.text
-            client.node = nodes[S.FOREX]["node_id"]
-            yield client
-    finally:
-        os.environ.pop("BN_TEMPORAL_DISPATCH") if before is None else os.environ.update(BN_TEMPORAL_DISPATCH=before)
-
-
-def profile(c, **more):
-    return CiProfileIn(**{"history_from": "2018-01-01", "website": f"https://{M.OWN}/", "names": ["Harbour School"], "competitors": ["Riverbank Academy"], "topics": ["risk"],
-                        "regulators": ["Example Conduct Authority"], "node_id": c.node, "part": "year", "depth": 1, **more})
-
-
-def refused(code, fn, *a, **k):
-    with pytest.raises(ClientError) as e:
-        fn(*a, **k)
-    assert e.value.code == code, e.value
-    return e.value
-
-
-def reader(db, settings, web, **more):
-    return Reader(db, settings, egress=web.way(), isolation="inline", sleep=lambda _s: None, **more)
-
-
-def run(r, tenant=None, rounds=200):
-    """The worker: what is due, then every waiting part, until nothing is left."""
-    out = []
-    for _ in range(rounds):
-        r.due()
-        todo = [w for w in r.waiting(50) if tenant is None or w[0] == tenant]
-        if not todo:
-            r.due()
-            return out
-        out += [r.work(*w) for w in todo]
-    raise AssertionError("the work does not end")
-
-
-def rows(db, tenant, brand, sql, **par):
-    with db.scoped(tenant, brand) as conn:
-        return [dict(x) for x in conn.execute(text(sql), par).mappings()]
-
-
-def approve_source(db, settings, brand, url, kind="website", by=f"{ONE}:editor", **more):
-    s = Sources(db, settings)
-    src = s.propose(W.p(by), A, brand, {"url": url, "kind": kind, "why": "the site itself", **{k: v for k, v in more.items() if k in ("category", "competitor", "name")}})
-    return s.decide(W.p(f"{A}:admin1"), A, brand, src["source_id"], {**YES, **{k: v for k, v in more.items() if k not in ("category", "competitor", "name")}})
+X = C.of("m48ci")
+A, B, ONE, TWO, OTHER, W, c, approve_source = X.A, X.B, X.ONE, X.TWO, X.OTHER, X.W, X.c, X.approve_source
 
 
 def test_a_history_from_2018_is_read_in_years_reviewed_and_used(c, db, settings):

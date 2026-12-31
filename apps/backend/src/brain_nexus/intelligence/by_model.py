@@ -24,7 +24,7 @@ from brain_nexus.core.contracts import Scope
 from brain_nexus.core.taxonomy import uuid_or_422
 from brain_nexus.intelligence import facts as F
 from brain_nexus.intelligence import rules as R
-from brain_nexus.intelligence.profiles import SYSTEM, Research
+from brain_nexus.intelligence.profiles import SYSTEM, Research, need_use
 
 LOG = logging.getLogger("brain_nexus.company_research")
 LEASE, LOOK_S, MOST_PARTS, TRIES = timedelta(minutes=10), 20.0, 8, 3
@@ -76,10 +76,12 @@ class ModelReading(Research):
             rows = [row(r) for r in conn.execute(text(f"SELECT {COLS} FROM ci_model_orders ORDER BY created_at DESC LIMIT :n"), {"n": limit}).mappings()]
             free = conn.execute(text(f"SELECT count(*){JOINED} WHERE {READABLE}")).scalar_one()
             used = self.spent(conn)
+            paid = conn.execute(text("SELECT sum(spent_microcredits), sum(cardinality(done_ids)) FROM ci_model_orders WHERE real AND cardinality(done_ids) > 0")).one()
         month = pr["settings"].money_month_microcredits if pr else 0
         real = ga.server(self.settings) is not None
-        why = ("the profile gives no money for this: only the fixed rules read" if real and not month else None)
-        return {"orders": rows, "readable_pages": free, "month_microcredits": month, "used_microcredits": used, "simulated": not real, "closed_because": why,
+        why = ("reading by a model is switched off in the profile" if pr and "model_reading" not in pr["settings"].uses else "the profile gives no money for this: only the fixed rules read" if real and not month else None)
+        return {"orders": rows, "readable_pages": free, "month_microcredits": month, "used_microcredits": used,
+                "average_page_microcredits": -(-int(paid[0]) // int(paid[1])) if paid[1] else None, "simulated": not real, "closed_because": why,
                 "may_change": self.may_write(p, tenant, brand)}
 
     def order(self, p: Principal, tenant: str, brand: str, document_ids: list[str], *, max_microcredits: int, idempotency_key: str | None = None, code: str | None = None) -> dict[str, Any]:
@@ -96,6 +98,7 @@ class ModelReading(Research):
             pr = self.need_profile(conn, lock=True)
             if pr["status"] != "active":
                 raise ClientError(409, "PROFILE_PAUSED", f"the research of this company is {pr['status']}")
+            need_use(pr["settings"], "model_reading")
             if conn.execute(text("SELECT 1 FROM ci_model_orders WHERE finished_at IS NULL")).first():
                 raise ClientError(409, "WORK_OPEN", "a model is reading for this company already")
             good = conn.execute(text(f"SELECT count(*){JOINED} WHERE {READABLE} AND d.document_id = ANY(CAST(:i AS uuid[]))"), {"i": ids}).scalar_one()

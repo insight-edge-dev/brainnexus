@@ -107,7 +107,7 @@ function PageDetails({ c, id, may, onChanged, onClose }: { c: Ctx; id: string; m
         {(d) => (
           <>
             <Outcome a={a} testId="page" />
-            <Facts items={[["Address", <Away key="a" url={d.url} />], ["Kind of source", categoryText(d.category)], ["Published", published(d)], ["Changed", d.modified_at ? dateText(d.modified_at) : null], ["Found", at(d.discovered_at)], ["Collected", at(d.collected_at)], ["Looked at last", at(d.checked_at)], ["Language", d.language], ["Statements", d.statements]]} />
+            <Facts items={[["Address", <Away key="a" url={d.url} />], ["Kind of source", categoryText(d.category)], ["Published", published(d)], ["Changed", d.modified_at ? dateText(d.modified_at) : null], ["Found", at(d.discovered_at)], ["Collected", at(d.collected_at)], ["Looked at last", at(d.checked_at)], ["Language", d.language], ["Statements", d.statements ? <Link key="s" href={`${pathOf("facts")}?page=${d.document_id}`}>{d.statements}</Link> : 0]]} />
             {d.state_why ? <Notice>{whyText(d.state_why)}</Notice> : null}
             {d.same_as ? <Muted>The same text stands in another page. Its statements are counted there once.</Muted> : null}
             {d.versions.map((v, i) => (
@@ -166,7 +166,7 @@ function ModelDialog({ c, n, a, onSend, onClose }: { c: Ctx; n: number; a: Retur
             <p style={{ margin: 0 }}>It only proposes statements. Each one waits for a person.</p>
             {d.simulated ? <Notice>Here a stand-in answers instead of a model. Nothing is paid.</Notice> : d.closed_because ? <Notice tone="warn">{sentence(d.closed_because)} <Link href={pathOf("budgets")}>Set a limit</Link></Notice> : (
               <>
-                <Labelled label="It may cost at most (credits)" hint={`Used this month: ${microcredits(d.used_microcredits)} of ${microcredits(d.month_microcredits)}.`}>{(id, by) => <CreditsInput id={id} aria-describedby={by} value={most} onChange={setMost} data-testid="model-most" />}</Labelled>
+                <Labelled label="It may cost at most (credits)" hint={`${d.average_page_microcredits === null ? "" : `Estimated: about ${microcredits(d.average_page_microcredits * n)}, from the pages read so far. `}Used this month: ${microcredits(d.used_microcredits)} of ${microcredits(d.month_microcredits)}.`}>{(id, by) => <CreditsInput id={id} aria-describedby={by} value={most} onChange={setMost} data-testid="model-most" />}</Labelled>
                 <Text label="Code of your second step" value={code} onChange={setCode} max={12} hint="Only when you are asked for it." />
               </>
             )}
@@ -260,9 +260,9 @@ const STATES = ["approved", "waiting", "held", "refused", "revoked"];
 
 export function StatementsPage({ c }: { c: Ctx }) {
   const p = useSearchParams();
-  const { f, set, offset, setOffset, clear, any } = useFilters({ state: p.get("state") ?? "", kind: p.get("kind") ?? "", category: "", subject: p.get("subject") ?? "", q: p.get("q") ?? "", from: "", to: "" });
-  const { state, kind, category, subject, q, from, to } = f;
-  const s = useSandbox<CiFacts>(c.mode, useCallback(() => c.api.facts({ state, kind, category, subject, q, date_from: from, date_to: to, offset }), [c.api, state, kind, category, subject, q, from, to, offset]));
+  const { f, set, offset, setOffset, clear, any } = useFilters({ state: p.get("state") ?? "", kind: p.get("kind") ?? "", category: "", subject: p.get("subject") ?? "", topic: p.get("topic") ?? "", document: p.get("page") ?? "", q: p.get("q") ?? "", from: "", to: "" });
+  const { state, kind, category, subject, topic, document, q, from, to } = f;
+  const s = useSandbox<CiFacts>(c.mode, useCallback(() => c.api.facts({ state, kind, category, subject, topic, document_id: document, q, date_from: from, date_to: to, offset }), [c.api, state, kind, category, subject, topic, document, q, from, to, offset]));
   const a = useDo(s.refresh, c.refresh);
   const [back, setBack] = useState<CiFact | null>(null);
   const counts = s.state.data?.counts ?? {};
@@ -277,7 +277,7 @@ export function StatementsPage({ c }: { c: Ctx }) {
           <label className="row small" style={{ gap: "0.4rem" }}>Happened from <input className="input" type="date" value={from} onChange={(e) => set("from")(e.target.value)} /></label>
           <label className="row small" style={{ gap: "0.4rem" }}>to <input className="input" type="date" value={to} onChange={(e) => set("to")(e.target.value)} /></label>
         </FilterRow>
-        {subject ? <div className="card-body" style={{ paddingBottom: 0 }}><Muted>Only about {subject}. <button type="button" className="btn btn-sm btn-ghost" onClick={() => set("subject")("")}>Show everything</button></Muted></div> : null}
+        {([["subject", `Only about ${subject}.`], ["topic", `Only statements that name ${topic}.`], ["document", "Only statements from one page."]] as const).map(([k, words]) => f[k] ? <div key={k} className="card-body" style={{ paddingBottom: 0 }}><Muted>{words} <button type="button" className="btn btn-sm btn-ghost" onClick={() => set(k)("")}>Show everything</button></Muted></div> : null)}
         {a.done || a.error ? <div className="card-body"><Outcome a={a} testId="facts" /></div> : null}
         <SectionGate state={s.state} retry={s.retry} what="The statements" testId="facts-gate">
           {(d) => (
@@ -335,12 +335,13 @@ export function AskKnowledge({ c }: { c: Ctx }) {
   const [r, setR] = useState<CiAnswers | null>(null);
   const gaps = useSandbox<CiGaps>(c.mode, useCallback(() => c.api.gaps(), [c.api]));
   const a = useDo(gaps.refresh, c.refresh);
+  const mayAsk = gaps.state.data?.may_ask ?? !c.looksOnly;
   const ask = (text: string) => { setR(null); setQ(text); void a.go(async () => { setR(await c.api.ask(text.trim())); }); };
   return (
     <>
       <Section title="Your question" testId="ask" right={<Next c={c} href="/intelligence/playground">Test the whole library</Next>}>
         <div className="card-body stack">
-          {c.looksOnly ? <LooksOnly what="A question is kept when nothing answers it, so an account that only reads cannot ask one." /> : (
+          {!mayAsk ? <LooksOnly what="Only people of this brand or client can ask. A question is kept when nothing answers it." /> : (
             <form className="stack" onSubmit={(e) => { e.preventDefault(); if (q.trim().length >= 3) ask(q); }}>
               <Text label="Ask about the company" value={q} onChange={setQ} max={500} hint="Name a year to get statements from that year only." testId="ask-text" />
               <div><button type="submit" className="btn btn-primary" disabled={a.busy || q.trim().length < 3} data-testid="ask-send">{a.busy ? "Looking…" : "Ask"}</button></div>
@@ -359,7 +360,7 @@ export function AskKnowledge({ c }: { c: Ctx }) {
                   <strong>{g.question}</strong>
                   <Muted>{sentence(g.why)} Asked {plural(g.times, "time", "times")}, last {formatUtc(g.updated_at)}.</Muted>
                   <div className="btn-row">
-                    {c.looksOnly ? null : <button type="button" className="btn btn-sm" disabled={a.busy} aria-label={`Ask again: ${g.question}`} onClick={() => ask(g.question)}>Ask again</button>}
+                    {!mayAsk ? null : <button type="button" className="btn btn-sm" disabled={a.busy} aria-label={`Ask again: ${g.question}`} onClick={() => ask(g.question)}>Ask again</button>}
                     {d.may_change ? <button type="button" className="btn btn-sm" disabled={a.busy} aria-label={`Close it: ${g.question}`} onClick={() => void a.go(async () => { await c.api.dismiss(g.gap_id); return "The question is closed."; })} data-testid="gap-dismiss">Close it</button> : null}
                   </div>
                 </li>
