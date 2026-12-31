@@ -84,14 +84,18 @@ def test_r3_14_the_alert_belongs_to_the_run_of_its_client_and_ends_with_it(world
     def stuck(t: str) -> dict:
         return {a["subject_id"]: (a["severity"], a["brand_id"]) for a in open_alerts(db, t, WS.STUCK)}
 
+    def measured() -> tuple[float, str]:
+        with db.scoped(OP) as conn:
+            return tuple(conn.execute(text("SELECT value, state FROM guardian_measurements WHERE measure='stuck_work' ORDER BY seq DESC LIMIT 1")).one())
+
+    checks(db, settings).run()
+    before = measured()[0]  # the number is that of all clients, and other files of this run leave work of theirs behind
     one, two = runs(A, "running", 60 * 9), runs(A, "running", 100)
     runs(A, "running", 60)  # an hour is allowed
     runs(B, "queued", 60 * 9)  # waiting is another question
     checks(db, settings).run()
     assert stuck(A) == {one: ("critical", f"{A}-one"), two: ("warning", f"{A}-one")} and stuck(B) == {} == stuck(OP)
-    with db.scoped(OP) as conn:
-        m = conn.execute(text("SELECT value, state FROM guardian_measurements WHERE measure='stuck_work' ORDER BY seq DESC LIMIT 1")).one()
-    assert (m[0], m[1]) == (2.0, "critical")
+    assert measured() == (before + 2, "critical")
     items = {x["run_id"]: x["no_progress_since"] is not None for x in ok(c.get(f"{G}/queue", headers=H("one")))["items"] if x["tenant_id"] == A}
     assert items[one] and items[two] and sum(items.values()) == 2  # the operator's list of places says it too
     # a run whose production moves is at work, however long ago it began: a stopped run keeps the time of its first start
