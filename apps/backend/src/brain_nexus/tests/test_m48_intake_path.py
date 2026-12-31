@@ -133,7 +133,9 @@ def test_reading_a_feed_is_off_as_shipped_and_lands_in_the_review_queue_when_it_
     assert item[1:] == ("unreviewed", f"https://{HOST}/1")
     _ok(c.post(f"{C}/{A}/brands/{ONE}/knowledge-grants", headers=W.h(f"{A}:admin1"), json={"reason": "may use it"}), 201)
     assert given(db, settings, "night course on risk") == []
-    _ok(c.post(f"{C}/{A}/client-intelligence/{item[0]}/review", headers=W.h(f"{A}:admin1"), json={"decision": "approve"}))
+    own = c.post(f"{C}/{A}/client-intelligence/{item[0]}/review", headers=W.h(f"{A}:admin1"), json={"decision": "approve"})
+    assert (own.status_code, own.json()["error_code"]) == (403, "SELF_APPROVAL")  # who started the reading does not approve what came in
+    _ok(c.post(f"{C}/{A}/client-intelligence/{item[0]}/review", headers=W.h(f"{A}:admin2"), json={"decision": "approve"}))
     assert [i["provenance"]["review_state"] for i in given(db, settings, "night course on risk")] == ["approved"]
     with capsys.disabled():
         print("\nautomatic collection:", json.dumps({"as_shipped": {"run": off["run_id"], "code": off["error_code"], "requests": 0},
