@@ -21,7 +21,8 @@ at that moment. The rules are **PROPOSED** (ADR-0083) until the owner accepts th
 | WhatsApp Channel, posted by hand with a recorded release | built, off | `BN_MANUAL_RELEASE_ENABLED=1` (section 9), the signed release and its record for WhatsApp (sections 3 and 5). It needs nothing of Google |
 | Automatic posting to a WhatsApp Channel | **not possible** | WhatsApp offers no official interface for Channels |
 | Unofficial WhatsApp gateway | development only | refused on every server; it can get a number blocked |
-| Instagram, Facebook, Telegram, X, website | not available | refused by the program |
+| Telegram channel, Facebook Page: the application posts (PROPOSED) | built, off; tested with stand-ins only | section 12 |
+| Instagram, X, website | not available | refused by the program |
 
 `BN_LIVE_PUBLISHING` and `BN_YOUTUBE_REAL_TRANSPORT` stay `0`: the templates of the server fix them, and the publisher worker refuses to start with another value. They are not the way.
 
@@ -270,3 +271,30 @@ permission, unclear end, another client), `test_m47_publish_topology.py`, `test_
 `test_m45_youtube_connect.py`, `test_m39_yt_api.py`, `test_m44_youtube_wire.py`, `test_m44_publisher.py`.
 
 **Not tested, because it needs people and Google:** a real grant, a real upload, real figures, the firewall of the server. The first private upload of section 5 is that test.
+
+## 12. Telegram channels and Facebook Pages (PROPOSED)
+
+Built on 31 December 2026 and tested with stand-ins for both platforms. No test reached Telegram or Meta. People, gates, signed release, GO, rules of a channel and emergency
+stop are those of sections 3 to 6 and 8. A Facebook post can first be made unpublished, seen only by the people who manage the Page. Telegram has nothing like it: the one controlled post
+(T51) is seen by every subscriber, so use a channel made for the trial.
+
+| | Telegram | Facebook |
+|---|---|---|
+| The channel owner prepares | A bot made with Telegram's `@BotFather`, added to the channel as an administrator who may post | A Facebook Page, and a person with the right to create content there |
+| The owner of the installation prepares | nothing | An app at Meta with `https://<host>/oauth/facebook/callback` as redirect address. For Pages of people without a role in that app: Meta's Business Verification and App Review for `pages_show_list`, `pages_manage_posts`, `pages_read_engagement`, and `read_insights` for figures |
+| Entered in the application | the key of the bot, by the person who connects the channel | App ID and App secret under Guardian, Providers |
+| Switches in `server.env` | `BN_TELEGRAM_CONNECT_ENABLED=1`, then `BN_TELEGRAM_PUBLISH_ENABLED=1` | `BN_FACEBOOK_CONNECT_ENABLED=1`, then `BN_FACEBOOK_PUBLISH_ENABLED=1` |
+| Firewall of the upload program | `publisher_firewall.example.sh telegram` | `publisher_firewall.example.sh facebook` |
+
+Steps:
+
+1. `sudo bash infra/deploy/host/publisher_firewall.example.sh telegram facebook`, naming only the platforms that are used. Then the switches, and `install.sh switch FORM`. The last
+   lines of `health` say whether the upload program may reach each platform.
+2. A Super Admin opens the platform on the page **Platforms**. Until then nobody can connect a channel there and nothing goes out.
+3. Add the account with its brand and property in Workspace, then connect it under **Connections**. The application asks the platform which channel it is and whether it may post there.
+4. Record the release for this client, brand, property and platform (section 5), and make the one controlled post.
+
+**When an answer is lost.** The application never repeats such a post by itself. Facebook is asked whether the post is there. Telegram offers no way to ask, so a person looks in the
+channel and records the link, or that nothing is there.
+
+**Meta's review takes as long as Meta needs**, and nothing here can speed it up. Until it is granted, only Pages of people with a role in the app can be connected.

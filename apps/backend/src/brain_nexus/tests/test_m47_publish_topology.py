@@ -142,10 +142,24 @@ def test_the_form_opens_the_worker_only_together_with_connecting(form):  # noqa:
     assert rc == 0 and env["BN_PUBLISHER_WORKER_ENABLED"] == "0"
 
 
+@pytest.mark.parametrize("platform", ["TELEGRAM", "FACEBOOK"])
+def test_the_form_opens_telegram_and_facebook_each_by_itself(form, platform):  # noqa: F811
+    connect, publish = f"BN_{platform}_CONNECT_ENABLED", f"BN_{platform}_PUBLISH_ENABLED"
+    other = "BN_FACEBOOK_" if platform == "TELEGRAM" else "BN_TELEGRAM_"
+    rc, env, _ = form()
+    assert rc == 0 and env[connect] == env[publish] == "0" and env["BN_FACEBOOK_REDIRECT_URIS"] == "https://console.bn.test/oauth/facebook/callback"
+    assert f"needs {connect}=1" in form(**{publish: "1"})[0] and "0 or 1" in str(form(**{connect: "yes"})[0])
+    rc, env, _ = form(**{connect: "1"})
+    assert rc == 0 and env[connect] == "1" and env["BN_PUBLISHER_WORKER_ENABLED"] == "0"
+    rc, env, _ = form(**{connect: "1", publish: "1"})
+    assert rc == 0 and env[publish] == env["BN_PUBLISHER_WORKER_ENABLED"] == "1" and env[SWITCH] == "0"
+    assert env[other + "CONNECT_ENABLED"] == env[other + "PUBLISH_ENABLED"] == "0"
+
+
 def test_the_installer_starts_and_removes_the_worker_with_the_switch():
     text = (REPO / "infra/deploy/host/install.example.sh").read_text(encoding="utf-8")
     on = next(line for line in text.splitlines() if "compose.youtube-publish.yml" in line)
-    assert f'"$(val {SWITCH})" = 1' in on and "compose.publisher.yml" in on and "--profile publisher" in on
+    assert "if any_on PUBLISH; then" in on and "for x in YOUTUBE TELEGRAM FACEBOOK" in text and "compose.publisher.yml" in on and "--profile publisher" in on
     assert "com.docker.compose.service=worker-publisher" in text and "worker_main check --role publisher" in text
 
 
@@ -194,3 +208,41 @@ def test_the_way_out_of_the_upload_program_has_a_firewall_that_ends_with_a_refus
     assert "--dport 443 -j RETURN" in rules and rules.index("--dport 443") < rules.index("-j REJECT") and rules.count("-j RETURN") == 3  # answers, DNS, Google
     assert "label=com.docker.compose.network=publisher-egress" in text and "publisher-egress:" in OVERLAY.read_text(encoding="utf-8")
     assert "Before=docker.service" in text and "ExecStart=$T boot" in text
+
+
+def test_the_firewall_opens_telegram_and_facebook_only_when_they_are_named():
+    """The part that makes the list of addresses, run as it is: Google alone by default, a platform by name, and a list that looks wrong changes nothing."""
+    import io
+    import json as j
+    import sys
+    import urllib.request
+
+    text = (REPO / "infra/deploy/host/publisher_firewall.example.sh").read_text(encoding="utf-8")
+    code = text[text.index("<<'P'\n") + 6:text.index("\nP\n")]
+    google = {"prefixes": [{"ipv4Prefix": "142.250.0.0/15"}, *({"ipv4Prefix": f"8.{n}.0.0/24"} for n in range(60))]}
+    pages = {"goog.json": j.dumps(google), "cloud.json": '{"prefixes": []}', "cidr.txt": "91.108.56.0/22\n91.108.4.0/22\n149.154.160.0/20\n2001:b28:f23d::/48\n",
+             "AS32934": j.dumps({"data": {"prefixes": [{"prefix": x} for x in ("157.240.0.0/16", "31.13.24.0/21", "57.144.0.0/14", "66.220.144.0/20", "69.63.176.0/20", "2a03:2880::/32")]}})}
+
+    def run(tmp, *names, **other):
+        def answer(req, timeout):
+            url = req if isinstance(req, str) else req.full_url
+            assert url.startswith("https://")
+            return io.BytesIO(next(v for k, v in (pages | other).items() if url.endswith(k)).encode())
+        with pytest.MonkeyPatch.context() as m:
+            m.setattr(sys, "argv", ["-", str(tmp / "ranges"), *names])
+            m.setattr(urllib.request, "urlopen", answer)
+            exec(compile(code, "ranges", "exec"), {})
+        return (tmp / "ranges.new").read_text().split(), (tmp / "ranges.names").read_text().strip()
+
+    import tempfile
+    from pathlib import Path
+    with tempfile.TemporaryDirectory() as d:
+        alone, name = run(Path(d))
+        assert name == "Google" and "149.154.160.0/20" not in alone and "157.240.0.0/16" not in alone
+        both, name = run(Path(d), "telegram", "facebook")
+        assert name == "Google, Telegram, Facebook" and {"149.154.160.0/20", "157.240.0.0/16"} <= set(both) and not any(":" in x for x in both)
+    for wrong in ("0.0.0.0/0\n149.154.160.0/20\n91.108.4.0/22", "10.0.0.0/8\n149.154.160.0/20\n91.108.4.0/22", "91.108.56.0/22\n91.108.4.0/22\n91.108.8.0/22"):
+        with tempfile.TemporaryDirectory() as d:
+            with pytest.raises(SystemExit, match="Telegram looks wrong"):
+                run(Path(d), "telegram", **{"cidr.txt": wrong})
+            assert not (Path(d) / "ranges.new").exists()

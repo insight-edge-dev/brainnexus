@@ -61,7 +61,8 @@ def test_the_publisher_worker_template_is_off_and_has_no_way_out():
     f = yaml.safe_load((tc.TOPO / "compose.publisher.yml").read_text(encoding="utf-8"))
     base = yaml.safe_load((tc.TOPO / "compose.workers.yml").read_text(encoding="utf-8"))
     pub = f["services"]["worker-publisher"]
-    assert list(f["services"]) == ["worker-publisher"] and pub["profiles"] == ["publisher"]
+    watched = {"environment": {"BN_WATCH_WORKER_PUBLISHER": "${BN_PUBLISHER_WORKER_ENABLED:-0}"}}  # Mission 48: whether it should run, for the alert; no right
+    assert f["services"] == {"backend": watched, "worker-core": watched, "worker-publisher": pub} and pub["profiles"] == ["publisher"]
     assert pub["environment"]["BN_PUBLISHER_WORKER_ENABLED"] == "${BN_PUBLISHER_WORKER_ENABLED:-0}"
     others = [p.read_text(encoding="utf-8") for p in (*tc.TOPO.glob("compose*.yml"), DEPLOY / "compose.yml")
               if p.name != "compose.publisher.yml"]

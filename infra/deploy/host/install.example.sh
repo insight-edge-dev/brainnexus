@@ -27,6 +27,7 @@ die() { echo "install: $*" >&2; exit 2; }
 REL="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"; D="$REL/infra/deploy"
 say() { echo "install: $*"; }
 val() { sed -n "s/^$1=//p" "$E/${2:-deploy.env}" | tail -1; }
+any_on() { local x; for x in YOUTUBE TELEGRAM FACEBOOK; do [ "$(val "BN_${x}_$1_ENABLED")" != 1 ] || return 0; done; return 1; }  # CONNECT or PUBLISH
 goes_out() { [ "$(val BN_RESEARCH_COLLECTION)" = 1 ] || [ "$(val BN_ALERT_DELIVERY_ENABLED)" = 1 ]; }
 step="${1:-}"
 
@@ -66,8 +67,8 @@ if [ "$step" = files ]; then
   install -m 0755 "$D/host/idp_admin.example.sh" /usr/local/sbin/idp_admin.sh
   for u in service timer; do install -m 0644 "$D/backup/brain-nexus-backup.$u.example" "/etc/systemd/system/brain-nexus-backup.$u"; done
   systemctl daemon-reload
-  more=""; [ "$(val BN_YOUTUBE_CONNECT_ENABLED)" != 1 ] || more+=" -f $D/topology/compose.youtube-connect.yml"
-  if [ "$(val BN_YOUTUBE_PUBLISH_ENABLED)" = 1 ]; then more+=" -f $D/topology/compose.publisher.yml -f $D/topology/compose.youtube-publish.yml --profile publisher"
+  more=""; ! any_on CONNECT || more+=" -f $D/topology/compose.youtube-connect.yml"
+  if any_on PUBLISH; then more+=" -f $D/topology/compose.publisher.yml -f $D/topology/compose.youtube-publish.yml --profile publisher"
   else old="$(docker ps -aq --filter "label=com.docker.compose.project=brain-nexus-$env" --filter label=com.docker.compose.service=worker-publisher 2>/dev/null || true)"
     [ -z "$old" ] || { docker rm -f $old >/dev/null; say "the publisher worker is stopped and removed: nothing is uploaded any more"; }; fi
   if [ "$(val BN_GENERATION_WORKER_ENABLED)" = 1 ]; then more+=" -f $D/topology/compose.generation.yml --profile generation"
@@ -99,7 +100,7 @@ bn() { /usr/local/sbin/bn "$@"; }
 psql_in() { bn exec -T postgres sh -c 'psql -q -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d postgres'; }
 has() { [ "$(printf '%s' "$1" | bn exec -T postgres sh -c 'psql -X -At -U "$POSTGRES_USER" -d postgres')" = 1 ]; }
 real() { [ "$(val BN_GENERATION_WORKER_ENABLED)" = 1 ]; }
-publishes() { [ "$(val BN_YOUTUBE_PUBLISH_ENABLED)" = 1 ]; }
+publishes() { any_on PUBLISH; }
 collects() { [ "$(val BN_RESEARCH_COLLECTION)" = 1 ]; }
 store() { bn run --rm --no-deps -T backend python scripts/cloudinary_tool.py server-status; }
 py() { bn exec -T "$1" python -c "import urllib.request as u; print(u.urlopen('$2', timeout=5).read().decode()[:400])"; }
@@ -173,7 +174,9 @@ case "$step" in
       [ -n "$(find "$E/generation/accounts" -name provider_accounts.json -mtime -7 2>/dev/null)" ] || say "LOOK  provider accounts not read in the last 7 days. Right while nobody opened real content; otherwise: bn logs worker-generation"
     else say "off   real AI content"; fi
     if publishes; then py worker-publisher http://127.0.0.1:8091/status | grep -q polling && say "ok    worker publisher takes work" || { say "NOT   worker publisher"; bad=1; }
-    else say "off   uploads to YouTube by the application"; fi
+      said="$(brain-nexus-publisher-firewall check 2>&1)" && say "ok    $said" || { say "NOT   the way out of the upload program is not limited: publisher_firewall.example.sh"; bad=1; }
+      for x in Telegram Facebook; do [ "$(val "BN_${x^^}_PUBLISH_ENABLED")" != 1 ] || grep -q "$x" <<<"$said" || { say "NOT   the firewall refuses $x: publisher_firewall.example.sh ${x,,}"; bad=1; }; done
+    else say "off   publishing by the application"; fi
     if collects; then py worker-research http://127.0.0.1:8091/status | grep -q polling && say "ok    worker research takes work" || { say "NOT   worker research"; bad=1; }
     else say "off   automatic collection from websites"; fi
     if [ "$(val BN_ALERT_DELIVERY_ENABLED)" = 1 ]; then say "on    alerts to people: send the test message on the page Alert receivers and have the person confirm it"

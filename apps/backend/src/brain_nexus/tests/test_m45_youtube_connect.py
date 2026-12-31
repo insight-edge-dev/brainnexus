@@ -131,10 +131,13 @@ def test_the_template_gives_switch_and_keys_to_the_api_alone():
         cfg = {"services": {k: {"environment": e} for k, e in services.items()}, "networks": {}}
         return [x for x in tc.check_project(cfg, kind="app", env_name="staging") if x.startswith("P16")]
 
-    off = {"BN_YOUTUBE_CONNECT_ENABLED": "0", "BN_YOUTUBE_REAL_TRANSPORT": "0", "BN_LIVE_PUBLISHING": "0", "BN_PROVIDER_REAL_ENABLED": "0"}
+    off = {"BN_YOUTUBE_CONNECT_ENABLED": "0", "BN_YOUTUBE_REAL_TRANSPORT": "0", "BN_LIVE_PUBLISHING": "0", "BN_PROVIDER_REAL_ENABLED": "0",
+           "BN_TELEGRAM_CONNECT_ENABLED": "0", "BN_FACEBOOK_CONNECT_ENABLED": "0"}
     assert p16(backend=off) == [] and p16(backend={}) == []
     assert len(p16(backend={**off, "BN_YOUTUBE_CONNECT_ENABLED": "1"})) == 1
     assert len(p16(backend={**off, "BN_LIVE_PUBLISHING": "1"})) == 1
+    for k in ("BN_TELEGRAM_CONNECT_ENABLED", "BN_FACEBOOK_CONNECT_ENABLED"):
+        assert len(p16(backend={**off, k: "1"})) == 1 and p16(backend=off, **{"worker-core": {k: "0"}})
     assert len(p16(backend=off, frontend={"BN_YOUTUBE_TOKEN_KEY": "x"})) == 1
 
 
