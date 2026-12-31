@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from brain_nexus.intelligence.by_model import ModelReading
 from brain_nexus.intelligence.facts import Facts
+from brain_nexus.intelligence.ideas import History, Ideas
 from brain_nexus.intelligence.jobs import Jobs
 from brain_nexus.intelligence.keeping import Keeping, Pages
 from brain_nexus.intelligence.overview import Overview
@@ -686,6 +687,65 @@ class CiModelIn(_In):
     code: str | None = Field(default=None, max_length=12, description="the code of the person's second step, where the money rules ask for it")
 
 
+# ---- planning and history ----------------------------------------------------------------------------------------------------------------
+class CiIdeaFact(_Out):
+    fact_id: str
+    item_id: str
+    statement: str
+    url: str
+    source: str
+    event_from: str | None
+
+
+class CiIdea(_Out):
+    key: str
+    kind: Literal["new", "season", "story", "topic"]
+    subject: str
+    reason: str
+    use_by: str | None
+    statements: list[CiIdeaFact]
+    known: Literal["in_the_queue", "refused", "planned"] | None = Field(description="null: nobody proposed, refused or planned this subject yet")
+
+
+class CiIdeas(_Out):
+    ideas: list[CiIdea]
+    may_change: bool
+
+
+class CiIdeasIn(_In):
+    keys: list[str] = Field(min_length=1, max_length=50)
+
+
+class CiTopicAdded(_Out):
+    topic_id: str
+    subject: str
+
+
+class CiTopicRefused(_Out):
+    subject: str
+    code: str
+    why: str
+
+
+class CiIdeasTaken(_Out):
+    added: list[CiTopicAdded]
+    refused: list[CiTopicRefused]
+
+
+class CiChange(_Out):
+    seq: int
+    action: str
+    actor_id: str
+    by_program: bool
+    detail: dict[str, Any]
+    created_at: str
+
+
+class CiHistory(_Out):
+    changes: list[CiChange]
+    total: int
+
+
 def build_company_intelligence_router(svc: Any) -> APIRouter:
     r = APIRouter(prefix=BASE, tags=["company-intelligence"], responses=STANDARD_ERRORS)
 
@@ -831,6 +891,19 @@ def build_company_intelligence_router(svc: Any) -> APIRouter:
     @r.get("/missing", response_model=CiMissing, operation_id="ci_missing")
     def missing(tenant_id: str, brand_id: str, authorization: Auth = None) -> Any:
         return guarded(of(Overview).missing, who(authorization), tenant_id, brand_id)
+
+    # planning and history
+    @r.get("/ideas", response_model=CiIdeas, operation_id="ci_ideas")
+    def ideas(tenant_id: str, brand_id: str, authorization: Auth = None) -> Any:
+        return guarded(of(Ideas).listing, who(authorization), tenant_id, brand_id)
+
+    @r.post("/ideas/propose", response_model=CiIdeasTaken, operation_id="ci_ideas_propose")
+    def take(tenant_id: str, brand_id: str, body: CiIdeasIn, authorization: Auth = None) -> Any:
+        return guarded(of(Ideas).take, who(authorization, True), tenant_id, brand_id, body.keys)
+
+    @r.get("/history", response_model=CiHistory, operation_id="ci_history")
+    def history(tenant_id: str, brand_id: str, limit: Limit = 100, offset: Offset = 0, authorization: Auth = None) -> Any:
+        return guarded(of(History).listing, who(authorization), tenant_id, brand_id, limit=limit, offset=offset)
 
     # reading by a model
     @r.get("/model-reading", response_model=CiModel, operation_id="ci_model")

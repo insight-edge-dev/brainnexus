@@ -17,7 +17,7 @@ itself stays in the version. Lists that only name themes for a choice from knowl
 Downgrade: refused while the queue holds anything but carried lists (nothing a person or a program added is deleted).
 
 Revision ID: 0138_topic_queue
-Revises: 0135_release_roles
+Revises: 0136_company_intelligence
 """
 
 import re
@@ -28,7 +28,7 @@ from sqlalchemy import text
 from brain_nexus.config.settings import load_settings
 
 revision = "0138_topic_queue"
-down_revision = "0135_release_roles"
+down_revision = "0136_company_intelligence"
 branch_labels = None
 depends_on = None
 

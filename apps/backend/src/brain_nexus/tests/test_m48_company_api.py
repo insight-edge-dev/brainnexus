@@ -7,6 +7,8 @@ from __future__ import annotations
 import json
 from datetime import datetime, timezone
 
+from sqlalchemy import text
+
 from brain_nexus.memory.category_knowledge import CategoryKnowledgeAdapter
 from brain_nexus.tests import m48_web as M
 from brain_nexus.tests.test_m48_company_research import A, B, ONE, OTHER, TWO, W, c, reader, run  # noqa: F401
@@ -111,13 +113,28 @@ def test_the_whole_way_over_the_api(c, db, settings, capsys):  # noqa: F811
     assert cov["parts"][0]["to"] == "2018-03-31" and "not known" in cov["meaning"] and ed("GET", "/missing")["categories_without_source"]
     assert ed("GET", "/seasons")["repeats"] and isinstance(ed("GET", "/contradictions")["pairs"], list) and ed("GET", "/model-reading")["simulated"]
 
+    # content planning: a chosen idea waits in the topic queue for another person; the history names who did what
+    ideas = ed("GET", "/ideas")["ideas"]
+    pick = next(i for i in ideas if i["kind"] == "story")
+    assert "Harbour School" in pick["subject"] and pick["known"] is None and pick["statements"][0]["item_id"]
+    took = ed("POST", "/ideas/propose", json={"keys": [pick["key"]]})
+    assert [a["subject"] for a in took["added"]] == [pick["subject"]], took
+    again = ed("GET", "/ideas")["ideas"]
+    assert next(i for i in again if i["key"] == pick["key"])["known"] == "in_the_queue"
+    with db.scoped(A, ONE) as conn:
+        q1 = conn.execute(text("SELECT state, source, asked_by FROM topic_queue WHERE topic_id=CAST(:i AS uuid)"), {"i": took["added"][0]["topic_id"]}).one()
+    assert tuple(q1) == ("proposed", "intelligence", f"{ONE}-editor")
+    ed.no("POST", "/ideas/propose", "IDEA_GONE", 409, json={"keys": ["new:nothing"]})
+    log = ed("GET", "/history")
+    assert {"profile_saved", "source_decided", "work_started", "facts_decided", "ideas_taken"} <= {x["action"] for x in log["changes"]} and log["total"] >= 8
+
     # 16: a person takes one statement back: gone from the answers and from content, at once
     ad("POST", f"/statements/{mine['fact_id']}/revoke", json={"reason": "the date was wrong"})
     assert not any("course number 10 " in s["statement"] for s in ed("POST", "/questions", json=q)["statements"]) and not any("course number 10 " in i["content"] for i in given())
 
     # 17: another client, another brand, a read-only account, a program
     other = Caller(c, f"{OTHER}:editor")
-    for path in ("/profile", "/sources", "/work", "/pages", "/statements", "/coverage", "/timeline", "/status", "/model-reading"):
+    for path in ("/profile", "/sources", "/work", "/pages", "/statements", "/coverage", "/timeline", "/status", "/model-reading", "/ideas", "/history"):
         assert c.get(base() + path, headers=other.h).status_code == 403 and c.get(base() + path, headers=see.h).status_code == 200, path
         assert c.get(base() + path).status_code == 401
     two = Caller(c, f"{TWO}:editor", base(A, TWO))
