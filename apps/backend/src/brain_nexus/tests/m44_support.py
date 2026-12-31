@@ -28,6 +28,7 @@ PLANS = ("prompt_trial_pieces", "prompt_trial_events", "prompt_trials", "prompt_
 AUTOMATIC = ("release_run_events", "release_runs", "release_candidate_events", "release_candidates", "release_policies")  # Mission 47, 0131
 RELEASES = ("release_events", "release_decisions", "release_records")
 UPLOADS = ("application_uploads", "routine_approvals", "publishing_policies", "upload_authorization_ends", "upload_authorizations")  # Mission 47, 0127
+CHANNELS = ("channel_readings", "channel_sends", "channel_oauth_sessions", "channel_connections")  # Mission 48, 0137
 
 
 def drop_file_leftovers(c) -> None:
@@ -274,9 +275,11 @@ def drop_m44_rows(engine, *, keep: tuple[str, ...] = ()) -> None:
                   *AUTOMATIC, *RELEASES, *GUARDIAN, "access_refusals", "published_reviews", "role_judgements", "role_evaluations", *PLANS, *M45, *M47_FINANCE, "competitor_notes", "platform_admin_requests", "incident_acknowledgements", "voice_pronunciations", "content_strategies", "client_provider_choices", "provider_request_links", *STUDIO, *DEVELOPMENT, *CONTENT):
             if t not in keep and c.execute(text("SELECT to_regclass(:t)"), {"t": t}).scalar() is not None:
                 c.execute(text(f"DELETE FROM {t}"))
-        for t in (*UPLOADS, "platform_switches", "manual_release_decisions", "manual_releases"):  # 0059, 0064: a release that another file recorded; 0134
+        for t in (*CHANNELS, *UPLOADS, "platform_switches", "manual_release_decisions", "manual_releases"):  # 0059, 0064: a release that another file recorded; 0134
             if c.execute(text("SELECT to_regclass(:t)"), {"t": t}).scalar() is not None:
                 c.execute(text(f"DELETE FROM {t}"))
+        if c.execute(text("SELECT to_regclass('channel_sends')")).scalar() is not None:  # 0137: a right for one of its two platforms
+            c.execute(text("DELETE FROM media_rights_decisions WHERE uses && ARRAY['telegram', 'facebook']"))
         if c.execute(text("SELECT to_regclass('provider_credit_readings')")).scalar() is not None:
             c.execute(text("UPDATE provider_requests SET credits_reserved=NULL, credits_used=NULL WHERE credits_reserved IS NOT NULL"))
             for t in ("provider_credit_readings", "provider_speech_models", "provider_library_voices"):

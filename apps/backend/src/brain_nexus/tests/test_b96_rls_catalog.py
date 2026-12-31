@@ -58,7 +58,8 @@ POLICY_EXCEPTIONS = {
     # Mission 47 (0127): the same switch, for the functions of the publisher worker that find uploads that are due, uploads that were begun
     # and connected channels (application_uploads_due, application_uploads_open, standing_authorizations_open, youtube_channels_to_read). They return ids and no content.
     **{(t, f"{t}_lookup"): ("SELECT", "{" + OWNER_ROLE + "}", "app.publication_lookup")
-       for t in ("manual_releases", "upload_authorizations", "upload_authorization_ends", "application_uploads", "youtube_connections")},
+       for t in ("manual_releases", "upload_authorizations", "upload_authorization_ends", "application_uploads", "youtube_connections",
+                 "channel_connections")},  # Mission 48 (0137): the same for a connected Telegram channel or Facebook Page (channel_connections_to_read)
     # Mission 45 (0079): fed knowledge that waits for a worker is found across tenants. Owner-role only SELECT used solely
     # inside the SECURITY DEFINER function knowledge_feed_waiting, which returns ids and no content (as in 0051 above).
     ("knowledge_feed_jobs", "knowledge_feed_jobs_relay"): ("SELECT", "{" + OWNER_ROLE + "}", "app.knowledge_feed_relay"),
