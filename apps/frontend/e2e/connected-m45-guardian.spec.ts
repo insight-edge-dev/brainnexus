@@ -34,7 +34,7 @@ const LOST = { request_id: "00000000-0000-4000-8000-000000000902", tenant_id: "p
 const LINK = { url: "https://fixture.example/offer", tenant_id: "fx-client-a", brand_id: "fx-brand-a", state: "not_checked", may_be_published: false, reason: "never checked", search: null, content: { state: "unknown", holds: [], found: [], unknown: [], notice: null, sha256: null, read_at: null, look_sha256: null, look: null }, last_check: null };
 const CONNECTION = { tenant_id: "fx-client-a", platform: "youtube", account_id: "fx-acc-yt", brand_id: "fx-brand-a", name: "Fixture channel", state: "critical", posts_wait: true, text: "The permission was taken back.", code: "REVOKED", renewed_at: null, since: T, test_connection: true, ends_at: null };
 const REFUSED = { person_tenant: "fx-client-a", actor_id: "fx-editor", aimed_client: "fx-client-b", sort: "outside", refused: 7, most_in_a_quarter: 6, first_at: T, last_at: T, code: "SCOPE_DENIED", route: "GET /sandbox/v1/clients/{tenant_id}" };
-const QUEUED = { run_id: "00000000-0000-4000-8000-0000000000c1", tenant_id: "fx-client-a", brand_id: "fx-brand-a", automation_id: "fx-auto-1", name: "Fixture automation", trigger: "schedule", status: "queued", priority: 2, priority_name: "On schedule", created_at: T, started_at: null, attempt: 1, why: "CLIENT_SHARE", why_text: "This client uses its share of the places." };
+const QUEUED = { run_id: "00000000-0000-4000-8000-0000000000c1", tenant_id: "fx-client-a", brand_id: "fx-brand-a", automation_id: "fx-auto-1", name: "Fixture automation", trigger: "schedule", status: "queued", priority: 2, priority_name: "On schedule", created_at: T, started_at: null, attempt: 1, why: "CLIENT_SHARE", why_text: "This client uses its share of the places.", no_progress_since: null };
 const ENDED = {
   item_id: "00000000-0000-4000-8000-0000000000d1", tenant_id: "fx-client-a", brand_id: "fx-brand-a", job_id: "fx-job-1", ending_id: "fx-end-1", platform: "youtube", platform_ref: null, todo: "take_down_or_renew", state: "open", created_at: T,
   outcome: null, report_note: null, observed_at: null, reported_by: null, settled_by: null, settled_at: null, why: "expired", ended_at: T,
@@ -439,6 +439,12 @@ test("orders without a known outcome: only who may settle one is asked, with an 
   await expect(page.getByTestId("settle-done")).toContainText("The cost is recorded.");
   await expect(page.getByTestId("open-order")).toHaveCount(0);
   expect(posts(log.calls, path).map((c) => c.body)).toEqual([{ tenant_id: "platform-operator", charged_usd: "1.25", evidence: "Invoice of December, line 7" }]);
+});
+
+test("queue: a run that counts as running and does not move is not shown as work", async ({ page }) => {
+  await open(page, "/platform/guardian/queue", CTX_ADMIN, { "guardian/queue": { items: [{ ...QUEUED, status: "running", why: null, why_text: null, started_at: T, no_progress_since: T }], running: 1, waiting: 0, limits: { places: 4, kept_for_urgent: 1 } } });
+  await expect(page.getByTestId("queue-still")).toContainText("No progress since");
+  await expect(page.getByTestId("queue-item")).not.toContainText("At work");
 });
 
 test("queue: a client's team sees why work waits and may not take the places kept for urgent work", async ({ page }) => {

@@ -21,7 +21,7 @@ import { Card, GuardianFrame, StateBadge } from "./GuardianFrame";
 
 const NAME: Record<string, string> = {
   memory_used: "Memory in use", disk_used: "Disk in use", waiting: "Runs that wait", running: "Runs at work", waiting_oldest: "Longest wait", workers: "Workers", queue_age: "An order waits for a worker",
-  failed_work: "Runs that failed in the last day", collection: "Sources that are not read in time",
+  stuck_work: "Runs without progress", failed_work: "Runs that failed in the last day", collection: "Sources that are not read in time",
   watchdog_alive: "Watchdog", watchdog_challenge: "Watchdog: last weekly challenge", unusual_look: "Unusual figures of the day", event_keeping: "Old events removed",
   handoffs_complete: "Steps handed over completely", effects_twice: "Posts made twice",
   backup_age: "Age of the newest backup", restore_check: "Last restore check", restore_time: "Time a restore takes", backup_away: "Copy away from the server", runway_days: "Balance lasts",
