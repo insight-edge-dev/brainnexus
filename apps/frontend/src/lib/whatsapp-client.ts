@@ -317,8 +317,8 @@ export function whatsappPackageUrl(jobId: string): string | null {
   return /^[0-9a-f-]{36}$/.test(jobId) ? `/api/sandbox/whatsapp/jobs/${jobId}/package/download` : null;
 }
 
-/** Release by hand of one item (PROPOSED ADR-0075; closed by default; the backend decides every step). Same steps for both platforms. */
-export type ReleasePlatform = "whatsapp" | "youtube";
+/** Release by hand of one item (PROPOSED ADR-0075; closed by default; the backend decides every step). Same steps for every platform. */
+export type ReleasePlatform = "whatsapp" | "youtube" | "telegram" | "facebook";
 export const releaseApi = (platform: ReleasePlatform) => ({
   status: (jobId: string) => sandboxGet<ReleaseStatus>(`${platform}/jobs/${seg(jobId)}/release`),
   request: (jobId: string, body: ReleaseRequestBody) => sandboxPost<ReleaseView>(`${platform}/jobs/${seg(jobId)}/release`, body, intentKey("release-ask")),

@@ -13,6 +13,7 @@ import type { ReleaseStatus, UploadStand } from "../../contracts/generated";
 import { formatUtc } from "../../lib/format";
 import { roleBlock } from "../../lib/roles";
 import { useSandbox } from "../../lib/use-sandbox";
+import { channelsApi, isChannelPlatform, postText } from "../../lib/channels-client";
 import { youtubeApi } from "../../lib/publishing-client";
 import { releaseApi, whatsappApi, type ReleasePlatform } from "../../lib/whatsapp-client";
 import { ActionError, ActionStatus, RoleNote, useAction } from "../m37/common";
@@ -31,6 +32,15 @@ const SAYS = {
     channel: "https://www.youtube.com/channel/UC…", link: "Link of the uploaded video", example: () => "https://youtu.be/…",
     record: "Record the upload", recorded: "The upload is recorded. The video is private.", go: "Give the GO for one upload",
   },
+  // Mission 48: only the application posts there, never a person from here; the words about a post by hand are never shown
+  telegram: {
+    title: "Release for one post in the channel", closed: "Posting by the application is closed here.", done: "Posted.", not: "Not posted",
+    channel: "", link: "", example: () => "", record: "", recorded: "", go: "Give the GO for one post",
+  },
+  facebook: {
+    title: "Release for one post on the Page", closed: "Posting by the application is closed here.", done: "Posted.", not: "Not posted",
+    channel: "", link: "", example: () => "", record: "", recorded: "", go: "Give the GO for one post",
+  },
 } as const;
 const STAGE: Record<string, string> = {
   REQUESTED: "Waiting for the independent reviewer.",
@@ -47,6 +57,29 @@ const APP_STAGE: Record<string, string> = {
   GO: "GO given. The application uploads it at its time.",
   PLACED: "The application is uploading it, or looks up what became of the upload.",
 };
+
+const POST_STAGE: Record<string, string> = {
+  GO: "GO given. The application posts it at its time.",
+  PLACED: "The application is posting it, or looks up what became of the post.",
+};
+
+/** What stands between a post on Telegram or Facebook and its channel, and who can give it: the same record, in the words of a post. */
+function PostMissing({ u }: { u: Pick<UploadStand, "ready" | "missing"> }) {
+  if (u.ready) return <Notice tone="info"><span data-testid="channel-post-ready">Everything is there: the application posts it at its time.</span></Notice>;
+  if (!u.missing.length) return null;
+  return (
+    <div data-testid="channel-post-missing">
+      <p className="small">Before the application may post this:</p>
+      <ul className="small">
+        {u.missing.map((m) => (
+          <li key={m.code} data-code={m.code}>
+            {postText(m.code) ?? m.what} <span className="muted">Who can give it: {m.who}.</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 /** What stands between a video and its upload by the application, and who can give it. */
 export function UploadMissing({ u }: { u: Pick<UploadStand, "switched_on" | "ready" | "missing"> }) {
@@ -69,6 +102,7 @@ export function UploadMissing({ u }: { u: Pick<UploadStand, "switched_on" | "rea
 export function ManualRelease({ platform, jobId, version, roles, onDone }: { platform: ReleasePlatform; jobId: string; version: number; roles: string[] | null; onDone: () => void }) {
   const act = useAction();
   const api = releaseApi(platform);
+  const post = isChannelPlatform(platform); // Telegram, Facebook: the application posts, or nobody does
   const say = SAYS[platform];
   const [hidden, setHidden] = useState(false); // YouTube: the person confirms that the video is private
   const load = useCallback(() => releaseApi(platform).status(jobId), [platform, jobId, version]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -81,8 +115,8 @@ export function ManualRelease({ platform, jobId, version, roles, onDone }: { pla
   const r = s.release;
   const state = r?.state ?? null;
   const fresh = !state || state === "REVOKED" || state === "EXPIRED" || (r?.way === "application" && r.outcome === "NOT_PLACED");
-  const can = platform === "youtube" && !!s.upload?.switched_on;
-  const app = fresh ? can && byApp : r?.way === "application";
+  const can = (platform === "youtube" || post) && !!s.upload?.switched_on;
+  const app = post || (fresh ? can && byApp : r?.way === "application");
   const open = app ? can : s.open;
   const step = fresh ? "request" : state === "REQUESTED" ? "review" : state === "REVIEWED" ? "go" : app && (state === "GO" || state === "PLACED") ? "wait" : state === "GO" ? "place" : state === "PLACED" ? "receipt" : null;
   const need = step === "review" ? s.roles.review : step === "go" ? s.roles.go : s.roles.place;
@@ -110,7 +144,7 @@ export function ManualRelease({ platform, jobId, version, roles, onDone }: { pla
           return say.recorded;
         }
         // what the person saw is what gets signed: the package is read again and compared by the backend
-        const p = await (platform === "youtube" ? youtubeApi : whatsappApi).contentPackage(jobId);
+        const p = await (isChannelPlatform(platform) ? channelsApi(platform) : platform === "youtube" ? youtubeApi : whatsappApi).contentPackage(jobId);
         const seen = { asset_sha256: p.asset_sha256, content_sha256: p.content_sha256, reason: f.reason.trim() };
         if (step === "place") await api.place(r.release_id, seen);
         else await api.sign(r.release_id, step === "go" ? "go" : "review", seen);
@@ -120,8 +154,8 @@ export function ManualRelease({ platform, jobId, version, roles, onDone }: { pla
   return (
     <section className="stack" data-testid="wa-release" data-open={open} data-state={state ?? "NONE"} aria-labelledby={`wa-rl-${jobId}`}>
       <h3 id={`wa-rl-${jobId}`}>{say.title}</h3>
-      {s.upload && !["PUBLISHED", "PLACED"].includes(r?.outcome ?? state ?? "") ? <UploadMissing u={s.upload} /> : null}
-      {can && fresh ? (
+      {s.upload && !["PUBLISHED", "PLACED"].includes(r?.outcome ?? state ?? "") ? post ? <PostMissing u={s.upload} /> : <UploadMissing u={s.upload} /> : null}
+      {can && fresh && !post ? (
         <fieldset className="stack" data-testid="yt-release-way">
           <legend className="small">Who uploads it</legend>
           <label className="check-row"><input type="radio" name={`way-${jobId}`} checked={byApp} data-testid="yt-way-application" onChange={() => setByApp(true)} /> The application, at the planned time</label>
@@ -141,8 +175,8 @@ export function ManualRelease({ platform, jobId, version, roles, onDone }: { pla
       {r ? (
         <>
           <p>
-            {r.outcome === "PUBLISHED" ? (r.way === "application" ? "Uploaded by the application. " : `${say.done} `) : r.outcome === "NOT_PLACED" ? `${say.not}. ` : ""}
-            {(r.way === "application" ? APP_STAGE[r.state] : undefined) ?? STAGE[r.state]} {["REQUESTED", "REVIEWED", "GO"].includes(r.state) ? `Valid until ${formatUtc(r.expires_at)}.` : ""}
+            {r.outcome === "PUBLISHED" ? (r.way === "application" ? (post ? "Posted by the application. " : "Uploaded by the application. ") : `${say.done} `) : r.outcome === "NOT_PLACED" ? `${say.not}. ` : ""}
+            {(r.way === "application" ? (post ? POST_STAGE : APP_STAGE)[r.state] : undefined) ?? STAGE[r.state]} {["REQUESTED", "REVIEWED", "GO"].includes(r.state) ? `Valid until ${formatUtc(r.expires_at)}.` : ""}
           </p>
           {r.decisions.length ? (
             <ul className="small">
