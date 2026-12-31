@@ -63,8 +63,8 @@ try() { # name, function: every part says what is wrong with it, the next one ru
 BREAK="sed -i 's/respond 404/respond 200/' '$ROOT/infra/deploy/proxy/auth.caddy.example'"   # the administration of the sign-in answers from outside
 idle() { [ "$(systemctl show -p ActiveState --value brain-nexus-release.service)" = inactive ]; }
 release_overlay() { # images that were given: the files of this machine on top, as in every release it makes
-  # The image carries bytecode that is never compared with its source (Dockerfile: unchecked-hash). Files put on top of it count only once it is compiled again.
-  printf 'FROM %s\nUSER 0\nCOPY apps/backend/src /app/src\nRUN python -m compileall -q -f --invalidation-mode unchecked-hash /app/src\nUSER 10001:10001\n' "$1" >$w/overlay
+  # The image carries bytecode that is never compared with its source (Dockerfile: unchecked-hash). Files put on top of it count only once it is compiled again (no shell in this image: the program itself is named).
+  printf 'FROM %s\nUSER 0\nCOPY apps/backend/src /app/src\nRUN ["python", "-m", "compileall", "-q", "-f", "--invalidation-mode", "unchecked-hash", "/app/src"]\nUSER 10001:10001\n' "$1" >$w/overlay
   docker build -q -f $w/overlay -t "$1" "$ROOT" >/dev/null
   docker run --rm --network none --entrypoint python "$1" -c 'from brain_nexus.core import amendments as a; assert any("rehearsal_acceptance" in str(c) for c in a.accepted.__code__.co_consts)' \
     || fail "the image does not run the files of this rehearsal"; }
