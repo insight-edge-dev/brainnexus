@@ -4,8 +4,9 @@
 #   docker compose -f infra/deploy/topology/compose.watchdog-host.yml --env-file /etc/brain-nexus/watchdog-host.env config --quiet
 #
 # Probes core (public HTTPS), data and media (mesh) every 60 s (watchdog.external.json.example; A8 cadence 60,
-# expected services core/data/media). Alerts go to mock sinks until B-13 picks a real channel: T22 acceptance
-# ("prove independent notification receipt") cannot pass before that. The status page binds to loopback only.
+# expected services core/data/media). People are told by Telegram or a webhook, OFF BY DEFAULT: BN_ALERT_DELIVERY_ENABLED=1, and the values in a
+# file of this host alone (BN_WATCHDOG_ALERTS_FILE, secrets/watchdog-alerts.env.example). T22 acceptance ("prove independent notification
+# receipt") needs that and a person who got the message. The status page binds to loopback only.
 name: brain-nexus-${BN_DEPLOY_ENV:?set BN_DEPLOY_ENV=staging|production}-watchdog-external
 
 services:
@@ -22,6 +23,10 @@ services:
     environment:
       BN_WATCHDOG_PROBE_HOSTS: ${BN_WATCHDOG_PROBE_HOSTS:?comma list of the probed host names (public console + mesh names)}
       BN_PROVIDER_REAL_ENABLED: "0"
+      BN_ALERT_DELIVERY_ENABLED: ${BN_ALERT_DELIVERY_ENABLED:-0}
+    env_file:
+      - path: ${BN_WATCHDOG_ALERTS_FILE:-/etc/brain-nexus/secrets/watchdog-alerts.env}
+        required: false  # nothing is sent without it
     volumes:
       - ${BN_WATCHDOG_CONFIG_FILE:?reviewed copy of infra/deploy/topology/watchdog.external.json.example}:/etc/brain-nexus/watchdog.json:ro
       - watchdog-external-state:/var/lib/brainnexus/watchdog
@@ -41,7 +46,8 @@ services:
         limits: { cpus: "0.5", memory: 256m }
 
 networks:
-  # Needs egress (public HTTPS + the WireGuard mesh); the host firewall limits it to the probed endpoints.
+  # Needs egress (public HTTPS + the WireGuard mesh); the host firewall limits it to the probed endpoints and,
+  # with alerts on, api.telegram.org or the host of the webhook on 443.
   probe:
     name: brain-nexus-${BN_DEPLOY_ENV}-watchdog-probe
 

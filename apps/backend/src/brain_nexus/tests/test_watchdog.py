@@ -4,7 +4,7 @@ process independence and a real out-of-process outage drill. No primary DB is us
 Pack-required tests: no initial heartbeat → incident · stale heartbeat → incident · primary api+workers+DB all
 stopped → watchdog still detects · missed ack → escalation · duplicate incident suppressed · open incident
 freezes scope + pending approvals; publish intent in frozen scope denied · reset requires named human ·
-mock sinks only; any real sink config → refuse · synthetic incident receipts rejected as gate evidence.
+a sink that carries a value or is not known → refuse (Telegram and webhook: test_m48_watchdog_delivery.py) · synthetic incident receipts rejected as gate evidence.
 """
 
 from __future__ import annotations

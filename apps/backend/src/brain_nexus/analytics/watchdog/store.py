@@ -39,6 +39,15 @@ CREATE TABLE IF NOT EXISTS freezes (
 CREATE TABLE IF NOT EXISTS notifications (
   seq INTEGER PRIMARY KEY AUTOINCREMENT, incident_id TEXT, sink TEXT NOT NULL, event TEXT NOT NULL,
   target_role TEXT, at_ms INTEGER NOT NULL, receipt TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS deliveries (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, notification_seq INTEGER REFERENCES notifications(seq), sink TEXT NOT NULL,
+  at_ms INTEGER NOT NULL, result TEXT NOT NULL CHECK (result IN ('delivered','failed','not_sent')), code TEXT NOT NULL,
+  receipt TEXT, stand_in INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS deliveries_notification ON deliveries(notification_seq);
+CREATE TRIGGER IF NOT EXISTS deliveries_no_update BEFORE UPDATE ON deliveries
+  BEGIN SELECT RAISE(ABORT, 'deliveries are append-only'); END;
+CREATE TRIGGER IF NOT EXISTS deliveries_no_delete BEFORE DELETE ON deliveries
+  BEGIN SELECT RAISE(ABORT, 'deliveries are append-only'); END;
 CREATE TABLE IF NOT EXISTS events (
   seq INTEGER PRIMARY KEY AUTOINCREMENT, at_ms INTEGER NOT NULL, kind TEXT NOT NULL, payload TEXT NOT NULL);
 CREATE TRIGGER IF NOT EXISTS events_no_update BEFORE UPDATE ON events
