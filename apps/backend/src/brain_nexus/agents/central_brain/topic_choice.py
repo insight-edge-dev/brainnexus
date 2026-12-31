@@ -160,6 +160,29 @@ def alike(a: str, b: str) -> bool:
     return min(len(x), len(y)) >= 2 and len(x & y) / min(len(x), len(y)) >= SAME_TOPIC_OVERLAP
 
 
+class Subjects:
+    """Many subjects, and which of them is the same as a given one (``same_topic``). Only those are compared that share one of its two
+    rarest words, because two subjects are never the same when they differ in more than one: a queue may hold thousands (Mission 48)."""
+
+    def __init__(self, topics: Any = ()):
+        self._keys: dict[str, str] = {}
+        self._words: dict[str, list[str]] = {}
+        for t in topics:
+            self.add(t)
+
+    def add(self, topic: str) -> None:
+        if topic and topic_key(topic) not in self._keys:
+            self._keys[topic_key(topic)] = topic
+            for w in _said_of(topic):
+                self._words.setdefault(w, []).append(topic)
+
+    def same_as(self, topic: str) -> str | None:
+        if (found := self._keys.get(topic_key(topic))) is not None:
+            return found
+        rare = sorted((self._words.get(w, []) for w in _said_of(topic)), key=len)[:2]
+        return next((t for near in rare for t in near if same_topic(t, topic)), None)
+
+
 def _none_left(ranked: list[dict[str, Any]]) -> str:
     """Why no subject could be taken from the approved notes, and what a person can do."""
     n = sum(str(c["excluded"]).startswith("already planned") for c in ranked)
@@ -195,9 +218,17 @@ def subjects_left(db: Any, tenant: str, brand: str, pipeline: str, listed: list[
     """What an automation can still make: the subjects of its list, or of the approved notes of this client and brand, that are not planned
     or made yet on its channel. Counted for the page; which one a run takes is decided by ``choose`` when it starts."""
     with db.scoped(tenant, brand) as conn:
-        past = planned_on(conn, tenant, brand, pipeline) if pipeline in SCENARIOS else []
         if listed:
-            return {"source": "list", "left": sum(1 for t in listed if not any(same_topic(p, t) for p in past)), "held_back": 0}
+            past = Subjects(planned_on(conn, tenant, brand, pipeline) if pipeline in SCENARIOS else [])
+            return {"source": "list", "left": sum(1 for t in listed if past.same_as(t) is None), "held_back": 0}
+        waiting = held_back(conn, tenant)
+    return {"source": "notes", "left": len(open_titles(db, tenant, brand, pipeline, language)), "held_back": waiting}
+
+
+def open_titles(db: Any, tenant: str, brand: str, pipeline: str, language: str | None = None) -> list[str]:
+    """The subjects of the approved, readable notes of this client and brand that nobody planned or made yet (from at most 2,000 notes)."""
+    with db.scoped(tenant, brand) as conn:
+        past = planned_on(conn, tenant, brand, pipeline) if pipeline in SCENARIOS else []
         titles = list(conn.execute(text(
             f"SELECT i.title FROM client_intelligence_items i WHERE {_LIVE} AND i.review_state='approved' AND i.purpose='facts' AND i.trust <> 'low'"
             " AND i.ai_use='allowed' LIMIT 1000"), {"t": tenant, "now": datetime.now(timezone.utc)}).scalars())
@@ -205,14 +236,13 @@ def subjects_left(db: Any, tenant: str, brand: str, pipeline: str, listed: list[
             "SELECT m.title FROM memory_items m WHERE m.tenant_id=:t AND m.brand_id=:b AND m.kind='knowledge' AND m.trust='trusted' AND m.status='active'"
             f" AND NOT EXISTS (SELECT 1 FROM memory_items n WHERE n.supersedes = m.item_id AND n.kind = m.kind) AND {revocation.item_not_tombstoned('m')}"
             f" AND {IN_FORCE} LIMIT 1000"), {"t": tenant, "b": brand}).scalars()
-        waiting = held_back(conn, tenant)
-    past = list(dict.fromkeys((*past, *history(db, tenant, brand))))
+    known = Subjects((*past, *history(db, tenant, brand)))
     open_: dict[str, str] = {}
     for topic, no in map(subject_of, titles):
         if no is None and len(topic) >= 3 and fits(topic, pipeline) and (not language or wording.matches(topic, language)) \
-                and not any(same_topic(p, topic) for p in past):
+                and known.same_as(topic) is None:
             open_[topic_key(topic)] = topic
-    return {"source": "notes", "left": len(open_), "held_back": waiting}
+    return list(open_.values())
 
 
 def next_open(subjects: list[str], first: int, planned: list[str]) -> tuple[int, list[dict[str, str]]]:
@@ -399,11 +429,13 @@ def _effect(ranked: list[dict[str, Any]], pick: dict[str, Any] | None, strategy:
 
 def choose(db: Any, settings: Any, p: Any, tenant: str, brand: str, theme: str, pipeline: str, *,
            memory: Any = None, run_id: str | None = None, min_score: float = 0.0,
-           now: datetime | None = None) -> dict[str, Any]:
-    """The ranked candidates and the selected one (``selected`` is None when nothing qualifies, with the reason)."""
+           now: datetime | None = None, language: str | None = None, known: Any = (), most: int = 15) -> dict[str, Any]:
+    """The ranked candidates and the selected one (``selected`` is None when nothing qualifies, with the reason).
+
+    Mission 48, for the topic queue: ``known`` are further subjects that count as planned, ``most`` how many candidates come back."""
     now = now or datetime.now(timezone.utc)
     # Mission 44: a Hindi run takes its topic from Hindi knowledge, any other one from knowledge in its theme's language
-    language = _language(db, tenant, brand, run_id) or ("hi" if wording.matches(theme, "hi") and wording.share(theme) else "en")
+    language = language or _language(db, tenant, brand, run_id) or ("hi" if wording.matches(theme, "hi") and wording.share(theme) else "en")
     found = KnowledgeComposer(db, settings).compose(p, tenant, brand, theme, k=30, levels=("shared", "client"))
     items = [{**it, "freshness": it["provenance"]["freshness"]} for it in found["items"] if it["claim_support"]]
     own = _brand_rows(memory, p, brand) if memory is not None else []
@@ -425,6 +457,7 @@ def choose(db: Any, settings: Any, p: Any, tenant: str, brand: str, theme: str, 
     if pipeline in SCENARIOS:  # everything planned on this channel, however long ago: the calendar would hold a piece about it
         with db.scoped(tenant, brand) as conn:
             past = list(dict.fromkeys((*past, *planned_on(conn, tenant, brand, pipeline))))
+    there = Subjects((*past, *known))
     results = active_learning.measured(db, tenant, brand, exclude_run=run_id)
     signals = research_history.wanted_now(research_history.approved_runs(db, tenant, brand, "W03"),
                                           now.isoformat(timespec="milliseconds").replace("+00:00", "Z"))
@@ -438,7 +471,7 @@ def choose(db: Any, settings: Any, p: Any, tenant: str, brand: str, theme: str, 
         if len(topic) < 3 or topic_key(topic) in out:
             continue
         slugs = [str(s) for s in it.get("topics") or []]
-        clash = next((t for t in past if same_topic(t, topic)), None)
+        clash = there.same_as(topic)
         nearest = min((cosine_distance(emb.vector(topic), v) for _, v in past_vec), default=None)
         fit, avoided = _strategy_fit(strategy, topic, slugs)
         reached, pieces = _performance(results["pieces"], topic, slugs, topics_of)
@@ -477,7 +510,7 @@ def choose(db: Any, settings: Any, p: Any, tenant: str, brand: str, theme: str, 
               + (f"; {effect['summary']}" if strategy or results["pieces"] or signals or plans else "") if pick else
               "; ".join(([waits_for_answer(waiting)] if waiting else []) + (
                   [_none_left(ranked)] if ranked else [] if waiting else ["the brand may read no approved knowledge for this theme"])))
-    return {"version": VERSION, "search": found["search"], "theme": theme, "language": language, "selected": pick, "reason": reason, "candidates": ranked[:15],
+    return {"version": VERSION, "search": found["search"], "theme": theme, "language": language, "selected": pick, "reason": reason, "candidates": ranked[:most],
             "candidates_total": len(ranked), "history_considered": len(past), "weights": WEIGHTS,
             "strategy_source": strategy["source"] if strategy else None,
             "learning_used": [{**{k: r[k] for k in ("ref", "target_key", "uses", "basis", "basis_label", "synthetic")},
@@ -533,5 +566,5 @@ def record_choice(db: Any, tenant: str, brand: str, execution_id: str, choice: d
     return ck.record(db, tenant, brand, execution_id, rows)
 
 
-__all__ = ["VERSION", "WEIGHTS", "active_strategy", "choose", "clean_topic", "fits", "history", "record_choice",
+__all__ = ["VERSION", "WEIGHTS", "Subjects", "active_strategy", "choose", "clean_topic", "fits", "history", "open_titles", "record_choice",
            "same_topic", "alike"]

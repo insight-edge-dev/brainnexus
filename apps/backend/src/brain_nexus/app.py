@@ -299,6 +299,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     from brain_nexus.sandbox.planning_router import build_planning_router
 
     app.include_router(build_planning_router(sandbox))  # /sandbox/v1/planning
+    from brain_nexus.sandbox.topics_router import build_topics_router  # Mission 48: B-18
+    app.include_router(build_topics_router(sandbox))  # /sandbox/v1/topics
     app.include_router(build_look_back_router(sandbox))  # analytics/look-back
     app.include_router(build_intelligence_use_router(sandbox))  # agents/knowledge, executions/*/contexts, learning/insights, prompts/drafts
     app.include_router(build_work_registry_router(sandbox))  # work-registry: workflows, agents, abilities, tools

@@ -32,6 +32,7 @@ from brain_nexus.core.clients import ClientError, ClientStore, is_platform_admin
 from brain_nexus.core.contracts import Scope
 from brain_nexus.workflows.automation import definition as D
 from brain_nexus.workflows.automation import routing as R
+from brain_nexus.workflows.automation import topic_queue
 
 KEY = "draft-test:"
 
@@ -139,6 +140,12 @@ def _prepare(store: Any, conn: Any, p: Principal, tid: str, brand: str, aid: str
     if topic is not None:
         plan["topic_hint"] = topic
         plan.pop("topic_selection", None)
+    elif plan.get("topic_from") == "queue":  # Mission 48: the next approved subject is only looked at
+        of = aid or str(uuid.UUID(int=0))
+        found, _ = topic_queue.pick(conn, tid, brand, of, pipeline=plan["pipeline"], language=plan["context_only"]["language"], properties=None, peek=True)
+        if found is None and not plan.get("topic_hint"):
+            raise ClientError(409, topic_queue.NO_TOPIC, topic_queue.why_none(conn, tid, brand, of))
+        plan["topic_hint"] = found["subject"] if found else plan["topic_hint"]
     elif plan.get("topic_rotation"):
         plan["topic_hint"] = plan["topic_rotation"][0]
     plan["budget_microcredits"] = ceiling
