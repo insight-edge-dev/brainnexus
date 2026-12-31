@@ -20723,7 +20723,7 @@
             "$ref": "#/components/schemas/CiRange"
           },
           "settings": {
-            "$ref": "#/components/schemas/ProfileIn-Output"
+            "$ref": "#/components/schemas/CiProfileIn"
           },
           "status": {
             "enum": [
@@ -20778,6 +20778,234 @@
         "title": "CiProfile",
         "type": "object"
       },
+      "CiProfileIn": {
+        "additionalProperties": false,
+        "description": "The settings of one company. No key, no password and no price stands here.",
+        "properties": {
+          "categories": {
+            "items": {
+              "enum": [
+                "company",
+                "competitor",
+                "partner",
+                "regulator",
+                "industry",
+                "news",
+                "social"
+              ],
+              "type": "string"
+            },
+            "title": "Categories",
+            "type": "array"
+          },
+          "competitors": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 40,
+            "title": "Competitors",
+            "type": "array"
+          },
+          "depth": {
+            "default": 2,
+            "maximum": 5.0,
+            "minimum": 0.0,
+            "title": "Depth",
+            "type": "integer"
+          },
+          "domains": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Domains",
+            "type": "array"
+          },
+          "frequency": {
+            "default": "manual",
+            "enum": [
+              "manual",
+              "six_hours",
+              "daily",
+              "weekly",
+              "monthly"
+            ],
+            "title": "Frequency",
+            "type": "string"
+          },
+          "fresh_days": {
+            "default": 365,
+            "maximum": 3650.0,
+            "minimum": 1.0,
+            "title": "Fresh Days",
+            "type": "integer"
+          },
+          "history_from": {
+            "format": "date",
+            "title": "History From",
+            "type": "string"
+          },
+          "history_to": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "History To"
+          },
+          "keep_text_days": {
+            "default": 1095,
+            "maximum": 3650.0,
+            "minimum": 30.0,
+            "title": "Keep Text Days",
+            "type": "integer"
+          },
+          "languages": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Languages",
+            "type": "array"
+          },
+          "leave_out": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 60,
+            "title": "Leave Out",
+            "type": "array"
+          },
+          "money_month_microcredits": {
+            "default": 0,
+            "maximum": 1500000000.0,
+            "minimum": 0.0,
+            "title": "Money Month Microcredits",
+            "type": "integer"
+          },
+          "names": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Names",
+            "type": "array"
+          },
+          "node_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Node Id"
+          },
+          "pages_history": {
+            "default": 20000,
+            "maximum": 1000000.0,
+            "minimum": 1.0,
+            "title": "Pages History",
+            "type": "integer"
+          },
+          "pages_month": {
+            "default": 10000,
+            "maximum": 1000000.0,
+            "minimum": 1.0,
+            "title": "Pages Month",
+            "type": "integer"
+          },
+          "pages_per_source": {
+            "default": 500,
+            "maximum": 100000.0,
+            "minimum": 1.0,
+            "title": "Pages Per Source",
+            "type": "integer"
+          },
+          "part": {
+            "default": "month",
+            "enum": [
+              "month",
+              "quarter",
+              "year"
+            ],
+            "title": "Part",
+            "type": "string"
+          },
+          "people": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 60,
+            "title": "People",
+            "type": "array"
+          },
+          "products": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 60,
+            "title": "Products",
+            "type": "array"
+          },
+          "regions": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 40,
+            "title": "Regions",
+            "type": "array"
+          },
+          "regulators": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Regulators",
+            "type": "array"
+          },
+          "topics": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 60,
+            "title": "Topics",
+            "type": "array"
+          },
+          "undated": {
+            "default": "keep",
+            "enum": [
+              "keep",
+              "leave_out"
+            ],
+            "title": "Undated",
+            "type": "string"
+          },
+          "website": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Website"
+          }
+        },
+        "required": [
+          "history_from"
+        ],
+        "title": "CiProfileIn",
+        "type": "object"
+      },
       "CiProfileRead": {
         "additionalProperties": false,
         "properties": {
@@ -20829,7 +21057,7 @@
             "title": "Expected Version"
           },
           "settings": {
-            "$ref": "#/components/schemas/brain_nexus__intelligence__profiles__ProfileIn"
+            "$ref": "#/components/schemas/CiProfileIn"
           }
         },
         "required": [
@@ -101276,230 +101504,116 @@
         "title": "ProfileDraft",
         "type": "object"
       },
-      "ProfileIn-Output": {
+      "ProfileIn": {
         "additionalProperties": false,
-        "description": "The settings of one company. No key, no password and no price stands here.",
         "properties": {
-          "categories": {
-            "items": {
-              "enum": [
-                "company",
-                "competitor",
-                "partner",
-                "regulator",
-                "industry",
-                "news",
-                "social"
-              ],
-              "type": "string"
-            },
-            "title": "Categories",
-            "type": "array"
+          "behind_it": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "who runs the channel and whom it works with",
+            "title": "Behind It"
           },
-          "competitors": {
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 40,
-            "title": "Competitors",
-            "type": "array"
+          "description": {
+            "maxLength": 1000,
+            "minLength": 10,
+            "title": "Description",
+            "type": "string"
           },
-          "depth": {
-            "default": 2,
-            "maximum": 5.0,
+          "expected_version": {
+            "description": "the newest version the person saw; 0: there is none",
             "minimum": 0.0,
-            "title": "Depth",
+            "title": "Expected Version",
             "type": "integer"
           },
-          "domains": {
+          "links": {
+            "description": "pages the brand has approved",
             "items": {
               "type": "string"
             },
-            "maxItems": 20,
-            "title": "Domains",
+            "maxItems": 10,
+            "title": "Links",
             "type": "array"
           },
-          "frequency": {
-            "default": "manual",
-            "enum": [
-              "manual",
-              "six_hours",
-              "daily",
-              "weekly",
-              "monthly"
-            ],
-            "title": "Frequency",
+          "looks_after": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "title": "Looks After",
             "type": "string"
           },
-          "fresh_days": {
-            "default": 365,
-            "maximum": 3650.0,
-            "minimum": 1.0,
-            "title": "Fresh Days",
-            "type": "integer"
-          },
-          "history_from": {
-            "format": "date",
-            "title": "History From",
-            "type": "string"
-          },
-          "history_to": {
+          "platform_identity": {
             "anyOf": [
               {
-                "format": "date",
+                "maxLength": 200,
+                "minLength": 3,
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "History To"
+            "description": "the name or number of the account at the platform",
+            "title": "Platform Identity"
           },
-          "keep_text_days": {
-            "default": 1095,
-            "maximum": 3650.0,
-            "minimum": 30.0,
-            "title": "Keep Text Days",
-            "type": "integer"
-          },
-          "languages": {
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 20,
-            "title": "Languages",
-            "type": "array"
-          },
-          "leave_out": {
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 60,
-            "title": "Leave Out",
-            "type": "array"
-          },
-          "money_month_microcredits": {
-            "default": 0,
-            "maximum": 1500000000.0,
-            "minimum": 0.0,
-            "title": "Money Month Microcredits",
-            "type": "integer"
-          },
-          "names": {
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 20,
-            "title": "Names",
-            "type": "array"
-          },
-          "node_id": {
+          "promise": {
             "anyOf": [
               {
-                "maxLength": 64,
+                "maxLength": 300,
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Node Id"
+            "description": "what people get from the channel; empty: not written yet",
+            "title": "Promise"
           },
-          "pages_history": {
-            "default": 20000,
-            "maximum": 1000000.0,
-            "minimum": 1.0,
-            "title": "Pages History",
-            "type": "integer"
-          },
-          "pages_month": {
-            "default": 10000,
-            "maximum": 1000000.0,
-            "minimum": 1.0,
-            "title": "Pages Month",
-            "type": "integer"
-          },
-          "pages_per_source": {
-            "default": 500,
-            "maximum": 100000.0,
-            "minimum": 1.0,
-            "title": "Pages Per Source",
-            "type": "integer"
-          },
-          "part": {
-            "default": "month",
-            "enum": [
-              "month",
-              "quarter",
-              "year"
-            ],
-            "title": "Part",
+          "recovery_owner": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "title": "Recovery Owner",
             "type": "string"
           },
-          "people": {
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 60,
-            "title": "People",
-            "type": "array"
-          },
-          "products": {
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 60,
-            "title": "Products",
-            "type": "array"
-          },
-          "regions": {
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 40,
-            "title": "Regions",
-            "type": "array"
-          },
-          "regulators": {
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 20,
-            "title": "Regulators",
-            "type": "array"
-          },
-          "topics": {
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 60,
-            "title": "Topics",
-            "type": "array"
-          },
-          "undated": {
-            "default": "keep",
-            "enum": [
-              "keep",
-              "leave_out"
-            ],
-            "title": "Undated",
+          "recovery_second": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "title": "Recovery Second",
             "type": "string"
           },
-          "website": {
+          "rhythm": {
             "anyOf": [
               {
-                "maxLength": 2048,
+                "maxLength": 200,
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Website"
+            "description": "how often it posts, in words",
+            "title": "Rhythm"
+          },
+          "series": {
+            "description": "names of its recurring series",
+            "items": {
+              "maxLength": 80,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 10,
+            "title": "Series",
+            "type": "array"
           }
         },
         "required": [
-          "history_from"
+          "expected_version",
+          "description",
+          "looks_after",
+          "recovery_owner",
+          "recovery_second"
         ],
         "title": "ProfileIn",
         "type": "object"
@@ -160949,234 +161063,6 @@
         "title": "Provenance",
         "type": "object"
       },
-      "brain_nexus__intelligence__profiles__ProfileIn": {
-        "additionalProperties": false,
-        "description": "The settings of one company. No key, no password and no price stands here.",
-        "properties": {
-          "categories": {
-            "items": {
-              "enum": [
-                "company",
-                "competitor",
-                "partner",
-                "regulator",
-                "industry",
-                "news",
-                "social"
-              ],
-              "type": "string"
-            },
-            "title": "Categories",
-            "type": "array"
-          },
-          "competitors": {
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 40,
-            "title": "Competitors",
-            "type": "array"
-          },
-          "depth": {
-            "default": 2,
-            "maximum": 5.0,
-            "minimum": 0.0,
-            "title": "Depth",
-            "type": "integer"
-          },
-          "domains": {
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 20,
-            "title": "Domains",
-            "type": "array"
-          },
-          "frequency": {
-            "default": "manual",
-            "enum": [
-              "manual",
-              "six_hours",
-              "daily",
-              "weekly",
-              "monthly"
-            ],
-            "title": "Frequency",
-            "type": "string"
-          },
-          "fresh_days": {
-            "default": 365,
-            "maximum": 3650.0,
-            "minimum": 1.0,
-            "title": "Fresh Days",
-            "type": "integer"
-          },
-          "history_from": {
-            "format": "date",
-            "title": "History From",
-            "type": "string"
-          },
-          "history_to": {
-            "anyOf": [
-              {
-                "format": "date",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "History To"
-          },
-          "keep_text_days": {
-            "default": 1095,
-            "maximum": 3650.0,
-            "minimum": 30.0,
-            "title": "Keep Text Days",
-            "type": "integer"
-          },
-          "languages": {
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 20,
-            "title": "Languages",
-            "type": "array"
-          },
-          "leave_out": {
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 60,
-            "title": "Leave Out",
-            "type": "array"
-          },
-          "money_month_microcredits": {
-            "default": 0,
-            "maximum": 1500000000.0,
-            "minimum": 0.0,
-            "title": "Money Month Microcredits",
-            "type": "integer"
-          },
-          "names": {
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 20,
-            "title": "Names",
-            "type": "array"
-          },
-          "node_id": {
-            "anyOf": [
-              {
-                "maxLength": 64,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Node Id"
-          },
-          "pages_history": {
-            "default": 20000,
-            "maximum": 1000000.0,
-            "minimum": 1.0,
-            "title": "Pages History",
-            "type": "integer"
-          },
-          "pages_month": {
-            "default": 10000,
-            "maximum": 1000000.0,
-            "minimum": 1.0,
-            "title": "Pages Month",
-            "type": "integer"
-          },
-          "pages_per_source": {
-            "default": 500,
-            "maximum": 100000.0,
-            "minimum": 1.0,
-            "title": "Pages Per Source",
-            "type": "integer"
-          },
-          "part": {
-            "default": "month",
-            "enum": [
-              "month",
-              "quarter",
-              "year"
-            ],
-            "title": "Part",
-            "type": "string"
-          },
-          "people": {
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 60,
-            "title": "People",
-            "type": "array"
-          },
-          "products": {
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 60,
-            "title": "Products",
-            "type": "array"
-          },
-          "regions": {
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 40,
-            "title": "Regions",
-            "type": "array"
-          },
-          "regulators": {
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 20,
-            "title": "Regulators",
-            "type": "array"
-          },
-          "topics": {
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 60,
-            "title": "Topics",
-            "type": "array"
-          },
-          "undated": {
-            "default": "keep",
-            "enum": [
-              "keep",
-              "leave_out"
-            ],
-            "title": "Undated",
-            "type": "string"
-          },
-          "website": {
-            "anyOf": [
-              {
-                "maxLength": 2048,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Website"
-          }
-        },
-        "required": [
-          "history_from"
-        ],
-        "title": "ProfileIn",
-        "type": "object"
-      },
       "brain_nexus__media__rights__Provenance": {
         "additionalProperties": false,
         "properties": {
@@ -161307,120 +161193,6 @@
           "source"
         ],
         "title": "Provenance",
-        "type": "object"
-      },
-      "brain_nexus__sandbox__channel_profile_router__ProfileIn": {
-        "additionalProperties": false,
-        "properties": {
-          "behind_it": {
-            "anyOf": [
-              {
-                "maxLength": 300,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "who runs the channel and whom it works with",
-            "title": "Behind It"
-          },
-          "description": {
-            "maxLength": 1000,
-            "minLength": 10,
-            "title": "Description",
-            "type": "string"
-          },
-          "expected_version": {
-            "description": "the newest version the person saw; 0: there is none",
-            "minimum": 0.0,
-            "title": "Expected Version",
-            "type": "integer"
-          },
-          "links": {
-            "description": "pages the brand has approved",
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 10,
-            "title": "Links",
-            "type": "array"
-          },
-          "looks_after": {
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
-            "title": "Looks After",
-            "type": "string"
-          },
-          "platform_identity": {
-            "anyOf": [
-              {
-                "maxLength": 200,
-                "minLength": 3,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "the name or number of the account at the platform",
-            "title": "Platform Identity"
-          },
-          "promise": {
-            "anyOf": [
-              {
-                "maxLength": 300,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "what people get from the channel; empty: not written yet",
-            "title": "Promise"
-          },
-          "recovery_owner": {
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
-            "title": "Recovery Owner",
-            "type": "string"
-          },
-          "recovery_second": {
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
-            "title": "Recovery Second",
-            "type": "string"
-          },
-          "rhythm": {
-            "anyOf": [
-              {
-                "maxLength": 200,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "how often it posts, in words",
-            "title": "Rhythm"
-          },
-          "series": {
-            "description": "names of its recurring series",
-            "items": {
-              "maxLength": 80,
-              "minLength": 1,
-              "type": "string"
-            },
-            "maxItems": 10,
-            "title": "Series",
-            "type": "array"
-          }
-        },
-        "required": [
-          "expected_version",
-          "description",
-          "looks_after",
-          "recovery_owner",
-          "recovery_second"
-        ],
-        "title": "ProfileIn",
         "type": "object"
       },
       "brain_nexus__sandbox__models__AuditItem": {
@@ -163542,7 +163314,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/brain_nexus__sandbox__channel_profile_router__ProfileIn"
+                "$ref": "#/components/schemas/ProfileIn"
               }
             }
           },

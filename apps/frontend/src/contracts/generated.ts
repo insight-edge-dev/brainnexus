@@ -3371,13 +3371,41 @@ export interface CiProfile {
   "part": "month" | "quarter" | "year";
   "profile_id": string;
   "range": CiRange;
-  "settings": ProfileIn_Output;
+  "settings": CiProfileIn;
   "status": "active" | "paused" | "archived";
   "tenant_id": string;
   "updated_at": string;
   "version": number;
   "version_at": string;
   "version_by": string;
+}
+
+export interface CiProfileIn {
+  "categories"?: ("company" | "competitor" | "partner" | "regulator" | "industry" | "news" | "social")[];
+  "competitors"?: string[];
+  "depth"?: number;
+  "domains"?: string[];
+  "frequency"?: "manual" | "six_hours" | "daily" | "weekly" | "monthly";
+  "fresh_days"?: number;
+  "history_from": string;
+  "history_to"?: string | null;
+  "keep_text_days"?: number;
+  "languages"?: string[];
+  "leave_out"?: string[];
+  "money_month_microcredits"?: number;
+  "names"?: string[];
+  "node_id"?: string | null;
+  "pages_history"?: number;
+  "pages_month"?: number;
+  "pages_per_source"?: number;
+  "part"?: "month" | "quarter" | "year";
+  "people"?: string[];
+  "products"?: string[];
+  "regions"?: string[];
+  "regulators"?: string[];
+  "topics"?: string[];
+  "undated"?: "keep" | "leave_out";
+  "website"?: string | null;
 }
 
 export interface CiProfileRead {
@@ -3390,7 +3418,7 @@ export interface CiProfileRead {
 export interface CiProfileSave {
   /** refused when somebody else changed the profile in between */
   "expected_version"?: number | null;
-  "settings": brain_nexus__intelligence__profiles__ProfileIn;
+  "settings": CiProfileIn;
 }
 
 export interface CiProfileSaved {
@@ -16112,32 +16140,25 @@ export interface ProfileDraft {
   "series": string[];
 }
 
-export interface ProfileIn_Output {
-  "categories"?: ("company" | "competitor" | "partner" | "regulator" | "industry" | "news" | "social")[];
-  "competitors"?: string[];
-  "depth"?: number;
-  "domains"?: string[];
-  "frequency"?: "manual" | "six_hours" | "daily" | "weekly" | "monthly";
-  "fresh_days"?: number;
-  "history_from": string;
-  "history_to"?: string | null;
-  "keep_text_days"?: number;
-  "languages"?: string[];
-  "leave_out"?: string[];
-  "money_month_microcredits"?: number;
-  "names"?: string[];
-  "node_id"?: string | null;
-  "pages_history"?: number;
-  "pages_month"?: number;
-  "pages_per_source"?: number;
-  "part"?: "month" | "quarter" | "year";
-  "people"?: string[];
-  "products"?: string[];
-  "regions"?: string[];
-  "regulators"?: string[];
-  "topics"?: string[];
-  "undated"?: "keep" | "leave_out";
-  "website"?: string | null;
+export interface ProfileIn {
+  /** who runs the channel and whom it works with */
+  "behind_it"?: string | null;
+  "description": string;
+  /** the newest version the person saw; 0: there is none */
+  "expected_version": number;
+  /** pages the brand has approved */
+  "links"?: string[];
+  "looks_after": string;
+  /** the name or number of the account at the platform */
+  "platform_identity"?: string | null;
+  /** what people get from the channel; empty: not written yet */
+  "promise"?: string | null;
+  "recovery_owner": string;
+  "recovery_second": string;
+  /** how often it posts, in words */
+  "rhythm"?: string | null;
+  /** names of its recurring series */
+  "series"?: string[];
 }
 
 export interface ProfilePage {
@@ -25695,34 +25716,6 @@ export interface brain_nexus__core__contracts__Provenance {
   "source_id": string;
 }
 
-export interface brain_nexus__intelligence__profiles__ProfileIn {
-  "categories"?: ("company" | "competitor" | "partner" | "regulator" | "industry" | "news" | "social")[];
-  "competitors"?: string[];
-  "depth"?: number;
-  "domains"?: string[];
-  "frequency"?: "manual" | "six_hours" | "daily" | "weekly" | "monthly";
-  "fresh_days"?: number;
-  "history_from": string;
-  "history_to"?: string | null;
-  "keep_text_days"?: number;
-  "languages"?: string[];
-  "leave_out"?: string[];
-  "money_month_microcredits"?: number;
-  "names"?: string[];
-  "node_id"?: string | null;
-  "pages_history"?: number;
-  "pages_month"?: number;
-  "pages_per_source"?: number;
-  "part"?: "month" | "quarter" | "year";
-  "people"?: string[];
-  "products"?: string[];
-  "regions"?: string[];
-  "regulators"?: string[];
-  "topics"?: string[];
-  "undated"?: "keep" | "leave_out";
-  "website"?: string | null;
-}
-
 export interface brain_nexus__media__rights__Provenance {
   "derived_from"?: string[];
   "expires_at"?: string | null;
@@ -25736,27 +25729,6 @@ export interface brain_nexus__media__rights__Provenance {
   "synthetic"?: boolean;
   "territories"?: string[];
   "uses"?: string[];
-}
-
-export interface brain_nexus__sandbox__channel_profile_router__ProfileIn {
-  /** who runs the channel and whom it works with */
-  "behind_it"?: string | null;
-  "description": string;
-  /** the newest version the person saw; 0: there is none */
-  "expected_version": number;
-  /** pages the brand has approved */
-  "links"?: string[];
-  "looks_after": string;
-  /** the name or number of the account at the platform */
-  "platform_identity"?: string | null;
-  /** what people get from the channel; empty: not written yet */
-  "promise"?: string | null;
-  "recovery_owner": string;
-  "recovery_second": string;
-  /** how often it posts, in words */
-  "rhythm"?: string | null;
-  /** names of its recurring series */
-  "series"?: string[];
 }
 
 export interface brain_nexus__sandbox__models__AuditItem {
