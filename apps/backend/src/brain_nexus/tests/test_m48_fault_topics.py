@@ -70,10 +70,13 @@ def test_r3_17_with_no_subject_left_every_run_is_held_and_nothing_is_made(used_u
         assert not result.get("waiting_for") and "PLANNED" in str(r), r  # no piece, and the reason is said
 
 
+SAYS = ("status_reason", "degraded", "last_skipped")  # where a schedule can say why it starts nothing (the last one: mission/m48-topics)
+
+
 @pytest.mark.xfail(strict=True, raises=(AssertionError, pytest.fail.Exception),
                    reason="M48 defect: a schedule without a subject left stays active and fires on; nothing shows it as paused or degraded")
 def test_r3_17_the_schedule_itself_says_that_it_has_no_subject_left(c, used_up):
     sid, _, _ = used_up
     s = ok(c.get(f"{AU}/schedules/{sid}", headers=W.h(f"{BR}:editor")))
     row = s.get("schedule") or s
-    assert row["status"] != "active" or row.get("status_reason") or row.get("degraded"), {k: row.get(k) for k in ("status", "status_reason", "consecutive_failures")}
+    assert row["status"] != "active" or any(row.get(k) for k in SAYS), {k: row.get(k) for k in ("status", "consecutive_failures", *SAYS)}

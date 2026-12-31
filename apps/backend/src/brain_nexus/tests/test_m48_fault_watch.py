@@ -93,7 +93,7 @@ def test_r3_1_a_stopped_worker_is_an_alert_until_it_is_back(world, runs, db, set
 @pytest.mark.xfail(strict=True, raises=(AssertionError, pytest.fail.Exception), reason="M48 defect: the heartbeat asks for core, scheduler and media only; a stopped publisher or generation worker is never seen")
 @pytest.mark.parametrize("role", ["publisher", "generation"])
 def test_r3_1_a_stopped_publisher_or_generation_worker_is_seen(monkeypatch, role):
-    monkeypatch.setenv("BN_PUBLISHER_WORKER_ENABLED", "1")
+    monkeypatch.setenv(f"BN_{role.upper()}_WORKER_ENABLED", "1")  # each has a switch of its own
     assert role in WH._queues()
 
 
