@@ -24,7 +24,9 @@ def test_the_overlay_is_off_and_gives_the_way_out_to_one_worker():
     assert w["profiles"] == ["research"] and w["read_only"] and w["cap_drop"] == ["ALL"] and w["restart"] == "unless-stopped"
     assert w["networks"] == ["db", "temporal-rpc", "research-egress"] and {w["environment"][k] for k in ON} == {"${BN_RESEARCH_COLLECTION:-0}"}
     for other in ("backend", "worker-core"):  # they learn that it is on, and nothing more
-        assert set(f["services"][other]) == {"environment"} and set(f["services"][other]["environment"]) == {"BN_RESEARCH_COLLECTION", "BN_RESEARCH_QUEUE"}
+        assert set(f["services"][other]) == {"environment", "volumes"}
+        assert set(f["services"][other]["environment"]) == {"BN_RESEARCH_COLLECTION", "BN_RESEARCH_QUEUE", "BN_CONNECTOR_EGRESS_CONFIG"}
+        assert f["services"][other]["volumes"] == ["${BN_CONNECTOR_HOSTS_DIR:-/etc/brain-nexus/connectors}:/run/brain-nexus/connectors:ro"] == w["volumes"][:1]
     named = [p.name for p in (*TOPO.glob("compose*.yml"), REPO / "infra/deploy/compose.yml") if "BN_CONNECTOR_EGRESS_ENABLED:" in p.read_text(encoding="utf-8")]
     assert named == [OVERLAY.name]
 

@@ -194,6 +194,7 @@ def upgrade() -> None:
     op.execute(f"GRANT UPDATE ({', '.join(CHANGES)}) ON topic_queue TO {APP_ROLE}")
     op.execute(f"GRANT USAGE ON SEQUENCE topic_queue_position TO {APP_ROLE}")
     _rules("INSERT INTO privacy_rules (table_name, rule, what) VALUES ('topic_queue', 'ERASE', 'the subjects planned for a brand') ON CONFLICT (table_name) DO NOTHING")
+    op.execute("SELECT privacy_reach()")
     op.execute("DO $$ BEGIN IF to_regprocedure('apply_access_scope()') IS NOT NULL THEN PERFORM apply_access_scope(); END IF; END $$")
 
 

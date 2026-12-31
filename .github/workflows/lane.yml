@@ -140,6 +140,9 @@ jobs:
       - name: Sign-in of a server with a real Keycloak (disposable, throwaway secrets)
         if: ${{ !cancelled() }}
         run: bash tools/ci/idp_up_check.sh brain-nexus-backend:lane brain-nexus-frontend:lane
+      - name: The switches for reading websites and for alerts, and the firewall rule with real packets
+        if: ${{ !cancelled() }}
+        run: bash tools/ci/collection_switch_check.sh
 
   install:
     if: contains(github.ref_name, '-install-')

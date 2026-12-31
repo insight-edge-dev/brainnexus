@@ -17,12 +17,19 @@
 x-research: &research
   BN_RESEARCH_COLLECTION: ${BN_RESEARCH_COLLECTION:-0}
   BN_RESEARCH_QUEUE: ${BN_RESEARCH_QUEUE:-proto-research}
+  BN_CONNECTOR_EGRESS_CONFIG: /run/brain-nexus/connectors/hosts.json
+# Addresses for the pages "Knowledge Sources" (feeds, files, calendars): hosts.json in this folder of the server, in the form of
+# apps/backend/config/connector_egress.json. Without the file no address is allowed there. The company research does not use it: its addresses are
+# the sources that people approved on its own pages. All three programs read the list, so that the page says the same as the worker does.
+x-hosts: &hosts "${BN_CONNECTOR_HOSTS_DIR:-/etc/brain-nexus/connectors}:/run/brain-nexus/connectors:ro"
 
 services:
   backend:
     environment: *research
+    volumes: [*hosts]
   worker-core:
     environment: *research
+    volumes: [*hosts]
   worker-research:
     profiles: ["research"]
     image: ${BN_BACKEND_IMAGE:?set to brain-nexus-backend@sha256:...}
@@ -59,7 +66,7 @@ services:
       BN_TEMPORAL_NAMESPACE: ${BN_TEMPORAL_NAMESPACE:?}
       BN_OBJECTSTORE_ENDPOINT: ${BN_OBJECTSTORE_ENDPOINT:?}
       BN_WATCHDOG_URL: http://watchdog:8090/
-      BN_WORKER_MAX_ACTIVITIES: ${BN_WORKER_RESEARCH_MAX_ACTIVITIES:-2}
+      BN_WORKER_MAX_ACTIVITIES: ${BN_WORKER_RESEARCH_MAX_ACTIVITIES:-6}  # one keeps the clock, the others read; each website still gets one reader at a time
       PGSSLMODE: ${BN_PG_SSLMODE:-prefer}
       PGSSLROOTCERT: ${BN_PG_SSLROOTCERT:-}
       LANGSMITH_TRACING: "false"
@@ -88,6 +95,7 @@ services:
       BN_TEMPORAL_TLS_KEY_FILE: ${BN_WORKER_RESEARCH_TLS_KEY_FILE:-}
       BN_TEMPORAL_TLS_SERVER_NAME: ${BN_TEMPORAL_TLS_SERVER_NAME:-}
     volumes:
+      - *hosts
       - ${BN_WORKER_RESEARCH_TLS_DIR:-/etc/brain-nexus/temporal-tls/worker-research}:/run/brain-nexus/temporal-tls:ro
       - ${BN_PG_CA_FILE:-/dev/null}:/run/brain-nexus/pg-ca/ca.crt:ro
     env_file:

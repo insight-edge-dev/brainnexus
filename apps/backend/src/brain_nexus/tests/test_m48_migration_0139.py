@@ -11,7 +11,7 @@ from brain_nexus.infra import bootstrap
 from brain_nexus.tests.m44_support import drop_m44_rows
 from brain_nexus.tests.test_m40r_migration_0040 import _alembic
 
-PARENT = "0135_release_roles"
+PARENT = "0138_topic_queue"
 COLUMNS = ("SELECT table_name || '.' || column_name FROM information_schema.columns WHERE table_name IN ('guardian_receivers', 'guardian_deliveries') AND column_name IN"
            " ('step', 'after_minutes') ORDER BY 1")
 PUT = ("INSERT INTO guardian_receivers (tenant_id, kind, name, secret_name, step, after_minutes, updated_by) VALUES (:t, 'webhook', :n, 'BN_ALERT_WEBHOOK', :s, :a, 'm48')")
