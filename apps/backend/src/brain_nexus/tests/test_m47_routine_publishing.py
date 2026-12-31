@@ -427,13 +427,13 @@ def test_the_program_and_the_database_know_the_same_platforms(env, admin_engine)
         (x,) = sql(admin_engine, "SELECT publishing_route(:p) AS way", p=platform)
         assert (x["way"]["sends"], tuple(x["way"]["formats"]), tuple(x["way"]["visibilities"]), x["way"]["first"]) == (True, r.formats, r.visibilities, r.first)
         assert r.link("ID") == x["way"]["link"] + "ID"
-    assert sql(admin_engine, "SELECT publishing_route('telegram') AS way")[0]["way"] is None and "telegram" not in ROUTES
+    assert sql(admin_engine, "SELECT publishing_route('instagram') AS way")[0]["way"] is None and "instagram" not in ROUTES
     live = env["s"].live
-    assert live.sends("youtube") and not live.on("whatsapp") and not live.on("telegram")  # WhatsApp is posted by hand, always
+    assert live.sends("youtube") and not live.on("whatsapp") and not live.on("instagram") and not live.on("telegram") and not live.on("facebook")  # WhatsApp is posted by hand, always
     account = open_channel(env, admin_engine)
     with pytest.raises(DBAPIError, match="_place"), env["db"].scoped(T1, R.B) as conn:
         conn.execute(text("INSERT INTO upload_authorizations SELECT (jsonb_populate_record(g, jsonb_build_object('authorization_id', gen_random_uuid(), 'platform',"
-                          " 'telegram'))).* FROM upload_authorizations g WHERE account_id=:a"), {"a": account})
+                          " 'instagram'))).* FROM upload_authorizations g WHERE account_id=:a"), {"a": account})
     with pytest.raises(ValueError):
         add(ROUTES["youtube"])
 

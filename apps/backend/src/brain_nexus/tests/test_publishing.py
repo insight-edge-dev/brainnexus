@@ -11,6 +11,7 @@ from brain_nexus.config.settings import PlatformPolicy
 from brain_nexus.core.contracts import Decision, EvidenceReceipt, PublishRequest, Route, Scope
 from brain_nexus.core.evidence import validate_gate_evidence
 from brain_nexus.publishing.gate import PublishGate
+from brain_nexus.publishing.platforms.switches import CLOSED_AS_SHIPPED
 from brain_nexus.tests.conftest import B1, P_REG, P_STD, T1, insert_approval, principal
 
 POLICY = PlatformPolicy()
@@ -49,6 +50,8 @@ def test_every_platform_disabled_or_live_off(gate, platform, mode):
     out = gate.publish(P(), req(platform=platform, mode=mode, evidence=[REAL_EVIDENCE]))
     if platform not in POLICY.in_planning_scope:
         assert (out.decision, out.reason) == (Decision.DENY, "PLATFORM_DISABLED")
+    elif platform in CLOSED_AS_SHIPPED:  # Mission 48: built, and closed until a Super Admin opens it
+        assert (out.decision, out.reason) == (Decision.DENY, "PLATFORM_CLOSED")
     elif mode == "live":
         assert (out.decision, out.reason) == (Decision.DENY, "NOT_APPROVED_FOR_PUBLICATION")  # Mission 44: asked first
     else:
