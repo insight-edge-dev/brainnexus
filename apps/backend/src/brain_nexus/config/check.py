@@ -56,6 +56,9 @@ VARIABLES: dict[str, bool] = {  # name -> is_secret
     # Mission 47 (PROPOSED ADR-0085): provider keys entered on the page; each secret half belongs to one program alone.
     "BN_PROVIDER_KEYBOX_PUBLIC": False, "BN_PROVIDER_KEYBOX_SECRET": True, "BN_WEB_KEYBOX_PUBLIC": False, "BN_WEB_KEYBOX_SECRET": True,
     "BN_PUBLISHER_KEYBOX_PUBLIC": False, "BN_PUBLISHER_KEYBOX_SECRET": True,
+    # Mission 48 (B-16, B-21; PROPOSED ADR-0089): reading approved websites, and which workers that are off by default are missed when they stop.
+    "BN_RESEARCH_COLLECTION": False, "BN_RESEARCH_QUEUE": False, "BN_RESEARCH_WORKER_ENABLED": False, "BN_CONNECTOR_EGRESS_ENABLED": False,
+    "BN_CONNECTOR_EGRESS_CONFIG": False, "BN_WATCH_WORKER_GENERATION": False, "BN_WATCH_WORKER_PUBLISHER": False,
 }
 
 

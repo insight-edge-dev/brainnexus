@@ -9,7 +9,7 @@ No receiver is added or switched on, and nothing is sent by this migration.
 Downgrade: refused while a receiver of the second step is on record: the older program would send it every alert at once (nothing is deleted).
 
 Revision ID: 0139_alert_steps
-Revises: 0135_release_roles
+Revises: 0138_topic_queue
 """
 
 from alembic import op
@@ -17,7 +17,7 @@ from alembic import op
 from brain_nexus.config.settings import load_settings
 
 revision = "0139_alert_steps"
-down_revision = "0135_release_roles"
+down_revision = "0138_topic_queue"
 branch_labels = None
 depends_on = None
 
