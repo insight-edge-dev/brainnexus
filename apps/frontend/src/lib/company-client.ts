@@ -145,9 +145,9 @@ const SURE: Record<string, string> = { stated: "stated in the source", derived: 
 /** Why a page, a part or a source was not read, by the code the reader stored. */
 export const whyText = text({
   LEFT_OUT: "It names something the profile leaves out.", NEEDS_PAYMENT: "The page asks for a payment. It was not read.", NOT_FOUND: "The page does not exist.", NOT_PUBLIC: "The page is not open to everybody. It was not read.",
-  NO_DATE: "The page names no day, and the profile leaves such pages out.", OUT_OF_RANGE: "Its day is outside the range.", RATE_LIMITED: "The site asked to slow down. It is tried again later.", READER_ERROR: "The page could not be worked through.",
+  NO_DATE: "The page names no day, and the profile leaves such pages out.", OUT_OF_RANGE: "Its day is outside the range.", RATE_LIMITED: "The site asked to slow down.", READER_ERROR: "The page could not be worked through.",
   ROBOTS_DISALLOWED: "The site does not want programs to read this.", ROBOTS_UNAVAILABLE: "The rules of the site could not be read, so nothing was read.", SAME_TEXT: "The same text stands in another page.", RESPONSE_TOO_LARGE: "The file is too large.",
-  SITE_ASKS_NOT_TO_KEEP: "The site asks not to keep this page.", SITE_BUSY: "The site did not answer. It is tried again later.", CONTENT_TYPE_REFUSED: "This kind of file is not read.", DOCUMENT_INVALID: "The document is damaged or not safe to open.",
+  SITE_ASKS_NOT_TO_KEEP: "The site asks not to keep this page.", SITE_BUSY: "The site did not answer.", CONTENT_TYPE_REFUSED: "This kind of file is not read.", DOCUMENT_INVALID: "The document is damaged or not safe to open.",
   CONNECTOR_NOT_APPROVED: "Reading websites is not approved on this installation.", CONNECTOR_UNKNOWN: "Reading websites is not approved on this installation.", CONNECTOR_RECORD_ENDED: "The approval for reading websites has ended.", CONNECTOR_MAY_NOT: "The approval does not cover this.",
   KILL_SWITCH: "Reading websites was stopped for the whole installation.", EGRESS_DISABLED: "Collection is switched off on this installation.", REDIRECT_REFUSED: "The page leads to another site that nobody approved.", REMOVED_BY_PERSON: "A person removed it.",
   HOST_NOT_APPROVED: "This site is not approved.", HOST_NOT_ALLOWLISTED: "This site is not approved.",

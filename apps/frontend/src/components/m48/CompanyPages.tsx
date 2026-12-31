@@ -80,7 +80,7 @@ function Frame({ mode, tenant, brand, every, screen }: { mode: ApiMode; tenant: 
   return (
     <SectionGate state={s.state} retry={s.retry} what="The research" testId="company-state">
       {(status) => (
-        <div className="stack" data-testid={`company-${screen.id}`}>
+        <div className="stack co-frame" data-testid={`company-${screen.id}`}>
           <Switches s={status} />
           {!status.profile && screen.id !== "configuration" && screen.id !== "range" && screen.id !== "history" ? (
             <Notice>

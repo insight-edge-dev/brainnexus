@@ -24,7 +24,7 @@ export function Overview({ c }: { c: Ctx }) {
   return (
     <>
       {s.profile ? (
-        <div className="grid grid-kpi">
+        <div className="grid grid-kpi co-eight">
           <Figure id="approved" to={`${pathOf("facts")}?state=approved`} icon="check" tone="green" label="Approved statements" value={s.statements.approved ?? 0} note={s.out_of_date ? `${s.out_of_date} of them out of date` : "none is out of date"} />
           <Figure id="waiting" to={pathOf("review")} icon="approvals" tone={waiting ? "amber" : undefined} label="Statements to review" value={waiting} note={waiting ? "a person decides about each one" : "nothing waits"} />
           <Figure id="sources" to={pathOf("sources")} icon="globe" tone={asked ? "amber" : undefined} label="Approved sources" value={s.sources.approved ?? 0} note={asked ? `${asked} more ${asked === 1 ? "waits" : "wait"} for approval` : "none waits for approval"} />

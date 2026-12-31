@@ -2,7 +2,7 @@
 
 /** Shared pieces of the company research (Mission 48, PROPOSED ADR-0089). What was collected is shown as text, never as part of the page. */
 import Link from "next/link";
-import { useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { CiEvent, CiFact, CiStatus } from "../../contracts/generated";
 import { FLAG, HINT, categoryText, factState, happened, kindText, published, safeHref, type CompanyApi } from "../../lib/company-client";
 import { formatUtc } from "../../lib/format";
@@ -134,8 +134,17 @@ export function Bars({ label, unit, data, lying = false, head = "Year" }: { labe
   const [table, setTable] = useState(false);
   const [on, setOn] = useState<number | null>(null);
   const most = Math.max(1, ...data.map((d) => d.value));
-  const W = 640, H = 200, left = 34, low = 24, w = (W - left) / Math.max(1, data.length), bar = Math.min(24, Math.max(2, w - 2));
-  const each = Math.ceil(data.length / 10);
+  // drawn as wide as its place, so its words keep their size on a phone
+  const [W, setW] = useState(640);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!box.current) return;
+    const o = new ResizeObserver(([e]) => setW(Math.max(240, Math.round(e.contentRect.width))));
+    o.observe(box.current);
+    return () => o.disconnect();
+  }, [table]);
+  const H = 200, left = 34, low = 24, w = (W - left) / Math.max(1, data.length), bar = Math.min(24, Math.max(2, w - 2));
+  const each = Math.ceil(data.length / Math.max(3, Math.floor((W - left) / 60)));
   const move = (e: KeyboardEvent) => {
     const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
     if (!step) return;
@@ -163,7 +172,7 @@ export function Bars({ label, unit, data, lying = false, head = "Year" }: { labe
           ))}
         </ul>
       ) : (
-        <div className="chart co-bars">
+        <div ref={box} className="chart co-bars">
           <svg viewBox={`0 0 ${W} ${H}`} role="img" tabIndex={0} aria-label={`${label}. ${data.map((d) => `${d.name}: ${d.value}`).join(", ")}`} onKeyDown={move} onBlur={() => setOn(null)} onPointerLeave={() => setOn(null)}>
             {[0, most].map((v) => {
               const y = H - low - (v / most) * (H - low - 12);

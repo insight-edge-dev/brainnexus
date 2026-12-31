@@ -194,7 +194,7 @@ export function Review({ c }: { c: Ctx }) {
   return (
     <Section title="Statements that wait for a person" note="Read the quote and its source, tick the statements you judged, and decide about those." testId="review">
       <div className="card-body stack">
-        <Segments label="Which statements" value={state} onChange={(v) => { setState(v); setOffset(0); }} testId="review-state" options={[{ id: "waiting", label: `Waiting (${counts.waiting ?? 0})` }, { id: "held", label: `Held back (${counts.held ?? 0})` }]} />
+        <div><Segments label="Which statements" value={state} onChange={(v) => { setState(v); setOffset(0); }} testId="review-state" options={[{ id: "waiting", label: `Waiting (${counts.waiting ?? 0})` }, { id: "held", label: `Held back (${counts.held ?? 0})` }]} /></div>
         {state === "held" ? <Muted>Something about these needs a closer look, for example words that speak to a program. Approving one needs a note.</Muted> : null}
         <Outcome a={a} testId="review" />
         {left.length ? (
@@ -360,7 +360,7 @@ export function AskKnowledge({ c }: { c: Ctx }) {
                   <Muted>{sentence(g.why)} Asked {plural(g.times, "time", "times")}, last {formatUtc(g.updated_at)}.</Muted>
                   <div className="btn-row">
                     {c.looksOnly ? null : <button type="button" className="btn btn-sm" disabled={a.busy} aria-label={`Ask again: ${g.question}`} onClick={() => ask(g.question)}>Ask again</button>}
-                    {d.may_change ? <button type="button" className="btn btn-sm" disabled={a.busy} aria-label={`Close: ${g.question}`} onClick={() => void a.go(async () => { await c.api.dismiss(g.gap_id); return "The question is closed."; })} data-testid="gap-dismiss">Close it</button> : null}
+                    {d.may_change ? <button type="button" className="btn btn-sm" disabled={a.busy} aria-label={`Close it: ${g.question}`} onClick={() => void a.go(async () => { await c.api.dismiss(g.gap_id); return "The question is closed."; })} data-testid="gap-dismiss">Close it</button> : null}
                   </div>
                 </li>
               ))}

@@ -70,7 +70,7 @@ export function Competitors({ c }: { c: Ctx }) {
 
 function Rival({ x }: { x: CiCompetitor }) {
   return (
-    <Section title={x.name} testId="competitor" note={`${plural(x.statements, "approved statement", "approved statements")}${x.waiting ? `, ${x.waiting} more ${x.waiting === 1 ? "waits" : "wait"} for review` : ""}`} right={x.statements ? <Link className="btn btn-sm" href={factsAbout({ subject: x.name })} aria-label={`Statements that name ${x.name}`}>Its statements</Link> : undefined}>
+    <Section title={x.name} testId="competitor" note={`${plural(x.statements, "approved statement", "approved statements")}${x.waiting ? `, ${x.waiting} more ${x.waiting === 1 ? "waits" : "wait"} for review` : ""}`} right={x.statements ? <Link className="btn btn-sm" href={factsAbout({ subject: x.name })} aria-label={`Its statements: ${x.name}`}>Its statements</Link> : undefined}>
       <div className="card-body stack">
         {x.note ? <Notice tone="warn">{sentence(x.note)} <Link href={pathOf("discovery")}>Find one</Link></Notice> : null}
         {Object.keys(x.kinds).length ? <div className="row" style={{ gap: "0.4rem", flexWrap: "wrap" }}>{Object.entries(x.kinds).map(([k, n]) => <span key={k} className="pill">{kindText(k)}: {n}</span>)}</div> : null}

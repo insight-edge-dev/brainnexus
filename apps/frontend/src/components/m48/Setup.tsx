@@ -99,7 +99,7 @@ function Form({ c, part, profile, can, busy, onSave }: { c: Ctx; part: Part; pro
               {lines("regions", "Regions")}
             </div>
             <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }} data-invalid={e.shown.categories ? true : undefined}>
-              <legend>What is looked for</legend>
+              <legend style={{ padding: 0 }}>What is looked for</legend>
               <div className="btn-row">
                 {Object.entries(CATEGORY).map(([v, l]) => (
                   <label className="check-row" key={v}><input type="checkbox" checked={f.categories.includes(v)} onChange={(x) => set("categories", x.target.checked ? [...f.categories, v] : f.categories.filter((y) => y !== v))} data-testid={`profile-category-${v}`} /> <span>{l}</span></label>
