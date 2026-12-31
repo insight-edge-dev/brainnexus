@@ -11,9 +11,9 @@ import pytest
 CONTRACT = Path(__file__).resolve().parents[5] / "packages" / "contracts" / "openapi.json"
 # What may stand before "_at", besides the words in "-ed": "sent_at" is a time, "looks_at" is not.
 OF_TIME = frozenset(
-    "access active activity analysis attempt back backup built ceilings change collection consent data done due effective end ends evidence expires first from frozen given"
-    " heartbeat held item kept known last login made next oldest out paid read record refresh renews restore retry run seen sent set start starts"
-    " success taken use waiting withdrawn written in".split())
+    "access active activity again analysis attempt back backup built ceilings change collection consent data done due effective end ends evidence expires first from frozen given"
+    " heartbeat held item kept known last login look made next oldest out paid read record refresh renews restore retry run seen sent set start starts"
+    " success taken try use version waiting withdrawn written in".split())
 
 
 def no_times(schemas: dict) -> list[str]:
