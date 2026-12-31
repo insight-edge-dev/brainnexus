@@ -59,6 +59,8 @@ CONNECTORS: dict[str, Connector] = {
     "knowledge_public_api": Connector("Public interfaces", ("read",), _PAGES),
     "knowledge_youtube_channel": Connector("Feeds of YouTube channels", ("read",), _PAGES),
     "youtube": Connector("YouTube channels of clients", ("read", "send"), "Connect a channel, read its videos and results, upload and change videos."),
+    "telegram": Connector("Telegram channels of clients", ("read", "send"), "Connect a channel with a bot, read its name, rights and number of members, post in it."),
+    "facebook": Connector("Facebook Pages of clients", ("read", "send"), "Connect a Page, read its name, rights, posts and results, post on it."),
 }
 
 

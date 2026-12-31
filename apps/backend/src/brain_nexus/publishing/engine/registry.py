@@ -1,7 +1,7 @@
 """Adapter registry + destination deny point for the publishing engine (Mission 39 lane YT).
 
 ``resolve(platform)`` first calls ``descriptors.require_enabled`` (the single platform deny point): instagram,
-facebook, x, telegram, google_seo and website are refused with their own codes before any adapter is even looked
+x, google_seo and website are refused with their own codes before any adapter is even looked
 up, so a disabled platform provably cannot reach a delivery even if an adapter were registered for it. An enabled
 platform without a registered adapter is refused with ``NO_ADAPTER`` (WhatsApp until its adapter lands).
 

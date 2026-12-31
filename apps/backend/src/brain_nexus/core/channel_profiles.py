@@ -89,7 +89,8 @@ class ChannelProfiles:
                 f"SELECT {_COLS} FROM channel_profiles WHERE tenant_id=:t AND account_id=:a ORDER BY version DESC LIMIT 20"),
                 {"t": t, "a": account_id}).mappings()]
             real = conn.execute(text("SELECT youtube_channel_id, channel_title FROM youtube_connections WHERE tenant_id=:t AND account_id=:a"
-                                     " AND status <> 'revoked' AND NOT synthetic"), {"t": t, "a": account_id}).first()
+                                     " AND status <> 'revoked' AND NOT synthetic UNION ALL SELECT external_id, title FROM channel_connections WHERE tenant_id=:t"
+                                     " AND account_id=:a AND status <> 'revoked' AND NOT synthetic"), {"t": t, "a": account_id}).first()
             drafted = draft(conn, t, brand, a["platform"])
         now = next((x for x in rows if x["state"] == "approved"), None)
         asked = next((x for x in rows if x["state"] == "proposed"), None)

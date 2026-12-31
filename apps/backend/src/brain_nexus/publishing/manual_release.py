@@ -76,15 +76,17 @@ REASONS = {
 }
 
 
-def closed_reasons(settings: Any, environ: Mapping[str, str] | None = None, way: str = "by_hand") -> list[str]:
-    """Why no manual release can be made here. Empty = the steps below may be used; it never means "approved"."""
+def closed_reasons(settings: Any, environ: Mapping[str, str] | None = None, way: str = "by_hand", platform: str | None = None) -> list[str]:
+    """Why no manual release can be made here. Empty = the steps below may be used; it never means "approved". For the way ``application`` the switch
+    of the platform of the item counts; without a platform one of them has to be on, and ``live_upload.place`` asks for the right one."""
     env = os.environ if environ is None else environ
     try:
         deployed = canonical_env(settings.env) in DEPLOYED and canonical_env(env.get("BN_ENV")) == canonical_env(settings.env)
     except ConfigError:
         deployed = False
-    switch, off = ("BN_YOUTUBE_PUBLISH_ENABLED", "UPLOADS_OFF") if way == WAY else (SWITCH, "SWITCHED_OFF")
-    return ([] if deployed else ["NOT_DEPLOYED"]) + ([] if env.get(switch, "") == "1" else [off])
+    off = "UPLOADS_OFF" if way == WAY else "SWITCHED_OFF"
+    switches = [f"BN_{x.upper()}_PUBLISH_ENABLED" for x in ROUTES if platform in (None, x)] if way == WAY else [SWITCH]
+    return ([] if deployed else ["NOT_DEPLOYED"]) + ([] if any(env.get(s, "") == "1" for s in switches) else [off])
 
 
 def open_release(conn: Connection, tenant: str, job_id: Any) -> dict[str, Any] | None:
@@ -116,10 +118,10 @@ class ManualRelease:
         return self.engine.db
 
     # ---- who ---------------------------------------------------------------------------------------------
-    def _person(self, p: Principal, role: str, way: str | None = "by_hand") -> str:
+    def _person(self, p: Principal, role: str, way: str | None = "by_hand", platform: str | None = None) -> str:
         """The caller's human key. Everything that is not a signed-in person of this client's team is refused. ``way`` ``None``: taking
         something back also works where nothing can be released."""
-        if way is not None and (why := closed_reasons(self.engine.settings, self.environ, way)):
+        if way is not None and (why := closed_reasons(self.engine.settings, self.environ, way, platform)):
             raise ReleaseError(409, "MANUAL_RELEASE_CLOSED", " ".join(REASONS[w] for w in why), {"reasons": why})
         if is_client(p):
             raise ReleaseError(403, "FORBIDDEN", "client users have no part in a release")
@@ -136,6 +138,13 @@ class ManualRelease:
         with self.db.scoped(p.scope.tenant_id) as conn:
             return conn.execute(text("SELECT way FROM manual_releases WHERE tenant_id=:t AND release_id::text=:r"),
                                 {"t": p.scope.tenant_id, "r": str(release_id)}).scalar() or "by_hand"
+
+    def _platform(self, p: Principal, *, job_id: str | None = None, release_id: str | None = None) -> str | None:
+        """The platform of the item, only to ask for its own switch; who may see it is asked later, as before."""
+        table, col, ref = ("publication_jobs", "job_id", job_id) if job_id is not None else ("manual_releases", "release_id", release_id)
+        with self.db.scoped(p.scope.tenant_id) as conn:
+            got = conn.execute(text(f"SELECT platform FROM {table} WHERE tenant_id=:t AND {col}::text=:r"), {"t": p.scope.tenant_id, "r": str(ref)}).scalar()
+        return got if got in ROUTES else None
 
     # ---- what --------------------------------------------------------------------------------------------
     def _job(self, conn: Connection, p: Principal, job_id: str) -> dict[str, Any]:
@@ -325,7 +334,7 @@ class ManualRelease:
         return route.link(place.channel), seen  # type: ignore[union-attr]
 
     def request(self, p: Principal, job_id: str, *, channel_url: str = "", reason: str, way: str = "by_hand") -> dict[str, Any]:
-        key = self._person(p, PUBLISHER_ROLE, way)
+        key = self._person(p, PUBLISHER_ROLE, way, self._platform(p, job_id=job_id) if way == WAY else None)
         rid = uuid.uuid4()
         with self.db.scoped(p.scope.tenant_id) as conn:
             conn.execute(text("SELECT manual_releases_expire()"))
@@ -389,7 +398,7 @@ class ManualRelease:
     def _sign(self, p: Principal, release_id: str, kind: str, role: str, before: str, after: str, asset: str, content: str,
               ref: str | None, sha: str | None, reason: str) -> dict[str, Any]:
         way = self._way(p, release_id)
-        key = self._person(p, role, way)
+        key = self._person(p, role, way, self._platform(p, release_id=release_id) if way == WAY else None)
         if (ref is None) != (sha is None):
             raise ReleaseError(422, "VALIDATION_FAILED", "a record that is kept somewhere else needs its place and its checksum")
         if ref is not None and _bad_evidence(ref):
@@ -422,7 +431,8 @@ class ManualRelease:
     @staticmethod
     def _by_hand(r: dict[str, Any]) -> dict[str, Any]:
         if r["way"] == WAY:
-            raise ReleaseError(409, "SENT_BY_THE_APPLICATION", "the application uploads this video itself and reads the receipt from YouTube")
+            raise ReleaseError(409, "SENT_BY_THE_APPLICATION", "the application uploads this video itself and reads the receipt from YouTube" if
+                               r["platform"] == "youtube" else "the application posts this itself and keeps the answer of the platform as the receipt")
         return r
 
     def place(self, p: Principal, release_id: str, *, asset_sha256: str, content_sha256: str, reason: str = "") -> dict[str, Any]:

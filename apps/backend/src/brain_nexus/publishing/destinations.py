@@ -20,7 +20,7 @@ from brain_nexus.core.page_address import norm
 NOT_REGISTERED = "DESTINATION_NOT_REGISTERED"
 NO_LINKS = "LINKS_NOT_ALLOWED"
 WRONG_PLACE = "PAGE_NOT_FOR_THIS_PLACE"
-NAMES = {"whatsapp": "WhatsApp", "youtube": "YouTube"}
+NAMES = {"whatsapp": "WhatsApp", "youtube": "YouTube", "telegram": "Telegram", "facebook": "Facebook"}
 NO_LINKS_TEXT = "the approved link rule of this platform says that a text has no link: leave the link out, or use another platform"
 # what a platform turns into a link: an address with its scheme, "www.…", or a bare name such as example.com/page
 _LINK = re.compile(r"(?:https?://|(?<![\w@.-])www\.)[^\s<>\"'“”]+"

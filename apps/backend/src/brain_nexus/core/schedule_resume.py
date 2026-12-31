@@ -6,7 +6,8 @@ depends on stopped being eligible, never because a human paused the schedule:
 
 * ``CASCADE:ACCOUNT_<STATUS>``  the social account became suspended / disabled / archived (``publishing.accounts``);
 * ``CASCADE:BRAND_<STATUS>``    the brand was paused / archived (``core.clients.update_brand``);
-* ``CASCADE:YOUTUBE_REVOKED``   the YouTube channel connection was revoked (``publishing.youtube.connections``).
+* ``CASCADE:YOUTUBE_REVOKED``   the YouTube channel connection was revoked (``publishing.youtube.connections``);
+* ``CASCADE:CHANNEL_REVOKED``   the same for a Telegram channel or a Facebook Page (``publishing.platforms.channel_store``).
 
 The cause is written to ``status_reason`` (0024; free text <= 300) in the same statement that pauses the row; only
 rows that were ``active`` are touched, so a schedule a human paused, or one escalated after consecutive failures
@@ -30,6 +31,7 @@ from sqlalchemy import Connection, text
 PREFIX = "CASCADE:"
 INELIGIBLE_ACCOUNT = ("suspended", "disabled", "archived")
 YOUTUBE_REVOKED = PREFIX + "YOUTUBE_REVOKED"
+CHANNEL_REVOKED = PREFIX + "CHANNEL_REVOKED"  # Mission 48: the connection of a Telegram channel or a Facebook Page
 
 
 def account_cause(status: str) -> str:
@@ -57,6 +59,10 @@ def _blocker(conn: Connection, tid: str, row: dict[str, Any]) -> str | None:
                 "SELECT 1 FROM youtube_connections WHERE tenant_id=:t AND account_id=:a AND status='connected'"),
                 {"t": tid, "a": row["account_id"]}).first():
             return "YOUTUBE_NOT_CONNECTED"
+        if row["status_reason"] == CHANNEL_REVOKED and not conn.execute(text(
+                "SELECT 1 FROM channel_connections WHERE tenant_id=:t AND account_id=:a AND status='connected'"),
+                {"t": tid, "a": row["account_id"]}).first():
+            return "CHANNEL_NOT_CONNECTED"
     return None
 
 
@@ -95,4 +101,4 @@ def resume_cleared(conn: Connection, tid: str, *, actor: str, audit_fn: Any, acc
     return resumed
 
 
-__all__ = ["PREFIX", "YOUTUBE_REVOKED", "account_cause", "brand_cause", "resume_cleared"]
+__all__ = ["CHANNEL_REVOKED", "PREFIX", "YOUTUBE_REVOKED", "account_cause", "brand_cause", "resume_cleared"]
