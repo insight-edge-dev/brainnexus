@@ -109,8 +109,8 @@ S = secret (never logged, never returned by the API, never in an image, document
 | `BN_AGE_PROGRAM` | | | Path of the program `age`, when it is not on the `PATH` |
 | `BN_GUARDIAN_CHECK_MINUTES` | | | How often the core worker runs the Guardian checks (1..60, default 5). After three missed passes the pages say that the values are old |
 | `BN_DESTINATION_CHECKS_ENABLED` | | | `0` (default) or `1`: open approved links every six hours. While it is off no link counts as checked, and **a post that carries a link waits** |
-| `BN_ALERT_DELIVERY_ENABLED` | | | `0` (default) or `1`: send alerts to the receivers that a person switched on. Otherwise alerts are only shown in the application |
-| `BN_ALERT_<NAME>` | S | per receiver | Key, chat or address of one alert receiver. The page Alert receivers holds only the name. Loaded by the API and the core worker |
+| `BN_ALERT_DELIVERY_ENABLED` | | | `0` (default) or `1`: send alerts to the receivers that a person switched on. The watchdog reads it from its own environment and then tells people too. Otherwise alerts are only shown in the application |
+| `BN_ALERT_<NAME>` | S | per receiver | Key, chat or address of one alert receiver. The page Alert receivers holds only the name. Loaded by the API, the core worker and the watchdog. A watchdog on another computer has a file of its own |
 | `BN_WATCH_WORKER_GENERATION` / `BN_WATCH_WORKER_PUBLISHER` | | | `1`: the Guardian says so when this worker stands still. Set by the compose files from the worker's own switch; gives no right |
 | `BN_PUBLIC_ORIGIN` | | | Address of this application (`https://...`), put in front of the page named in an alert |
 | `BN_MAX_RUNNING_RUNS` | | | Automation runs at work at once, for all clients (default 8) |
