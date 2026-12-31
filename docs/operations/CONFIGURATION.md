@@ -89,6 +89,7 @@ S = secret (never logged, never returned by the API, never in an image, document
 | `BN_STUDIO_PREVIEW_CACHE` | | | Folder for previews already loaded in the Avatar & Voice Studio (development only, PROPOSED ADR-0074). Default: `.local/studio_previews`. Safe to delete; the files are loaded again on demand while reading is switched on |
 | `BN_TEMPORAL_GENERATION_QUEUE` | | | Generation task queue (default `proto-generation`); must differ from the other queues |
 | `BN_WORKER_GENERATION_PORT` | | | Health port of the generation worker for `./dev.sh workers` (default 8094) |
+| `BN_WORKER_RESEARCH_PORT` | | | Health port of the research worker for `./dev.sh workers` (default 8095) |
 | `BN_BRAIN_MAX_PARALLEL_STEPS` / `BN_BRAIN_MAX_CLIENT_STEPS` | | | Steps of one run at the same time (default 3, at most 8) / of one client (default 6, at most 64) |
 | `BN_TEST_RUN_MAX_ACTIVE` / `BN_TEST_RUN_MAX_MICROCREDITS` | | | Workflow draft tests: active tests per client (default 2) and spend ceiling of one test (default 5,000,000) |
 | `BN_TEMPORAL_DISPATCH_TIMEOUT_S` | | | API wait for a queue-dispatched result (default 120; 1–3600). On timeout the API answers 503 retryable; the workflow stays open and a retry with the same Idempotency-Key attaches to it |
