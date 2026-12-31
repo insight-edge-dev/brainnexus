@@ -667,6 +667,7 @@ class QueueItem(BaseModel):
     attempt: int
     why: str | None
     why_text: str | None
+    no_progress_since: WireTime | None = Field(description="it counts as running, but nothing has moved in it since then")
 
 
 class QueueView(BaseModel):
