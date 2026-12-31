@@ -243,6 +243,7 @@ def upgrade() -> None:
     _rules("INSERT INTO privacy_rules (table_name, rule, what) VALUES " + ", ".join(
         [f"('{t}', 'ERASE', 'connections to other services')" for t in (READINGS, SESSIONS, CONNECTIONS)]
         + [f"('{SENDS}', 'KEEP', 'what was published, and with whose approval')"]) + " ON CONFLICT (table_name) DO NOTHING")
+    op.execute("SELECT privacy_reach()")
     op.execute("SELECT apply_access_scope()")
 
 

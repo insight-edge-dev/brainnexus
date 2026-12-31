@@ -48,6 +48,8 @@ def test_round_trip_and_a_kept_record(settings, admin_engine, monkeypatch):
         with admin_engine.begin() as c:
             assert dict(c.execute(text("SELECT table_name, rule FROM privacy_rules WHERE table_name = ANY(:t)"), {"t": list(CHANNELS)}).all()) == {
                 "channel_readings": "ERASE", "channel_oauth_sessions": "ERASE", "channel_connections": "ERASE", "channel_sends": "KEEP"}
+            assert set(c.execute(text("SELECT tablename FROM pg_policies WHERE policyname='privacy_erase_takes' AND tablename = ANY(:t)"),
+                                 {"t": list(CHANNELS)}).scalars()) == set(CHANNELS) - {"channel_sends"}  # the deletion of a client reaches them
             c.execute(text("SET LOCAL session_replication_role = replica"))
             c.execute(text("INSERT INTO channel_connections (connection_id, tenant_id, brand_id, account_id, platform, external_id, operator_id, status, granted,"
                            " token_ref, synthetic, transport, connected_by) VALUES (:i, 't', 'b', 'a', 'telegram', '-1001234567890', '1', 'connected', '{}',"
