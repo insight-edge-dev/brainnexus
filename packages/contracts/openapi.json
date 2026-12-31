@@ -41888,6 +41888,220 @@
         "title": "EndingList",
         "type": "object"
       },
+      "EndsItem": {
+        "properties": {
+          "brand_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Id"
+          },
+          "days_left": {
+            "title": "Days Left",
+            "type": "integer"
+          },
+          "ends_at": {
+            "title": "Ends At",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "kind_label": {
+            "title": "Kind Label",
+            "type": "string"
+          },
+          "last_day": {
+            "description": "the last day it works, in UTC",
+            "title": "Last Day",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the page where it is renewed; null: only the platform team can",
+            "title": "Page"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "warning",
+              "critical",
+              "unknown"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "stops": {
+            "description": "what stops when it has ended",
+            "title": "Stops",
+            "type": "string"
+          },
+          "tenant_id": {
+            "title": "Tenant Id",
+            "type": "string"
+          },
+          "who": {
+            "description": "who renews it; the system never does",
+            "title": "Who",
+            "type": "string"
+          },
+          "words": {
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "kind_label",
+          "key",
+          "name",
+          "tenant_id",
+          "brand_id",
+          "last_day",
+          "ends_at",
+          "days_left",
+          "state",
+          "words",
+          "stops",
+          "who",
+          "page",
+          "note"
+        ],
+        "title": "EndsItem",
+        "type": "object"
+      },
+      "EndsList": {
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/EndsItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "no_end_known": {
+            "items": {
+              "$ref": "#/components/schemas/EndsUnknown"
+            },
+            "title": "No End Known",
+            "type": "array"
+          },
+          "steps": {
+            "description": "so many days before the end a warning is given, each once",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Steps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "no_end_known",
+          "steps",
+          "days",
+          "at"
+        ],
+        "title": "EndsList",
+        "type": "object"
+      },
+      "EndsUnknown": {
+        "properties": {
+          "brand_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Id"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "kind_label": {
+            "title": "Kind Label",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
+          },
+          "tenant_id": {
+            "title": "Tenant Id",
+            "type": "string"
+          },
+          "why": {
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "kind_label",
+          "name",
+          "tenant_id",
+          "brand_id",
+          "why",
+          "page"
+        ],
+        "title": "EndsUnknown",
+        "type": "object"
+      },
       "EngineBackIn": {
         "additionalProperties": false,
         "properties": {
@@ -107735,6 +107949,17 @@
       },
       "Receiver": {
         "properties": {
+          "after_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After Minutes"
+          },
           "enabled": {
             "title": "Enabled",
             "type": "boolean"
@@ -107777,6 +108002,14 @@
             "title": "Secret Name",
             "type": "string"
           },
+          "step": {
+            "enum": [
+              1,
+              2
+            ],
+            "title": "Step",
+            "type": "integer"
+          },
           "target_name": {
             "anyOf": [
               {
@@ -107809,6 +108042,8 @@
           "target_name",
           "min_severity",
           "enabled",
+          "step",
+          "after_minutes",
           "version",
           "updated_by",
           "updated_at",
@@ -107820,6 +108055,19 @@
       "ReceiverChangeIn": {
         "additionalProperties": false,
         "properties": {
+          "after_minutes": {
+            "anyOf": [
+              {
+                "maximum": 1440.0,
+                "minimum": 5.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After Minutes"
+          },
           "enabled": {
             "title": "Enabled",
             "type": "boolean"
@@ -107900,6 +108148,20 @@
       "ReceiverIn": {
         "additionalProperties": false,
         "properties": {
+          "after_minutes": {
+            "anyOf": [
+              {
+                "maximum": 1440.0,
+                "minimum": 5.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "step 2: so long after the first notice",
+            "title": "After Minutes"
+          },
           "kind": {
             "enum": [
               "telegram",
@@ -107928,6 +108190,16 @@
             "pattern": "^BN_ALERT_[A-Z0-9_]{2,60}$",
             "title": "Secret Name",
             "type": "string"
+          },
+          "step": {
+            "default": 1,
+            "description": "1: at once. 2: another person, only when nobody has seen the alert in time",
+            "enum": [
+              1,
+              2
+            ],
+            "title": "Step",
+            "type": "integer"
           },
           "target_name": {
             "anyOf": [
@@ -213183,6 +213455,156 @@
           }
         },
         "summary": "Guardian Ending Report",
+        "tags": [
+          "guardian"
+        ]
+      }
+    },
+    "/sandbox/v1/guardian/ends-soon": {
+      "get": {
+        "operationId": "guardian_ends_soon_sandbox_v1_guardian_ends_soon_get",
+        "parameters": [
+          {
+            "description": "one client; without it: yours, or every client",
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-z0-9][a-z0-9_-]{1,62}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "one client; without it: yours, or every client",
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 60,
+              "maximum": 400,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EndsList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Guardian Ends Soon",
         "tags": [
           "guardian"
         ]

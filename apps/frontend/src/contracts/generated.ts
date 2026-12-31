@@ -6632,6 +6632,47 @@ export interface EndingList {
   "waiting": WaitingPost[];
 }
 
+export interface EndsItem {
+  "brand_id": string | null;
+  "days_left": number;
+  "ends_at": string;
+  "key": string;
+  "kind": string;
+  "kind_label": string;
+  /** the last day it works, in UTC */
+  "last_day": string;
+  "name": string;
+  "note": string | null;
+  /** the page where it is renewed; null: only the platform team can */
+  "page": string | null;
+  "state": "ok" | "warning" | "critical" | "unknown";
+  /** what stops when it has ended */
+  "stops": string;
+  "tenant_id": string;
+  /** who renews it; the system never does */
+  "who": string;
+  "words": string;
+}
+
+export interface EndsList {
+  "at": string;
+  "days": number;
+  "items": EndsItem[];
+  "no_end_known": EndsUnknown[];
+  /** so many days before the end a warning is given, each once */
+  "steps": number[];
+}
+
+export interface EndsUnknown {
+  "brand_id": string | null;
+  "kind": string;
+  "kind_label": string;
+  "name": string;
+  "page": string | null;
+  "tenant_id": string;
+  "why": string;
+}
+
 export interface EngineBackIn {
   "brand_id": string;
   "execution_id": string;
@@ -17172,6 +17213,7 @@ export interface ReceiptList {
 }
 
 export interface Receiver {
+  "after_minutes": number | null;
   "enabled": boolean;
   "kind": "telegram" | "webhook";
   "last_delivery": ReceiverDelivery | null;
@@ -17179,6 +17221,7 @@ export interface Receiver {
   "name": string;
   "receiver_id": string;
   "secret_name": string;
+  "step": 1 | 2;
   "target_name": string | null;
   "updated_at": string;
   "updated_by": string;
@@ -17186,6 +17229,7 @@ export interface Receiver {
 }
 
 export interface ReceiverChangeIn {
+  "after_minutes"?: number | null;
   "enabled": boolean;
   "min_severity": "warning" | "critical";
   "version": number;
@@ -17200,11 +17244,15 @@ export interface ReceiverDelivery {
 }
 
 export interface ReceiverIn {
+  /** step 2: so long after the first notice */
+  "after_minutes"?: number | null;
   "kind": "telegram" | "webhook";
   "min_severity"?: "warning" | "critical";
   "name": string;
   /** the name of the setting with the key or the address, never its value */
   "secret_name": string;
+  /** 1: at once. 2: another person, only when nobody has seen the alert in time */
+  "step"?: 1 | 2;
   /** Telegram: the name of the setting with the chat */
   "target_name"?: string | null;
 }
