@@ -208,7 +208,7 @@ def _build(c, db, settings, t: str, nodes: dict, *, full: bool) -> dict:
     x["krun"] = _ok(c.post(f"{CL}/{t}/knowledge-sources/{x['ks']}/collect", headers=h(adm, idem=True),
                            json={"mode": "backfill"}))["run_id"]
     x["ci"] = _ok(c.post(f"{CL}/{t}/client-intelligence", headers=h(adm), json={"ai_use": "allowed",
-        "title": f"{m} private client note", "content": f"{m} synthetic private intelligence of this client only.",
+        "title": f"{m} private client note", "content": f"{TOPIC[t]}. {m} synthetic private intelligence of this client only: {TOPIC[t]}.",
         "node_id": niche, "source_label": "client team (synthetic)", "permission_basis": "client_supplied",
         "synthetic": True}), 201)["item_id"]
     _ok(c.post(f"{CL}/{t}/client-intelligence/{x['ci']}/review", headers=h(adm2),

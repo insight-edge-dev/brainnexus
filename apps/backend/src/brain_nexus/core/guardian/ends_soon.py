@@ -97,6 +97,8 @@ NOT_LISTED = {
     "research_raw_evidence": "findings leave by themselves", "taxonomy_nodes": "taken out of use by a person", "trading_signal_events": "part of a signal of hours",
     "trading_signals": "a signal of hours", "trend_signals": "a signal of days", "video_jobs": "a copy of the right, which is listed", "voice_pronunciations": "taken out of use by a person",
     "whatsapp_engine_leases": "a lease of a worker", "whatsapp_gateway_accounts": "a limit of the platform that ends by itself", "work_assignments": "a task of a person",
+    "channel_oauth_sessions": "minutes of a sign-in", "ci_batches": "a lease of a worker", "ci_model_orders": "a lease of a worker",
+    "ci_facts": "one statement of the company research; it leaves use by itself and says so on its page",
     "youtube_oauth_sessions": "minutes of a sign-in", "guardian_asset_blocks": "a copy of the entry, which is listed", "search_runs": "a period of figures",
 }
 
@@ -297,6 +299,10 @@ def client(conn: Connection, tenant: str, now: datetime) -> list[End]:
                    " g.tenant_id=:t AND NOT EXISTS (SELECT 1 FROM upload_authorization_ends x WHERE x.authorization_id = g.authorization_id) AND NOT EXISTS (SELECT 1 FROM upload_authorizations n WHERE"
                    " n.tenant_id = g.tenant_id AND n.account_id = g.account_id AND n.format = g.format AND n.visibility = g.visibility AND n.category_id = g.category_id AND n.automation_id IS NOT"
                    " DISTINCT FROM g.automation_id AND n.created_at > g.created_at)", t=tenant)
+    # Facebook says until when the access of the person who connected the Page counts; Telegram and Google name no end (``unknown``)
+    out += _simple(conn, "connection", "SELECT c.connection_id AS k, coalesce(s.display_name, c.title, c.external_id) || ' on ' || initcap(c.platform) AS n, LEAST(c.token_expires_at,"
+                   " c.data_access_expires_at) AS e, c.connected_at AS s, c.brand_id AS b FROM channel_connections c LEFT JOIN social_accounts s ON s.account_id = c.account_id AND s.tenant_id ="
+                   " c.tenant_id WHERE c.tenant_id=:t AND c.status = 'connected' AND NOT c.synthetic", t=tenant)
     out += [End(e.kind, e.key, e.name, e.at, e.since, e.brand_id, True) for e in _simple(
         conn, "routine", "SELECT brand_id AS k, 'Routine operation' AS n, valid_until AS e, created_at AS s, brand_id AS b FROM (SELECT DISTINCT ON (brand_id) * FROM ai_review_settings WHERE"
         " tenant_id=:t ORDER BY brand_id, seq DESC) q WHERE mode='ROUTINE'", t=tenant)]

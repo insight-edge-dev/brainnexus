@@ -96,6 +96,9 @@ def rows(at: datetime) -> list[tuple[str, dict]]:
                              "decided_by": "y", "decided_at": since, "voice_ids": [f"spoken{TAG}"] if k == "avatar" else [], "languages": ["en"] if k == "voice" else []}) for k in ("avatar", "voice")],
         ("provider_people", {**of, "provider_id": "heygen", "kind": "voice", "person_id": f"spoken{TAG}", "name": f"Bella {TAG}", "source": "file", "last_seen_at": since,
                              "facts": {"ends_at_unix": int(at.timestamp())}, "available": True}),
+        ("channel_connections", {**mine, "connection_id": uuid.uuid4(), "account_id": f"page-{TAG}", "platform": "facebook", "external_id": "1234567890", "title": f"The Page {TAG}", "operator_id": "77",
+                                 "status": "connected", "granted": ["pages_manage_posts"], "token_ref": f"vault://test/{TAG}", "data_access_expires_at": at, "synthetic": False, "transport": "mock",
+                                 "connected_by": "x", "connected_at": since}),
         ("media_rights_decisions", {**mine, "decision_id": uuid.uuid4(), "asset_id": uuid.uuid4(), "sha256": hashlib.sha256(TAG.encode()).hexdigest(), "decision": "CLEARED", "reason": "bought",
                                     "evidence_ref": "contract-7", "uses": ["youtube"], "expires_at": at, "decided_by": "x", "actor_human": True, "created_at": since}),
         ("approvals", {**mine, "approval_id": approval, "subject_ref": "piece", "asset_sha256": SHA, "author_id": f"m48e{TAG}", "approver_id": "y", "approver_role": "sandbox_approver", "approver_human": True,
@@ -191,7 +194,7 @@ def test_every_table_with_an_end_is_in_the_list_or_named_with_a_reason(admin_eng
 
 # ---- the list ------------------------------------------------------------------------------------------------------------------------------
 PLATFORM = {"real_content", "connector", "release_permission", "release_record", "media_store", "spending_limit", "content_rules", "notice", "finance_record", "reseller", "voice_group"}
-CLIENT = {"asset", "work_exception", "credits", "budget", "standing_budget", "paid_test", "presenter", "voice_right", "voice", "media_right", "reference", "approval", "publishing_permission", "routine",
+CLIENT = {"asset", "work_exception", "credits", "budget", "standing_budget", "paid_test", "presenter", "voice_right", "voice", "media_right", "reference", "approval", "publishing_permission", "routine", "connection",
           "search_right", "strategy", "claim", "knowledge", "interface_key", "access", "website_certificate", "finance_record"}
 
 
@@ -304,7 +307,7 @@ PROVED = {
 }
 HERE = {"connector", "release_permission", "content_rules", "finance_record", "reseller", "routine", "strategy", "claim", "reference", "search_right", "website_certificate", "model"}
 OUTSIDE = {"internal_certificate": "TLS itself: no program accepts a certificate after its day", "access_key": "only a record: the platform that gave the key refuses it",
-           "connection": "never has a date; a lost one holds its posts (test_m45_guardian_connections)"}
+           "connection": "Facebook itself refuses it, and a lost one holds its posts (test_m48_facebook, test_m45_guardian_connections)"}
 
 
 def test_every_kind_has_a_proof_that_its_end_refuses_work():

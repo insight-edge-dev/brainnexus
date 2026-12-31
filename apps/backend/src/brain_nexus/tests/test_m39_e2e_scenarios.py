@@ -647,19 +647,20 @@ def test_c_whatsapp_experimental_ambiguous_send_holds_and_is_sent_exactly_once(c
     assert _ok(c.get(f"{W}/accounts/{acct}/lease", headers=H(admin)))["unresolved_ambiguous"] == []
 
 
-@pytest.mark.parametrize("platform,code", [("instagram", "PLATFORM_DISABLED"), ("facebook", "PLATFORM_DISABLED"),
-                                           ("telegram", "PLATFORM_DISABLED"), ("x", "PLATFORM_DISABLED"),
+@pytest.mark.parametrize("platform,code", [("instagram", "PLATFORM_DISABLED"), ("facebook", "PLATFORM_CLOSED"),
+                                           ("telegram", "PLATFORM_CLOSED"), ("x", "PLATFORM_DISABLED"),
                                            ("website", "WEBSITE_SCOPE_PENDING")])
 def test_c_disabled_platforms_provably_deny(c, world, platform, code):
     acc = _ok(c.post("/sandbox/v1/accounts", headers=H(f"{CA}:admin"), json={
         "brand_id": A_WA, "platform": platform, "handle": f"m39e-{platform}", "display_name": f"m39e {platform}",
         "property_id": PROP[A_WA], "timezone": "UTC"}), 201)
-    assert acc["status"] == "disabled", acc
+    built = code == "PLATFORM_CLOSED"  # Mission 48: Telegram and Facebook have an adapter; a Super Admin has not opened them
+    assert acc["status"] == ("draft" if built else "disabled"), acc
     author = f"{CA}:author@{A_WA}"
     sha = hashlib.sha256(f"m39e-{platform}".encode()).hexdigest()
     _err(_submit(c, author, acc["account_id"], sha, {"text": "x", "media_type": "none"}), 403, code)
-    _err(c.post(f"/sandbox/v1/youtube/accounts/{acc['account_id']}/oauth/start", headers=H(author), json={}), 403,
-         code)
+    _err(c.post(f"/sandbox/v1/youtube/accounts/{acc['account_id']}/oauth/start", headers=H(author), json={}), 422 if built else 403,
+         "NOT_A_YOUTUBE_ACCOUNT" if built else code)
     caps = _ok(c.get("/sandbox/v1/publishing/capabilities", headers=H(author)))
     assert platform in caps["disabled_platforms"]
 

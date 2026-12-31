@@ -72,7 +72,7 @@ def read(conn: Connection, tenant: str) -> list[dict[str, Any]]:
                     # Google does not say how long a permission lasts: said as it is, not guessed
                     "ends_at": None})
     for r in conn.execute(text(
-            "SELECT c.account_id, c.brand_id, c.platform, c.status, c.last_health_code, c.last_checked_at, c.connected_at, c.synthetic, c.data_access_expires_at, s.display_name"
+            "SELECT c.account_id, c.brand_id, c.platform, c.status, c.last_health_code, c.last_checked_at, c.connected_at, c.synthetic, LEAST(c.token_expires_at, c.data_access_expires_at) AS ends_at, s.display_name"
             " FROM channel_connections c JOIN social_accounts s ON s.account_id = c.account_id AND s.tenant_id = c.tenant_id WHERE c.tenant_id=:t AND c.status <> 'revoked'"
             " ORDER BY s.display_name"), {"t": tenant}).mappings():  # Telegram and Facebook (Mission 48, PROPOSED)
         lost = r["status"] == "needs_reauth"
@@ -81,7 +81,7 @@ def read(conn: Connection, tenant: str) -> list[dict[str, Any]]:
                     "text": "The platform does not confirm the access or the right to post. A person must look at it and connect the account again." if lost else "Connected.",
                     "code": r["last_health_code"], "renewed_at": r["last_checked_at"].isoformat() if r["last_checked_at"] else None,
                     "since": r["connected_at"].isoformat(), "test_connection": bool(r["synthetic"]),
-                    "ends_at": r["data_access_expires_at"].isoformat() if r["data_access_expires_at"] else None})
+                    "ends_at": r["ends_at"].isoformat() if r["ends_at"] else None})  # Facebook names one; ``ends_soon`` warns before it
     for r in conn.execute(text(
             "SELECT g.account_id, g.brand_id, g.connection_state, g.enforcement_code, g.enforcement_until, g.updated_at, g.synthetic,"
             " s.display_name FROM whatsapp_gateway_accounts g JOIN social_accounts s ON s.account_id = g.account_id AND"
