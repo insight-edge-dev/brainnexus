@@ -14,6 +14,7 @@ from sqlalchemy import Connection, text
 
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import ClientError, row
+from brain_nexus.core.contracts import format_utc
 from brain_nexus.intelligence import rules as R
 from brain_nexus.intelligence.jobs import pages_used
 from brain_nexus.intelligence.profiles import ProfileIn, Research, window
@@ -28,7 +29,7 @@ JOINED = " FROM ci_facts f JOIN ci_documents d USING (document_id) JOIN ci_sourc
 
 
 def _iso(d: Any) -> str | None:
-    return d.isoformat() if d else None
+    return format_utc(d) if d else None
 
 
 class Overview(Research):

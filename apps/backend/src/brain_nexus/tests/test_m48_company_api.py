@@ -5,6 +5,7 @@ Label of this evidence: SIMULATED. The websites are invented and answer from mem
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime, timezone
 
 from sqlalchemy import text
@@ -18,6 +19,18 @@ SETTINGS = {"history_from": "2018-01-01", "website": f"https://{M.OWN}/", "names
 OK = {"decision": "approve", "terms_url": f"https://{M.OWN}/terms", "terms_read": True, "permission_basis": "own_property", "ai_use": "allowed", "full_text": True, "min_delay_ms": 0}
 
 
+def on_the_wire(value, path):
+    """Every time in an answer has the one form that the pages accept (``isUtcTimestamp`` in contracts/validate.ts); one other form and the page refuses the whole answer."""
+    todo = [value]
+    while todo:
+        x = todo.pop()
+        if isinstance(x, dict):
+            for k, v in x.items():
+                assert not k.endswith(("_at", "_until")) or v is None or re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z", str(v)), (path, k, v)
+        todo += list(x.values()) if isinstance(x, dict) else x if isinstance(x, list) else []
+    return value
+
+
 def base(tenant=A, brand=ONE):
     return f"/sandbox/v1/clients/{tenant}/brands/{brand}/company-intelligence"
 
@@ -29,7 +42,7 @@ class Caller:
     def __call__(self, method, path, code=200, key=None, **kw):
         r = self.c.request(method, self.root + path, headers={**self.h, **({"Idempotency-Key": key} if key else {})}, **kw)
         assert r.status_code == code, (method, path, r.status_code, r.text[:600])
-        return r.json()
+        return on_the_wire(r.json(), path)
 
     def no(self, method, path, error, code=None, **kw):
         r = self.c.request(method, self.root + path, headers=self.h, **kw)
