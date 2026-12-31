@@ -23,6 +23,7 @@
 | GET · PUT | ``/publishing/policies`` · ``/publishing/policies/{account_id}`` | internal · signed-in ``release_human``: what may go out on a channel at all |
 | POST | ``/publishing/policies/{account_id}/stop`` | every signed-in person with a release role: the emergency stop of one channel |
 | GET · POST | ``/publishing/hand-overs`` | internal · signed-in ``publisher``: take a finished WhatsApp update over and post it |
+| … | ``/telegram/…`` · ``/facebook/…`` | Mission 48: ``channel_routes`` |
 | GET | ``/youtube/readiness`` · ``/youtube/quota`` | platform administrator |
 | GET | ``/youtube/connections`` | internal |
 | POST | ``/youtube/accounts/{account_id}/oauth/start`` | human ``tenant_admin`` / ``publisher``; a platform administrator with ``tenant_id`` (also the next four) |
@@ -62,6 +63,7 @@ from brain_nexus.core.contracts import Scope
 from brain_nexus.publishing import progress
 from brain_nexus.publishing.engine.service import EngineError
 from brain_nexus.publishing.format_settings import FormatSettings
+from brain_nexus.publishing.platforms.channel_store import ChannelError
 from brain_nexus.publishing.platforms.limits import quota_day
 from brain_nexus.publishing.website import adapter as website
 from brain_nexus.publishing.policy import Policies
@@ -72,6 +74,7 @@ from brain_nexus.publishing.youtube import package as yt_package
 from brain_nexus.publishing.youtube.connections import YouTubeError
 from brain_nexus.publishing.youtube.performance import PiecePerformance
 from brain_nexus.publishing.youtube.viewing import Viewing
+from brain_nexus.sandbox.channel_routes import channel_routers, reference
 from brain_nexus.sandbox.release_routes import ReleaseView, StillMissing, release_routes, zipped
 from brain_nexus.sandbox.service import SandboxError, SandboxService, platform_only
 
@@ -888,7 +891,7 @@ def build_publishing_routers(svc: SandboxService) -> list[APIRouter]:
     def call(fn, *a, **kw):
         try:
             return fn(*a, **kw)
-        except (EngineError, YouTubeError, ReleaseError) as e:
+        except (EngineError, YouTubeError, ReleaseError, ChannelError) as e:
             raise SandboxError(e.status, e.code, e.message, details=e.details) from None
 
     def key(request: Request) -> str:
@@ -1014,7 +1017,8 @@ def build_publishing_routers(svc: SandboxService) -> list[APIRouter]:
     def resolve(job_id: str, body: PublicationResolveBody, request: Request,
                 authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = svc.principal(authorization)
-        return call(S(request).engine.resolve, p, job_id, published=body.published, platform_ref=body.platform_ref,
+        ref = call(reference, S(request), p, job_id, body.platform_ref) if body.published and body.platform_ref else body.platform_ref
+        return call(S(request).engine.resolve, p, job_id, published=body.published, platform_ref=ref,
                     reason=body.reason)
 
     @pub.post("/jobs/{job_id}/cancel", response_model=PublicationJobView)
@@ -1278,7 +1282,7 @@ def build_publishing_routers(svc: SandboxService) -> list[APIRouter]:
         p = svc.principal(authorization)
         return {"items": call(S(request).youtube_analytics.w16_observations, p, account_id)}
 
-    return [pub, yt]
+    return [pub, yt, *channel_routers(svc, S, call, acting, key, brand_ok, PublicationJobView)]
 
 
 __all__ = ["build_publishing_routers"]

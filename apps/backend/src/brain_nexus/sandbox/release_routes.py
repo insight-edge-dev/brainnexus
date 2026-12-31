@@ -53,7 +53,7 @@ class ReleaseView(_M):
     approval_id: str
     asset_sha256: str
     content_sha256: str
-    platform: Literal["whatsapp", "youtube"]
+    platform: Literal["whatsapp", "youtube", "telegram", "facebook"]
     channel_url: str
     environment: str
     state: Literal["REQUESTED", "REVIEWED", "GO", "PLACED", "CLOSED", "REVOKED", "EXPIRED"]
