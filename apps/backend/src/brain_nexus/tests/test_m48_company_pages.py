@@ -88,7 +88,8 @@ def test_from_the_profile_to_the_answer_and_the_queue(db, settings, admin_engine
             return [tuple(x) for x in conn.execute(text(sql))]
 
         # who proposed and who approved are two people, for the source and for every statement in use
-        assert rows("SELECT state, proposed_by, decided_by, permission_basis, ai_use FROM ci_sources WHERE state='approved'") == [("approved", f"{ONE}-editor", f"{A}-admin-1", "own_property", "allowed")]
+        assert rows("SELECT s.state, s.proposed_by, s.decided_by, k.permission_basis, k.ai_use FROM ci_sources s JOIN knowledge_sources k ON k.source_id=s.knowledge_source_id"
+                    " WHERE s.state='approved'") == [("approved", f"{ONE}-editor", f"{A}-admin-1", "own_property", "allowed")]
         assert rows("SELECT state, (SELECT count(*) FROM ci_batches b WHERE b.job_id=j.job_id AND b.state<>'done') FROM ci_jobs j WHERE kind='history'") == [("done", 0)]
         # exactly the two that were ticked were decided; the one taken back is out, and all others still wait
         decided = rows("SELECT statement, state FROM ci_facts WHERE state NOT IN ('waiting', 'held') ORDER BY statement")
