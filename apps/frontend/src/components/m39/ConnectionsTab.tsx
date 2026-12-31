@@ -6,6 +6,7 @@
  *            POST /youtube/accounts/{id}/oauth/start → (mock transport) POST /youtube/oauth/mock-consent → the
  *            /oauth/youtube/callback page → POST /youtube/oauth/callback; (real transport) the browser goes to
  *            Google's consent URL only. GET /youtube/accounts/{id}/health · POST …/refresh · POST …/revoke {reason}.
+ * - Telegram and Facebook  ../channels/ChannelConnections (Mission 48).
  * - Capabilities  GET /publishing/capabilities (per platform: formats, scheduling, upload, thumbnails, analytics).
  * - WhatsApp  experimental gateway console; see WhatsAppPanel (sandbox/whatsapp_router.py; manual work order is the default).
  * Mission 47: a platform administrator works on the channels of the client that is chosen (tenant_id, recorded for both). Whoever then signs in at
@@ -37,6 +38,7 @@ import { EmptyState, Notice, StatusBadge } from "../ui/primitives";
 import { SectionState } from "../ui/resource";
 import { useShellStatus } from "../shell/ShellStatus";
 import { ActionStatus, ReasonDialog, RoleNote, useAction, type WorkspaceScope } from "../m37/common";
+import { ChannelConnections } from "../channels/ChannelConnections";
 import { ScopeTable } from "./ScopeTable";
 import { ChannelProfiles } from "../m45/ChannelProfile";
 import { ChannelPolicies } from "../m47/ChannelPolicies";
@@ -70,6 +72,8 @@ export function ConnectionsTab({ mode, scope, brandId }: { mode: ApiMode; scope:
         </div>
       ) : null}
       <YouTubeConnections mode={mode} scope={scope} brandId={brandId} under={under} />
+      <ChannelConnections mode={mode} scope={scope} brandId={brandId} under={under} platform="telegram" />
+      <ChannelConnections mode={mode} scope={scope} brandId={brandId} under={under} platform="facebook" />
       {foreign || scope.roles?.some((r) => r.startsWith("client_")) ? null : <ChannelProfiles mode={mode} brandId={brandId} under={under} />}
       {foreign || scope.roles?.some((r) => r.startsWith("client_")) ? null : <ChannelPolicies mode={mode} brandId={brandId} roles={scope.roles} under={under} />}
       {foreign || reader ? null : own ? (
