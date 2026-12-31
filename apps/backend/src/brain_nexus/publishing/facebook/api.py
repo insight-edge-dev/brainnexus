@@ -9,6 +9,8 @@ Read on 31 December 2026 at developers.facebook.com, Graph API v27.0 of 4 Novemb
 * ``/docs/graph-api/guides/secure-requests`` : ``appsecret_proof`` is the HMAC-SHA256 of the token with the app secret.
 * ``/docs/permissions`` : ``pages_show_list``, ``pages_manage_posts``, ``pages_read_engagement`` for posting and reading back; ``read_insights`` for figures.
   ``/docs/graph-api/overview/access-levels`` : without App Review and Business Verification they work only for people with a role in the app.
+  ``/docs/pages-api/posts`` also names ``publish_video`` for videos; ``/docs/permissions`` says it is for live video and the guide of the reels does not ask for
+  it, so it is not asked for here.
 * Posts, ``/docs/pages-api/posts`` and ``/docs/graph-api/reference/page/feed`` : ``POST /{page}/feed`` with ``message``, ``published`` and ``attached_media``; the
   person needs the task CREATE_CONTENT. ``/docs/graph-api/reference/page/photos`` : ``source`` as multipart, ``published=false``, at most 10 MB, kept about 24 h.
   ``/docs/graph-api/reference/page-post`` : ``from``, ``message``, ``is_published``, ``is_hidden``, ``created_time``, ``permalink_url``.
