@@ -223,7 +223,7 @@ class PresenterEstimateBody(_Body):  # home lane B: cost before submission (mult
 
 class MediaRightsBody(_Body):
     decision: Literal["CLEARED", "RESTRICTED", "REVOKED"]
-    uses: list[Literal["youtube", "whatsapp"]] = Field(default_factory=list, max_length=2)
+    uses: list[Literal["youtube", "whatsapp", "telegram", "facebook"]] = Field(default_factory=list, max_length=4)
     evidence_ref: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:/-]{2,200}$",
                                      description="reference to the licence record; never the document or a secret")
     licensor: str | None = Field(default=None, min_length=1, max_length=200)

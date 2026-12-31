@@ -11,9 +11,11 @@ amendment is in force also the ordinary ones nobody was asked about. A planned p
 
 ``read_figures``: the figures of really connected channels, read from YouTube and stored: the last 28 days of the channel and the 28 before,
 and the first 7 and 28 days of every video that is out. What is compared, proposed and learned from them stays where it was
-(``analytics``, ``performance``, ``core.observation_results``); nothing is changed by reading.
+(``analytics``, ``performance``, ``core.observation_results``); nothing is changed by reading. The same loop reads what Telegram and Facebook
+tell about really connected channels (``platforms.channel_figures``, Mission 48).
 
-Both do nothing while ``BN_YOUTUBE_PUBLISH_ENABLED`` is not 1 on a server.
+Each platform is left alone while its own switch (``BN_YOUTUBE_PUBLISH_ENABLED``, ``BN_TELEGRAM_PUBLISH_ENABLED``, ``BN_FACEBOOK_PUBLISH_ENABLED``) is
+not 1 on a server.
 """
 
 from __future__ import annotations
@@ -27,6 +29,7 @@ from typing import Any
 from sqlalchemy import text
 
 from brain_nexus.publishing.engine.service import EngineError
+from brain_nexus.publishing.platforms.channel_figures import read_due
 from brain_nexus.publishing.routine import plan_due
 
 EVERY_S, AGAIN_S, LIMIT = 30.0, 600, 20
@@ -145,9 +148,9 @@ def start_upload_loop(services: Any, stop: threading.Event, get: Callable[[str],
 
 
 def start_figures_loop(services: Any, stop: threading.Event, get: Callable[[str], str | None]) -> threading.Thread | None:
-    if services.live is None or not services.live.sends("youtube"):
+    if services.live is None or not services.live.sends_any():
         return None
-    return _loop("youtube-figures", "BN_PUBLISHER_FIGURES_EVERY_S", FIGURES_EVERY_S, 600.0, lambda: read_figures(services), stop, get, first=120.0)
+    return _loop("youtube-figures", "BN_PUBLISHER_FIGURES_EVERY_S", FIGURES_EVERY_S, 600.0, lambda: (read_figures(services), read_due(services)), stop, get, first=120.0)
 
 
 __all__ = ["read_figures", "send_due", "start_figures_loop", "start_upload_loop"]

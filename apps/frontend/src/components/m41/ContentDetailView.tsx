@@ -59,6 +59,7 @@ import { metricText } from "../m39/YouTubeAnalyticsPanel";
 import { PlanWhatsApp } from "../m44/PlanWhatsApp";
 import { YT_METRIC_LABEL, figureAge } from "../../lib/publishing-client";
 import { PlanYouTube } from "../m44/PlanYouTube";
+import { PlanChannel } from "../channels/PlanChannel";
 import { ProgressBadge } from "../m44/ProgressBadge";
 import { ProviderOrders } from "../m44/ProviderOrders";
 import { StoryboardPanel } from "../m44/Storyboard";
@@ -1097,6 +1098,7 @@ function ScheduleCard({ d, own, onDone }: { d: ContentItemDetail; own: boolean; 
         </div>
         {own ? <PlanWhatsApp d={d} onDone={onDone} /> : null}
         {own ? <PlanYouTube d={d} onDone={onDone} /> : null}
+        {own ? <PlanChannel d={d} onDone={onDone} /> : null}
         <PublicationHistory jobs={p.jobs} />
         <div data-testid="content-performance">
           <strong className="small">Performance</strong>

@@ -1,10 +1,10 @@
-"""An update that says nearly the same as an earlier one on its WhatsApp channel waits for a person (Mission 45, G46-14; PROPOSED threshold).
+"""An update that says nearly the same as an earlier one on its channel waits for a person (Mission 45, G46-14; PROPOSED threshold).
 
 The same piece is never planned twice, and the same text is refused elsewhere. Here it is about words that were changed a little: people who
 follow a channel read it as the same post once more. Nothing is decided about it by a rule alone: the update waits, a person sees both texts,
 and says that it may go out all the same. That word counts for exactly this text and exactly the earlier posts the person saw.
 
-Compared are only posts of the same channel that went out, or may have gone out. Practice is compared with practice. ``share`` counts words,
+It counts for WhatsApp and, since Mission 48, for Telegram and Facebook (``COMPARED``). Compared are only posts of the same channel that went out, or may have gone out. Practice is compared with practice. ``share`` counts words,
 whatever their language, without links and punctuation; figures are words too, so the numbers of another day make another text.
 """
 
@@ -27,6 +27,7 @@ NEAR = "SAYS_NEARLY_THE_SAME"
 SENTENCE = {NEAR: "this update says nearly the same as an earlier one on this channel; a person has to look at both and say that it may go out"}
 CONFIRMED = "near_repeat.confirmed"
 ROLES = frozenset({"publisher", "brand_editor", "release_reviewer"})
+COMPARED = frozenset({"whatsapp", "telegram", "facebook"})
 ENOUGH = 0.8  # PROPOSED: four of five words
 FEW, RUN, LOOKED = 4, 3, 500  # shorter texts only when they are equal; words in a row that count as taken over; newest posts compared
 
@@ -51,16 +52,16 @@ def share(a: list[str], b: list[str]) -> float:
     return max(over_both, taken / short)
 
 
-def alike(conn: Connection, tenant: str, account: str, asset_sha256: str, said: str, practice: bool) -> list[dict[str, Any]]:
+def alike(conn: Connection, tenant: str, account: str, asset_sha256: str, said: str, practice: bool, platform: str = "whatsapp") -> list[dict[str, Any]]:
     """The earlier posts of this channel that say nearly the same, the newest first. Another job of the same piece is not asked here."""
     mine = words(said)
     if not mine:
         return []
     rows = conn.execute(text(
         f"SELECT j.job_id::text AS job_id, j.content->>'text' AS said, j.state, {WENT_OUT} AS at FROM publication_jobs j WHERE j.tenant_id=:t AND"
-        " j.account_id=:a AND j.platform='whatsapp' AND j.asset_sha256 <> :h AND j.synthetic = :p AND j.state IN ('PUBLISHED', 'DELIVERING',"
+        " j.account_id=:a AND j.platform=:pl AND j.asset_sha256 <> :h AND j.synthetic = :p AND j.state IN ('PUBLISHED', 'DELIVERING',"
         " 'RECONCILE_REQUIRED') ORDER BY j.updated_at DESC, j.job_id LIMIT :l"),
-        {"t": tenant, "a": account, "h": asset_sha256, "p": practice, "l": LOOKED}).mappings().all()
+        {"t": tenant, "a": account, "h": asset_sha256, "p": practice, "l": LOOKED, "pl": platform}).mappings().all()
     return [{"job_id": r["job_id"], "text": r["said"], "went_out_at": format_utc(r["at"]) if r["at"] else None, "sure": r["state"] == "PUBLISHED",
              "share": round(s, 2)} for r in rows if (s := share(mine, words(r["said"] or ""))) >= ENOUGH]
 
@@ -80,10 +81,10 @@ def confirmed(conn: Connection, tenant: str, job_id: Any, said: str, found: list
 
 def refusal(conn: Connection, job: Mapping[str, Any], practice: bool) -> str | None:
     """Why this job waits, or ``None``. ``job``: tenant, account, platform, content and hash as they are stored."""
-    if job["platform"] != "whatsapp":
+    if job["platform"] not in COMPARED:
         return None
     said = str((job["content"] or {}).get("text") or "")
-    found = alike(conn, job["tenant_id"], job["account_id"], job["asset_sha256"], said, practice)
+    found = alike(conn, job["tenant_id"], job["account_id"], job["asset_sha256"], said, practice, job["platform"])
     return NEAR if found and confirmed(conn, job["tenant_id"], job["job_id"], said, found) is None else None
 
 
@@ -97,7 +98,7 @@ def _job_of(conn: Connection, req: PublishRequest) -> Mapping[str, Any] | None:
 def at_the_gate(conn: Connection, req: PublishRequest) -> str | None:
     """Asked for a release by hand, and for every send of the system itself on a way out registered as automatic. A rehearsal that starts by hand
     publishes nothing and is not asked."""
-    if req.route.platform != "whatsapp":
+    if req.route.platform not in COMPARED:
         return None
     practice = req.mode is PublishMode.sandbox
     if practice and req.route.format not in automatic_formats(conn, req.route.scope.tenant_id, req.route.account_id):
@@ -109,7 +110,7 @@ def at_the_gate(conn: Connection, req: PublishRequest) -> str | None:
 def view(conn: Connection, job: Mapping[str, Any], practice: bool) -> dict[str, Any] | None:
     """What the page shows: both texts, and whether somebody has said that it may go out."""
     said = str((job["content"] or {}).get("text") or "")
-    found = alike(conn, job["tenant_id"], job["account_id"], job["asset_sha256"], said, practice) if job["platform"] == "whatsapp" else []
+    found = alike(conn, job["tenant_id"], job["account_id"], job["asset_sha256"], said, practice, job["platform"]) if job["platform"] in COMPARED else []
     if not found:
         return None
     return {"text": said, "posts": found, "confirmed": confirmed(conn, job["tenant_id"], job["job_id"], said, found)}

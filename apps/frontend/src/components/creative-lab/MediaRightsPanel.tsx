@@ -11,7 +11,7 @@
 import { useCallback, useId, useState } from "react";
 import { assetPreviewUrl } from "../../lib/creative-client";
 import { creativeLabApi, msText, rightsView, type CreativeLabProviderAsset, type CreativeLabProviderMediaList, type RightsDecision } from "../../lib/creative-lab-client";
-import { formatUtc, shortId } from "../../lib/format";
+import { formatUtc, platformLabel, shortId } from "../../lib/format";
 import { roleBlock, ROLE_REQUIREMENTS } from "../../lib/roles";
 import { useSandbox } from "../../lib/use-sandbox";
 import { errText, newKey, useActorRoles } from "../forms/shared";
@@ -85,7 +85,7 @@ export function MediaRightsPanel({ brand, onChanged }: { brand: string; onChange
 function RightsForm({ brand, asset, onDone }: { brand: string; asset: CreativeLabProviderAsset; onDone: (msg: string) => void }) {
   const id = useId();
   const [decision, setDecision] = useState<RightsDecision>("CLEARED");
-  const [uses, setUses] = useState<("youtube" | "whatsapp")[]>([]);
+  const [uses, setUses] = useState<("youtube" | "whatsapp" | "telegram" | "facebook")[]>([]);
   const [evidence, setEvidence] = useState("");
   const [expires, setExpires] = useState("");
   const [reason, setReason] = useState("");
@@ -136,9 +136,9 @@ function RightsForm({ brand, asset, onDone }: { brand: string; asset: CreativeLa
       {clear ? (
         <div className="row small" role="group" aria-label="Platforms the licence covers">
           Covers:
-          {(["youtube", "whatsapp"] as const).map((u) => (
+          {(["youtube", "whatsapp", "telegram", "facebook"] as const).map((u) => (
             <label key={u} className="row" style={{ gap: "0.25rem" }}>
-              <input type="checkbox" checked={uses.includes(u)} onChange={() => setUses((x) => (x.includes(u) ? x.filter((y) => y !== u) : [...x, u]))} /> {u === "youtube" ? "YouTube" : "WhatsApp"}
+              <input type="checkbox" checked={uses.includes(u)} onChange={() => setUses((x) => (x.includes(u) ? x.filter((y) => y !== u) : [...x, u]))} /> {platformLabel(u)}
             </label>
           ))}
         </div>

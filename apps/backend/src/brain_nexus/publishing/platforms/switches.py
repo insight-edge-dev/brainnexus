@@ -3,6 +3,7 @@
 Only a Super Admin opens or closes one, with a reason; the record names the person and the time and goes into the audit chain. A platform is open
 for a client when it is open for the installation and for that client. Without a record the confirmed scope counts: the platforms that have a
 connection are open, every other one is closed. One without a connection cannot be opened at all, because nothing could be sent there.
+Mission 48: Telegram and Facebook have a connection and are closed for the installation until a Super Admin opens them (``CLOSED_AS_SHIPPED``).
 
 ``closed`` is read with the caller's own transaction at every gate (``descriptors.require_enabled``), never kept: closing stops the next request,
 also between two parts of a running upload, without a restart. A piece that waited goes on when the platform is open again. A person can still
@@ -27,11 +28,13 @@ INSTALLATION, CLIENT = "installation", "client"
 # what has to be there before one of the others can be opened; shown as it is (looked up on 28 December 2026)
 NEEDS = {
     "instagram": "A connection to Instagram. It needs a professional account linked to a Facebook Page, an app at Meta and Meta's approval of that app.",
-    "facebook": "A decision that Facebook belongs to the scope, then a connection: a Page, an app at Meta and Meta's approval of that app.",
-    "telegram": "A connection to Telegram. It needs a bot that a person makes in Telegram and adds to the channel as an administrator.",
+    "facebook": "An app at Meta with Meta's approval for posting on Pages, and a person who may post on the Page.",
+    "telegram": "A bot that a person makes in Telegram and adds to the channel as an administrator who may post.",
     "x": "A connection to X. It needs a developer account at X, and X charges for it.",
     "google_seo": "The website: pages that are found by searching go out there.",
     "website": "The real website, the program that builds it and its key."}
+
+CLOSED_AS_SHIPPED = frozenset({"telegram", "facebook"})  # built, and closed until somebody opens them for this installation
 
 
 def _rows(conn: Connection, tenant: str | None, platform: str | None = None) -> dict[tuple[str, str], dict[str, Any]]:
@@ -44,7 +47,7 @@ def _rows(conn: Connection, tenant: str | None, platform: str | None = None) -> 
 
 def _open(rows: Mapping[tuple[str, str], Mapping[str, Any]], level: str, platform: str) -> bool:
     r = rows.get((level, platform))
-    return platform in ENABLED and (r is None or bool(r["open"]))
+    return platform in ENABLED and (not (level == INSTALLATION and platform in CLOSED_AS_SHIPPED) if r is None else bool(r["open"]))
 
 
 def closed(conn: Connection, tenant: str, platform: str) -> str | None:
@@ -137,4 +140,4 @@ class PlatformSwitches:
             raise ClientError(404, "NOT_FOUND", "client not found")
 
 
-__all__ = ["CLIENT", "INSTALLATION", "NEEDS", "PlatformSwitches", "closed", "states"]
+__all__ = ["CLIENT", "CLOSED_AS_SHIPPED", "INSTALLATION", "NEEDS", "PlatformSwitches", "closed", "states"]

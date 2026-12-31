@@ -608,7 +608,7 @@ export function rightsView(a: Pick<CreativeLabProviderAsset, "rights" | "rights_
   if (a.rights === "CLEARED") {
     const end = a.rights_expires_at ? Date.parse(a.rights_expires_at) : null;
     if (end !== null && !(end > now)) return { label: "Licence ended", badge: "badge-bad" };
-    return { label: `Cleared: ${a.rights_uses.map((u) => (u === "youtube" ? "YouTube" : u === "whatsapp" ? "WhatsApp" : u)).join(", ")}`, badge: "badge-ok" };
+    return { label: `Cleared: ${a.rights_uses.map((u) => (u === "youtube" ? "YouTube" : u === "whatsapp" ? "WhatsApp" : u === "telegram" ? "Telegram" : u === "facebook" ? "Facebook" : u)).join(", ")}`, badge: "badge-ok" };
   }
   if (a.rights === "RESTRICTED") return { label: "Restricted", badge: "badge-bad" };
   if (a.rights === "REVOKED") return { label: "Withdrawn", badge: "badge-bad" };

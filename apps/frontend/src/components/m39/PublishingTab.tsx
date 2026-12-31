@@ -13,6 +13,8 @@ import Link from "next/link";
 import { useCallback, useId, useState } from "react";
 import type { ApiMode } from "../../lib/mode";
 import { ERROR_TEXT } from "../../lib/multiclient-client";
+import { isChannelPlatform, postText } from "../../lib/channels-client";
+import { ChannelPackage } from "../channels/ChannelPackage";
 import { MadePublic } from "./MadePublic";
 import { ManualRelease } from "./ManualRelease";
 import { WhatsAppPackage } from "./WhatsAppPackage";
@@ -39,6 +41,9 @@ const ROLE = {
   cancel: { anyOf: PUBLISH_ROLES.cancel, what: "Cancelling a publication job" },
   resolve: { anyOf: PUBLISH_ROLES.resolve, what: "Resolving a reconciliation (a human publisher action)" },
 };
+
+/** What a code means; for a post on Telegram or Facebook in the words of a post. */
+const codeText = (j: PublicationJobView): string | undefined => (j.last_code ? ((isChannelPlatform(j.platform) ? postText(j.last_code) : null) ?? ERROR_TEXT[j.last_code]) : undefined);
 
 /** The technical state. A delivery to the stand-in is never called published. */
 function stateText(j: PublicationJobView): string {
@@ -249,7 +254,7 @@ function JobDetail({ mode, scope, jobId, onChanged }: { mode: ApiMode; scope: Wo
                     {j.last_code ? (
                       <>
                         <code>{j.last_code}</code>
-                        {ERROR_TEXT[j.last_code] ? ` — ${ERROR_TEXT[j.last_code]}` : ""}
+                        {codeText(j) ? ` — ${codeText(j)}` : ""}
                       </>
                     ) : (
                       NOT_REPORTED
@@ -311,7 +316,13 @@ function JobDetail({ mode, scope, jobId, onChanged }: { mode: ApiMode; scope: Wo
                     <ManualRelease platform="youtube" jobId={j.job_id} version={j.version} roles={scope.roles} onDone={refresh} />
                   </>
                 ) : null}
-                {j.progress && ["UPLOADED_PRIVATE", "UPLOADED_BY_APP", "KEPT_PRIVATE", "MADE_PUBLIC"].includes(j.progress.key) ? <MadePublic jobId={j.job_id} brandId={j.brand_id} roles={scope.roles} onDone={refresh} /> : null}
+                {isChannelPlatform(j.platform) && j.state !== "CANCELLED" && j.approval_id ? (
+                  <>
+                    <ChannelPackage platform={j.platform} jobId={j.job_id} version={j.version} />
+                    <ManualRelease platform={j.platform} jobId={j.job_id} version={j.version} roles={scope.roles} onDone={refresh} />
+                  </>
+                ) : null}
+                {j.progress && !isChannelPlatform(j.platform) && ["UPLOADED_PRIVATE", "UPLOADED_BY_APP", "KEPT_PRIVATE", "MADE_PUBLIC"].includes(j.progress.key) ? <MadePublic jobId={j.job_id} brandId={j.brand_id} roles={scope.roles} onDone={refresh} /> : null}
                 {j.platform === "whatsapp" && j.synthetic && j.state === "RECONCILE_REQUIRED" ? (
                   <WhatsAppReceipt jobId={j.job_id} assetSha256={j.asset_sha256} roles={scope.roles} onDone={refresh} />
                 ) : null}
@@ -332,6 +343,7 @@ function JobDetail({ mode, scope, jobId, onChanged }: { mode: ApiMode; scope: Wo
                 ) : null}
                 {dialog === "resolve" ? (
                   <ResolveDialog
+                    link={isChannelPlatform(j.platform)}
                     busy={act.busy}
                     onCancel={() => setDialog(null)}
                     onConfirm={(v) => {
@@ -378,11 +390,11 @@ function JobDetail({ mode, scope, jobId, onChanged }: { mode: ApiMode; scope: Wo
   );
 }
 
-function ResolveDialog({ busy, onCancel, onConfirm }: { busy: boolean; onCancel: () => void; onConfirm: (v: { published: boolean; platform_ref?: string | null; reason: string }) => void }) {
+function ResolveDialog({ link, busy, onCancel, onConfirm }: { link: boolean; busy: boolean; onCancel: () => void; onConfirm: (v: { published: boolean; platform_ref?: string | null; reason: string }) => void }) {
   const id = useId();
   const [published, setPublished] = useState<"" | "yes" | "no">("");
   const [ref, setRef] = useState("");
-  const refOk = published !== "yes" || /^[A-Za-z0-9_-]{6,64}$/.test(ref.trim());
+  const refOk = published !== "yes" || (link ? /^https:\/\/\S+$/ : /^[A-Za-z0-9_-]{6,64}$/).test(ref.trim());
   return (
     <ReasonDialog
       title="Resolve the reconciliation"
@@ -409,9 +421,9 @@ function ResolveDialog({ busy, onCancel, onConfirm }: { busy: boolean; onCancel:
       </fieldset>
       {published === "yes" ? (
         <div className="field">
-          <label htmlFor={`${id}-r`}>Platform reference (video id)</label>
-          <input id={`${id}-r`} className="input" data-testid="pub-resolve-ref" value={ref} maxLength={64} onChange={(e) => setRef(e.target.value)} />
-          {!refOk ? <span className="field-hint">6–64 letters, digits, _ or -.</span> : null}
+          <label htmlFor={`${id}-r`}>{link ? "Link of the post" : "Platform reference (video id)"}</label>
+          <input id={`${id}-r`} className="input" data-testid="pub-resolve-ref" value={ref} maxLength={link ? 300 : 64} onChange={(e) => setRef(e.target.value)} />
+          {!refOk ? <span className="field-hint">{link ? "Copy the link of the post from the platform." : "6–64 letters, digits, _ or -."}</span> : null}
         </div>
       ) : null}
     </ReasonDialog>

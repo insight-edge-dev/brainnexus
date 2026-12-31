@@ -61,7 +61,8 @@ ROUTE_COLS = ("route_id, platform, account_id, format, action, mode, evidence_st
               " created_by, updated_by, updated_at, version")
 # a connected account: by the platform's own record, not by what somebody typed
 CONNECTED = ("(a.status = 'connected_synthetic' OR (a.status IN ('draft', 'pending_authorization') AND EXISTS (SELECT 1 FROM"
-             " youtube_connections y WHERE y.tenant_id = a.tenant_id AND y.account_id = a.account_id AND y.status = 'connected')))")
+             " youtube_connections y WHERE y.tenant_id = a.tenant_id AND y.account_id = a.account_id AND y.status = 'connected') OR EXISTS (SELECT 1 FROM"
+             " channel_connections c WHERE c.tenant_id = a.tenant_id AND c.account_id = a.account_id AND c.status = 'connected' AND NOT c.synthetic)))")
 
 
 def launch_ref(property_id: str) -> str:

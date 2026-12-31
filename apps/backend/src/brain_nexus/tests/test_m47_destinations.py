@@ -13,7 +13,7 @@ from sqlalchemy.exc import DBAPIError
 from brain_nexus.core.clients import operator_tenant
 from brain_nexus.publishing.accounts import SAYS, connection_state, next_statuses
 from brain_nexus.publishing.platforms.descriptors import DESCRIPTORS, ENABLED
-from brain_nexus.publishing.platforms.switches import NEEDS
+from brain_nexus.publishing.platforms.switches import CLOSED_AS_SHIPPED, NEEDS
 from brain_nexus.tests.conftest import T1, T2
 from brain_nexus.tests.test_m39_yt_api import (  # noqa: F401
     B, H, H_CL, H_PLATFORM, H_T2, REDIRECT, _account, _connect, _secrets_in, _submit, env)
@@ -63,9 +63,10 @@ def opened(env):  # noqa: F811
 def test_the_confirmed_scope_is_open_and_nothing_else_can_be_opened(env):  # noqa: F811
     c = env["client"]
     items = {x["platform"]: x for x in c.get(SW, headers=H_PLATFORM).json()["items"]}
-    assert {k for k, x in items.items() if x["open"]} == ENABLED == {"whatsapp", "youtube"} and set(items) == set(DESCRIPTORS)
-    assert set(NEEDS) == set(DESCRIPTORS) - ENABLED
-    for platform in sorted(NEEDS):
+    assert {k for k, x in items.items() if x["open"]} == ENABLED - CLOSED_AS_SHIPPED == {"whatsapp", "youtube"} and set(items) == set(DESCRIPTORS)
+    assert set(NEEDS) == set(DESCRIPTORS) - {"whatsapp", "youtube"} and CLOSED_AS_SHIPPED == {"telegram", "facebook"}
+    assert all(items[p]["can_open"] is True and items[p]["needs"] == NEEDS[p] for p in CLOSED_AS_SHIPPED)  # Mission 48: a person opens them
+    for platform in sorted(set(NEEDS) - CLOSED_AS_SHIPPED):
         assert items[platform]["can_open"] is False and items[platform]["needs"] == NEEDS[platform]
         for tenant in (None, T1):
             r = _set(c, True, platform, tenant)

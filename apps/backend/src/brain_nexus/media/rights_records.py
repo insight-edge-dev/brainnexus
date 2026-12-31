@@ -19,7 +19,7 @@ from sqlalchemy import text
 from brain_nexus.core.contracts import format_utc, utc_now_ms
 from brain_nexus.media.rights import DRAFT_WORDING_MARK, Provenance, rights_decision
 
-USES = ("youtube", "whatsapp")
+USES = ("youtube", "whatsapp", "telegram", "facebook")
 SOURCES = frozenset({"provider_generated", "manual_upload", "third_party", "brand_template"})
 MAX_ASSETS = 2000  # bound of one lineage walk; beyond it the answer is BLOCKED, never a guess
 UNREADABLE = "the record of where a file comes from cannot be read"  # first of the reasons, so it is never cut off

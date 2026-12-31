@@ -64,8 +64,8 @@ KINDS: dict[str, Kind] = {
         Field("CLOUDINARY_API_SECRET", "API secret", _ANY)), app=True, what="keys"),
 }
 APP_FIELDS = {f.name: p for p, k in KINDS.items() if k.app for f in k.fields}
-# Lane DESTINATIONS takes "meta" out of here when its connection reads ``app_secrets.value("META_APP_ID")``. Until then the page offers no field.
-WAITS_FOR_READER = frozenset({"meta"})
+# A provider whose key no program reads yet: the page offers no field for it. Mission 48: "meta" is read by ``publishing.facebook.connections``.
+WAITS_FOR_READER: frozenset[str] = frozenset()
 UNCHECKED = "TAKEN_UNCHECKED"
 NO_ANSWER_AFTER = timedelta(minutes=2)
 # Shown without a field to type into: no program of this release would read a key entered here.
@@ -164,7 +164,10 @@ def ask_google(db: Any, values: dict[str, str]) -> Any:
     from brain_nexus.core.human_session import is_agent_session
     from brain_nexus.publishing.youtube.config import load_youtube_config
     from brain_nexus.publishing.youtube.google_api import GoogleApi, GoogleApiError
-    from brain_nexus.publishing.youtube.transport import ConnectOnlyTransport, connect_allowed
+    from brain_nexus.publishing.youtube.transport import (
+        ConnectOnlyTransport,
+        connect_allowed,
+    )
 
     flag = load_youtube_config().connect_flag
     if not connect_allowed(flag)[0] or is_agent_session(os.environ):
@@ -178,6 +181,32 @@ def ask_google(db: Any, values: dict[str, str]) -> Any:
                 "RATE_LIMITED": "RATE_LIMITED"}.get(e.code, "PROVIDER_ERROR")
         return Checked(code == "OK", code)
     return Checked(False, "ANSWER_NOT_READABLE")
+
+
+def ask_meta(db: Any, values: dict[str, str]) -> Any:
+    """Does Meta know this app and its secret? One request for a token of the app itself; it changes nothing and the token is dropped. ``None``: this
+    server may not reach Meta (the switch for connecting Pages, the approved record of the connector, an AI or test session)."""
+    from brain_nexus.connectors.key_check import Checked
+    from brain_nexus.core.connector_records import asker
+    from brain_nexus.core.human_session import is_agent_session
+    from brain_nexus.publishing.facebook.api import FacebookApi, act
+    from brain_nexus.publishing.platforms.channel_transport import (
+        ChannelApiError,
+        GuardedTransport,
+        load_channel_config,
+    )
+
+    cfg = load_channel_config("facebook")
+    if not _meta_on() or is_agent_session(os.environ):
+        return None
+    try:
+        FacebookApi(GuardedTransport(cfg, "Facebook", act, record=asker(db)), values["META_APP_ID"], values["META_APP_SECRET"]).check_app()
+    except ChannelApiError as e:
+        if e.code == "OFF":
+            return None
+        return Checked(False, {"REJECTED": "KEY_REJECTED", "UNAUTHENTICATED": "KEY_REJECTED", "FORBIDDEN": "KEY_REJECTED", "NO_ANSWER": "PROVIDER_NOT_REACHED",
+                               "RATE_LIMITED": "RATE_LIMITED", "UNREADABLE": "ANSWER_NOT_READABLE"}.get(e.code, "PROVIDER_ERROR"))
+    return Checked(True, "OK")
 
 
 def ask_cloudinary(_db: Any, values: dict[str, str]) -> Any:
@@ -206,6 +235,12 @@ def _google_on() -> bool:
     return connect_allowed(load_youtube_config().connect_flag)[0]
 
 
+def _meta_on() -> bool:
+    from brain_nexus.publishing.platforms.channel_transport import load_channel_config
+
+    return load_channel_config("facebook").allowed("connect")[0]
+
+
 def _cloudinary_on() -> bool:
     from brain_nexus.media.cloudinary_store import on_server
 
@@ -213,7 +248,7 @@ def _cloudinary_on() -> bool:
 
 
 # May this server speak to the provider at all? Its own switch says it: connecting accounts, storing media.
-SWITCHED_ON = {"google": _google_on, "cloudinary": _cloudinary_on}
+SWITCHED_ON = {"google": _google_on, "meta": _meta_on, "cloudinary": _cloudinary_on}
 
 
 class ProviderKeys:
@@ -224,7 +259,8 @@ class ProviderKeys:
 
         self.db, self.settings = svc.db, svc.settings
         self._clients = ClientStore(svc.db, svc.settings)
-        self._checks = {"google": lambda db, v: ask_google(db, v), "cloudinary": lambda db, v: ask_cloudinary(db, v)} if checks is None else checks
+        self._checks = {"google": lambda db, v: ask_google(db, v), "meta": lambda db, v: ask_meta(db, v),
+                        "cloudinary": lambda db, v: ask_cloudinary(db, v)} if checks is None else checks
 
     # ---- who -------------------------------------------------------------------------------------------------------------------
     @staticmethod
@@ -248,7 +284,9 @@ class ProviderKeys:
 
     # ---- reading ---------------------------------------------------------------------------------------------------------------
     def view(self, p: Any) -> dict[str, Any]:
-        from brain_nexus.agents.central_brain.production_b9c_handover import generation_ready
+        from brain_nexus.agents.central_brain.production_b9c_handover import (
+            generation_ready,
+        )
         from brain_nexus.core.clients import operator_tenant, require_platform_admin
 
         require_platform_admin(p)

@@ -680,8 +680,8 @@ def test_approval_kill_switch_regulated_and_quota(env, admin_engine, kill_switch
     assert c.get("/sandbox/v1/youtube/quota", headers=H_PLATFORM).json()["project_usage"]["videos.insert"] >= 1
 
 
-@pytest.mark.parametrize("platform,code", [("instagram", "PLATFORM_DISABLED"), ("facebook", "PLATFORM_DISABLED"),
-                                           ("x", "PLATFORM_DISABLED"), ("telegram", "PLATFORM_DISABLED"),
+@pytest.mark.parametrize("platform,code", [("instagram", "PLATFORM_DISABLED"), ("facebook", "PLATFORM_CLOSED"),
+                                           ("x", "PLATFORM_DISABLED"), ("telegram", "PLATFORM_CLOSED"),
                                            ("website", "WEBSITE_SCOPE_PENDING")])
 def test_disabled_platforms_provably_deny(env, admin_engine, platform, code):
     c = env["client"]
@@ -689,7 +689,8 @@ def test_disabled_platforms_provably_deny(env, admin_engine, platform, code):
     r = _submit(c, aid)
     assert r.status_code == 403 and r.json()["error_code"] == code
     r2 = c.post(f"/sandbox/v1/youtube/accounts/{aid}/oauth/start", headers=H, json={})
-    assert r2.status_code == 403 and r2.json()["error_code"] == code
+    # Telegram and Facebook are built since Mission 48: their accounts exist, and the sign-in of YouTube is not theirs
+    assert (r2.status_code, r2.json()["error_code"]) == ((422, "NOT_A_YOUTUBE_ACCOUNT") if code == "PLATFORM_CLOSED" else (403, code))
 
 
 def test_whatsapp_account_refuses_youtube_content(env, admin_engine):

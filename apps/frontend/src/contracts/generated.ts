@@ -2742,11 +2742,81 @@ export interface ChannelConfigUpdate {
   "timezone": string;
 }
 
+export interface ChannelConnectionList {
+  "items": ChannelConnectionView[];
+}
+
+export interface ChannelConnectionView {
+  "account_id": string;
+  /** after taking the access back: what a person still does at the platform */
+  "at_the_platform"?: string | null;
+  "brand_id": string;
+  "connected_at": string;
+  "connected_by": string;
+  "connection_id": string;
+  "data_access_expires_at": string | null;
+  /** the id of the channel or Page at the platform; the account is bound to exactly this one */
+  "external_id": string;
+  "granted": string[];
+  "last_checked_at": string | null;
+  "last_health_code": string | null;
+  "live_enabled": false;
+  /** the bot, or the person at Facebook, through whom the application posts */
+  "operator_id": string;
+  "operator_name": string | null;
+  "paused_schedules"?: number | null;
+  "platform": "telegram" | "facebook";
+  "revoked_at": string | null;
+  "revoked_by": string | null;
+  "status": "connected" | "needs_reauth" | "revoked";
+  "synthetic": boolean;
+  "title": string | null;
+  "token_expires_at": string | null;
+  "token_stored": boolean;
+  "transport": "mock" | "real";
+  "updated_at": string;
+  "username": string | null;
+  "version": number;
+}
+
+export interface ChannelDecisions {
+  "account_id": string;
+  "approval_id": string;
+  /** only for a reel on Facebook */
+  "contains_synthetic_media"?: boolean | null;
+  "not_before"?: UtcTimestamp | null;
+  "paid_promotion": boolean;
+  /** Facebook only; private: not published on the Page. A Telegram post is public at once */
+  "privacy_status"?: "private" | "public" | null;
+}
+
+export interface ChannelFiguresView {
+  "account_id": string;
+  "items": ChannelReading[];
+  "platform": "telegram" | "facebook";
+}
+
 export interface ChannelGrowth {
   "accounts": GrowthAccount[];
   "brand_id": string;
   "channels": GrowthChannel[];
   "invitations": Invitation[];
+}
+
+export interface ChannelHealthView {
+  "account_id": string;
+  "account_status": string;
+  "blockers": ChannelReason[];
+  "brand_id": string;
+  /** false: connecting is switched off on this installation */
+  "can_connect": boolean;
+  "connection": ChannelConnectionView | null;
+  "healthy": boolean;
+  "live_enabled": false;
+  "platform": "telegram" | "facebook";
+  "readiness": "SANDBOX_PUBLISH_READY" | "CONNECTED_PUBLISHING_OFF" | "CONNECTED_RELEASE_NEEDED" | "HELD" | "UNHEALTHY" | "NOT_CONNECTED";
+  "synthetic": boolean;
+  "transport": string;
 }
 
 export interface ChannelItem {
@@ -2772,6 +2842,38 @@ export interface ChannelNow {
   "made": number;
   "platform": "youtube" | "instagram" | "x" | "whatsapp" | "telegram" | "google";
   "stuck": number;
+}
+
+export interface ChannelPackage {
+  "account_id": string;
+  "account_name": string | null;
+  "asset_sha256": string;
+  "channel": ChannelTarget | null;
+  "characters": number;
+  "contains_synthetic_media": boolean | null;
+  "content_sha256": string;
+  "files": ChannelPostFile[];
+  "format": string;
+  "job_id": string;
+  "media_type": "none" | "image" | "album" | "video";
+  "paid_promotion": boolean | null;
+  "planned_at": UtcTimestamp | null;
+  "platform": "telegram" | "facebook";
+  "text": string;
+  "visibility": "private" | "public";
+}
+
+export interface ChannelPlanBody {
+  "account_id": string;
+  "approval_id": string;
+  /** only for a reel on Facebook */
+  "contains_synthetic_media"?: boolean | null;
+  /** the fingerprint of the preview the person agreed to */
+  "content_sha256": string;
+  "not_before"?: UtcTimestamp | null;
+  "paid_promotion": boolean;
+  /** Facebook only; private: not published on the Page. A Telegram post is public at once */
+  "privacy_status"?: "private" | "public" | null;
 }
 
 export interface ChannelPolicy {
@@ -2802,6 +2904,34 @@ export interface ChannelPolicyList {
   "items": ChannelPolicy[];
 }
 
+export interface ChannelPostFile {
+  "duration_seconds": number | null;
+  "file_size_bytes": number;
+  "height": number | null;
+  "mime_type": string;
+  "sha256": string;
+  "width": number | null;
+}
+
+export interface ChannelPreview {
+  "account_id": string;
+  "approval_id": string;
+  "asset_sha256": string;
+  "channel": ChannelTarget | null;
+  "characters": number;
+  "contains_synthetic_media": boolean | null;
+  "content_sha256": string;
+  "files": ChannelPostFile[];
+  "format": string;
+  "media_type": "none" | "image" | "album" | "video";
+  "paid_promotion": boolean | null;
+  "planned_at": UtcTimestamp | null;
+  "platform": "telegram" | "facebook";
+  "text": string;
+  "visibility": "private" | "public";
+  "warnings": string[];
+}
+
 export interface ChannelProfileOut {
   "account_id": string;
   "actions": ProfileActions;
@@ -2822,6 +2952,34 @@ export interface ChannelProfileOut {
   "proposed": ProfileVersion | null;
   /** of the newest text, whatever was decided about it; 0: there is none */
   "version": number;
+}
+
+export interface ChannelReading {
+  /** null: the platform gave none, and ``not_reported`` says why */
+  "figures": Record<string, unknown>;
+  "job_id": string | null;
+  "level": "channel" | "post";
+  "not_reported": Record<string, string>;
+  "post_url": string | null;
+  "read_at": string;
+  "synthetic": boolean;
+}
+
+export interface ChannelReason {
+  "code": string;
+  "detail": string;
+}
+
+export interface ChannelReasonBody {
+  "reason": string;
+}
+
+export interface ChannelTarget {
+  "external_id": string;
+  "status": string;
+  "synthetic": boolean;
+  "title": string | null;
+  "username": string | null;
 }
 
 export interface Characteristic {
@@ -8082,6 +8240,59 @@ export interface FFmpegCapabilities {
   "version"?: string | null;
 }
 
+export interface FacebookCallbackBody {
+  "code"?: string | null;
+  "error"?: string | null;
+  "state": string;
+}
+
+export interface FacebookChooseBody {
+  "page_id": string;
+}
+
+export interface FacebookPage {
+  "may_post": boolean;
+  "name": string | null;
+  "page_id": string;
+}
+
+export interface FacebookPages {
+  "account_id": string;
+  "choose_until": string;
+  "pages": FacebookPage[];
+  "session_id": string;
+  "synthetic": boolean;
+}
+
+export interface FacebookPracticeBody {
+  "state": string;
+}
+
+export interface FacebookPracticeView {
+  "code": string;
+  "state": string;
+  "synthetic": true;
+}
+
+export interface FacebookStartBody {
+  "redirect_uri"?: string | null;
+  /** also ask for the permission to read the figures of posts */
+  "with_figures"?: boolean;
+}
+
+export interface FacebookStartView {
+  "account_id": string;
+  "authorization_url": string;
+  "expires_at": string;
+  "purpose": "connect" | "reconnect";
+  "redirect_uri": string;
+  "scopes": string[];
+  "session_id": string;
+  "state": string;
+  "synthetic": boolean;
+  "transport": string;
+}
+
 export interface Fact {
   "name": string;
   "value": string;
@@ -12033,7 +12244,7 @@ export interface MediaRightsBody {
   "expires_at"?: UtcTimestamp | null;
   "licensor"?: string | null;
   "reason": string;
-  "uses"?: ("youtube" | "whatsapp")[];
+  "uses"?: ("youtube" | "whatsapp" | "telegram" | "facebook")[];
 }
 
 export interface MediaRightsResponse {
@@ -18908,7 +19119,7 @@ export interface ReleaseView {
   "placed_by": string | null;
   "placement_url": string | null;
   "planned_at"?: string | null;
-  "platform": "whatsapp" | "youtube";
+  "platform": "whatsapp" | "youtube" | "telegram" | "facebook";
   "release_id": string;
   "requested_by": string;
   "reviewed_by": string | null;
@@ -23675,6 +23886,13 @@ export interface TeamMemberPatch {
   "expected_version": number;
   "roles"?: string[] | null;
   "status"?: "active" | "disabled" | null;
+}
+
+export interface TelegramConnectBody {
+  /** the key of the bot, as BotFather shows it. It is stored encrypted and never returned */
+  "bot_token": string;
+  /** @name, the link of the channel, or its id that begins with -100 */
+  "channel": string;
 }
 
 export interface TemplatesResponse {

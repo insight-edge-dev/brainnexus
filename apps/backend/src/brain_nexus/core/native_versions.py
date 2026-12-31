@@ -49,7 +49,13 @@ FORMATS: dict[tuple[str, str], Format] = {(f.platform, f.key): f for f in (
     Format("youtube", "short", "YouTube Short", ("title", "description", "tags"), "vertical_video"),
     Format("youtube", "long_video", "YouTube video", ("title", "description", "tags"), "wide_video"),
     Format("youtube", "community", "YouTube community post", ("text",), note=NO_API),
-    Format("youtube", "poll", "YouTube community poll", ("poll_question", "poll_options"), note=NO_API))}
+    Format("youtube", "poll", "YouTube community poll", ("poll_question", "poll_options"), note=NO_API),
+    Format("telegram", "text", "Telegram post, text only", ("text",)),
+    Format("telegram", "image", "Telegram post with a picture or an album", ("text",), "picture"),
+    Format("telegram", "video", "Telegram post with a video", ("text",), "video"),
+    Format("facebook", "text", "Facebook post, text only", ("text",)),
+    Format("facebook", "image", "Facebook post with pictures", ("text",), "picture"),
+    Format("facebook", "reel", "Facebook reel", ("text",), "vertical_video"))}
 NEEDS = {"picture": "This piece has no finished picture.", "video": "This piece has no finished video.",
          "vertical_video": "This piece has no upright video of at most 3 minutes. From a long video one can be cut in the tab Languages & Shorts.", "wide_video": "This piece has no wide video.",
          "link": "The piece it leads to is not public yet, so there is no link."}
@@ -118,8 +124,16 @@ def _shown(f: Format, body: dict[str, Any]) -> dict[str, Any]:
     return {k: body.get(k) for k in f.fields}
 
 
+def most_text(f: Format) -> int | None:
+    """The verified length of the words of this format, where the platform names one."""
+    x = formats.LIMIT.get((f.platform, "text" if f.needs is None else "caption"))
+    return x.value if x else None
+
+
 def problems(f: Format, body: dict[str, Any], s: Settings) -> list[str]:
     out = wrong_words(f.platform, _shown(f, body))
+    if f.platform == "telegram" and formats.units(body.get("text") or "") > (most := most_text(f) or 0):
+        out.append(f"The text has {formats.units(body['text'])} characters; Telegram takes at most {most}" + (" under a picture or a video." if f.needs else "."))
     if "text" in f.fields and not body.get("text"):
         out.append("The text is missing.")
     if s.max_title and len(body.get("title") or "") > s.max_title:
@@ -134,7 +148,7 @@ def adapt(f: Format, src: dict[str, Any], s: Settings, link_line: str | None) ->
     """The words of the piece in this format. When the text is too long the points become their headings; the notice and the line
     about AI are never shortened, and nothing is cut in the middle: a person then edits what is still too long."""
     points, title = src["points"], src["title"]
-    most = min(x for x in (s.max_text, 5000) if x)
+    most = min(x for x in (s.max_text, most_text(f), 5000) if x)
 
     def lines(full: bool) -> list[str]:
         return [f"• {p['heading']}: {p['text']}" if full and p.get("text") else f"• {p['heading']}" for p in points]

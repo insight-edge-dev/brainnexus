@@ -40,6 +40,7 @@ HOSTS: dict[str, frozenset[str]] = {  # the rules are read at the platform itsel
     "youtube": frozenset({"support.google.com", "developers.google.com", "www.youtube.com", "policies.google.com"}),
     "x": frozenset({"x.com", "help.x.com", "docs.x.com", "developer.x.com"}),
     "instagram": frozenset({"www.instagram.com", "help.instagram.com", "about.instagram.com"}) | _META,
+    "facebook": frozenset({"www.facebook.com"}) | _META,
     "telegram": frozenset({"telegram.org", "core.telegram.org"}),
     "google_seo": frozenset({"developers.google.com", "support.google.com"}),
 }

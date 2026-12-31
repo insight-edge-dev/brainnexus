@@ -85,6 +85,18 @@ class DisabledWhatsAppChannelsAdapter:
                              "no official WhatsApp Channels publishing API is documented; manual admin path only")
 
 
+class DisabledChannelAdapter:
+    """Telegram and Facebook (Mission 48): they are sent to by ``channel_adapter`` behind the one gateway, never from here."""
+
+    enabled = False
+
+    def __init__(self, platform: str) -> None:
+        self.name = f"{platform}_channels"
+
+    def send(self, prepared: dict) -> dict:
+        raise AdapterRefused("LIVE_PUBLISHING_OFF", "nothing is sent from here; nothing was sent")
+
+
 class MockPlatformAdapter:
     """Tests only: records the prepared request in memory and returns a synthetic receipt."""
 
@@ -101,8 +113,10 @@ class MockPlatformAdapter:
 
 def adapter_for(platform: str):
     require_enabled(platform)
+    if platform in ("telegram", "facebook"):
+        return DisabledChannelAdapter(platform)
     return DisabledYouTubeAdapter() if platform == "youtube" else DisabledWhatsAppChannelsAdapter()
 
 
-__all__ = ["prepare_youtube", "prepare_whatsapp_manual", "DisabledYouTubeAdapter", "DisabledWhatsAppChannelsAdapter",
+__all__ = ["prepare_youtube", "prepare_whatsapp_manual", "DisabledChannelAdapter", "DisabledYouTubeAdapter", "DisabledWhatsAppChannelsAdapter",
            "MockPlatformAdapter", "AdapterRefused", "adapter_for"]

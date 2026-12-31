@@ -66,6 +66,22 @@
       "looked_by": "Claude (AI)", "reviewed_by": null
     },
     {
+      "platform": "facebook", "topic": "content",
+      "source_url": "https://transparency.meta.com/policies/community-standards/spam/",
+      "looked_on": "2026-12-31", "sha256": "c11a2a5ffc5555505c4b6770704af0adcbb18bb18fc832167b0d8bb69881d746",
+      "read": "the whole page about spam, as a browser shows it; the other standards were not opened",
+      "follows": "It does not matter whether a person or software posts: posting very often, or the same again and again, can restrict a Page. We never ask for likes or shares in return for something, never promise more than a link shows, and never buy or sell a Page or the right to post on it. A person has to read the standard for each subject.",
+      "looked_by": "Claude (AI)", "reviewed_by": null
+    },
+    {
+      "platform": "facebook", "topic": "tools",
+      "source_url": "https://developers.facebook.com/documentation/pages-api/posts",
+      "looked_on": "2026-12-31", "sha256": "a4c0be92500914487999ea6c7dbdd527c0e6fee16a0808cc823d0acf00183b06",
+      "read": "the whole page",
+      "follows": "Software can post on a Page for a person who may create content there and who gave the permissions to post and to read back. It can change only the posts it made itself. We send a post when its time has come and leave no planned posts at Facebook, so that taking an approval back always works.",
+      "looked_by": "Claude (AI)", "reviewed_by": null
+    },
+    {
       "platform": "telegram", "topic": "content",
       "source_url": "https://telegram.org/tos",
       "looked_on": "2026-12-27", "sha256": "b989f74e51a5b94898e186c8e43483367048a35a7557d2f9ced0542b521f5747",

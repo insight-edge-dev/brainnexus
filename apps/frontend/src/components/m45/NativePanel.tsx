@@ -17,6 +17,8 @@ import { SectionGate } from "../m41/common";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Notice } from "../ui/primitives";
 import { WhatsAppPlan } from "../m44/PlanWhatsApp";
+import { isChannelPlatform } from "../../lib/channels-client";
+import { ChannelPlan } from "../channels/PlanChannel";
 import { YouTubePlan } from "../m44/PlanYouTube";
 import { ApprovalChecks, CheckList } from "./PassportPanel";
 
@@ -172,7 +174,7 @@ export function Version({ v, contentId, brandId, can, a, act, ops, children }: {
           </div>
         ) : null}
         {can && brandId && status === "Approved for publication" && ap && !["poll", "community"].includes(v.format) ? (
-          v.platform === "youtube" ? <YouTubePlan approvalId={ap.approval_id} brandId={brandId} onDone={() => undefined} /> : <WhatsAppPlan approvalId={ap.approval_id} brandId={brandId} onDone={() => undefined} />
+          v.platform === "youtube" ? <YouTubePlan approvalId={ap.approval_id} brandId={brandId} onDone={() => undefined} /> : isChannelPlatform(v.platform) ? <ChannelPlan platform={v.platform} approvalId={ap.approval_id} brandId={brandId} onDone={() => undefined} /> : <WhatsAppPlan approvalId={ap.approval_id} brandId={brandId} onDone={() => undefined} />
         ) : null}
         {mode === "approve" ? (
           <ConfirmDialog

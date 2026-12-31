@@ -16,8 +16,9 @@
 | POST/GET | ``/imports`` | ``publisher`` / ``brand_editor`` (synthetic only) / any internal |
 | GET | ``/native/{platform}/analytics`` · ``/native/{platform}/feedback`` | any internal principal |
 
-Client principals are refused everywhere. Instagram, Facebook, X, Telegram and Google SEO are refused with
-``PLATFORM_DISABLED`` and the website with ``WEBSITE_SCOPE_PENDING`` at every platform- or channel-addressed endpoint.
+Client principals are refused everywhere. Instagram, X and Google SEO are refused with ``PLATFORM_DISABLED`` and the
+website with ``WEBSITE_SCOPE_PENDING`` at every platform- or channel-addressed endpoint. Telegram and Facebook (Mission 48)
+are connected with their account and not here: a channel of theirs, and its figures, are refused with ``OTHER_CONNECTION``.
 Nothing here sends, publishes or calls a platform.
 """
 
@@ -501,6 +502,11 @@ def build_platforms_router(svc: SandboxService) -> APIRouter:
     def enabled(platform: str) -> None:
         call(require_enabled, platform)
 
+    def imported(platform: str) -> None:
+        enabled(platform)
+        if platform in ("telegram", "facebook"):  # Mission 48: read at the platform itself, never imported here
+            raise SandboxError(409, "OTHER_CONNECTION", "the figures of this platform stand with its connected account, not here")
+
     # ---- catalog ----------------------------------------------------------------------------------------------
     @r.get("/connectors", response_model=PlatformConnectorList)
     def connectors(authorization: str | None = Header(default=None)) -> dict[str, Any]:
@@ -678,7 +684,7 @@ def build_platforms_router(svc: SandboxService) -> APIRouter:
     def native_analytics(platform: str, brand_id: str | None = None,
                          authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = svc.principal(authorization)
-        enabled(platform)
+        imported(platform)
         s = RecordedImportAnalytics(store, p.scope.tenant_id).snapshot(p.scope.tenant_id, brand_of(p, brand_id),
                                                                         platform)  # type: ignore[arg-type]
         return s.model_dump(exclude={"tenant_id", "brand_id"})
@@ -687,7 +693,7 @@ def build_platforms_router(svc: SandboxService) -> APIRouter:
     def native_feedback(platform: str, brand_id: str | None = None,
                         authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = svc.principal(authorization)
-        enabled(platform)
+        imported(platform)
         s = RecordedImportAnalytics(store, p.scope.tenant_id).feedback(p.scope.tenant_id, brand_of(p, brand_id),
                                                                         platform)  # type: ignore[arg-type]
         return s.model_dump(exclude={"tenant_id", "brand_id"})

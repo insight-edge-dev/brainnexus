@@ -187,8 +187,9 @@ class PlatformPolicy:
     known: frozenset[str] = frozenset(
         {"youtube", "whatsapp", "instagram", "facebook", "x", "telegram", "website", "google_seo"}
     )
-    # Approved planning scope: 7 WhatsApp channels + 3 YouTube (current handoff); planning only.
-    in_planning_scope: frozenset[str] = frozenset({"whatsapp", "youtube"})
+    # Approved planning scope: 7 WhatsApp channels + 3 YouTube (current handoff); planning only. Mission 48: Telegram and Facebook by the
+    # owner's decision; both stay closed until a Super Admin opens them (``publishing.platforms.switches``).
+    in_planning_scope: frozenset[str] = frozenset({"whatsapp", "youtube", "telegram", "facebook"})
     # Live/paid OFF (AGENTS.md, current handoff). Not configurable in the prototype.
     live_publishing_enabled: bool = False
 
