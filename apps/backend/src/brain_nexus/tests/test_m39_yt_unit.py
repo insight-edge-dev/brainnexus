@@ -164,11 +164,10 @@ def test_quota_costs_match_the_documented_values():
     assert quota.SOURCE_URL.startswith("https://developers.google.com/youtube/v3/")
 
 
-@pytest.mark.parametrize("platform,code", [("instagram", "PLATFORM_DISABLED"), ("facebook", "PLATFORM_DISABLED"),
-                                           ("x", "PLATFORM_DISABLED"), ("telegram", "PLATFORM_DISABLED"),
+@pytest.mark.parametrize("platform,code", [("instagram", "PLATFORM_DISABLED"), ("x", "PLATFORM_DISABLED"),
                                            ("google_seo", "PLATFORM_DISABLED"), ("website", "WEBSITE_SCOPE_PENDING"),
                                            ("myspace", "UNKNOWN_PLATFORM")])
-def test_registry_denies_disabled_platforms_even_with_an_adapter(platform, code):
+def test_registry_denies_disabled_platforms_even_with_an_adapter(platform, code):  # Telegram and Facebook have one since Mission 48
     reg = AdapterRegistry()
     with pytest.raises(PlatformDenied) as e:
         reg.register(platform, lambda: object())  # type: ignore[arg-type,return-value]
