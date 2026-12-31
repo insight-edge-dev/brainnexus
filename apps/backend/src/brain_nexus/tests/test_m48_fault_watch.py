@@ -72,10 +72,13 @@ def test_r3_1_work_that_waits_too_long_is_one_alert_that_gets_worse_and_ends(wor
 
 @pytest.mark.xfail(strict=True, raises=(AssertionError, pytest.fail.Exception), reason="M48 defect: a run that shows no progress for hours is no alert, and after four hours it is not even counted as running")
 def test_r3_14_a_run_without_progress_is_an_alert(world, runs, db, settings):
+    alerts = lambda: {a["alert_id"]: a["kind"] for t in (OP, A) for a in open_alerts(db, t)}
+    checks(db, settings).run()
+    before = alerts()  # what other files left behind, and what this computer itself is short of
     runs(A, "running", 60 * 9)
     checks(db, settings).run()
-    found = [a for t in (OP, A) for a in open_alerts(db, t) if "run" in a["kind"] or a["kind"].startswith("capacity.")]
-    assert found, "a run that has been running for nine hours is not reported"
+    new = [k for i, k in alerts().items() if i not in before and k not in ("capacity.memory_used", "capacity.disk_used", "capacity.disk_soon")]
+    assert new, "a run that has been running for nine hours is not reported"
 
 
 def test_r3_1_a_stopped_worker_is_an_alert_until_it_is_back(world, runs, db, settings):
