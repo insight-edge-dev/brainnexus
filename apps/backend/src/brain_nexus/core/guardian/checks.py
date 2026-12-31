@@ -19,7 +19,7 @@ from sqlalchemy import text
 from brain_nexus.core.clients import ClientStore, operator_tenant
 from brain_nexus.core.access_refusals import Refusals
 from brain_nexus.core.guardian import alerts as AL
-from brain_nexus.core.guardian import access_records, backups, connections, feed, orchestration, planted, reviews, unusual, watchman
+from brain_nexus.core.guardian import access_records, backups, connections, ends_soon, feed, orchestration, planted, reviews, unusual, watchman, work_state
 from brain_nexus.core.guardian import measure as ME
 from brain_nexus.core.guardian.capacity import Capacity
 from brain_nexus.core.guardian.destinations import Destinations
@@ -38,10 +38,11 @@ EVERY_ENV = "BN_GUARDIAN_CHECK_MINUTES"
 SOURCE = "check"
 LOG = logging.getLogger("brain_nexus.guardian")
 NAMES = {"ai_reviews": "AI reviews of finished pieces", "content_rules": "Rules for content and evidence of releases",
-         "renewals": "Renewals", "links": "Links", "connections": "Connections", "access_keys": "Dates of access keys", "refused_requests": "Refused requests", "missed_runs": "Automations that did not run",
+         "renewals": "Renewals", "ends_soon": "What ends soon", "links": "Links", "connections": "Connections", "access_keys": "Dates of access keys", "refused_requests": "Refused requests", "missed_runs": "Automations that did not run",
          "waiting_runs": "Runs that wait too long", "budgets": "Budgets and what waits for them", "knowledge_feed": "Imports of knowledge", "planted_orders": "Hidden orders in sources", "runway": "Balances of the providers", "provider_errors": "Errors of the providers", "open_orders": "Orders without a known outcome",
          "served_models": "Models the providers used", "provider_plans": "Plans of the providers",
          "watchdog": "Watchdog", "unusual_figures": "Unusual figures of the day", "event_keeping": "Clearing of old events",
+         "failed_work": "Runs and posts that failed", "collection": "Sources that are read regularly",
          "backups": "Backups", "capacity": "Server and workers", "orchestration": "Hand-overs and double posts", "reminders": "Reminders", "receivers": "Sending of alerts"}
 
 
@@ -123,6 +124,7 @@ class Checks:
         tenants = [t for t in self.store.tenant_ids() if t != op]
         for t in [op, *tenants]:
             self._one("renewals", t, lambda t=t: self.inventory.check(t, at), failed)
+            self._one("ends_soon", t, lambda t=t: ends_soon.check(self.db, self.settings, t, at), failed)
             self._one("knowledge_feed", t, lambda t=t: feed.check(self.db, t, at), failed)
             self._one("planted_orders", t, lambda t=t: planted.check(self.db, t, self._brands(t), at), failed)
         for t in tenants:
@@ -145,10 +147,12 @@ class Checks:
         self._one("refused_requests", op, lambda: self.refusals.check(at), failed)
         self._one("capacity", op, lambda: self.capacity.check(at), failed)
         self._one("orchestration", op, lambda: orchestration.check(self.db, tenants, at), failed)
+        self._one("failed_work", op, lambda: work_state.check_failed(self.db, tenants, at), failed)
+        self._one("collection", op, lambda: work_state.check_collection(self.db, tenants, at), failed)
         self._one("event_keeping", op, lambda: self.keeping.clear(tenants, at), failed)
         for t in [op, *tenants]:
             self._one("reminders", t, lambda t=t: self._remind(t, at), failed)
-        self._one("receivers", op, self.receivers.deliver, failed)
+        self._one("receivers", op, lambda: self.receivers.deliver(at), failed)
         with self.db.scoped(op) as conn:
             ME.store(conn, op, "check_pass", "all", float(len(failed)), "failed", "critical" if failed else "ok", "the pass itself",
                      clients=len(tenants))

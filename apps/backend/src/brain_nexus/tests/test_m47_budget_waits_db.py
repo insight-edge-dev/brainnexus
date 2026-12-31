@@ -203,7 +203,7 @@ def test_the_guardian_looks_at_the_budgets_in_its_own_pass(db, settings, monkeyp
     assert checks.NAMES["budgets"]
     asked = []
     c = checks.Checks(db, settings, capacity=SimpleNamespace(check=lambda *_: None, check_missed=lambda *_: None),
-                      receivers=SimpleNamespace(deliver=lambda: None))
+                      receivers=SimpleNamespace(deliver=lambda *_: None))
     monkeypatch.setattr(c.budgets, "check", lambda: asked.append(1), raising=False)
     c.run()
     assert asked == [1]

@@ -54,6 +54,11 @@ def _event(conn: Connection, tenant: str, alert_id: Any, event: str, actor: str,
                   "d": json.dumps({k: v for k, v in detail.items() if v is not None}, default=str)})
 
 
+def event(conn: Connection, tenant: str, alert_id: Any, name: str, **detail: Any) -> None:
+    """One more line in the history of an alert, for what happened to its message."""
+    _event(conn, tenant, alert_id, name, SYSTEM, **detail)
+
+
 def _notify(conn: Connection, tenant: str, a: dict[str, Any], actor: str, note: str = "") -> None:
     n = int(a["notify_count"]) + 1
     notify(conn, tenant, f"guardian.{a['source']}", a["severity"], (note + a["title"])[:200],
@@ -145,7 +150,7 @@ def remind(conn: Connection, tenant: str, now: datetime | None = None) -> int:
             " c.subject_type = 'guardian_alert' AND c.subject_id = a.alert_id::text AND c.read_at IS NOT NULL AND"
             " c.dedup_key = 'guardian:' || a.alert_id || ':' || a.notify_count) AS reader FROM guardian_alerts a"
             " WHERE a.tenant_id=:t AND a.state='open' AND a.seen_at IS NULL AND a.severity <> 'info'"
-            " AND a.source <> 'budget'"  # Mission 47: a budget says each thing once; the page and the open alert keep saying it
+            " AND a.source NOT IN ('budget', 'expiry')"  # Mission 47/48: each step is said once; the page and the open alert keep saying it
             " ORDER BY a.first_seen_at LIMIT 500 FOR UPDATE OF a"), {"t": tenant}).mappings().all():
         if a["reader"]:
             seen(conn, tenant, str(a["alert_id"]), a["reader"])
@@ -185,4 +190,4 @@ def rows(conn: Connection, tenant: str, state: str, brands: set[str] | None = No
     return out if brands is None else [r for r in out if r["brand_id"] is None or r["brand_id"] in brands]
 
 
-__all__ = ["Finding", "RANK", "raise_alert", "remind", "resolve", "rows", "seen", "settle", "view_one"]
+__all__ = ["Finding", "RANK", "event", "raise_alert", "remind", "resolve", "rows", "seen", "settle", "view_one"]

@@ -86,19 +86,21 @@ def load(conn: Connection) -> list[dict[str, Any]]:
 class Capacity:
     def __init__(self, db: Any, settings: Any, *, memory: Callable[[], float | None] = memory_used,
                  disk: Callable[[str], float | None] = disk_used, workers: Callable[[], tuple[str, bool | None]] | None = None,
-                 disk_path: str | None = None):
+                 disk_path: str | None = None, queues: Callable[[], dict[str, float | None] | None] | None = None):
         self.db, self.store = db, ClientStore(db, settings)
         self._memory, self._disk, self._workers = memory, disk, workers
+        self._queues = queues if queues is not None or workers is None else (lambda: None)  # a stand-in for the workers never asks Temporal
         self.path = disk_path or str(Path(__file__).resolve().anchor)
 
     def check(self, now: datetime | None = None) -> int:
         at, op, host = now or datetime.now(timezone.utc), operator_tenant(), socket.gethostname()
         if self._workers is None:
-            from brain_nexus.workflows.worker_heartbeat import HeartbeatProbe
+            from brain_nexus.workflows.worker_heartbeat import HeartbeatProbe, queue_ages
 
-            self._workers = HeartbeatProbe().read
+            self._workers, self._queues = HeartbeatProbe().read, self._queues or queue_ages
         mem, disk = self._memory(), self._disk(self.path)
         words, alive = self._workers()  # asked before a transaction is open
+        ages = self._queues() if self._queues else None
         self.store.ensure_operator()
         found: list[AL.Finding] = []
         keep: list[str] = []
@@ -132,6 +134,19 @@ class Capacity:
                 found.append(AL.Finding(SOURCE, "capacity.waiting", "capacity:waiting", st,
                                         f"Work has been waiting for {waits:.0f} minutes", f"{sum(x['waiting'] for x in q)} run(s) wait.",
                                         "Look at the queue: who uses the places, and do the workers run?", "/platform/guardian/queue"))
+            for role, s in (ages or {}).items():  # Mission 48: an order nobody takes, also where no table of ours counts it
+                fp, m = f"capacity:queue:{role}", None if s is None else round(s / 60, 1)
+                st = "critical" if (m or 0) > LIMITS["waiting_oldest"][1] else "warning" if (m or 0) > LIMITS["waiting_oldest"][0] else "ok"
+                ME.store(conn, op, "queue_age", role, m, "minutes", st, "Temporal's queue", at)
+                if m is None:
+                    keep.append(fp)
+                elif st != "ok":
+                    found.append(AL.Finding(SOURCE, "capacity.queue", fp, st, f"An order has been waiting for the {role} worker for {m:.0f} minutes",
+                                            "It is not lost. Nobody has taken it.", "Look whether this worker runs, and how much waits before it.",
+                                            "/platform/guardian/capacity", "queue", role))
+            if ages is None:
+                keep += [r[0] for r in conn.execute(text("SELECT fingerprint FROM guardian_alerts WHERE tenant_id=:t AND source=:s AND state='open' AND"
+                                                         " fingerprint LIKE 'capacity:queue:%'"), {"t": op, "s": SOURCE})]
             ME.store(conn, op, "workers", "all", None if alive is None else float(alive), "alive", "ok" if alive else "critical",
                      "Temporal's list of workers", at, text=words)
             if alive is None:

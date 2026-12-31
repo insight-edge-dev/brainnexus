@@ -7,7 +7,7 @@ starts a paid order.
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Header, Path, Query
@@ -18,7 +18,7 @@ from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import ClientError, is_platform_admin, operator_tenant, require_platform_admin
 from brain_nexus.core.connector_records import ConnectorRecords
 from brain_nexus.core.guardian import alerts as AL
-from brain_nexus.core.guardian import backups, connections, destinations, unusual
+from brain_nexus.core.guardian import backups, connections, destinations, ends_soon, unusual
 from brain_nexus.core.guardian import measure as ME
 from brain_nexus.core.guardian.checks import Checks, fresh_s
 from brain_nexus.core.guardian.incidents import Incidents
@@ -197,6 +197,43 @@ class RenewalList(BaseModel):
     items: list[Renewal]
     not_listed: list[RenewalMissing] = Field(description="things this installation can depend on that nobody entered yet")
     steps: list[int]
+
+
+# ---- what ends soon (Mission 48, B-05) -------------------------------------------------------------------------------
+class EndsItem(BaseModel):
+    kind: str
+    kind_label: str
+    key: str
+    name: str
+    tenant_id: str
+    brand_id: str | None
+    last_day: str = Field(description="the last day it works, in UTC")
+    ends_at: WireTime
+    days_left: int
+    state: State
+    words: str
+    stops: str = Field(description="what stops when it has ended")
+    who: str = Field(description="who renews it; the system never does")
+    page: str | None = Field(description="the page where it is renewed; null: only the platform team can")
+    note: str | None
+
+
+class EndsUnknown(BaseModel):
+    kind: str
+    kind_label: str
+    name: str
+    tenant_id: str
+    brand_id: str | None
+    why: str
+    page: str | None
+
+
+class EndsList(BaseModel):
+    items: list[EndsItem]
+    no_end_known: list[EndsUnknown]
+    steps: list[int] = Field(description="so many days before the end a warning is given, each once")
+    days: int
+    at: WireTime
 
 
 # ---- links, connections ----------------------------------------------------------------------------------------------
@@ -721,12 +758,15 @@ class ReceiverIn(_In):
     secret_name: str = Field(pattern=_NAME, description="the name of the setting with the key or the address, never its value")
     target_name: str | None = Field(default=None, pattern=_NAME, description="Telegram: the name of the setting with the chat")
     min_severity: Literal["warning", "critical"] = "critical"
+    step: Literal[1, 2] = Field(default=1, description="1: at once. 2: another person, only when nobody has seen the alert in time")
+    after_minutes: int | None = Field(default=None, ge=5, le=1440, description="step 2: so long after the first notice")
 
 
 class ReceiverChangeIn(_In):
     version: int = Field(ge=1)
     enabled: bool
     min_severity: Literal["warning", "critical"]
+    after_minutes: int | None = Field(default=None, ge=5, le=1440)
 
 
 class ReceiverDelivery(BaseModel):
@@ -745,6 +785,8 @@ class Receiver(BaseModel):
     target_name: str | None
     min_severity: Literal["warning", "critical"]
     enabled: bool
+    step: Literal[1, 2]
+    after_minutes: int | None
     version: int
     updated_by: str
     updated_at: WireTime
@@ -780,6 +822,8 @@ class GuardianReads:
         return {"items": sorted(out, key=lambda a: a["last_seen_at"], reverse=True)[:500]}
 
     def alert(self, p: Principal, alert_id: str, *, seen: bool = False) -> dict[str, Any]:
+        if seen and not p.human:  # it ends the reminders and the message to the second person (Mission 48)
+            raise ClientError(403, "HUMAN_REQUIRED", "only a person can say that they have seen an alert")
         for t in self.tenants(p, None, operator=True):
             with self.db.scoped(t) as conn:
                 a = AL.view_one(conn, t, alert_id)
@@ -836,6 +880,15 @@ class GuardianReads:
     def refused(self, p: Principal, hours: int) -> dict[str, Any]:
         require_platform_admin(p)
         return {"hours": hours, "warn_from": access_refusals.WARN, "items": self.checks.refusals.list(hours)}
+
+    def ends(self, p: Principal, tenant_id: str | None, days: int) -> dict[str, Any]:
+        """The Super Admin: the platform and every client. A client's people: their own."""
+        from brain_nexus.core.contracts import format_utc
+
+        su = is_platform_admin(p)
+        out = ends_soon.listing(self.db, self.checks.settings, self.tenants(p, tenant_id, operator=True), datetime.now(timezone.utc), platform_view=su,
+                                brand=None if su else p.scope.brand_id, admin=su or (p.scope.brand_id is None and "tenant_admin" in p.roles), days=days)
+        return {**out, "at": format_utc(out["at"]), "items": [{**x, "ends_at": format_utc(x["ends_at"])} for x in out["items"]]}
 
     def backups(self, p: Principal) -> dict[str, Any]:
         require_platform_admin(p)
@@ -982,6 +1035,10 @@ def build_guardian_ops_router(svc: Any, checks: Checks | None = None) -> APIRout
         return _call(inv.retire, svc.principal(authorization), tenant_id, asset_id, body.reason, body.version)
 
     # ---- links, connections ----
+    @r.get("/ends-soon", response_model=EndsList)
+    def guardian_ends_soon(tenant_id: Client = None, days: Annotated[int, Query(ge=1, le=400)] = ends_soon.AHEAD, authorization: Auth = None) -> dict[str, Any]:
+        return _call(rd.ends, svc.principal(authorization), tenant_id, days)
+
     @r.get("/links", response_model=GuardianLinkList)
     def guardian_links(tenant_id: Client = None, authorization: Auth = None) -> dict[str, Any]:
         return _call(rd.links, svc.principal(authorization), tenant_id)
@@ -1147,7 +1204,7 @@ def build_guardian_ops_router(svc: Any, checks: Checks | None = None) -> APIRout
     @r.post("/receivers/{receiver_id}", response_model=Receiver)
     def guardian_receiver_change(receiver_id: Id, body: ReceiverChangeIn, authorization: Auth = None) -> dict[str, Any]:
         return _call(ch.receivers.change, svc.principal(authorization), receiver_id, enabled_=body.enabled, min_severity=body.min_severity,
-                     version=body.version)
+                     version=body.version, after_minutes=body.after_minutes)
 
     @r.post("/receivers/{receiver_id}/test", response_model=ReceiverDelivery)
     def guardian_receiver_test(receiver_id: Id, authorization: Auth = None) -> dict[str, Any]:
