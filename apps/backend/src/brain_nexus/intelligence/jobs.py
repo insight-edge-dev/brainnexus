@@ -122,6 +122,8 @@ class Jobs(Research):
                 raise ClientError(409, "NOTHING_FAILED", "no part of this work failed")
             conn.execute(text("UPDATE ci_documents d SET state='found', state_why=NULL WHERE d.state='failed' AND EXISTS (SELECT 1 FROM ci_batches b WHERE b.job_id=:j AND"
                               " b.source_id=d.source_id AND b.state='waiting')"), {"j": jid})
+            conn.execute(text("UPDATE ci_sources s SET failures=0, open_again_at=NULL WHERE EXISTS (SELECT 1 FROM ci_batches b WHERE b.job_id=:j AND b.source_id=s.source_id AND"
+                              " b.state='waiting')"), {"j": jid})  # a person says that the site is there again
             conn.execute(text("UPDATE ci_jobs SET state='running', finished_at=NULL, updated_at=now(), changed_by=:a WHERE job_id=:j"), {"j": jid, "a": p.actor_id})
             self.audit(conn, p, tenant, brand, "work_retried", jid, {"job_id": jid, "parts": n})
             return self._view(conn, jid)

@@ -15,6 +15,7 @@ import socket
 import threading
 import time
 import urllib.robotparser
+import uuid
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -195,7 +196,7 @@ class Reader(Jobs):
     def get(self, t: Turn, url: str, *, etag: str | None = None, last_modified: str | None = None, page: bool = True) -> FetchResult:
         """One request, after ``keep`` and the pause that the site asks for. Counted before its answer is used."""
         if (why := self.keep(t.b)) is not None:
-            raise Wait(None, why)
+            raise Wait(None, why, timedelta(0))  # not a fault: it goes on as soon as it is wanted again
         host = urlsplit(url).hostname or ""
         delay = max(t.src["min_delay_ms"] / 1000, self._delay(host))
         if (left := self._last.get(host, -1e9) + delay - time.monotonic()) > 0:
@@ -257,7 +258,7 @@ class Reader(Jobs):
 
     # ---- one batch -----------------------------------------------------------------------------------------------------------------------
     def work(self, tenant: str, brand: str, batch_id: str) -> dict[str, Any]:
-        b = self.claim(tenant, brand, batch_id, self.name)
+        b = self.claim(tenant, brand, batch_id, f"{self.name}:{uuid.uuid4().hex[:8]}")  # a second try in the same process is somebody else
         if b is None:
             return {"batch_id": batch_id, "state": "not_mine"}
         with self.scope(tenant, brand) as conn:
@@ -276,7 +277,7 @@ class Reader(Jobs):
             with self.scope(tenant, brand) as conn:
                 conn.execute(text("UPDATE ci_sources SET failures=0, open_again_at=NULL, last_error=NULL, last_read_at=:n WHERE source_id=:s"), {"n": self.clock(), "s": b["source_id"]})
         except Wait as e:
-            how, code, message, again = "waiting", e.code, e.message, self.clock() + (e.after or backoff(b["attempts"]))
+            how, code, message, again = "waiting", e.code, e.message, self.clock() + (backoff(b["attempts"]) if e.after is None else e.after)
             if e.code in NOT_OURS:
                 self._said(t, e.code)
                 b["attempts"] = 0  # not a failure of the source: it waits until people opened the way

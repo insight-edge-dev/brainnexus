@@ -314,7 +314,7 @@ class IntelligenceService:
             rows = conn.execute(text(
                 f"SELECT * FROM research_sources WHERE {where} ORDER BY name LIMIT :lim OFFSET :off"),
                 params).mappings().all()
-        way = self.runner.feeds() if any(r["collector"] == "rss" for r in rows) else None
+        way = self.runner.shown() if any(r["collector"] == "rss" for r in rows) else None
         return [self._source_view(r, now, p, way) for r in rows]
 
     def get_source(self, p: Principal, brand_id: str, source_id: str) -> dict[str, Any]:
@@ -325,7 +325,7 @@ class IntelligenceService:
                                ).mappings().first()
             if row is None:
                 raise SandboxError(404, "NOT_FOUND", "source not found")
-        return self._source_view(row, self.clock(), p, self.runner.feeds() if row["collector"] == "rss" else None)
+        return self._source_view(row, self.clock(), p, self.runner.shown() if row["collector"] == "rss" else None)
 
     def approve_feed(self, p: Principal, brand_id: str, source_id: str, url: str) -> dict[str, Any]:
         """Mission 46: a second person says that this address may be read for the brand. It holds for this address only."""

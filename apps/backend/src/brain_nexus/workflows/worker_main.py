@@ -80,6 +80,8 @@ ROLES: dict[str, RoleSpec] = {
     "publisher": RoleSpec("publisher", "proto-publisher", True, ("PublicationWorkflow",)),
     # Mission 44 (PROPOSED ADR-0073): real orders in development only. The one worker that may hold the provider keys.
     "generation": RoleSpec("generation", "proto-generation", True, ("GenerationRunWorkflow",)),
+    # Mission 48 (PROPOSED ADR-0089): reads approved websites. The one worker with a way out to them; it holds no key of anybody.
+    "research": RoleSpec("research", "proto-research", True, ("CompanyResearchPassWorkflow", "FeedCollectionWorkflow")),
 }
 # Activities each role may register (names; deterministic allowlists). Anything else is refused at start.
 ROLE_ACTIVITIES: dict[str, frozenset[str]] = {
@@ -96,12 +98,14 @@ ROLE_ACTIVITIES: dict[str, frozenset[str]] = {
     "media": frozenset({"media_worker_capabilities", "media_render_clip", "media_job_execute"}),
     "publisher": frozenset({"publication_attempt", "publication_reconcile"}),
     "generation": frozenset({"generation_execute_run"}),
+    "research": frozenset({"company_research_due", "company_research_waiting", "company_research_batch", "feed_collect"}),
 }
 PUBLISHER_ENABLED_ENV, VAULT_KEY = "BN_PUBLISHER_WORKER_ENABLED", "BN_YOUTUBE_TOKEN_KEY"
 # What the publisher needs to renew an access token of a connected channel. Nothing else, and no other role.
 PUBLISHER_CREDENTIALS = (VAULT_KEY, "BN_YOUTUBE_TOKEN_KEY_ID", "GOOGLE_CLIENT_SECRET", "BN_PUBLISHER_KEYBOX_SECRET")
 PUBLISH_ENV = "BN_YOUTUBE_PUBLISH_ENABLED"  # Mission 47 (PROPOSED): uploads by the application, on a server only
 GENERATION_ENABLED_ENV = "BN_GENERATION_WORKER_ENABLED"
+RESEARCH_ENABLED_ENV = "BN_RESEARCH_WORKER_ENABLED"
 GENERATION_CREDENTIALS = ("OPENAI_API_KEY", "ELEVENLABS_API_KEY", "HEYGEN_API_KEY")
 KEYBOX = "BN_PROVIDER_KEYBOX_SECRET"  # opens the provider keys that the Super Admin stored on the page (PROPOSED ADR-0085)
 PUBLISHER_KEYBOX = "BN_PUBLISHER_KEYBOX_SECRET"  # opens the platform's own app at Google and Meta for the publisher worker
@@ -225,6 +229,13 @@ def guard(role: str, env: Mapping[str, str]) -> list[str]:
             out.append(f"the publisher worker needs {VAULT_KEY} (the existing key; never a new one)")
         if (env.get("BN_YOUTUBE_REAL_TRANSPORT") or "").strip().lower() in TRUTHY:
             out.append("BN_YOUTUBE_REAL_TRANSPORT must be off (real publishing is OFF)")
+    if role == "research":
+        if (env.get(RESEARCH_ENABLED_ENV) or "0").strip() != "1":
+            out.append(f"the research worker is off by default: {RESEARCH_ENABLED_ENV}=1 starts it")
+        if (env.get("BN_CONNECTOR_EGRESS_ENABLED") or "0").strip().lower() not in TRUTHY:
+            out.append("the research worker needs BN_CONNECTOR_EGRESS_ENABLED=1 (every website still needs the approval of people)")
+        held = [k for k in names if k in MEDIA_S3_CREDENTIALS + MEDIA_CLOUDINARY_CREDENTIALS]
+        cred = sorted({*cred, *held})  # it reads what strangers wrote: not even the key of the media store
     if role == "generation":
         allowed = GENERATION_CREDENTIALS + (MEDIA_CLOUDINARY_CREDENTIALS if backend == "cloudinary" else ())
         cred = [k for k in cred if k not in allowed]
@@ -273,7 +284,7 @@ def role_queue(role: str, env: Mapping[str, str]) -> str:
 
     wc = load_worker_config(env.get, for_api=False)
     return {"core": wc.core_queue, "media": wc.media_queue, "publisher": wc.publisher_queue,
-            "generation": wc.generation_queue}[role]
+            "generation": wc.generation_queue, "research": wc.research_queue}[role]
 
 
 def _config_violations(env: Mapping[str, str]) -> list[str]:
@@ -619,6 +630,19 @@ def _build_workers(role: str, client: Any, executor: ThreadPoolExecutor,
                          [GenerationActivities(AutomationSchedulerActivities()).execute], env, **_ix(role_queue(role, env)))
         w._bn_db = db
         return [w]
+    if role == "research":  # Mission 48
+        from brain_nexus.config.settings import load_settings
+        from brain_nexus.infra.db import Database
+        from brain_nexus.workflows.company_research import CompanyResearchActivities, CompanyResearchPassWorkflow
+        from brain_nexus.workflows.feed_collection import FeedActivities, FeedCollectionWorkflow
+
+        db = Database(load_settings().app_dsn())
+        _refuse_privileged_db_role(db, role)
+        read, feeds = CompanyResearchActivities(lambda: db), FeedActivities(lambda: db)
+        w = _make_worker(role, client, executor, [CompanyResearchPassWorkflow, FeedCollectionWorkflow],
+                         [read.due, read.waiting, read.batch, feeds.feed_collect], env, **_ix(role_queue(role, env)))
+        w._bn_db = db
+        return [w]
     # core: same factories the API uses (one task queue, every core workflow's core-side activities).
     from brain_nexus.agents.central_brain.service import CentralBrain
     from brain_nexus.config.settings import load_settings
@@ -754,8 +778,10 @@ async def _run(role: str, env: Mapping[str, str], health: _Health, stop: asyncio
             workers[0]._bn_guardian = asyncio.create_task(ensure(client, role_queue(role, env)))  # Mission 45
             from brain_nexus.config.settings import load_settings
             from brain_nexus.memory.feed_work import start_feed_loop
+            from brain_nexus.sandbox.knowledge_collectors import handed_over
 
-            start_feed_loop(getattr(workers[0], "_bn_db", None), load_settings(), pulse_stop, env.get)  # Mission 45: fed knowledge
+            if not handed_over(env.get):  # Mission 48: with collection on, the worker that may read a link takes in all fed knowledge
+                start_feed_loop(getattr(workers[0], "_bn_db", None), load_settings(), pulse_stop, env.get)  # Mission 45: fed knowledge
             from brain_nexus.core.commercial.client_messages import start_interface_loop
 
             start_interface_loop(getattr(workers[0], "_bn_db", None), load_settings(), pulse_stop, env.get)  # Mission 45: off by default
@@ -767,6 +793,14 @@ async def _run(role: str, env: Mapping[str, str], health: _Health, stop: asyncio
 
             start_upload_loop(workers[0]._bn_services, pulse_stop, env.get)  # Mission 47: does nothing unless uploads are open
             start_figures_loop(workers[0]._bn_services, pulse_stop, env.get)
+        if role == "research":  # Mission 48
+            from brain_nexus.config.settings import load_settings
+            from brain_nexus.memory.feed_work import start_feed_loop
+            from brain_nexus.workflows.company_research import ensure as ensure_research
+
+            slots = max(1, opts["max_concurrent_activities"] - 1)  # one stays free for the short looks of a pass
+            workers[0]._bn_research = asyncio.create_task(ensure_research(client, role_queue(role, env), slots))
+            start_feed_loop(getattr(workers[0], "_bn_db", None), load_settings(), pulse_stop, env.get)
         if role == "generation":
             from brain_nexus.config.settings import load_settings
             from brain_nexus.connectors import app_secrets, keyring
@@ -778,6 +812,9 @@ async def _run(role: str, env: Mapping[str, str], health: _Health, stop: asyncio
             from brain_nexus.core.release_ai_reviews import start_loop as start_release_reviews
 
             start_release_reviews(getattr(workers[0], "_bn_db", None), load_settings(), pulse_stop)  # Mission 47: a server only
+            from brain_nexus.intelligence.by_model import start_loop as start_company_reading
+
+            start_company_reading(getattr(workers[0], "_bn_db", None), load_settings(), pulse_stop)  # Mission 48: ordered by a person, a server only
         runs = [asyncio.create_task(w.run()) for w in workers]
         health.set_state("polling")
         stopper = asyncio.create_task(stop.wait())

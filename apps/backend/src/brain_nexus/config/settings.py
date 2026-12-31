@@ -294,6 +294,7 @@ DEFAULT_CORE_QUEUE = "proto-core"
 DEFAULT_PUBLISHER_QUEUE = "proto-publisher"
 DEFAULT_GENERATION_QUEUE = "proto-generation"
 DEFAULT_MEDIA_QUEUE = "proto-media"
+DEFAULT_RESEARCH_QUEUE = "proto-research"
 
 
 @dataclass(frozen=True)
@@ -316,6 +317,9 @@ class WorkerConfig:
     # hold the provider keys. Off until an operator sets BN_GENERATION_WORKER_ENABLED=1.
     generation_queue: str = DEFAULT_GENERATION_QUEUE
     generation_enabled: bool = False
+    # Mission 48 (PROPOSED ADR-0089): reading approved websites runs on a worker of its own, the only one with a way out to them.
+    research_queue: str = DEFAULT_RESEARCH_QUEUE
+    research_enabled: bool = False
     dispatch: str = "inprocess"
     dispatch_timeout_s: float = 120.0  # API wait for a queue-dispatched result; the workflow keeps running after
     max_concurrent_activities: int = 4
@@ -354,8 +358,10 @@ def load_worker_config(get=None, env_name: str | None = None, *, for_api: bool =
     media = (get("BN_TEMPORAL_MEDIA_QUEUE") or DEFAULT_MEDIA_QUEUE).strip()
     publisher = (get("BN_TEMPORAL_PUBLISHER_QUEUE") or DEFAULT_PUBLISHER_QUEUE).strip()
     generation = (get("BN_TEMPORAL_GENERATION_QUEUE") or DEFAULT_GENERATION_QUEUE).strip()
+    research = (get("BN_RESEARCH_QUEUE") or DEFAULT_RESEARCH_QUEUE).strip()
     for key, q in (("BN_TEMPORAL_CORE_QUEUE", core), ("BN_TEMPORAL_MEDIA_QUEUE", media),
-                   ("BN_TEMPORAL_PUBLISHER_QUEUE", publisher), ("BN_TEMPORAL_GENERATION_QUEUE", generation)):
+                   ("BN_TEMPORAL_PUBLISHER_QUEUE", publisher), ("BN_TEMPORAL_GENERATION_QUEUE", generation),
+                   ("BN_RESEARCH_QUEUE", research)):
         if not q.startswith(TASK_QUEUE_PREFIX) or len(q) > 200 or any(c.isspace() for c in q):
             raise SettingsError(f"{key} must start with {TASK_QUEUE_PREFIX!r} and contain no whitespace")
     if core == media:
@@ -364,6 +370,8 @@ def load_worker_config(get=None, env_name: str | None = None, *, for_api: bool =
         raise SettingsError("BN_TEMPORAL_PUBLISHER_QUEUE must differ from the core and media queues")
     if generation in (core, media, publisher):
         raise SettingsError("BN_TEMPORAL_GENERATION_QUEUE must differ from the core, media and publisher queues")
+    if research in (core, media, publisher, generation):
+        raise SettingsError("BN_RESEARCH_QUEUE must differ from the queues of the other workers")
     dispatch = (get("BN_TEMPORAL_DISPATCH") or ("queue" if env in DEPLOYED else "inprocess")).strip().lower()
     if dispatch not in DISPATCH_MODES:
         raise SettingsError(f"BN_TEMPORAL_DISPATCH must be one of {sorted(DISPATCH_MODES)}")
@@ -374,6 +382,7 @@ def load_worker_config(get=None, env_name: str | None = None, *, for_api: bool =
         core_queue=core, media_queue=media, dispatch=dispatch, publisher_queue=publisher,
         publisher_enabled=(get("BN_PUBLISHER_WORKER_ENABLED") or "0").strip() == "1", generation_queue=generation,
         generation_enabled=(get("BN_GENERATION_WORKER_ENABLED") or "0").strip() == "1",
+        research_queue=research, research_enabled=(get("BN_RESEARCH_WORKER_ENABLED") or "0").strip() == "1",
         dispatch_timeout_s=_bounded(get, "BN_TEMPORAL_DISPATCH_TIMEOUT_S", 120.0, 1, 3600),
         max_concurrent_activities=acts,
         max_concurrent_workflow_tasks=int(_bounded(get, "BN_WORKER_MAX_WORKFLOW_TASKS", 8, 2, 256, integer=True)),

@@ -78,6 +78,8 @@ def add(conn: Connection, tenant: str, brand: str, s: ProfileIn, *, url: str, na
     if conn.execute(text("SELECT count(*) FROM ci_sources")).scalar_one() >= MAX_SOURCES:
         return None
     points, why, cat, rival = judge(url, name, evidence, s)
+    if (least := {"person": (50, "named by a person"), "profile": (90, "stands in the profile of the company")}.get(found_by)) is not None:
+        points, why = max(points, least[0]), [*why, least[1]]
     cat, rival = (category, competitor if category == "competitor" else None) if category else (cat, rival)
     r = conn.execute(text(
         "INSERT INTO ci_sources (tenant_id, brand_id, url, url_key, host, kind, category, name, competitor, found_by, found_at_url, evidence, relevance,"

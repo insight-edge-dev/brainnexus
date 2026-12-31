@@ -428,10 +428,10 @@ def build_library_router(svc: Any) -> APIRouter:
 
     @r.get("/sandbox/v1/library/options", response_model=LibraryOptions)
     def library_options(authorization: Auth = None):
-        from brain_nexus.sandbox.knowledge_collectors import egress_enabled
+        from brain_nexus.sandbox.knowledge_collectors import collection_on
 
         svc.principal(authorization, client_ok=True)
-        return {"reads_web_pages": egress_enabled(), "file_types": sorted(FILES), "largest_file": MAX_FILE, "largest_by_type": {k: v[2] for k, v in FILES.items()},
+        return {"reads_web_pages": collection_on(), "file_types": sorted(FILES), "largest_file": MAX_FILE, "largest_by_type": {k: v[2] for k, v in FILES.items()},
                 "agents": [{"role_id": a.id, "name": a.name, "department": a.department} for a in svc.brain.registry.agents.values()]}
 
     def routes(level: str) -> None:

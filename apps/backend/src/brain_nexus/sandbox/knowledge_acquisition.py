@@ -57,8 +57,8 @@ from brain_nexus.infra.db import Database
 from brain_nexus.memory import enrichment
 from brain_nexus.memory.embeddings import SyntheticHashingEmbedder, vec_literal
 from brain_nexus.sandbox.knowledge_collectors import (IMPORT_COLLECTORS, NETWORK_COLLECTORS, NetworkCollector, backoff,
-                                                       channel_feed_url, default_egress, egress_enabled,
-                                                       extract_document)
+                                                       channel_feed_url, collection_on, default_egress, extract_document,
+                                                       handed_over)
 
 UTC = timezone.utc
 FIXTURE, MANUAL = "fixture", "manual"
@@ -265,6 +265,9 @@ class DisabledNetworkCollector:
                              "access is off); no request was made")
 
 
+COMPANY_RESEARCH = "company_research"  # Mission 48: sources of ``brain_nexus.intelligence``; never read by this module
+
+
 def collector_for(kind: str, entries: list[dict[str, Any]] | None = None, egress: Any = None):
     if kind == FIXTURE:
         return TaxonomyFixtureCollector()
@@ -282,7 +285,7 @@ def freshness_label(src: dict[str, Any], now: datetime) -> str:
         return "revoked"
     if src.get("collector") in ENTRY_COLLECTORS:
         return "manual"
-    if src.get("collector") in REAL_COLLECTORS and not egress_enabled():
+    if src.get("collector") in REAL_COLLECTORS and not collection_on():
         return "collector_disabled"
     last = src.get("last_collected_at")
     if last is None:
@@ -471,8 +474,30 @@ class KnowledgeAcquisition:
         nid = str(src["node_id"])
         return {**src, "node_path": path_label(index, nid) if nid in index else None,
                 "freshness": freshness_label(src, self.clock()), "next_collection_at": next_collection(src, self.clock()),
-                "collector_enabled": src["collector"] not in REAL_COLLECTORS or self._egress() is not None,
-                "network_access": src["collector"] in REAL_COLLECTORS and self._egress() is not None}
+                "collector_enabled": src["collector"] not in REAL_COLLECTORS or self._way_open(),
+                "network_access": src["collector"] in REAL_COLLECTORS and self._way_open()}
+
+    def _way_open(self) -> bool:
+        return self.egress is not None or collection_on()
+
+    def _hand_over(self, level: str, tenant: str, source_id: str, **args: Any) -> dict[str, Any] | None:
+        """Mission 48 (B-16): the research worker reads for this program, which has no way out. None: it is read (or refused) here."""
+        if self.egress is not None or not handed_over():
+            return None
+        with self._scope(tenant) as conn:
+            src = self._source(conn, tenant, source_id)
+        if src["collector"] not in REAL_COLLECTORS or src["level"] != level:
+            return None
+        from brain_nexus.workflows.feed_collection import HandOverFailed, hand_over
+
+        try:
+            got = hand_over("knowledge", {"level": level, "tenant_id": tenant if level == "client" else None, "source_id": source_id, **args},
+                            key=args.get("idempotency_key"))
+        except HandOverFailed:
+            raise ClientError(503, "COLLECTION_WAITING", "the program that reads websites did not answer yet; the list of collections shows it when it ran") from None
+        if got.refused is not None:
+            raise ClientError(got.refused["status"], got.refused["code"], got.refused["message"])
+        return got.run
 
     def _egress(self) -> Any:
         return self.egress if self.egress is not None else default_egress(self.db)
@@ -502,7 +527,7 @@ class KnowledgeAcquisition:
                 f"SELECT {SOURCE_COLS} FROM knowledge_sources WHERE tenant_id=:t AND level=:lv ORDER BY created_at"
                 " DESC LIMIT 500"), {"t": tenant, "lv": level}).mappings()]
         return {"level": level, "tenant_id": tenant, "sources": [self._present(r, index) for r in rows],
-                "label": LABEL, "network_access": self._egress() is not None, "may_change": self._may_change(p, level, tenant)}
+                "label": LABEL, "network_access": self._way_open(), "may_change": self._may_change(p, level, tenant)}
 
     def _may_change(self, p: Principal, level: str, tenant: str) -> bool:
         try:
@@ -595,6 +620,9 @@ class KnowledgeAcquisition:
         sid = uuid_or_422(source_id, "source_id")
         if mode not in ("backfill", "incremental"):
             raise ClientError(422, "VALIDATION_FAILED", "mode must be backfill or incremental")
+        if (p is not None and not entries and document is None and
+                (done := self._hand_over(level, tenant, sid, mode=mode, trigger=trigger, idempotency_key=idempotency_key, actor_id=actor, retry_of=retry_of))):
+            return done
         now = self.clock()
         with self._scope(tenant) as conn:
             src = self._source(conn, tenant, sid, lock=True)
@@ -614,6 +642,8 @@ class KnowledgeAcquisition:
                 raise ClientError(409, "SOURCE_NOT_ACTIVE", f"the source is {src['status']}")
             if src["robots_policy"] == "disallowed":
                 raise ClientError(409, "ROBOTS_DISALLOWED", "the site's robots policy disallows collection")
+            if src["collector"] == COMPANY_RESEARCH:
+                raise ClientError(409, "READ_BY_RESEARCH", "this website belongs to the company research of a brand; it is read there, in parts")
             if src["collector"] in ENTRY_COLLECTORS and not entries:
                 raise ClientError(422, "ENTRIES_REQUIRED", "this source collects only the entries or file supplied")
             if entries and src["collector"] not in ENTRY_COLLECTORS:

@@ -22,7 +22,7 @@ from brain_nexus.intelligence.sources import SEARCH_OFF
 MEANING = "Shares of the pages that the approved sources list themselves. What stands elsewhere on the internet is not known and not counted."
 STATES = ("found", "read", "outside", "skipped", "gone", "failed", "deleted")
 IN_FORCE = "f.state='approved' AND f.stale_since IS NULL AND (f.good_until IS NULL OR f.good_until > now())"
-FACT = ("f.fact_id, f.kind, f.statement, f.quote, f.subject, f.event_from, f.event_to, f.event_confidence, f.confidence, f.state, f.figures, f.synthetic, f.also_in, d.url, d.title AS page_title,"
+FACT = ("f.fact_id, f.kind, f.statement, f.quote, f.subject, f.event_from, f.event_to, f.event_confidence, f.confidence, f.state, f.figures, f.synthetic, CAST(f.also_in AS text[]) AS also_in, d.url, d.title AS page_title,"
         " d.published_at, d.published_confidence, s.name AS source, s.category")
 JOINED = " FROM ci_facts f JOIN ci_documents d USING (document_id) JOIN ci_sources s ON s.source_id=f.source_id"
 

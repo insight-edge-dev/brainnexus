@@ -44,7 +44,7 @@ _RELATION = tuple((rel, re.compile(p)) for rel, p in (
     ("appointed", rf"({_NAME})\s+(?:has\s+)?(?:appointed|named|hired)\s+({_NAME})"),
     ("launched", rf"({_NAME})\s+(?:has\s+)?(?:launched|introduced|unveiled|released)\s+(?:the\s+|its\s+|a\s+)?({_NAME})")))
 COLS = ("f.fact_id, f.document_id, f.document_version, f.source_id, f.kind, f.statement, f.quote, f.quote_start, f.event_from, f.event_to, f.event_confidence, f.subject, f.topics,"
-        " f.entities, f.relations, f.figures, f.confidence, f.extracted_by, f.also_in, f.state, f.held_why, f.stale_since, f.stale_why, f.good_until, f.proposed_by, f.decided_by, f.decided_at,"
+        " f.entities, f.relations, f.figures, f.confidence, f.extracted_by, CAST(f.also_in AS text[]) AS also_in, f.state, f.held_why, f.stale_since, f.stale_why, f.good_until, f.proposed_by, f.decided_by, f.decided_at,"
         " f.decision_note, f.item_id, f.synthetic, f.created_at, d.url, d.title AS page_title, d.published_at, d.published_confidence, d.published_how, d.modified_at, d.discovered_at,"
         " d.collected_at, s.name AS source, s.category, s.competitor, s.host, s.state AS source_state")
 FROM = " FROM ci_facts f JOIN ci_documents d USING (document_id) JOIN ci_sources s ON s.source_id = f.source_id"
