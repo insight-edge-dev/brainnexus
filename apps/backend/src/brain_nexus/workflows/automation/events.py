@@ -14,6 +14,7 @@ from sqlalchemy import text
 
 from brain_nexus.core.clients import ClientError, row
 from brain_nexus.workflows.automation.routing import MAX_AUTO_ATTEMPTS
+from brain_nexus.workflows.automation.topic_queue import NO_TOPIC
 
 
 def retry_delay(run: dict[str, Any]) -> int | None:
@@ -63,12 +64,19 @@ def queue_event(store: Any, tid: str, event: str, ref: str, *, brand: str | None
                         conn, p, tid, a, trigger="event", idem=f"event:{event}:{ref}:{a['automation_id']}",
                         account_id=None, topic=topic, event={"event": event, "reference": ref, **(context or {})})
                 runs.append({"run_id": str(run["run_id"]), "automation_id": a["automation_id"], "brand_id": a["brand_id"],
-                             "status": run["status"], "created": created})
+                             "status": run["status"], "created": created, "queued_topic": bool(run["detail"]["plan"].get("queued_topic"))})
             except ClientError as e:  # recorded: an event that starts nothing says why
                 refused.append({"automation_id": a["automation_id"], "brand_id": a["brand_id"], "reason": e.code})
         if runs or refused:
             store._audit(conn, tid, brand, "system:automation-events", "automation.event_received", ref,
                          {"event": event, "queued": [r["run_id"] for r in runs if r["created"]], "refused": refused})
+    for r in runs:  # Mission 48: the topic queue it took its subject from
+        if r["created"] and r.pop("queued_topic"):
+            store._look_after_topics(tid, r["brand_id"], r["automation_id"])
+    for r in (*runs, *refused):
+        r.pop("queued_topic", None)
+        if r.get("reason") == NO_TOPIC:
+            store._look_after_topics(tid, r["brand_id"], r["automation_id"], empty=True)
     return {"event": event, "reference": ref, "listeners": len(found), "runs": runs, "refused": refused}
 
 
@@ -94,7 +102,7 @@ def next_attempt(store: Any, tid: str, run_id: str) -> dict[str, Any] | None:
             conn, runner_principal(tid, r["brand_id"], f"retry:{run_id}"), tid, a, trigger=r["trigger"],
             idem=f"{root}:auto:{n}", account_id=r["account_id"], schedule_id=r["schedule_id"],
             scheduled_for=r["scheduled_for"], attempt=n, priority=int(r["priority"]), event=plan.get("event_context"),
-            topic=None if plan.get("topic_selection") else plan.get("topic_hint"))
+            topic=None if plan.get("topic_selection") else plan.get("topic_hint"), repeats=dict(r))
         return run
 
 

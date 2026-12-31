@@ -330,12 +330,13 @@ class AutomationSettings(BaseModel):
     monthly_budget_microcredits: int | None = Field(default=None, ge=0, le=10**12)
     # Recurring runs: the calendar allows one active entry per topic per channel, so a fixed topic holds every run
     # after the first (TOPIC_ALREADY_PLANNED). A rotation gives each run the next topic (deterministic, by run count).
+    # Mission 48: a list is carried into the topic queue when its version is approved; what goes beyond 20 is added there, without a limit.
     topic_rotation: list[str] = Field(default_factory=list, max_length=20)
     budget_limits: BudgetLimits = Field(default_factory=BudgetLimits)
     approval_requirements: ApprovalRequirements = Field(default_factory=ApprovalRequirements)
     narration: NarrationSettings | None = None  # Mission 39 lane J
     # Mission 43 (PROPOSED): the topic from approved stored knowledge, conditional routing and bounded retries
-    topic_source: Literal["requested", "knowledge"] = "requested"
+    topic_source: Literal["requested", "knowledge", "queue"] = "requested"  # queue (Mission 48): the approved subjects in ``topic_queue``
     on_no_topic: Literal["hold", "use_requested"] = "hold"
     # Mission 44 (PROPOSED): the format from the brand's approved learning, among the formats this automation can make
     format_source: Literal["fixed", "learning"] = "fixed"
@@ -720,6 +721,8 @@ def compile_plan(raw: dict[str, Any], validation: dict[str, Any]) -> dict[str, A
         floor = next((n.config["min_score"] for n in d.nodes if n.type == "opportunity_scoring"
                       and "min_score" in n.config), 0.0)
         m43["topic_selection"] = {"source": "knowledge", "on_no_topic": st.on_no_topic, "min_score": floor}
+    elif st.topic_source == "queue":
+        m43["topic_from"] = "queue"
     if st.format_source == "learning":
         have = {n.type for n in d.nodes}
         m43["format_selection"] = {"source": "learning", "own": st.content_format,

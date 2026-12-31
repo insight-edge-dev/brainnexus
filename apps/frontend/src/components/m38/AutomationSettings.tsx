@@ -207,9 +207,10 @@ export function SettingsFields({
       <div className="form-grid">
         <div className="field">
           <label htmlFor={`${id}-tsrc`}>Topic source</label>
-          <select id={`${id}-tsrc`} className="select" data-testid={`${p}-topic-source`} disabled={readOnly} value={s.topic_source ?? "requested"} onChange={(e) => set({ topic_source: e.target.value === "knowledge" ? "knowledge" : undefined, on_no_topic: undefined })}>
+          <select id={`${id}-tsrc`} className="select" data-testid={`${p}-topic-source`} disabled={readOnly} value={s.topic_source ?? "requested"} onChange={(e) => set({ topic_source: e.target.value === "knowledge" || e.target.value === "queue" ? e.target.value : undefined, on_no_topic: undefined })}>
             <option value="requested">Topic hint or rotation below</option>
             <option value="knowledge">The brand&apos;s approved knowledge</option>
+            <option value="queue">The approved subjects of the brand</option>
           </select>
         </div>
         <div className="field">
@@ -250,7 +251,7 @@ export function SettingsFields({
           }}
         />
         <span id={`${id}-tr-h`} className="field-hint">
-          Each recurring run takes the next topic; a fixed topic holds every run after the first (one active calendar entry per topic and channel). At most 20.
+          Each recurring run takes the next topic; a fixed topic holds every run after the first (one active calendar entry per topic and channel). At most 20 here: they join “Subjects for the next pieces” when the version is approved, and more can be added there without a limit.
         </span>
       </div>
       <div className="notice info" data-testid={`${p}-voice-gap`}>
@@ -393,7 +394,7 @@ export function SettingsSummary({ s }: { s: DefSettings | null | undefined }) {
         {(ar?.stages ?? [MANDATORY_APPROVAL_STAGE]).map(humanize).join(", ")} · {ar?.min_approvers ?? 1} independent {(ar?.min_approvers ?? 1) === 1 ? "approver" : "approvers"} ({approverPolicyText(ar?.min_approvers)})
       </dd>
       <dt>Topic rotation</dt>
-      <dd data-testid="settings-topics">{s.topic_rotation?.length ? s.topic_rotation.join(" → ") : s.topic_source === "knowledge" ? "chosen from the brand's approved knowledge" : "none (fixed topic)"}</dd>
+      <dd data-testid="settings-topics">{s.topic_rotation?.length ? s.topic_rotation.join(" → ") : s.topic_source === "knowledge" ? "chosen from the brand's approved knowledge" : s.topic_source === "queue" ? "the approved subjects of the brand, one after the other" : "none (fixed topic)"}</dd>
       <dt>Runs per day</dt>
       <dd data-testid="settings-runs-per-day">{typeof s.budget_limits?.max_runs_per_day === "number" ? s.budget_limits.max_runs_per_day : NOT_SET}</dd>
       <dt>Accounts</dt>

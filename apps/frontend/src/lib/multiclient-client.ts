@@ -201,7 +201,7 @@ export interface DefSettings {
   topic_rotation?: string[];
   budget_limits?: { max_runs_per_day?: number | null } | null;
   /** Mission 43: "knowledge" takes the topic from the brand's approved stored knowledge. */
-  topic_source?: "requested" | "knowledge";
+  topic_source?: "requested" | "knowledge" | "queue";
   on_no_topic?: "hold" | "use_requested";
   /** Mission 44: "learning" lets the brand's approved format shares choose among the formats of this automation. */
   format_source?: "fixed" | "learning";
@@ -268,8 +268,9 @@ export type AutomationDetail = AutomationOut & {
   latest_definition?: Definition;
   schedules?: ScheduleRow[];
   mandatory_controls?: string[];
-  /** Mission 45: how many subjects it can still make, from its list or the client's own notes (null: it is given one each time). */
-  subjects?: { source: "list" | "notes"; left: number; held_back: number } | null;
+  /** Mission 45: how many subjects it can still make, from its list or the client's own notes (null: it is given one each time). Mission 48: `queue`, the
+   * approved subjects of the brand; `suggested` wait for a decision. */
+  subjects?: { source: "list" | "notes" | "queue"; left: number; held_back: number; suggested?: number } | null;
   created_by?: string;
   updated_at?: string;
   /** Mission 40 PB: the brand's, else the client's, approval_policy that the content approvals of the runs meet. */
@@ -336,6 +337,8 @@ export type ScheduleRow = ScheduleOut & {
   last_run_at?: string | null;
   /** The last time that passed without a start, and why it is or is not made up; null = none was missed. */
   missed?: { at: string; recorded: boolean; why: string } | null;
+  /** Mission 48: the last start was refused by a check and made nothing (no approved subject, a spending limit); the schedule goes on. */
+  last_skipped?: { at: string; code: string; why: string } | null;
   /** Why the schedule is paused: CASCADE:* (automatic; resumes when the cause clears), ESCALATED_*, or none (a human). */
   status_reason?: string | null;
   temporal_state?: string | null;
@@ -764,6 +767,9 @@ export function monthValid(m: string): boolean {
 export const ERROR_TEXT: Record<string, string> = {
   NO_APPROVED_FACTS: "Nothing approved that AI may read says anything about this subject, so nothing was written.",
   NO_KNOWLEDGE_TOPIC: "No subject could be chosen from the client's approved notes, so nothing was made.",
+  NO_APPROVED_TOPIC: "No approved subject is left in the list of subjects, so nothing was started. Approve or add one; the next planned start takes it.",
+  NO_TOPIC_QUEUE: "This automation does not take its subjects from the list of the brand. Choose that in its settings first.",
+  SOURCE_NOT_USABLE: "A note this subject rests on is no longer approved, readable for AI or valid.",
   CLIENT_SUSPENDED: "This client is suspended: nothing new can be created or run until a platform administrator reactivates it.",
   CLIENT_ARCHIVED: "This client is archived: it is read-only.",
   PLAN_LIMITS_CHANGED: "The plan was edited while you were reading it. The limits are shown again: check them and confirm once more.",

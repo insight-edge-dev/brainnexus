@@ -317,6 +317,11 @@ export interface AddOnOrder {
   "reason": string;
 }
 
+export interface AddedTopic {
+  "subject": string;
+  "topic_id": string;
+}
+
 export interface AdjustmentOut {
   "adjustment_micro": number;
   "currency": string;
@@ -11903,6 +11908,20 @@ export interface NodeInspector {
   "tools"?: string[] | null;
 }
 
+export interface NotAddedTopic {
+  "code": string;
+  "same_as"?: string | null;
+  "subject": string;
+  "why": string;
+}
+
+export interface NotDecidedTopic {
+  "code": string;
+  "subject"?: string | null;
+  "topic_id": string;
+  "why": string;
+}
+
 export interface NotPublications {
   "prepared_schedules": number;
   "private_uploads": number;
@@ -16976,6 +16995,48 @@ export interface QueueView {
   "limits": Record<string, number> | null;
   "running": number;
   "waiting": number;
+}
+
+export interface QueuedTopic {
+  /** who asked the program for suggestions */
+  "asked_by"?: string | null;
+  /** only this automation takes it; none: any that uses the queue */
+  "automation_id"?: string | null;
+  "automation_name"?: string | null;
+  "content_id"?: string | null;
+  "decided_at"?: string | null;
+  "decided_by"?: string | null;
+  "decision_note"?: string | null;
+  "language": string;
+  "may_decide": boolean;
+  "may_order": boolean;
+  "may_put_back": boolean;
+  "may_withdraw": boolean;
+  /** the kind of piece; none: any kind */
+  "pipeline"?: string | null;
+  "priority": number;
+  "property_id"?: string | null;
+  "proposed_at": string;
+  "proposed_by": string;
+  "reason"?: string | null;
+  "refs": TopicReference[];
+  /** the automation whose run took it */
+  "run_automation_id"?: string | null;
+  "run_id"?: string | null;
+  "run_reason"?: string | null;
+  "run_status"?: string | null;
+  "source": "person" | "list" | "knowledge" | "intelligence" | "calendar";
+  "source_label": string;
+  "state": "proposed" | "approved" | "scheduled" | "used" | "rejected" | "withdrawn" | "expired";
+  "state_note"?: string | null;
+  "subject": string;
+  "taken_at"?: string | null;
+  "topic_id": string;
+  "tries": number;
+  "use_by"?: string | null;
+  "used_at"?: string | null;
+  "why_not"?: string | null;
+  "why_not_text"?: string | null;
 }
 
 export interface RateCard {
@@ -23084,11 +23145,134 @@ export interface ToolRefusal {
   "workflow_id"?: string | null;
 }
 
+export interface TopicAutomation {
+  "automation_id": string;
+  "left": number;
+  "level"?: number | null;
+  "level_by"?: string | null;
+  "level_to"?: number | null;
+  "may_set": boolean;
+  "name": string;
+  /** list: its own list first; queue: also the subjects of the brand for any automation */
+  "source": "list" | "queue";
+  "status": string;
+  /** proposals that wait for a decision */
+  "suggested": number;
+}
+
 export interface TopicCount {
   "count": number;
   "label": string;
   "share": number;
   "topic": string;
+}
+
+export interface TopicDecisionIn {
+  "brand_id": string;
+  "decision": "approved" | "rejected";
+  /** needed for a refusal */
+  "note"?: string | null;
+  "tenant_id"?: string | null;
+  /** every subject by name; there is no approval of all */
+  "topic_ids": string[];
+}
+
+export interface TopicIn {
+  "priority"?: number | null;
+  "reason"?: string | null;
+  "subject": string;
+  /** after this day the subject leaves the queue */
+  "use_by"?: string | null;
+}
+
+export interface TopicLevelIn {
+  "brand_id": string;
+  "level"?: number | null;
+  "level_to"?: number | null;
+  "tenant_id"?: string | null;
+}
+
+export interface TopicList {
+  "automations": TopicAutomation[];
+  "brand_id": string;
+  "can_add": boolean;
+  "can_decide": boolean;
+  "counts": Record<string, number>;
+  "items": QueuedTopic[];
+  "limit": number;
+  "offset": number;
+  "tenant_id": string;
+  "total": number;
+}
+
+export interface TopicOrderIn {
+  /** move among the subjects of this automation */
+  "automation_id"?: string | null;
+  "brand_id": string;
+  "move"?: "first" | "up" | "down" | "last" | null;
+  "priority"?: number | null;
+  "tenant_id"?: string | null;
+}
+
+export interface TopicPutBackIn {
+  "brand_id": string;
+  "tenant_id"?: string | null;
+}
+
+export interface TopicReference {
+  "ref": string;
+  "says"?: string | null;
+  "source_label"?: string | null;
+  "title"?: string | null;
+}
+
+export interface TopicSuggestions {
+  "added": AddedTopic[];
+  "automation_id": string;
+  "level"?: number | null;
+  "level_to"?: number | null;
+  /** approved subjects that are left */
+  "ready": number;
+  /** why nothing, or not enough, was found */
+  "reason"?: string | null;
+  "refused": NotAddedTopic[];
+  /** proposals that wait for a decision */
+  "waiting": number;
+}
+
+export interface TopicSuggestionsIn {
+  "brand_id": string;
+  "tenant_id"?: string | null;
+}
+
+export interface TopicWithdrawIn {
+  "brand_id": string;
+  "note": string;
+  "tenant_id"?: string | null;
+}
+
+export interface TopicsAdded {
+  "added": AddedTopic[];
+  "refused": NotAddedTopic[];
+}
+
+export interface TopicsDecided {
+  "decision": "approved" | "rejected";
+  "done": string[];
+  "refused": NotDecidedTopic[];
+}
+
+export interface TopicsIn {
+  "automation_id"?: string | null;
+  "brand_id": string;
+  "language"?: string | null;
+  "pipeline"?: "whatsapp" | "carousel" | "shorts" | "longform" | "static" | null;
+  "property_id"?: string | null;
+  "reason"?: string | null;
+  /** notes the subjects rest on */
+  "references"?: string[];
+  "subjects": TopicIn[];
+  "tenant_id"?: string | null;
 }
 
 export interface TrackInfo {

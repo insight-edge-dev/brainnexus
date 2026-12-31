@@ -56,6 +56,7 @@ import { ReviewMode } from "../m47/PieceReview";
 import { SchedulePanel } from "../m38/ScheduleDetail";
 import { VersionHistoryDiff } from "../m38/VersionDiff";
 import { WHOLE_BRAND } from "../forms/shared";
+import { TopicQueue } from "../topics/TopicQueue";
 import { ActionStatus, ConnectedOnly, ReasonDialog, RoleNote, ScopeOnNotFound, TimeZones, useAction, useWorkspaceScope, type WorkspaceScope } from "./common";
 
 function Header({ a, tenant = null }: { a?: AutomationDetail; tenant?: string | null }) {
@@ -228,6 +229,11 @@ function Body({ mode, scope, a, refresh }: { mode: ApiMode; scope: WorkspaceScop
       <Versions scope={scope} a={a} onChanged={refresh} />
       <SettingsCard key={`settings-${a.latest_version}`} mode={mode} scope={scope} a={a} act={settingsSave} onSaved={refresh} />
       <ReviewMode mode={mode} brand={a.brand_id} tenant={tp} />
+      {a.subjects && a.subjects.source !== "notes" ? (
+        <div className="mt-2">
+          <TopicQueue key={a.automation_id} tenant={tp} brand={a.brand_id} automation={{ id: a.automation_id, name: a.name }} />
+        </div>
+      ) : null}
       <div className="grid grid-2 mt-2">
         <Schedules mode={mode} scope={scope} a={a} accounts={eligible} onChanged={refresh} />
         <RunNow scope={scope} a={a} accounts={eligible} onStarted={refreshAll} />
@@ -455,7 +461,7 @@ export function Schedules({ mode, scope, a, accounts, onChanged }: { mode: ApiMo
   const errs = scheduleErrors(kind, kind === "interval" ? anchor : times, weekdays, tz);
   const schedules = a.schedules ?? [];
   const set = a.latest_definition?.settings;
-  const oneTopic = !!set && set.topic_source !== "knowledge" && (set.topic_rotation ?? []).length < 2;
+  const oneTopic = !!set && set.topic_source !== "knowledge" && set.topic_source !== "queue" && (set.topic_rotation ?? []).length < 2;
   return (
     <section className="card" aria-labelledby={`${id}-h`} data-testid="auto-schedules">
       <div className="card-head">
@@ -466,15 +472,16 @@ export function Schedules({ mode, scope, a, accounts, onChanged }: { mode: ApiMo
           <div className="notice warn small" data-testid="auto-subjects" data-left={a.subjects.left}>
             <div>
               {a.subjects.left === 0 ? "No new subject is left" : a.subjects.left === 1 ? "Only 1 new subject is left" : "Only 2 new subjects are left"}
-              {a.subjects.source === "list" ? " in the list of this automation. " : " in the approved notes of this client. "}
-              {a.subjects.left === 0 ? "A run that finds none stops. " : "When none is left, its runs stop. "}
+              {a.subjects.source === "list" ? " in the list of this automation. " : a.subjects.source === "queue" ? " among the approved subjects of this brand. " : " in the approved notes of this client. "}
+              {a.subjects.source === "queue" ? "Without one, a planned start makes nothing. " : a.subjects.left === 0 ? "A run that finds none stops. " : "When none is left, its runs stop. "}
+              {a.subjects.suggested ? `${a.subjects.suggested === 1 ? "1 subject waits" : `${a.subjects.suggested} subjects wait`} for a decision below. ` : null}
               {a.subjects.held_back ? (
                 <>
                   {a.subjects.held_back === 1 ? "1 approved note waits" : `${a.subjects.held_back} approved notes wait`} for an answer: <Link href="/intelligence/sources#ai-use-h">May AI read it?</Link>{" "}
                 </>
               ) : null}
               {a.subjects.source === "notes" ? <Link href="/intelligence/feed">Add notes</Link> : null}
-              {a.subjects.source === "notes" ? " or enter a list of subjects in the settings." : "Add subjects in the settings."}
+              {a.subjects.source === "notes" ? " or enter a list of subjects in the settings." : "Add subjects under “Subjects for the next pieces”."}
             </div>
           </div>
         ) : null}
@@ -498,6 +505,11 @@ export function Schedules({ mode, scope, a, accounts, onChanged }: { mode: ApiMo
                   {s.missed ? (
                     <div className="cell-sub" data-testid="sched-missed" data-recorded={String(s.missed.recorded)}>
                       The last one was missed. It was due {formatUtc(s.missed.at)}. {s.missed.why}
+                    </div>
+                  ) : null}
+                  {s.last_skipped ? (
+                    <div className="cell-sub" data-testid="sched-last-skipped" data-code={s.last_skipped.code}>
+                      Nothing was started at the last planned time, {formatUtc(s.last_skipped.at)}: {ERROR_TEXT[s.last_skipped.code] ?? s.last_skipped.why}
                     </div>
                   ) : null}
                   {s.status === "paused" && pauseCauseText(s.status_reason) ? (
@@ -678,7 +690,7 @@ export function Schedules({ mode, scope, a, accounts, onChanged }: { mode: ApiMo
           ) : null}
           {oneTopic && (
             <Notice tone="warn">
-              This automation has one fixed topic, so only its first run makes something; every later run is held because the topic is already planned. In the settings, list several topics or choose &ldquo;The brand&rsquo;s approved knowledge&rdquo;.
+              This automation has one fixed topic, so only its first run makes something; every later run is held because the topic is already planned. In the settings, list several topics, or choose &ldquo;The approved subjects of the brand&rdquo; or &ldquo;The brand&rsquo;s approved knowledge&rdquo;.
             </Notice>
           )}
           <RoleNote reason={newBlock} testId="sched-note" />
