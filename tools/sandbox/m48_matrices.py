@@ -236,7 +236,7 @@ def requirements(read, results):
         tests = sorted({t for f in facts for t in f["tests"]})
         now = {APPLIES: s["status"], DEFERRED: "deferred", NOT_APPLICABLE: "not part of this launch"}[applies]
         if applies == APPLIES and now.startswith("disabled by scope"):
-            now = "not built at this commit (the route came into scope with the directive of 2026-12-31)"
+            now = "not checked again since its route came into scope (directive of 2026-12-31)"
         if seen and seen.get("status"):
             now = seen["status"]
         if "VERIFIED" in now.upper().replace("NOT LIVE-VALIDATED", ""):
