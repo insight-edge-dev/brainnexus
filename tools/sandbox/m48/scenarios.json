@@ -641,16 +641,18 @@
    "id": "R3.6",
    "condition": "A serious incident opens after the GO or during the trial",
    "expected": "The route stops, the old GO ends, a new review and GO are needed",
-   "scope": "youtube, whatsapp / incident",
+   "scope": "youtube, whatsapp, telegram, facebook / incident",
    "tests": [
     "m47_application_uploads::an_open_incident_holds_exactly_what_it_concerns",
     "m48_fault_stop_and_clock::r3_6_an_open_critical_incident_stops_the_upload_and_the_go_of_the_application",
     "m48_fault_stop_and_clock::r3_6_an_open_critical_incident_stops_the_next_step_of_a_post_by_hand",
-    "m48_fault_stop_and_clock::r3_6_after_an_incident_the_old_go_is_not_enough"
+    "m48_fault_stop_and_clock::r3_6_after_an_incident_the_old_go_is_not_enough",
+    "m48_telegram::an_open_incident_holds_the_post_and_the_go_from_before_it_is_not_enough",
+    "m48_facebook::an_open_incident_holds_the_post_and_the_go_from_before_it_is_not_enough"
    ],
    "status": "TESTED OFFLINE",
    "observed": "Uploads of the application and posts by hand stop at review, GO and posting. A GO from before the incident is not enough afterwards.",
-   "still_needed": "The same with a real incident on the server. Telegram and Facebook ask the same common rule; a test of their own is not named here.",
+   "still_needed": "The same with a real incident on the server.",
    "defects": []
   },
   {

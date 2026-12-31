@@ -392,3 +392,20 @@ def test_another_client_sees_neither_the_connection_nor_the_send(env, admin_engi
     with db.scoped(R.OTHER) as conn:
         for t in ("channel_connections", "channel_sends", "channel_oauth_sessions", "channel_readings"):
             assert conn.execute(text(f"SELECT count(*) FROM {t}")).scalar_one() == 0
+
+
+def test_an_open_incident_holds_the_post_and_the_go_from_before_it_is_not_enough(env, admin_engine):
+    """R3.6: the common rule of live_upload, asked on this route too."""
+    from brain_nexus.tests.test_m47_application_uploads import INCIDENT
+    from brain_nexus.tests.test_m48_fault_stop_and_clock import TITLE, closed
+
+    *_, job = ready(env, admin_engine)
+    row = INCIDENT.replace("'warning'", "'critical'") + " RETURNING incident_id"
+    try:
+        iid = str(sql(admin_engine, row, t=T1, b=R.B, l="brand", k=R.B)[0]["incident_id"])
+        assert env["s"].engine.execute(W, job)["last_code"] == "INCIDENT_OPEN" and posted(env) == 0
+        closed(admin_engine, iid)
+        got = env["s"].engine.execute(W, job)
+        assert got["state"] == "HELD" and got["last_code"] != "INCIDENT_OPEN" and posted(env) == 0, got
+    finally:
+        sql(admin_engine, "DELETE FROM guardian_incidents WHERE title=:t", t=TITLE)
