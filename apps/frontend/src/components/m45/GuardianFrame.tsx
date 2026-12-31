@@ -11,6 +11,7 @@ import { PageHeader } from "../ui/primitives";
 export const PLATFORM_TABS = [
   { key: "", label: "Overview" },
   { key: "incidents", label: "Incidents" },
+  { key: "soon", label: "What ends soon" },
   { key: "renewals", label: "Renewals" },
   { key: "providers", label: "Providers" },
   { key: "links", label: "Links" },
@@ -23,6 +24,7 @@ export const PLATFORM_TABS = [
 ] as const;
 export const CLIENT_TABS = [
   { key: "", label: "Queue" },
+  { key: "soon", label: "What ends soon" },
   { key: "renewals", label: "Renewals" },
   { key: "links", label: "Links" },
   { key: "connections", label: "Connections" },

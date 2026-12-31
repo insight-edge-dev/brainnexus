@@ -30,6 +30,8 @@ prometheus.scrape "workers" {
   targets         = [
     {"__address__" = "worker-core:8091", "role" = "core"},
     {"__address__" = "worker-media:8091", "role" = "media"},
+    // only where the program was switched on: worker-generation, worker-publisher, worker-research (same port), e.g.
+    // {"__address__" = "worker-research:8091", "role" = "research"},
   ]
   metrics_path    = "/metrics"
   scrape_interval = "30s"

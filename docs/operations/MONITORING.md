@@ -72,7 +72,8 @@ Settings (documented in `docs/operations/CONFIGURATION.md`):
 | BrainNexusWatchdogSilent | no tick for > 120 s, or the metric is absent | P1 |
 | BrainNexusMetricNotReported | any `bn_metric_unavailable` for 30 min | P3 |
 
-- **Alert delivery.** Alertmanager still has a null receiver (B-13 open), so alerts are **not delivered**.
+- **Alert delivery.** Two ways exist and both are off as shipped. Alertmanager has a null receiver until a person changes its example file.
+  The application itself sends the Guardian's alerts to a receiver (section 9).
 
 ## 4. Worker logs
 
@@ -167,3 +168,28 @@ What always stays: the run with its results, decisions, routing, approvals, cost
 and the audit trail, which also gets a line with the counts. A client with a legal hold or an incident that is not closed loses nothing; an incident
 of the whole platform, of a channel or of a provider counts for every client. The pages of an old run show its
 results, but no longer when each step was taken. What was removed can come back only from a backup.
+
+## 9. What the Guardian watches and whom it tells (Mission 48, B-21, proposed)
+
+The core worker runs all checks every five minutes. A value that was not reported is "not known"; it never counts as good and never closes an alert.
+
+| What | Measured from | Warning | Needs action now |
+|---|---|---|---|
+| Worker heartbeat | pollers of each queue in Temporal | | no live poller. `generation`, `publisher` and `research` count only while they are switched on |
+| Queue age | age of the oldest order in each queue (Temporal) | 15 minutes | 60 minutes |
+| Failed jobs | runs and posts that failed for good in the last day | 3 runs and more than a quarter; any post | 5 runs and more than half |
+| Provider health, budget use | providers' answers, balances, spending limits | as on the page *Providers and money* | |
+| Collection freshness | time each approved source was last read | later than three intervals, or three failures in a row | |
+| Backup age | record of the backup script | as on the page *Backups* | |
+| What ends soon | every record with an end (*What ends soon*) | 14 and 7 days before, each once | 3 days and 1 day before and when it has ended, each once |
+
+While collection is switched off the page says so and nothing warns.
+
+**Who is told.** A receiver of the first step gets an alert at once and once for each later notice. A receiver of the second step gets it only when
+nobody has said "I have seen it" within its minutes (5 to 1440). Only a person can say that; a session of an AI or a service is refused.
+A message has five attempts. After two messages in a row that did not arrive, the alert "Alerts do not reach ..." opens and the page shows the
+code of the last attempt; it closes when a message arrives again. The page also says when sending is on and nobody is there to send to.
+
+**To switch it on** a person puts the values behind the names into the server's form (`BN_ALERT_DELIVERY_ENABLED=1`, `BN_ALERT_SENDER` and
+`BN_ALERT_CHAT`, or `BN_ALERT_WEBHOOK`; `..._SECOND` for the second person) and runs `install.example.sh switch` with that form. Then on *Guardian,
+Alert receivers*: add the receiver, send a test, switch it on; the same for the second step.
