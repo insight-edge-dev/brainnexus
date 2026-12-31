@@ -33,6 +33,7 @@ import time
 import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from datetime import date, datetime, timezone
 from typing import Any, Protocol
 
 from sqlalchemy import Connection, text
@@ -67,7 +68,6 @@ from brain_nexus.connectors.provider_types import (
     ProviderRequest,
     ProviderResponse,
     RateSnapshot,
-    Usage,
 )
 from brain_nexus.core.redaction import redact, secret_kinds
 from brain_nexus.core.separation import SELF_APPROVAL, is_same_person
@@ -160,6 +160,7 @@ class ProviderGateway:
     # ---- Batch 5 lane A -------------------------------------------------------------------------------------
     gateway_settings: gp.GatewaySettings = field(default_factory=gp.GatewaySettings)
     rates: dict[tuple[str, str], RateSnapshot] = field(default_factory=synthetic_rates)
+    model_ends: dict[tuple[str, str], date] = field(default_factory=dict)  # the day a provider switches a model off
     route_resolver: Callable[[ProviderRequest], ProviderRequest] | None = None
     mock_adapter: MockAdapter = field(default_factory=MockAdapter)
     environ: Mapping[str, str] | None = None  # None = os.environ (injectable for gate tests)
@@ -874,6 +875,10 @@ class ProviderGateway:
                 if not mock and not request.model_id:
                     return self._refuse(p, request, "MODEL_NOT_ROUTED", ErrorKind.NOT_AUTHORIZED,
                                         "no configured model route (PENDING_OWNER)", conn)
+                if not mock and (gone := self.model_ends.get((request.provider_id, request.model_id or ""))) is not None \
+                        and gone <= datetime.now(timezone.utc).date():  # Mission 48 (B-05): said here, not by an error of the provider
+                    return self._refuse(p, request, "MODEL_ENDED", ErrorKind.NOT_AUTHORIZED,
+                                        f"the provider has switched this model off on {gone:%Y-%m-%d}; another one has to be set up", conn)
                 rate = self._rate(request)
                 if not gp.rate_admissible(rate, real=not mock):
                     return self._refuse(p, request, "COST_UNKNOWN", ErrorKind.NOT_AUTHORIZED,
