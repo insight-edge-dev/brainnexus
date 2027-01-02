@@ -8,7 +8,7 @@ permissions:
   packages: read
 jobs:
   inspect:
-    strategy: { fail-fast: false, matrix: { image: [backend, frontend, media] } }
+    strategy: { fail-fast: false, matrix: { image: [release] } }
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -18,3 +18,5 @@ jobs:
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           python tools/ci/inspect_release.py ed866158458a9fa5e904f6de071d51d085a8b52e ${{ matrix.image }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with: { name: release, path: "release-package.json\nbundle.json", retention-days: 7 }
