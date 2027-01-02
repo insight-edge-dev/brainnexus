@@ -92,6 +92,16 @@ function Overview({ mode, brand, tenant }: { mode: ApiMode; brand: string; tenan
               {d.learning ? <Figure id="learning" href="/learning" icon="cpu" label="Learning proposals waiting" value={d.learning.waiting} tone={d.learning.waiting ? "amber" : undefined} note={`${d.learning.applied} in use for the next pieces`} /> : null}
             </div>
 
+            <section className="card" aria-labelledby="center-company-h">
+              <div className="card-head">
+                <div>
+                  <h2 id="center-company-h">Research about the company</h2>
+                  <p>Read approved websites back over years, review what they say, and ask about it with the sources named.</p>
+                </div>
+                <Link className="btn" href="/intelligence/company" data-testid="center-company">Open the company research</Link>
+              </div>
+            </section>
+
             {d.known ? (
               <section className="card" aria-labelledby="center-known-h">
                 <div className="card-head">

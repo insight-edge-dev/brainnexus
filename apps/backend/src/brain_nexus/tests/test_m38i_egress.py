@@ -137,7 +137,7 @@ def test_brand_scoped_allowlist_and_credentials_never_recorded():
     ("fd00:ec2::254", "ADDRESS_METADATA"), ("::1", "ADDRESS_LOOPBACK"), ("fe80::1", "ADDRESS_LINK_LOCAL"),
     ("fe80::1%eth0", "ADDRESS_SCOPED"), ("::ffff:10.0.0.1", "ADDRESS_PRIVATE_EMBEDDED"),
     ("::ffff:169.254.169.254", "ADDRESS_METADATA_EMBEDDED"), ("64:ff9b::a00:1", "ADDRESS_PRIVATE_EMBEDDED"),
-    ("2002:a00:1::1", "ADDRESS_PRIVATE_EMBEDDED"), ("100.64.0.1", "ADDRESS_NOT_PUBLIC"),
+    ("2002:a00:1::1", "ADDRESS_PRIVATE_EMBEDDED"), ("100.64.0.1", "ADDRESS_NOT_PUBLIC"), ("192.88.99.1", "ADDRESS_NOT_PUBLIC"),
     ("224.0.0.1", "ADDRESS_MULTICAST"), ("ff02::1", "ADDRESS_MULTICAST"), ("0.0.0.0", "ADDRESS_UNSPECIFIED"),
     ("fc00::1", "ADDRESS_PRIVATE"), ("198.18.0.1", "ADDRESS_PRIVATE"), ("not-an-ip", "ADDRESS_INVALID"),
 ])

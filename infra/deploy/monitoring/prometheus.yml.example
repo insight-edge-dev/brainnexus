@@ -82,6 +82,13 @@ scrape_configs:
         labels: { role: core, queue: proto-core }
       - targets: ["http://worker-media:8091/readyz"]
         labels: { role: media, queue: proto-media }
+      # only on a server where the program was switched on (a program that is off would alert forever):
+      # - targets: ["http://worker-generation:8091/readyz"]
+      #   labels: { role: generation, queue: proto-generation }
+      # - targets: ["http://worker-publisher:8091/readyz"]
+      #   labels: { role: publisher, queue: proto-publisher }
+      # - targets: ["http://worker-research:8091/readyz"]     # form value BN_RESEARCH_COLLECTION=1
+      #   labels: { role: research, queue: proto-research }
     relabel_configs:
       - source_labels: [__address__]
         target_label: __param_target

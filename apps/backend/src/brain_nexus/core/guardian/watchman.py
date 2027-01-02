@@ -40,7 +40,7 @@ def judge(state: dict[str, Any], last: dict[str, Any] | None, now: datetime) -> 
 
 
 def check(db: Any, now: datetime | None = None, env: dict[str, str] | None = None) -> int:
-    from brain_nexus.sandbox.watchdog_router import WATCHDOG_ENV, read_last_challenge, read_watchdog_state
+    from brain_nexus.sandbox.watchdog_router import WATCHDOG_ENV, read_alerts, read_last_challenge, read_watchdog_state
 
     at, op = now or datetime.now(timezone.utc), operator_tenant()
     path = (os.environ if env is None else env).get(WATCHDOG_ENV)
@@ -59,6 +59,15 @@ def check(db: Any, now: datetime | None = None, env: dict[str, str] | None = Non
         found.append(AL.Finding(SOURCE, "watchdog.challenge", "watchdog:challenge", "critical" if level == "critical" else "warning",
                                 "The weekly challenge of the watchdog", words, "Run the challenge by hand and look at the step that failed."
                                 if level == "critical" else "It starts by itself while the watchdog runs; it can also be started by hand.", "/platform/guardian"))
+    # Mission 48 (B-21): the watchdog sends by itself, so the application can say that nothing arrives
+    told = read_alerts(path)
+    if path and told is None:
+        keep.append("watchdog:alerts")
+    elif told and told["on"] and (told["broken"] or not told["somebody"]):
+        found.append(AL.Finding(SOURCE, "watchdog.alerts", "watchdog:alerts", "critical", "The watchdog cannot tell anybody" if not told["somebody"] else
+                                "Messages of the watchdog do not arrive", "Sending is switched on, and no receiver is set up." if not told["somebody"] else
+                                "; ".join(f"{k}: the last two did not arrive ({code})" for k, code in told["broken"][:5]) + ".",
+                                "Correct the setting on the server of the watchdog, then send its test message (watchdog test-alert).", "/platform/guardian"))
     with db.scoped(op) as conn:
         for k, (value, st, said) in out.items():
             ME.store(conn, op, k, "watchdog", value, "alive" if k == "watchdog_alive" else "days", st, "journal of the watchdog", text=said)

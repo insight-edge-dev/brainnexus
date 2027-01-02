@@ -242,7 +242,7 @@ export function QueueListView({ mode, client = false }: Props) {
                     {d.items.map((r) => (
                       <tr key={r.run_id} data-testid="queue-item" data-status={r.status} data-why={r.why ?? ""}>
                         <th scope="row">{r.name}<div className="small muted">{client ? r.brand_id : `${r.tenant_id} · ${r.brand_id}`}{r.attempt > 1 ? ` · attempt ${r.attempt}` : ""}</div></th>
-                        <td data-label="State"><div>{r.status === "running" ? "At work" : "Waits"}{r.why_text ? <div className="small muted">{r.why_text}</div> : null}</div></td>
+                        <td data-label="State"><div>{r.no_progress_since ? <span className="badge badge-warn" data-testid="queue-still">No progress since {relativeTime(r.no_progress_since)}</span> : r.status === "running" ? "At work" : "Waits"}{r.why_text ? <div className="small muted">{r.why_text}</div> : null}</div></td>
                         <td data-label="Priority"><div>{r.priority_name}</div></td>
                         <td data-label="Since" className="small"><div>{relativeTime(r.started_at ?? r.created_at)}</div></td>
                         <td>{r.status === "queued" ? <button type="button" className="btn btn-sm" data-testid="queue-move" onClick={() => (act.reset(), setTo(r.priority === 1 ? 2 : 1), setMoving(r))}>Priority…</button> : null}</td>

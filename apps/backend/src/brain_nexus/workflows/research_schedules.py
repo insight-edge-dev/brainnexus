@@ -36,7 +36,7 @@ import os
 import re
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -96,9 +96,9 @@ def _reads_feed(row: dict[str, Any]) -> bool:
     """Mission 46: a feed is read on time only while reading is switched on and a second person approved its address."""
     if row.get("collector") != "rss":
         return False
-    from brain_nexus.sandbox.feed_reader import approved, egress_enabled
+    from brain_nexus.sandbox.feed_reader import approved, collection_on
 
-    return egress_enabled() and approved(row)
+    return collection_on() and approved(row)
 
 
 def desired_state(row: dict[str, Any]) -> str:
@@ -118,8 +118,16 @@ def interval_seconds(row: dict[str, Any]) -> int:
     return max(5, int(row.get("fetch_interval_minutes") or 1440)) * 60
 
 
+def _collect_queue(row: dict[str, Any]) -> str:
+    from brain_nexus.sandbox.knowledge_collectors import collect_queue
+
+    return collect_queue() if row.get("collector") == "rss" else ""
+
+
 def definition_sha(row: dict[str, Any], queue: str) -> str:
     material = {"every_s": interval_seconds(row), "queue": queue, "brand": row["brand_id"], "v": 1}
+    if reader := _collect_queue(row):
+        material["reader"] = reader
     return hashlib.sha256(json.dumps(material, sort_keys=True).encode()).hexdigest()[:16]
 
 
@@ -128,6 +136,7 @@ class ResearchFireInput:
     tenant_id: str
     brand_id: str
     source_id: str
+    collect_queue: str = ""  # Mission 48: the queue of the research worker when it does the reading
 
 
 @dataclass
@@ -161,7 +170,7 @@ def build_schedule(row: dict[str, Any], queue: str):
     tsid = temporal_schedule_id(tenant, sid)
     every = interval_seconds(row)
     action = ScheduleActionStartWorkflow(WORKFLOW_NAME, ResearchFireInput(tenant_id=tenant, brand_id=brand,
-                                                                          source_id=sid),
+                                                                          source_id=sid, collect_queue=_collect_queue(row)),
                                          id=tsid, task_queue=queue, execution_timeout=timedelta(minutes=30))
     note = f"bn-def:{definition_sha(row, queue)} every={every}s synthetic"
     return Schedule(action=action, spec=ScheduleSpec(intervals=[ScheduleIntervalSpec(every=timedelta(seconds=every))]),
@@ -180,11 +189,15 @@ class ResearchCollectionScheduleWorkflow:
             slot = workflow.now().astimezone(UTC).replace(microsecond=0)
         req = ResearchFireRequest(tenant_id=inp.tenant_id, brand_id=inp.brand_id, source_id=inp.source_id,
                                   slot=slot.isoformat(), workflow_id=info.workflow_id)
-        return await workflow.execute_activity(
-            FIRE_ACTIVITY, req, result_type=ResearchFireResult, start_to_close_timeout=timedelta(minutes=10),
-            task_queue=scheduler_queue_for(info.task_queue),
-            retry_policy=RetryPolicy(initial_interval=timedelta(seconds=2), backoff_coefficient=2.0,
-                                     maximum_attempts=3, non_retryable_error_types=["INPUT_INVALID"]))
+        opts: dict[str, Any] = {"start_to_close_timeout": timedelta(minutes=10),
+                                "retry_policy": RetryPolicy(initial_interval=timedelta(seconds=2), backoff_coefficient=2.0,
+                                                            maximum_attempts=3, non_retryable_error_types=["INPUT_INVALID"])}
+        if inp.collect_queue:  # Mission 48 (B-16): the one worker with a way out reads it
+            got = await workflow.execute_activity("feed_collect", {"kind": "research_scheduled", "args": asdict(req)},
+                                                  task_queue=inp.collect_queue, **opts)
+            return ResearchFireResult(**got["run"])
+        return await workflow.execute_activity(FIRE_ACTIVITY, req, result_type=ResearchFireResult,
+                                               task_queue=scheduler_queue_for(info.task_queue), **opts)
 
 
 # ---- Temporal client side ------------------------------------------------------------------------------------------

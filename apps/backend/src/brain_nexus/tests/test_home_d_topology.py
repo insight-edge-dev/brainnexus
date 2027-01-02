@@ -210,7 +210,7 @@ def test_validator_rejects_each_invariant_violation(mutate, code):
 
 def test_the_way_out_of_the_guardian_checks_belongs_to_the_core_worker_and_is_off():
     cfg = _minimal_app()
-    cfg["networks"]["guardian-egress"] = {}
+    cfg["networks"]["guardian-egress"] = {"enable_ipv6": False, "driver_opts": {"com.docker.network.bridge.name": "bng-staging"}}
     cfg["services"]["worker-core"]["networks"]["guardian-egress"] = None
     core = cfg["services"]["worker-core"]["environment"]
     core.update({"BN_DESTINATION_CHECKS_ENABLED": "0", "BN_ALERT_DELIVERY_ENABLED": "0"})
@@ -266,6 +266,7 @@ def test_worker_overlay_static_shape():
 
 
 def test_external_watchdog_template_meets_reference_shape(monkeypatch):
+    from brain_nexus.analytics.watchdog import notify
     from brain_nexus.analytics.watchdog.__main__ import load_config
 
     monkeypatch.setenv("BN_WATCHDOG_PROBE_HOSTS", "console.example.invalid,sv02.mesh.invalid,sv03.mesh.invalid")
@@ -275,7 +276,8 @@ def test_external_watchdog_template_meets_reference_shape(monkeypatch):
     for s in svcs.values():
         s.validate()
         assert s.cadence_s == 60 and s.grace_s == 2 * s.cadence_s and s.severity == "SEV1" and s.ack_timeout_s == 300
-    assert cfg["sinks"] == [{"kind": "mock", "name": "local"}]  # real channels HELD (B-13)
+    assert cfg["sinks"][0] == {"kind": "mock", "name": "local"} and not notify.enabled()  # off as shipped; the rest only names settings
+    assert {k for s in cfg["sinks"] for k in s} == {"kind", "name", "secret_name", "target_name", "step"}
 
 
 # ---- Temporal: queue isolation with the real worker factories ---------------------------------------------------

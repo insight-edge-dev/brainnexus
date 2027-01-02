@@ -6,8 +6,10 @@ decides whether a platform may be touched at all:
 * ``whatsapp`` / ``youtube``: ENABLED_PLANNING (client planning scope: 7 WhatsApp Channels + 3 YouTube channels,
   ``reference/current_handoff/CLIENT_SCOPE_CONFIRMATION.json``). Live publishing stays OFF; every adapter that could
   reach a platform ships disabled and fails closed.
-* ``instagram`` / ``x`` / ``telegram`` / ``google_seo``: DISABLED_BY_SCOPE ("other_platforms_off").
-* ``facebook``: EXCLUDED.
+* ``telegram`` / ``facebook``: ENABLED_PLANNING since Mission 48 (the owner put both into the launch scope; PROPOSED). The connection and the way to
+  post are built and tried with a stand-in. As shipped both are closed three times: no Super Admin opened them (``switches.CLOSED_AS_SHIPPED``),
+  their own switches are 0, and nobody released a post.
+* ``instagram`` / ``x`` / ``google_seo``: DISABLED_BY_SCOPE ("other_platforms_off").
 * ``website``: PENDING_SCOPE. It belongs to the scope (G46-09): its contract is built and tried with a stand-in (``publishing.website``).
   What is missing is the real site, the program that builds it and its key; until then nothing reaches it.
 
@@ -58,6 +60,12 @@ WA_NO_API = SourceRef(
 YT_INSERT = SourceRef(url="https://developers.google.com/youtube/v3/docs/videos/insert",
                       note="videos.insert: OAuth scope youtube.upload (or youtube / youtube.force-ssl / youtubepartner)")
 
+_READ = "2026-12-31"
+TG_BOT = SourceRef(url="https://core.telegram.org/bots/api", accessed=_READ,
+                   note="Bot API: sendMessage, sendPhoto, sendVideo, sendMediaGroup; a bot posts in a channel as an administrator with can_post_messages")
+FB_POSTS = SourceRef(url="https://developers.facebook.com/docs/pages-api/posts", accessed=_READ,
+                     note="Pages API: posts of a Page with a Page token; pages_manage_posts, pages_read_engagement, pages_show_list")
+
 DESCRIPTORS: dict[str, ConnectorDescriptor] = {d.platform: d for d in (
     ConnectorDescriptor(
         platform="whatsapp", label="WhatsApp Channels", state="ENABLED_PLANNING", planning_channel_count=7,
@@ -75,12 +83,15 @@ DESCRIPTORS: dict[str, ConnectorDescriptor] = {d.platform: d for d in (
                           publishing_method="NONE", fallback_method="NONE", oauth_supported=False,
                           analytics_source="NONE", feedback_source="NONE",
                           reason="disabled by client scope (other_platforms_off); no connector, no activation")
-      for p, label in (("instagram", "Instagram"), ("x", "X"), ("telegram", "Telegram"),
-                       ("google_seo", "Google SEO"))),
-    ConnectorDescriptor(platform="facebook", label="Facebook", state="EXCLUDED", planning_channel_count=0,
-                        publishing_method="NONE", fallback_method="NONE", oauth_supported=False,
-                        analytics_source="NONE", feedback_source="NONE",
-                        reason="excluded by client scope; no connector, no activation"),
+      for p, label in (("instagram", "Instagram"), ("x", "X"), ("google_seo", "Google SEO"))),
+    ConnectorDescriptor(platform="telegram", label="Telegram", state="ENABLED_PLANNING", planning_channel_count=0,
+                        publishing_method="API_PREPARED_DISABLED", fallback_method="NONE", oauth_supported=False,
+                        analytics_source="DISABLED", feedback_source="DISABLED",
+                        reason="built and tried with a stand-in; posts by a bot that a person adds to the channel; switched off as shipped", sources=(TG_BOT,)),
+    ConnectorDescriptor(platform="facebook", label="Facebook", state="ENABLED_PLANNING", planning_channel_count=0,
+                        publishing_method="API_PREPARED_DISABLED", fallback_method="NONE", oauth_supported=True,
+                        analytics_source="DISABLED", feedback_source="DISABLED",
+                        reason="built and tried with a stand-in; needs an app at Meta and Meta's approval of it; switched off as shipped", sources=(FB_POSTS,)),
     ConnectorDescriptor(platform="website", label="Website", state="PENDING_SCOPE", planning_channel_count=0,
                         publishing_method="NONE", fallback_method="NONE", oauth_supported=False,
                         analytics_source="NONE", feedback_source="NONE",

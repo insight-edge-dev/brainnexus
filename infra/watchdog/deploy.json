@@ -1,7 +1,13 @@
 {
-  "note": "T22 watchdog, DEPLOYMENT TEMPLATE (staging; production HOLD). Probes internal service names allow-listed by BN_WATCHDOG_PROBE_HOSTS. Mock sinks only (real channels HELD, B-13). Named owners PENDING H0. Changing a registered definition is refused: use a new state volume.",
+  "note": "T22 watchdog, DEPLOYMENT TEMPLATE (staging; production HOLD). Probes internal service names allow-listed by BN_WATCHDOG_PROBE_HOSTS. Sinks: a local receipt, and people by Telegram or a webhook; those send only with BN_ALERT_DELIVERY_ENABLED=1 and only where the named settings have a value (names here, never a value). Named owners PENDING H0. Changing a registered definition is refused: use a new state volume.",
   "tick_s": 5,
-  "sinks": [{"kind": "mock", "name": "local"}],
+  "sinks": [
+    {"kind": "mock", "name": "local"},
+    {"kind": "telegram", "name": "first person", "secret_name": "BN_ALERT_SENDER", "target_name": "BN_ALERT_CHAT"},
+    {"kind": "telegram", "name": "second person", "secret_name": "BN_ALERT_SENDER", "target_name": "BN_ALERT_CHAT_SECOND", "step": 2},
+    {"kind": "webhook", "name": "first address", "secret_name": "BN_ALERT_WEBHOOK"},
+    {"kind": "webhook", "name": "second address", "secret_name": "BN_ALERT_WEBHOOK_SECOND", "step": 2}
+  ],
   "services": [
     {"service_id": "backend-api", "target": "http://backend:8000/livez", "cadence_s": 15, "grace_s": 15,
      "start_delay_s": 90, "owner_role": "L01 guardian on-call (named owner PENDING)", "severity": "SEV1",

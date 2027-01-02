@@ -51,7 +51,7 @@ def test_round_trip_and_a_kept_record(settings, admin_engine, monkeypatch):
         _alembic("downgrade", parent)
         old = shape()
         assert there() == (0, 0) and "way" not in old[1] and not any(w in old[0] + old[2] + old[3] + old[4] for w in ("application", "authorization_id"))
-        _alembic("upgrade", REV)
+        _alembic("upgrade", "head")  # Mission 48: 0137 adds two platforms to what 0127 made
         assert shape() == after and there() == (5, 8)
         with admin_engine.begin() as c:
             assert c.execute(text(WALLS), {"t": list(UPLOADS)}).scalar() is True

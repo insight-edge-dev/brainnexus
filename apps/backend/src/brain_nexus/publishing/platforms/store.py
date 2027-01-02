@@ -108,6 +108,8 @@ class PlatformStore:
             require_enabled(c["platform"])
         except PlatformDenied as e:
             raise PlatformError(403, e.code, e.message) from None
+        if c["platform"] not in ("whatsapp", "youtube"):  # Mission 48: their connection and their jobs stand in ``channel_store`` and the engine
+            raise PlatformError(409, "OTHER_CONNECTION", f"{DESCRIPTORS[c['platform']].label} is connected with its account, not here")
         return c
 
     def _killed(self, conn: Connection, tenant: str, platform: str) -> bool:
@@ -313,6 +315,8 @@ class PlatformStore:
         try:
             if platform == "youtube":
                 return formats.validate_youtube(formats.YouTubeMetadata.model_validate(content))
+            if platform in ("telegram", "facebook"):
+                return formats.validate_channel_post(platform, formats.ChannelPost.model_validate(content))
             return formats.validate_whatsapp(formats.WhatsAppUpdate.model_validate(content))
         except ValidationError as e:
             raise PlatformError(422, "VALIDATION_FAILED", "content does not match the platform content contract",

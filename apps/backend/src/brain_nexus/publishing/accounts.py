@@ -84,12 +84,14 @@ SAYS = {
     "connected": "Connected. The permission is renewed by itself; YouTube does not say when it ends.",
     "waiting": "The owner of the channel has to sign in to it.",
     "not_connected": "Connect it when you want to publish there; planning works without it.",
+    "channel_problem": "The platform does not let the application post here any more. The page of the connection says what a person has to do.",
+    "channel_connected": "Connected. The platform confirmed the channel and the right to post when it was last checked.",
     "by_hand": "A person posts here by hand and records the link. WhatsApp offers no official way for a program to post in a channel.",
     "not_ready": "Say that a person posts here by hand; then the channel can be used."}
 
 
 def connection_state(a: dict[str, Any], platform_state: str, yt: dict[str, Any] | None) -> str:
-    """``yt``: the newest record of the connection to YouTube, or ``None``."""
+    """``yt``: the newest record of the connection to YouTube, Telegram or Facebook, or ``None``."""
     if a["status"] == "archived":
         return "archived"
     if platform_state != "ENABLED_PLANNING":
@@ -102,6 +104,8 @@ def connection_state(a: dict[str, Any], platform_state: str, yt: dict[str, Any] 
         code = yt["last_health_code"] or ""
         if yt["status"] == "revoked":
             return "disconnected"
+        if a["platform"] in ("telegram", "facebook"):
+            return "channel_problem" if yt["status"] == "needs_reauth" else "test" if yt["synthetic"] else "channel_connected"
         if yt["status"] == "needs_reauth":
             return "permission_missing" if code.startswith("SCOPES_") else "needs_sign_in"
         return "test" if yt["synthetic"] else "renewal_failed" if code.startswith("REFRESH_") else "connected"
@@ -125,8 +129,10 @@ def next_statuses(a: dict[str, Any], yt: dict[str, Any] | None) -> frozenset[str
 
 def _connections(conn: Connection, tenant: str, ids: list[str]) -> dict[str, dict[str, Any]]:
     return {r["account_id"]: dict(r) for r in conn.execute(text(
-        "SELECT DISTINCT ON (account_id) account_id, status, synthetic, last_health_code, last_refresh_at FROM youtube_connections"
-        " WHERE tenant_id=:t AND account_id = ANY(:a) ORDER BY account_id, (status <> 'revoked') DESC, connected_at DESC"),
+        "SELECT DISTINCT ON (account_id) account_id, status, synthetic, last_health_code, last_refresh_at FROM (SELECT account_id, status, synthetic,"
+        " last_health_code, last_refresh_at, connected_at FROM youtube_connections WHERE tenant_id=:t AND account_id = ANY(:a) UNION ALL SELECT account_id,"
+        " status, synthetic, last_health_code, last_checked_at, connected_at FROM channel_connections WHERE tenant_id=:t AND account_id = ANY(:a)) c"
+        " ORDER BY account_id, (status <> 'revoked') DESC, connected_at DESC"),
         {"t": tenant, "a": ids}).mappings()}
 
 

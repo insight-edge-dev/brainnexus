@@ -94,6 +94,54 @@ say "new internal certificates, as once a year"
 was="$(sha256sum </etc/brain-nexus/pg-tls/server.crt)"; mkdir /etc/brain-nexus/old; mv /etc/brain-nexus/{pg-tls,temporal-tls,internal-ca} /etc/brain-nexus/old/; files
 [ "$was" != "$(sha256sum </etc/brain-nexus/pg-tls/server.crt)" ] || fail "the same certificate"; bn up -d --force-recreate --wait --wait-timeout 420; i health
 say "installing again changes nothing"; i database; i migrate; i start
+
+say "automatic collection (B-16) and alerts to people (B-21): one value in the form and one command, on and off"
+# the command itself; what this machine needs differently (the address of the website, a throwaway authority) goes into the two templates for a moment
+tpl=(infra/deploy/topology/topology.env.example infra/deploy/proxy/Caddyfile.example)
+near "$ROOT/${tpl[0]}"; sed -i 's/^\tadmin localhost:2019/&\n\tlocal_certs\n\tskip_install_trust/' "$ROOT/${tpl[1]}"
+form() { sed -i "/^$1=/d" $F; [ -z "$2" ] || echo "$1=$2" >>$F; }
+flip() { i switch $F | tee $w/out; grep -q "$1" $w/out || fail "health does not say: $1"; }
+# a server from before: no line in its form, no certificate for this worker, and the authority taken away as the installer asks
+form BN_RESEARCH_COLLECTION ""; form BN_ALERT_DELIVERY_ENABLED ""; rm -r /etc/brain-nexus/temporal-tls/worker-research; mv /etc/brain-nexus/internal-ca/ca.key $w/ca.key
+flip 'off   automatic collection'; [ ! -e /usr/local/sbin/brain-nexus-egress-firewall ] || fail "a rule for nobody"
+form BN_RESEARCH_COLLECTION 1; bash "$H/install.example.sh" switch $F >/dev/null 2>$w/refused && fail "a worker without a certificate"
+grep -q 'Bring /etc/brain-nexus/internal-ca/ca.key back' $w/refused || { cat $w/refused; fail "wrong refusal"; }; grep -qx BN_RESEARCH_COLLECTION=0 /etc/brain-nexus/deploy.env || fail "changed before the refusal"
+mv $w/ca.key /etc/brain-nexus/internal-ca/ca.key
+# a public address, one inside address and the server itself, all on this machine
+ip netns add far; ip link add bn-far type veth peer name eth0 netns far; ip addr add 100.127.255.1/30 dev bn-far; ip link set bn-far up; ip netns exec far ip addr add 100.127.255.2/30 dev eth0
+ip netns exec far ip link set eth0 up; ip netns exec far ip link set lo up; ip netns exec far ip route add default via 100.127.255.1
+for a in 1.2.3.4 10.99.99.99; do ip netns exec far ip addr add $a/32 dev lo; ip route add $a/32 via 100.127.255.2; done
+listen='import socket, sys, threading
+def f(p):
+    s = socket.create_server(("0.0.0.0", p))
+    while True: s.accept()[0].close()
+[threading.Thread(target=f, args=(int(p),)).start() for p in sys.argv[1:]]'
+ip netns exec far python3 -c "$listen" 443 80 >/dev/null 2>&1 & python3 -c "$listen" 18443 >/dev/null 2>&1 &
+flip 'ok    worker research takes work'; grep -q 'ok    research and alerts reach public addresses' $w/out || fail "health does not look at the rule"
+reach() { bn exec -T "$1" python -c 'import socket, sys; socket.create_connection((sys.argv[1], int(sys.argv[2])), 4).close()' "$2" "$3" >/dev/null 2>&1 </dev/null; }
+gate="$(docker network inspect -f '{{(index .IPAM.Config 0).Gateway}}' brain-nexus-staging-research-egress)"
+reach worker-research 1.2.3.4 443 || fail "collection does not reach a public address"
+for x in "1.2.3.4 80" "10.99.99.99 443" "169.254.169.254 80" "$gate 18443"; do reach worker-research $x && fail "collection reaches $x"; done
+for s in worker-core worker-media; do reach $s 1.2.3.4 443 && fail "$s has a way out"; done
+bn exec -T worker-research python - <<'PY' || fail "the worker for collection"
+import os
+e = os.environ
+assert e["BN_CONNECTOR_EGRESS_ENABLED"] == e["BN_RESEARCH_WORKER_ENABLED"] == "1" and e["BN_LIVE_PUBLISHING"] == "0"
+never = ("OPENAI", "ELEVENLABS", "HEYGEN", "GOOGLE_CLIENT_SECRET", "YOUTUBE", "CLOUDINARY", "BN_YOUTUBE_TOKEN_KEY", "BN_PROVIDER_KEYBOX", "BN_WEB_KEYBOX_SECRET",
+         "BN_PUBLISHER_KEYBOX_SECRET", "BN_MEDIA_ACCESS_SIGNING_KEY", "BN_ALERT_", "BN_TOMBSTONE_S3_SECRET", "BN_IDP_CLIENT_SECRET_VALUE", "KC_", "POSTGRES_PASSWORD")
+held = [k for k in e if k.startswith(never) and e[k] and not k.endswith(("_PUBLIC", "_ID", "_ID_EN", "_ID_HI"))]
+assert not held, held
+PY
+for s in backend worker-core worker-media; do bn exec -T $s python -c 'import os; assert os.environ.get("BN_CONNECTOR_EGRESS_ENABLED", "0") == "0"' </dev/null || fail "$s may read websites"; done
+say "collection is on: public addresses on 443 only; no other program may read websites"
+systemctl restart docker; for n in $(seq 60); do [ -z "$(bn ps -a --format '{{.Status}}' | grep -v 'healthy)' || true)" ] && break; sleep 5; done; i health
+reach worker-research 10.99.99.99 443 && fail "after a restart the rule is gone"; reach worker-research 1.2.3.4 443 || fail "after a restart collection does not work"
+form BN_ALERT_DELIVERY_ENABLED 1; flip 'on    alerts to people'
+reach worker-core 1.2.3.4 443 || fail "alerts have no way out"; reach worker-core 10.99.99.99 443 && fail "alerts reach an inside address"
+form BN_ALERT_DELIVERY_ENABLED 0; form BN_RESEARCH_COLLECTION 0; flip 'off   automatic collection'; grep -q 'off   alerts outside' $w/out || fail "alerts are still on"
+[ -z "$(docker ps -aq --filter label=com.docker.compose.service=worker-research)" ] || fail "the worker is still there"; reach worker-core 1.2.3.4 443 && fail "the core worker still has a way out"
+flip 'off   automatic collection'; [ ! -e /usr/local/sbin/brain-nexus-egress-firewall ] || fail "the rule stays though nobody needs it"
+git -C "$ROOT" checkout -q -- "${tpl[@]}"; say "off again the same way: worker, way out and rule are gone"
 fi
 
 if [ "$PART" = recover ]; then

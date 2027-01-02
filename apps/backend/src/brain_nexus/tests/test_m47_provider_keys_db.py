@@ -241,9 +241,7 @@ def test_a_refused_app_is_not_stored_and_one_that_nobody_checked_says_so(app):
         assert app.send(bad, status=422)["error_code"] == "PROVIDER_KEY_FORM"
 
 
-def test_the_app_of_meta_has_a_form_once_a_program_reads_it(app, monkeypatch):
-    assert "meta" not in [i["provider_id"] for i in app.call()["items"]]
-    monkeypatch.setattr(pk, "WAITS_FOR_READER", frozenset())
+def test_the_app_of_meta_has_a_form_because_a_program_reads_it(app):
     secret = secrets.token_hex(16)
     app.send({"META_APP_ID": "123456789012", "META_APP_SECRET": secret}, "meta")
     s = app.see("meta")
@@ -280,6 +278,36 @@ def test_the_question_to_google_is_a_grant_that_cannot_exist(db, monkeypatch):
     monkeypatch.setattr("brain_nexus.core.human_session.is_agent_session", lambda _e: True)
     n = len(seen)
     assert pk.ask_google(db, v) is None and len(seen) == n
+
+
+def test_the_question_to_meta_is_one_that_changes_nothing(db, monkeypatch):
+    from brain_nexus.publishing.platforms import channel_transport as CT
+
+    seen, answer = [], {}
+
+    class Way:
+        def __init__(self, cfg, label, act, record=None):
+            assert cfg.platform == "facebook" and record is not None
+
+        def request(self, method, url, **kw):
+            seen.append((method, url, dict(kw.get("params") or kw.get("form") or {})))
+            return CT.TransportResponse(answer["status"], {}, answer["body"])
+
+    v = {"META_APP_ID": "123456789012", "META_APP_SECRET": secrets.token_hex(16)}
+    monkeypatch.setattr(CT, "GuardedTransport", Way)
+    monkeypatch.setattr("brain_nexus.core.human_session.is_agent_session", lambda _e: False)
+    assert pk.ask_meta(db, v) is None and seen == [] and pk.SWITCHED_ON["meta"]() is False  # switched off, and this is no server
+    monkeypatch.setenv("BN_FACEBOOK_CONNECT_ENABLED", "1")
+    monkeypatch.setenv("BN_ENV", "staging")
+    for status, body, ok, code in ((200, b'{"access_token":"x","token_type":"bearer"}', True, "OK"),
+                                   (400, b'{"error":{"code":190,"type":"OAuthException"}}', False, "KEY_REJECTED"), (503, b"{}", False, "PROVIDER_ERROR")):
+        answer.update(status=status, body=body)
+        out = pk.ask_meta(db, v)
+        assert (out.ok, out.code) == (ok, code), (status, out)
+    assert {(u, f["grant_type"]) for _, u, f in seen} == {("https://graph.facebook.com/v27.0/oauth/access_token", "client_credentials")}
+    monkeypatch.setattr("brain_nexus.core.human_session.is_agent_session", lambda _e: True)
+    n = len(seen)
+    assert pk.ask_meta(db, v) is None and len(seen) == n
 
 
 # ---- the account at Cloudinary -------------------------------------------------------------------------------------------------
@@ -415,12 +443,12 @@ def test_what_is_no_key_is_refused_without_repeating_it(page, monkeypatch):
             ({"values": {"HEYGEN_API_KEY": wrong}}, "heygen", 422, "PROVIDER_KEY_OF_ANOTHER"), (O(wrong + "x" * 2000), "openai", 422, "PROVIDER_KEY_FORM"),
             ({"values": {**O(_key())["values"], "HEYGEN_API_KEY": wrong}}, "openai", 422, "PROVIDER_KEY_FORM"),
             ({"key": wrong}, "openai", 422, "VALIDATION_FAILED"), (O([wrong]), "openai", 422, "VALIDATION_FAILED"),
-            (O(_key()), "whatsapp", 404, "PROVIDER_KEY_NOT_SUPPORTED"), (O(_key()), "meta", 404, "PROVIDER_KEY_NOT_SUPPORTED")):
+            (O(_key()), "whatsapp", 404, "PROVIDER_KEY_NOT_SUPPORTED"), (O(_key()), "meta", 422, "PROVIDER_KEY_FORM")):
         r = page.call("POST", f"/{provider}", body, status=status)
         assert r["error_code"] == code and wrong not in str(r), body
     monkeypatch.delenv(KB.PUBLIC_ENV["generation"])
     assert page.put(_key(), status=409)["error_code"] == "KEYBOX_MISSING" and page.call()["can_store"] is False
-    assert {n["provider_id"] for n in page.call()["not_yet"]} == {"meta", "whatsapp", "market_data"}
+    assert {n["provider_id"] for n in page.call()["not_yet"]} == {"whatsapp", "market_data"}  # the app of Meta is read since Mission 48
 
 
 def test_no_answer_no_log_no_audit_record_and_no_column_holds_a_key(page, caplog):

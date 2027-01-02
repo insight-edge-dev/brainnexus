@@ -12,6 +12,10 @@
 # outside, so even a wrong setting cannot reach YouTube. Its way out, for uploads that people released, comes only with
 # compose.youtube-publish.yml (PROPOSED).
 services:
+  backend: &watched  # gives no right: the Guardian says so when this worker stands still
+    environment:
+      BN_WATCH_WORKER_PUBLISHER: ${BN_PUBLISHER_WORKER_ENABLED:-0}
+  worker-core: *watched
   worker-publisher:
     profiles: ["publisher"]
     image: ${BN_BACKEND_IMAGE:?set to brain-nexus-backend@sha256:...}

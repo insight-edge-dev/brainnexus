@@ -242,7 +242,8 @@ def test_what_was_ordered_is_shown_as_spent_and_a_new_period_makes_room(page, pa
     assert next(c for c in wf["clients"] if c["id"] == x.tn)["spent_microcredits"] == spent
     assert x.missing(x.offer(x.piece())) == {"LIMIT_CLIENT_USED_UP"}
     now = datetime.now(timezone.utc)
-    for d in SB.PERIODS:  # the last moment of the period before: a day, a week and a month later
+    # the last moment of the period before. The earliest start comes last: a month can begin in the middle of a week, and what was spent then counts for that week
+    for d in sorted(SB.PERIODS, key=lambda d: SB.period_of(d, now)[0], reverse=True):
         before = SB.period_of(d, now)[0] - timedelta(seconds=1)
         change(admin_engine, "UPDATE client_spend_ledger SET created_at = :a WHERE tenant_id=:t", a=before, t=x.tn)
         change(admin_engine, "UPDATE spending_budgets SET created_at = :a WHERE client_id=:t", a=before - timedelta(days=1), t=x.tn)

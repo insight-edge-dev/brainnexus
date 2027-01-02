@@ -717,6 +717,7 @@ _ENTRY = "i.entry_id, i.entry_version, i.section, i.agents, i.trust, i.valid_fro
 _LIVE = ("i.tenant_id=:t AND i.status='active' AND i.purpose <> 'guide' AND (i.expires_at IS NULL OR i.expires_at > :now)"
          " AND (i.valid_from IS NULL OR i.valid_from <= :now)")
 FILTERS = {"ai_use": ai_use.KNOWLEDGE,  # always on: without a recorded permission AI does not read it (TR15-01)
+           "review": "i.review_state = 'approved'",  # always on when something is made from the answer (T06/T08, R1.13)
            "agent": "(cardinality(i.agents) = 0 OR CAST(:role AS text) = ANY(i.agents))",
            "trust": "i.trust = ANY(CAST(:trusts AS text[]))",
            "age": "coalesce(i.published_at, i.collected_at) >= CAST(:oldest AS timestamptz)",
@@ -733,9 +734,10 @@ class KnowledgeComposer:
 
     def compose(self, p: Principal, tenant_id: str, brand_id: str, query: str, *, k: int = 8,
                 levels: tuple[str, ...] = LEVELS, agent_role: str | None = None, node_id: str | None = None,
-                min_trust: str | None = None, max_age_days: int | None = None) -> dict[str, Any]:
+                min_trust: str | None = None, max_age_days: int | None = None, approved_only: bool = False) -> dict[str, Any]:
         """``agent_role`` / ``node_id`` / ``min_trust`` / ``max_age_days`` narrow what may come back (Mission 45);
-        ``left_out`` counts what matched the words of the question and was held back by each of them."""
+        ``left_out`` counts what matched the words of the question and was held back by each of them.
+        ``approved_only``: what content is made from (Mission 48): only what another person approved. Pages show the rest, marked."""
         if not 1 <= k <= 30:
             raise ClientError(422, "VALIDATION_FAILED", "k must be 1..30")
         if min_trust is not None and min_trust not in TRUST:
@@ -757,11 +759,11 @@ class KnowledgeComposer:
         live = _LIVE
         trusts = list(TRUST[TRUST.index(min_trust):]) if min_trust else list(TRUST)
         oldest = now - timedelta(days=max_age_days) if max_age_days else None
-        asked_for = [n for n, on in (("ai_use", True), ("agent", agent_role), ("trust", min_trust), ("age", max_age_days),
+        asked_for = [n for n, on in (("ai_use", True), ("review", approved_only), ("agent", agent_role), ("trust", min_trust), ("age", max_age_days),
                                      ("category", node_id)) if on]
         narrow = "".join(f" AND {FILTERS[n]}" for n in asked_for)
         given: dict[str, Any] = {"role": agent_role, "trusts": trusts, "oldest": oldest}
-        left_out = dict.fromkeys(("ai_use", "agent", "trust", "age", "category"), 0)
+        left_out = dict.fromkeys(("ai_use", *(("review",) if approved_only else ()), "agent", "trust", "age", "category"), 0)
 
         def held_back(conn: Connection, table: str, ids: list[str], tenant: str) -> None:
             if not ids:
@@ -1017,7 +1019,7 @@ class CategoryKnowledgeAdapter:
         from brain_nexus.memory.find import find_knowledge
 
         out = find_knowledge(self.db, self.settings, p, p.scope.tenant_id, brand_id, query, k=self.k,
-                             levels=("shared", "client"), agent_role=agent_role)
+                             levels=("shared", "client"), agent_role=agent_role, approved_only=True)
         if not out["niches"] and not out["grants"] and not out["items"]:
             return None
         return {"composer_version": out["composer_version"], "query_sha256": out["query_sha256"],

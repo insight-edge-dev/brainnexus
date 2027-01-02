@@ -84,5 +84,24 @@ add(Route(
     plain=lambda c: c.get("paid_promotion") is False and c.get("self_declared_made_for_kids") is False and isinstance(c.get("contains_synthetic_media"), bool),
     maybe_sent=_yt_maybe_sent, plan=_yt_plan))
 
+# ---- Telegram and Facebook (Mission 48, PROPOSED): every fact stands in ``platforms.channel_release`` -------------------------------
+def _channel_route(platform: str, statement: str, link: Callable[[str], str], post_link: Callable[[str], str], **kw: Any) -> None:
+    from brain_nexus.publishing.platforms import channel_release as C
+
+    add(Route(platform=platform, statement=statement, on=C.on(platform), sends=C.sends(platform), channel=C.channel(platform), link=link, post_link=post_link,
+              plain=lambda c: c.get("paid_promotion") is False and (platform != "facebook" or c.get("media_type") != "video" or c.get("contains_synthetic_media") is True), maybe_sent=C.maybe_sent, plan=C.plan(platform), path=C.ChannelPath(platform, link), **kw))
+
+
+_channel_route(
+    "telegram", ("I allow the application to publish ordinary pieces in this Telegram channel by itself, within these numbers, until I end it. Every post is public"
+                 " at once, and none of them contains paid promotion. Regulated and unclear pieces still wait for a person."),
+    lambda c: f"https://t.me/c/{c}", lambda ref: f"https://t.me/c/{-int(ref.partition(':')[0]) - 1_000_000_000_000}/{ref.partition(':')[2]}",
+    formats=("text_post", "static_post", "carousel", "short_video", "long_video"), visibilities=("public",), first="public")
+_channel_route(
+    "facebook", ("I allow the application to publish ordinary pieces on this Facebook Page by itself, within these numbers, until I end it. None of them contains"
+                 " paid promotion, and each reel is declared as made with AI. Regulated and unclear pieces still wait for a person."),
+    lambda c: f"https://www.facebook.com/{c}", lambda ref: f"https://www.facebook.com/{ref}",
+    formats=("text_post", "static_post", "carousel", "short_video"), visibilities=("private", "public"), first="private")
+
 
 __all__ = ["DECLARED", "ROUTES", "Route", "add"]

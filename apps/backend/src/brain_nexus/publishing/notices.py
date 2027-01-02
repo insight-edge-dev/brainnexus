@@ -19,7 +19,7 @@ from sqlalchemy import Connection, text
 from brain_nexus.core.notifications import notify
 from brain_nexus.publishing import routine, routine_verdict
 
-NAME = {"youtube": "YouTube", "whatsapp": "WhatsApp"}
+NAME = {"youtube": "YouTube", "whatsapp": "WhatsApp", "telegram": "Telegram", "facebook": "Facebook"}
 SUBJECT = "content"  # the piece; planning is done on its page, a release in the workspace under Publishing
 WHERE = "in Workspace, Publishing"
 
@@ -67,7 +67,7 @@ def _approved(conn: Connection, approval: Mapping[str, Any]) -> str | None:
         "SELECT g.* FROM upload_authorizations g WHERE g.tenant_id=:t AND g.brand_id=:b AND g.platform=:pl AND g.property_id=:p AND (g.expires_at IS NULL OR"
         " g.expires_at > clock_timestamp()) AND NOT EXISTS (SELECT 1 FROM upload_authorization_ends x WHERE x.authorization_id=g.authorization_id)"),
         {"t": t, "b": approval["brand_id"], "pl": platform, "p": approval["property_id"]}).mappings()]
-    if platform == "youtube" and any(str(x["approval_id"]) == a for g in permissions for x in routine.pieces(conn, g, limit=500, approved_only=True)):
+    if platform != "whatsapp" and any(str(x["approval_id"]) == a for g in permissions for x in routine.pieces(conn, g, limit=500, approved_only=True)):
         return None  # the worker takes it in its next round, and says so if it cannot (``not_planned``)
     handed = platform == "whatsapp" and permissions and routine_verdict.accepted(conn, routine.PART) is not None
     how = ('a publisher takes it over under Workspace, Publishing, "Ready to post on WhatsApp", or plans it on the page of the piece' if handed

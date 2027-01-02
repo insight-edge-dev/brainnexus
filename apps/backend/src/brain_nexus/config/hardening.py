@@ -150,6 +150,23 @@ def check(env: Mapping[str, str]) -> dict[str, Any]:
     elif publish == "1" and name not in DEPLOYED:
         refusals.append("BN_YOUTUBE_PUBLISH_ENABLED=1 is only for a staging or production server")
 
+    # Telegram and Facebook (Mission 48, PROPOSED): the same two switches each, closed for the installation until a Super Admin opens the platform
+    for platform in ("telegram", "facebook"):
+        for act in ("connect", "publish"):
+            k = f"BN_{platform.upper()}_{act.upper()}_ENABLED"
+            said = (env.get(k) or "0").strip()
+            out[f"{platform}_{act}"] = {"enabled": said == "1"}
+            if said not in ("0", "1"):
+                refusals.append(f"{k} must be 0 or 1")
+            elif said == "1" and name not in DEPLOYED:
+                refusals.append(f"{k}=1 is only for a staging or production server")
+            elif said == "1" and act == "connect":
+                need = ["BN_YOUTUBE_TOKEN_KEY"]  # the key of the vault, for the access of every platform
+                if platform == "facebook":
+                    need += ["BN_FACEBOOK_REDIRECT_URIS", *([] if page else ["META_APP_ID", "META_APP_SECRET"])]
+                if gone := [x for x in need if not _present(env, x)]:
+                    refusals.append(f"{k}=1 needs " + ", ".join(gone))
+
     # Mission 47: accounts of people at the sign-in service (core/sign_in_accounts.py)
     people = _present(env, "BN_IDP_PEOPLE_URL")
     out["people_accounts"] = {"enabled": people}

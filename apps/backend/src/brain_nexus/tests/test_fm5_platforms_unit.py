@@ -17,7 +17,7 @@ from brain_nexus.publishing.platforms.descriptors import DESCRIPTORS, ENABLED, P
 from brain_nexus.tests.wire_rules import wire_errors
 
 SHA = "a" * 64
-DISABLED = ("instagram", "facebook", "x", "telegram", "google_seo")
+DISABLED = ("instagram", "x", "google_seo")
 YT = "https://www.googleapis.com/auth/"
 
 
@@ -31,10 +31,10 @@ def _yt(**kw):
 # ---- descriptors / deny point ---------------------------------------------------------------------------------
 def test_descriptors_cover_every_known_platform_and_only_planning_scope_is_enabled():
     assert set(DESCRIPTORS) == set(PlatformPolicy().known)
-    assert ENABLED == PlatformPolicy().in_planning_scope == {"whatsapp", "youtube"}
+    assert ENABLED == PlatformPolicy().in_planning_scope == {"whatsapp", "youtube", "telegram", "facebook"}  # the last two since Mission 48, closed as shipped
     assert DESCRIPTORS["whatsapp"].planning_channel_count == 7 and DESCRIPTORS["youtube"].planning_channel_count == 3
     assert all(d.live_enabled is False for d in DESCRIPTORS.values())
-    assert DESCRIPTORS["facebook"].state == "EXCLUDED" and DESCRIPTORS["website"].state == "PENDING_SCOPE"
+    assert DESCRIPTORS["website"].state == "PENDING_SCOPE" and {p for p in ENABLED if DESCRIPTORS[p].publishing_method == "API_PREPARED_DISABLED"} >= {"telegram", "facebook"}
     assert DESCRIPTORS["whatsapp"].publishing_method == "MANUAL_ADMIN"  # no official Channels API assumed
     assert wire_errors([d.model_dump() for d in DESCRIPTORS.values()]) == []
 
@@ -46,6 +46,14 @@ def test_disabled_platforms_deny_at_every_pure_entry_point(platform):
     assert e.value.code == "PLATFORM_DISABLED"
     with pytest.raises(PlatformDenied):
         adapters.adapter_for(platform)
+
+
+@pytest.mark.parametrize("platform", ["telegram", "facebook"])
+def test_the_two_new_platforms_send_nothing_from_the_planning_side(platform):
+    require_enabled(platform)  # what is closed as shipped stands in the database: ``test_fm5_platforms_api``, ``test_m48_channel_api``
+    with pytest.raises(adapters.AdapterRefused) as e:
+        adapters.adapter_for(platform).send({})
+    assert e.value.code == "LIVE_PUBLISHING_OFF"
 
 
 def test_website_and_unknown_platforms_deny():
@@ -60,11 +68,13 @@ def test_website_and_unknown_platforms_deny():
 # ---- formats --------------------------------------------------------------------------------------------------
 def test_every_verified_limit_cites_an_official_url_and_pending_limits_have_no_value():
     for lim in formats.LIMITS:
-        read = "2026-12-28" if lim.platform == "youtube" and lim.field in ("poll_options", "poll_option") else "2026-12-21"
+        read = "2026-12-31" if lim.platform in ("telegram", "facebook") else "2026-12-28" if lim.platform == "youtube" and lim.field in ("poll_options", "poll_option") \
+            else "2026-12-21"
         assert lim.source_url.startswith("https://") and lim.accessed == read, (lim.platform, lim.field)  # the day the source was read
         assert (lim.value is None) == (lim.status == "PENDING")
     assert {(x.platform, x.field) for x in formats.LIMITS if x.status == "PENDING"} == {
-        ("whatsapp", "text"), ("whatsapp", "poll_options")}
+        ("whatsapp", "text"), ("whatsapp", "poll_options"),
+        ("facebook", "text"), ("facebook", "album")}  # Mission 48: the official pages name none
 
 
 def test_youtube_valid_metadata():

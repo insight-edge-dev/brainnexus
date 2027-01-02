@@ -23,7 +23,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from brain_nexus.publishing.youtube.google_api import UPLOAD, GoogleApi, GoogleApiError, classify
+from brain_nexus.publishing.youtube.google_api import UPLOAD, GoogleApi, GoogleApiError, asked_pause, classify
 
 
 @dataclass
@@ -58,7 +58,7 @@ class ResumableUploader:
                                     "X-Upload-Content-Type": mime}, json_body=video)
         loc = r.header("Location")
         if r.status != 200 or not loc:
-            raise GoogleApiError(classify(r.status, r.json()), r.status, "resumable session init refused")
+            raise GoogleApiError(classify(r.status, r.json()), r.status, "resumable session init refused", asked_pause(r.header("Retry-After")))
         return loc
 
     def query(self, session_uri: str, access_token: str, total: int) -> UploadState:
@@ -106,7 +106,7 @@ class ResumableUploader:
                 return UploadState("EXPIRED", 0)
             if not 400 <= r.status < 500:  # 500/502/503/504, or anything the protocol does not name: ask, never assume
                 raise UploadInterrupted(offset, final)
-            raise GoogleApiError(classify(r.status, r.json()), r.status, "upload chunk refused")
+            raise GoogleApiError(classify(r.status, r.json()), r.status, "upload chunk refused", asked_pause(r.header("Retry-After")))
         return self.query(session_uri, access_token, total)
 
 

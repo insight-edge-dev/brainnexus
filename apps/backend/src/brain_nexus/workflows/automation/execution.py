@@ -108,10 +108,16 @@ def make_production_executor(svc: Any, app: Any, forward: dict[str, str], correl
             return {"run_status": "FAILED", "error_code": e.code, "error": e.message}
         return {"run_id": view["run_id"], "run_status": view["run_status"], "pipeline": view["pipeline"],
                 "topic": view.get("topic"),
-                "waiting_for": view.get("waiting_for"), "published": False, **went_on(view),
+                "waiting_for": view.get("waiting_for"), "published": False, **went_on(view), **held_by(view),
                 **({"simulated_because": simulated} if simulated else {}),
                 **({"paid": True} if paid is not None or before is not None else {})}
     return run
+
+
+def held_by(view: dict[str, Any]) -> dict[str, Any]:
+    """Mission 48: the code of what held the piece, so that its schedule can say it too."""
+    code = next((e["code"] for s in view.get("stages") or [] if s.get("status") == "HELD" and (e := s.get("error")) and e.get("code")), None)
+    return {"held_by": code} if code else {}
 
 
 def went_on(view: dict[str, Any]) -> dict[str, Any]:

@@ -28,6 +28,7 @@ import math
 import tomllib
 from collections.abc import Iterable
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -377,12 +378,21 @@ def resolve_purpose(request: ProviderRequest, purpose_routes: Iterable[PurposeRo
 
 
 def _date(s: str | None):
-    from datetime import date
-
     try:
         return date.fromisoformat(s) if s else None
     except ValueError:
         return None
+
+
+def model_ends(data: dict[str, Any], *, routed: bool = False) -> dict[tuple[str, str], date]:
+    """(provider, model) -> the day the provider announced to switch this model off. From that day the gateway refuses it (Mission 48).
+    ``routed``: only the models an order would go to now."""
+    prs = purpose_routes_from(data)
+    ends = {(p.provider_id, c.model_id): d for p in prs for c in p.candidates if (d := _date(c.shutdown_date)) is not None}
+    if not routed:
+        return ends
+    now = {(p.provider_id, p.model_id) for p in prs if p.usable} | {(r.provider_id, r.model_id) for r in routes_from(data) if r.model_id}
+    return {k: d for k, d in ends.items() if k in now}
 
 
 def purpose_readiness(data: dict[str, Any] | None, today: str | None = None,
@@ -391,8 +401,6 @@ def purpose_readiness(data: dict[str, Any] | None, today: str | None = None,
 
     ``status``: ``OWNER_VERIFIED`` (usable route), ``PENDING_OWNER`` (route configured without a verified model) or
     ``NOT_CONFIGURED``. Never makes a call; a candidate is reported, not routed to."""
-    from datetime import date
-
     now = _date(today) or date.today()
     try:
         prs = {p.purpose: p for p in purpose_routes_from(data or {}) if p.provider_id == "openai"}

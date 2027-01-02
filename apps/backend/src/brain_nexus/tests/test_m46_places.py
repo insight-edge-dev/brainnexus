@@ -1,4 +1,4 @@
-"""The whole map of places (Mission 46, QA501-Q03-04): seven properties on six platforms, each of the 42 places listed also when it is off, every
+"""The whole map of places (Mission 46, QA501-Q03-04): seven properties on seven platforms, each of the 49 places listed also when it is off, every
 format checked against its platform, and a platform that is off refuses at every door. API over a throwaway database; all names are made up."""
 
 from __future__ import annotations
@@ -49,7 +49,7 @@ def no(r, status: int, code: str):
 
 # ---- the list of formats --------------------------------------------------------------------------------------------------------------
 def test_every_format_has_a_platform_and_the_missing_ones_are_there():
-    assert set(PL.FORMATS_OF) == set(PL.PLATFORMS) and len(PL.PLATFORMS) == 6
+    assert set(PL.FORMATS_OF) == set(PL.PLATFORMS) and len(PL.PLATFORMS) == 7
     assert set(FORMATS) == {f.key for p in PL.PLATFORMS for f in PL.FORMATS_OF[p]}
     assert {"poll", "thread", "story", "live", "community", "document"} <= set(FORMATS)
     for p, fs in PL.FORMATS_OF.items():
@@ -62,16 +62,19 @@ def test_every_format_has_a_platform_and_the_missing_ones_are_there():
 
 
 def test_what_is_called_sendable_is_what_the_senders_take():
+    from brain_nexus.publishing.routes import ROUTES
     from brain_nexus.publishing.whatsapp.adapter import FORMAT
 
     assert [f.key for f in PL.FORMATS_OF["whatsapp"] if f.sent] == [FORMAT]
     assert [f.key for f in PL.FORMATS_OF["youtube"] if f.sent] == ["short_video", "long_video"]
+    for p in ("telegram", "facebook"):
+        assert {f.key for f in PL.FORMATS_OF[p] if f.sent} == set(ROUTES[p].formats)
 
 
 @pytest.mark.parametrize(("platform", "fmt", "code"), [
     ("whatsapp", "thread", "FORMAT_NOT_OF_PLATFORM"), ("whatsapp", "long_video", "FORMAT_NOT_OF_PLATFORM"), ("youtube", "channel_update", "FORMAT_NOT_OF_PLATFORM"),
     ("youtube", "story", "FORMAT_NOT_OF_PLATFORM"), ("x", "article", "FORMAT_NOT_OF_PLATFORM"), ("google_seo", "text_post", "FORMAT_NOT_OF_PLATFORM"),
-    ("facebook", "text_post", "PLATFORM_UNKNOWN"), ("website", "article", "PLATFORM_UNKNOWN"), ("myspace", "poll", "PLATFORM_UNKNOWN")])
+    ("facebook", "document", "FORMAT_NOT_OF_PLATFORM"), ("website", "article", "PLATFORM_UNKNOWN"), ("myspace", "poll", "PLATFORM_UNKNOWN")])
 def test_a_format_of_another_platform_is_never_registered(platform, fmt, code):
     for on in (False, True):
         assert PL.refusal(platform, fmt, "publish", on)[:2] == (422, code)
@@ -149,11 +152,11 @@ def seven(c) -> list[str]:
     return have
 
 
-def test_seven_properties_on_six_platforms_are_42_places_also_when_everything_is_off(c, seven):
+def test_seven_properties_on_seven_platforms_are_49_places_also_when_everything_is_off(c, seven):
     m = the_map(c)
-    assert (len(m["properties"]), len(m["platforms"]), len(m["cells"])) == (7, 6, 42)
+    assert (len(m["properties"]), len(m["platforms"]), len(m["cells"])) == (7, 7, 49)
     assert {(x["property_id"], x["platform"]) for x in m["cells"]} == {(p, q) for p in seven for q in PL.PLATFORMS}
-    assert states(m) == {"PLATFORM_OFF": 28, "NO_ACCOUNT": 14}  # nothing is guessed: no account, no way out
+    assert states(m) == {"PLATFORM_OFF": 35, "NO_ACCOUNT": 14}  # nothing is guessed: no account, no way out
     on = {p["platform"]: p for p in m["platforms"] if p["on"]}
     assert set(on) == {"whatsapp", "youtube"} and sum(p["planned"] for p in m["platforms"]) == 10
     for p in m["platforms"]:
@@ -165,7 +168,7 @@ def test_everybody_sees_the_places_of_the_own_brand_only(c, seven):
     all_of = the_map(c)
     for who, brand in (("two", TWO), ("viewer", ONE)):
         m = the_map(c, who)
-        assert {p["brand_id"] for p in m["properties"]} == {brand} and len(m["cells"]) == 6 * len(m["properties"])
+        assert {p["brand_id"] for p in m["properties"]} == {brand} and len(m["cells"]) == 7 * len(m["properties"])
         assert 0 < len(m["properties"]) < len(all_of["properties"])
     assert {p["brand_id"] for p in the_map(c, query=f"?brand_id={TWO}")["properties"]} == {TWO}
     no(c.get(f"{CL}/places?brand_id={ONE}", headers=H("two")), 403, "SCOPE_DENIED")
@@ -198,7 +201,7 @@ def test_one_way_out_shows_in_exactly_one_place_and_never_serves_two_properties(
     no(route(c, one[1], platform="whatsapp", account_id=acc, format="poll", mode="manual", expected_version=1), 409, "ROUTE_COLLISION")
     ok(route(c, one[0], platform="whatsapp", account_id=acc, format="channel_update", mode="off", expected_version=2))
     ok(route(c, one[1], platform="whatsapp", account_id=acc, format="poll", mode="manual", expected_version=1))
-    assert states(the_map(c)) == {"PLATFORM_OFF": 28, "NO_ACCOUNT": 12, "OFF": 1, "MANUAL": 1}
+    assert states(the_map(c)) == {"PLATFORM_OFF": 35, "NO_ACCOUNT": 12, "OFF": 1, "MANUAL": 1}
 
 
 def test_a_way_out_from_before_can_always_be_switched_off(c, seven, admin_engine):

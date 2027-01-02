@@ -20,7 +20,7 @@ from sqlalchemy import Connection, text
 
 from brain_nexus.publishing.platforms.descriptors import CLOSED_CODE, DESCRIPTORS, PlatformDenied, require_enabled
 
-PLATFORMS = ("whatsapp", "youtube", "google_seo", "x", "instagram", "telegram")
+PLATFORMS = ("whatsapp", "youtube", "google_seo", "x", "instagram", "telegram", "facebook")
 KIND = {p: "search" if p == "google_seo" else "posting" for p in PLATFORMS}
 
 
@@ -51,8 +51,10 @@ FORMATS_OF: dict[str, tuple[Format, ...]] = {
           Format("poll", "Poll"), Format("live", "Live stream")),
     "instagram": (Format("static_post", "Picture post"), Format("static_graphic", "Graphic"), Format("carousel", "Several pictures"),
                   Format("short_video", "Reel"), Format("story", "Story"), Format("live", "Live stream")),
-    "telegram": (Format("text_post", "Text post"), Format("static_post", "Post with a picture"), Format("carousel", "Several pictures"),
-                 Format("short_video", "Short video"), Format("long_video", "Long video"), Format("poll", "Poll"), Format("document", "Document")),
+    "telegram": (Format("text_post", "Text post", sent=True), Format("static_post", "Post with a picture", sent=True), Format("carousel", "Several pictures", sent=True),
+                 Format("short_video", "Short video", sent=True), Format("long_video", "Long video", sent=True), Format("poll", "Poll"), Format("document", "Document")),
+    "facebook": (Format("text_post", "Text post", sent=True), Format("static_post", "Post with a picture", sent=True), Format("carousel", "Several pictures", sent=True),
+                 Format("short_video", "Reel", sent=True), Format("long_video", "Long video"), Format("story", "Story"), Format("live", "Live stream")),
 }
 FORMATS: tuple[str, ...] = tuple(dict.fromkeys(f.key for p in PLATFORMS for f in FORMATS_OF[p]))
 

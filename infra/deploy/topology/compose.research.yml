@@ -1,0 +1,114 @@
+# BRAIN NEXUS worker that reads approved websites: OVERLAY after compose.workers.yml. PREPARED, NOT DEPLOYED, OFF BY DEFAULT.
+# B-16 (Mission 48, PROPOSED). This file authorizes nothing.
+#
+#   docker compose -f infra/deploy/compose.yml -f infra/deploy/topology/compose.workers.yml \
+#     -f infra/deploy/topology/compose.research.yml --env-file /etc/brain-nexus/deploy.env config --quiet
+#
+# On and off with ONE value of the server form, BN_RESEARCH_COLLECTION (server.env.example), and one command (install.example.sh switch FORM).
+# What keeps it off, each by itself: this overlay is in no default command; the service has the profile `research`; the value is 0. With 1 the
+# worker still reads only sources that people approved: the program asks for that before every request.
+#
+# worker-research polls proto-research. It is the only program with BN_CONNECTOR_EGRESS_ENABLED=1 and has a way out in a network of its own.
+# host/egress_firewall.example.sh (install.example.sh runs it) lets that network reach public addresses on port 443 and nothing else: not this
+# server, not a private address, whatever a website answers. The network has a fixed name of its bridge, so the rule stands before the network does.
+# It holds no key of a provider, none for publishing, none of the token vault, and no media: what it reads goes into the database as unchecked text.
+#
+# The API and the core worker learn that collection is on (to say so, and to give work to this queue). They get no way out by that.
+x-research: &research
+  BN_RESEARCH_COLLECTION: ${BN_RESEARCH_COLLECTION:-0}
+  BN_RESEARCH_QUEUE: ${BN_RESEARCH_QUEUE:-proto-research}
+  BN_CONNECTOR_EGRESS_CONFIG: /run/brain-nexus/connectors/hosts.json
+# Addresses for the pages "Knowledge Sources" (feeds, files, calendars): hosts.json in this folder of the server, in the form of
+# apps/backend/config/connector_egress.json. Without the file no address is allowed there. The company research does not use it: its addresses are
+# the sources that people approved on its own pages. All three programs read the list, so that the page says the same as the worker does.
+x-hosts: &hosts "${BN_CONNECTOR_HOSTS_DIR:-/etc/brain-nexus/connectors}:/run/brain-nexus/connectors:ro"
+
+services:
+  backend:
+    environment: *research
+    volumes: [*hosts]
+  worker-core:
+    environment: *research
+    volumes: [*hosts]
+  worker-research:
+    profiles: ["research"]
+    image: ${BN_BACKEND_IMAGE:?set to brain-nexus-backend@sha256:...}
+    command: ["python", "-m", "brain_nexus.workflows.worker_main", "run", "--role", "research", "--health-host", "0.0.0.0"]
+    restart: unless-stopped  # with on-failure Docker does not start it after a restart of the server, and collection ends silently
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: ["/tmp:size=128m,noexec,nosuid,nodev"]
+    logging:
+      driver: local
+      options: { max-size: "20m", max-file: "5" }
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8091/livez', timeout=3).status == 200 else 1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+    environment:
+      <<: *research
+      BN_ENV: ${BN_DEPLOY_ENV}
+      BN_RESEARCH_WORKER_ENABLED: ${BN_RESEARCH_COLLECTION:-0}
+      BN_CONNECTOR_EGRESS_ENABLED: ${BN_RESEARCH_COLLECTION:-0}
+      BN_PROVIDER_REAL_ENABLED: "0"
+      BN_LIVE_PUBLISHING: "0"
+      BN_YOUTUBE_REAL_TRANSPORT: "0"
+      BN_PG_HOST: ${BN_PG_HOST:?}
+      BN_PG_PORT: ${BN_PG_PORT:-5432}
+      BN_DB_NAME: ${BN_DB_NAME:?}
+      BN_DB_OWNER_ROLE: ${BN_DB_OWNER_ROLE:?}
+      BN_DB_APP_ROLE: ${BN_DB_APP_ROLE:?}
+      BN_TEMPORAL_TARGET: ${BN_TEMPORAL_TARGET:?}
+      BN_TEMPORAL_NAMESPACE: ${BN_TEMPORAL_NAMESPACE:?}
+      BN_OBJECTSTORE_ENDPOINT: ${BN_OBJECTSTORE_ENDPOINT:?}
+      BN_WATCHDOG_URL: http://watchdog:8090/
+      BN_WORKER_MAX_ACTIVITIES: ${BN_WORKER_RESEARCH_MAX_ACTIVITIES:-6}  # one keeps the clock, the others read; each website still gets one reader at a time
+      PGSSLMODE: ${BN_PG_SSLMODE:-prefer}
+      PGSSLROOTCERT: ${BN_PG_SSLROOTCERT:-}
+      LANGSMITH_TRACING: "false"
+      LANGCHAIN_TRACING_V2: "false"
+      # Names the shared app secrets file may hold but this worker must not: an empty value here wins over the file, so the process
+      # that reads foreign pages never receives them. It keeps the password of the application role and the key of the audit trail.
+      BN_TOMBSTONE_S3_ACCESS_KEY_ID: ""
+      BN_TOMBSTONE_S3_SECRET_ACCESS_KEY: ""
+      BN_MEDIA_ACCESS_SIGNING_KEY: ""
+      BN_MEDIA_S3_ACCESS_KEY_ID: ""
+      BN_MEDIA_S3_SECRET_ACCESS_KEY: ""
+      BN_METRICS_TOKEN: ""
+      OPENAI_API_KEY: ""
+      ELEVENLABS_API_KEY: ""
+      HEYGEN_API_KEY: ""
+      HEYGEN_WEBHOOK_SECRET: ""
+      GOOGLE_CLIENT_SECRET: ""
+      YOUTUBE_API_KEY: ""
+      CLOUDINARY_CLOUD_NAME: ""
+      CLOUDINARY_API_KEY: ""
+      CLOUDINARY_API_SECRET: ""
+      BN_IDP_CLIENT_SECRET_VALUE: ""
+      # Temporal mTLS: required in production (worker_main refuses without it), optional before.
+      BN_TEMPORAL_TLS_CA_FILE: ${BN_WORKER_RESEARCH_TLS_CA_FILE:-}
+      BN_TEMPORAL_TLS_CERT_FILE: ${BN_WORKER_RESEARCH_TLS_CERT_FILE:-}
+      BN_TEMPORAL_TLS_KEY_FILE: ${BN_WORKER_RESEARCH_TLS_KEY_FILE:-}
+      BN_TEMPORAL_TLS_SERVER_NAME: ${BN_TEMPORAL_TLS_SERVER_NAME:-}
+    volumes:
+      - *hosts
+      - ${BN_WORKER_RESEARCH_TLS_DIR:-/etc/brain-nexus/temporal-tls/worker-research}:/run/brain-nexus/temporal-tls:ro
+      - ${BN_PG_CA_FILE:-/dev/null}:/run/brain-nexus/pg-ca/ca.crt:ro
+    env_file:
+      - ${BN_BACKEND_CONFIG_FILE:?path to the non-secret backend config env file (outside the repo)}
+      - ${BN_APP_SECRETS_FILE:?path to the app secrets env file (outside the repo)}
+    networks: [db, temporal-rpc, research-egress]
+    deploy:
+      resources:
+        limits: { cpus: "${BN_WORKER_RESEARCH_CPUS:-1.0}", memory: "${BN_WORKER_RESEARCH_MEMORY:-1g}", pids: 256 }
+
+networks:
+  research-egress:
+    name: brain-nexus-${BN_DEPLOY_ENV}-research-egress
+    enable_ipv6: false
+    driver_opts:
+      com.docker.network.bridge.name: bnr-${BN_DEPLOY_ENV}   # host/egress_firewall.example.sh looks for this name (15 characters at most)

@@ -17,6 +17,9 @@ from brain_nexus.config.settings import load_settings  # noqa: E402
 from brain_nexus.infra import bootstrap  # noqa: E402
 
 
+STEP = 40
+
+
 def main() -> int:
     from alembic import command
     from alembic.config import Config
@@ -28,12 +31,18 @@ def main() -> int:
     bootstrap.assert_disposable_cluster(s)
     cfg = Config(str(bootstrap.BACKEND_ROOT / "alembic.ini"))
     cfg.set_main_option("script_location", str(bootstrap.BACKEND_ROOT / "migrations"))
-    heads = ScriptDirectory.from_config(cfg).get_heads()
+    scripts = ScriptDirectory.from_config(cfg)
+    heads = scripts.get_heads()
     if len(heads) != 1:
         raise SystemExit(f"FAIL: {len(heads)} migration heads")
     bootstrap.recreate_database(s, os.environ["BN_PROTO_APP_PASSWORD"])
     command.upgrade(cfg, "head")
     assert bootstrap.current_revision(s) == heads[0]
+    # In parts: the whole way back in one transaction holds more locks (13,600 on 2026-12-31) than PostgreSQL has room for as shipped. The way
+    # up needs 5,800 and stays one transaction, as on a server; no server ever goes all the way back.
+    for rev in [r.revision for r in scripts.walk_revisions()][STEP::STEP]:
+        command.downgrade(cfg, rev)
+        assert bootstrap.current_revision(s) == rev
     command.downgrade(cfg, "base")
     assert bootstrap.current_revision(s) in (None,)
     command.upgrade(cfg, "head")

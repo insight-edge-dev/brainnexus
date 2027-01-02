@@ -77,6 +77,7 @@ def configure_gateway(gw, environ: Mapping[str, str] | None = None, *, audio_sou
     rates = model_routing.rates_from(data)
     purpose_routes = model_routing.purpose_routes_from(data)  # Batch 8 lane A
     gw.rates = {**gw.rates, **rates}
+    gw.model_ends = model_routing.model_ends(data)
     # Batch 9 lane 1: the real path also needs the named-human activation records (owner verification of THIS
     # config file, provider approval, GO) and bounds image requests by the configured per-image ceilings.
     import hashlib

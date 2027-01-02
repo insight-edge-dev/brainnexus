@@ -28,7 +28,7 @@ import os
 import re
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -72,12 +72,12 @@ CLIENT_PAUSED = frozenset({"suspended", "archived"})
 
 
 def _schedulable(collector: str | None) -> bool:
-    """The fixture collector always; a network collector only while connector egress is on (it ships off)."""
+    """The fixture collector always; a network collector only while collection is on (it ships off)."""
     if collector == "fixture":
         return True
-    from brain_nexus.sandbox.knowledge_collectors import NETWORK_COLLECTORS, egress_enabled
+    from brain_nexus.sandbox.knowledge_collectors import NETWORK_COLLECTORS, collection_on
 
-    return collector in NETWORK_COLLECTORS and egress_enabled()
+    return collector in NETWORK_COLLECTORS and collection_on()
 
 
 def desired_state(row: dict[str, Any]) -> str:
@@ -100,6 +100,7 @@ class KnowledgeFireInput:
     tenant_id: str
     level: str
     source_id: str
+    collect_queue: str = ""  # Mission 48: the queue of the research worker when it does the reading
 
 
 @dataclass
@@ -125,6 +126,12 @@ class KnowledgeFireResult:
     listeners: int = 0  # Mission 43: active automations of this client that start on new knowledge
 
 
+def _collect_queue(row: dict[str, Any]) -> str:
+    from brain_nexus.sandbox.knowledge_collectors import NETWORK_COLLECTORS, collect_queue
+
+    return collect_queue() if row.get("collector") in NETWORK_COLLECTORS else ""
+
+
 def build_schedule(row: dict[str, Any], queue: str):
     from temporalio.client import (Schedule, ScheduleActionStartWorkflow, ScheduleIntervalSpec,
                                    ScheduleOverlapPolicy, SchedulePolicy, ScheduleSpec, ScheduleState)
@@ -132,7 +139,8 @@ def build_schedule(row: dict[str, Any], queue: str):
     tsid = temporal_schedule_id(row["tenant_id"], str(row["source_id"]))
     every = interval_seconds(row)
     action = ScheduleActionStartWorkflow(
-        WORKFLOW_NAME, KnowledgeFireInput(tenant_id=row["tenant_id"], level=row["level"], source_id=str(row["source_id"])),
+        WORKFLOW_NAME, KnowledgeFireInput(tenant_id=row["tenant_id"], level=row["level"], source_id=str(row["source_id"]),
+                                          collect_queue=_collect_queue(row)),
         id=tsid, task_queue=queue, execution_timeout=timedelta(minutes=30))
     return Schedule(action=action, spec=ScheduleSpec(intervals=[ScheduleIntervalSpec(every=timedelta(seconds=every))]),
                     policy=SchedulePolicy(overlap=ScheduleOverlapPolicy.SKIP, catchup_window=CATCHUP),
@@ -151,11 +159,16 @@ class KnowledgeCollectionScheduleWorkflow:
             slot = workflow.now().astimezone(UTC).replace(microsecond=0)
         req = KnowledgeFireRequest(tenant_id=inp.tenant_id, level=inp.level, source_id=inp.source_id,
                                    slot=slot.isoformat(), workflow_id=info.workflow_id)
-        out = await workflow.execute_activity(
-            FIRE_ACTIVITY, req, result_type=KnowledgeFireResult, start_to_close_timeout=timedelta(minutes=10),
-            task_queue=scheduler_queue_for(info.task_queue),
-            retry_policy=RetryPolicy(initial_interval=timedelta(seconds=2), backoff_coefficient=2.0,
-                                     maximum_attempts=3, non_retryable_error_types=["INPUT_INVALID"]))
+        opts: dict[str, Any] = {"start_to_close_timeout": timedelta(minutes=10),
+                                "retry_policy": RetryPolicy(initial_interval=timedelta(seconds=2), backoff_coefficient=2.0,
+                                                            maximum_attempts=3, non_retryable_error_types=["INPUT_INVALID"])}
+        if inp.collect_queue:  # Mission 48 (B-16): the one worker with a way out reads it
+            got = await workflow.execute_activity("feed_collect", {"kind": "knowledge_scheduled", "args": asdict(req)},
+                                                  task_queue=inp.collect_queue, **opts)
+            out = KnowledgeFireResult(**got["run"])
+        else:
+            out = await workflow.execute_activity(FIRE_ACTIVITY, req, result_type=KnowledgeFireResult,
+                                                  task_queue=scheduler_queue_for(info.task_queue), **opts)
         # Mission 43: new knowledge of a client's own source starts its listening automations (each its own workflow)
         if out.listeners and workflow.patched("m43-research-event"):
             from brain_nexus.workflows.automation.runs import EventInput, start_event_runs

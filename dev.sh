@@ -17,6 +17,7 @@
 #   ./dev.sh workers [start|stop|status|check] [core|media|all]   local Temporal workers (clean env; health :8091/:8092)
 #   ./dev.sh workers start publisher       sandbox publishing worker (off by default: BN_PUBLISHER_WORKER_ENABLED=1; :8093)
 #   ./dev.sh workers start generation      real provider orders, development only (off by default: BN_GENERATION_WORKER_ENABLED=1; :8094)
+#   ./dev.sh workers start research        the one worker that reads websites (off by default: BN_RESEARCH_COLLECTION=1; :8095)
 #                                      opt-in distributed dev mode: BN_TEMPORAL_DISPATCH=queue ./dev.sh up
 #   ./dev.sh idp up|stop|status|env [--export|--check]|seed   dev-only loopback OIDC provider (.run/idp.env auto-loaded)
 #   ./dev.sh setup [backend|frontend]  install backend (.venv via uv) and frontend (node_modules) from lockfiles
@@ -74,7 +75,7 @@ root_env_value() { # NAME -> value from the root .env, or empty
   sed -n "s/^[[:space:]]*$1=[[:space:]]*//p" "$ROOT/.env" | tail -n 1 | tr -d '\r"'"'"
 }
 # Mission 38 lane H: also the worker health ports and the (non-secret) dispatch mode.
-for _k in BN_BACKEND_PORT BN_FRONTEND_PORT BN_WATCHDOG_PORT BN_WORKER_CORE_PORT BN_WORKER_MEDIA_PORT BN_WORKER_PUBLISHER_PORT BN_WORKER_GENERATION_PORT BN_TEMPORAL_DISPATCH; do
+for _k in BN_BACKEND_PORT BN_FRONTEND_PORT BN_WATCHDOG_PORT BN_WORKER_CORE_PORT BN_WORKER_MEDIA_PORT BN_WORKER_PUBLISHER_PORT BN_WORKER_GENERATION_PORT BN_WORKER_RESEARCH_PORT BN_TEMPORAL_DISPATCH; do
   [ -n "${!_k:-}" ] || { _v="$(root_env_value "$_k")"; [ -z "$_v" ] || export "$_k=$_v"; }
 done
 BACKEND_PORT="${BN_BACKEND_PORT:-8000}"
@@ -84,7 +85,8 @@ WORKER_CORE_PORT="${BN_WORKER_CORE_PORT:-8091}"
 WORKER_MEDIA_PORT="${BN_WORKER_MEDIA_PORT:-8092}"
 WORKER_PUBLISHER_PORT="${BN_WORKER_PUBLISHER_PORT:-8093}"
 WORKER_GENERATION_PORT="${BN_WORKER_GENERATION_PORT:-8094}"
-for _p in "$BACKEND_PORT" "$FRONTEND_PORT" "$WATCHDOG_PORT" "$WORKER_CORE_PORT" "$WORKER_MEDIA_PORT" "$WORKER_PUBLISHER_PORT" "$WORKER_GENERATION_PORT"; do
+WORKER_RESEARCH_PORT="${BN_WORKER_RESEARCH_PORT:-8095}"
+for _p in "$BACKEND_PORT" "$FRONTEND_PORT" "$WATCHDOG_PORT" "$WORKER_CORE_PORT" "$WORKER_MEDIA_PORT" "$WORKER_PUBLISHER_PORT" "$WORKER_GENERATION_PORT" "$WORKER_RESEARCH_PORT"; do
   case "$_p" in ''|*[!0-9]*) printf 'invalid port setting: %s\n' "$_p" >&2; exit 1 ;; esac
   [ "$_p" -ge 1 ] && [ "$_p" -le 65535 ] || { printf 'port out of range: %s\n' "$_p" >&2; exit 1; }
 done
@@ -589,7 +591,7 @@ restore_sandbox() { # TS --confirm bn_sandbox_dev
   case "$ts" in ''|*[!0-9TZ]*) die "not the name of a backup: $ts" ;; esac
   dir="$BACKUP_DIR/$ts"; [ -s "$dir/$SANDBOX_DB.dump" ] || die "no backup in $dir"
   (cd "$dir" && sha256sum -c --quiet SHA256SUMS) || die "the backup is damaged; nothing changed"
-  for p in "$BACKEND_PORT" "$WORKER_CORE_PORT" "$WORKER_PUBLISHER_PORT" "$WORKER_GENERATION_PORT"; do
+  for p in "$BACKEND_PORT" "$WORKER_CORE_PORT" "$WORKER_PUBLISHER_PORT" "$WORKER_GENERATION_PORT" "$WORKER_RESEARCH_PORT"; do
     port_busy "$p" && die "something still runs on :$p; nothing changed (./dev.sh stop)"; done
   aside="$(sandbox_db set-aside | tail -n 1 | tr -d '\r')" || die "the present database was not set aside; nothing changed"
   case "$aside" in "${SANDBOX_DB}"_kept_*) ;; *) die "the present database was not set aside; nothing changed" ;; esac
@@ -660,6 +662,7 @@ cmd_health() {
   [ -f "$RUN_DIR/worker-media.pid" ] && check "Worker media (proto-media)" "http://127.0.0.1:$WORKER_MEDIA_PORT/readyz"
   [ -f "$RUN_DIR/worker-publisher.pid" ] && check "Worker publisher (proto-publisher)" "http://127.0.0.1:$WORKER_PUBLISHER_PORT/readyz"
   [ -f "$RUN_DIR/worker-generation.pid" ] && check "Worker generation (proto-generation)" "http://127.0.0.1:$WORKER_GENERATION_PORT/readyz"
+  [ -f "$RUN_DIR/worker-research.pid" ] && check "Worker research (proto-research)" "http://127.0.0.1:$WORKER_RESEARCH_PORT/readyz"
   curl -s --max-time 5 "http://127.0.0.1:$BACKEND_PORT/sandbox/v1/system/health" 2>/dev/null | sed 's/^/  /' || true
   echo
 }
@@ -808,14 +811,16 @@ write_idp_env() { # print-env output -> .run/idp.env (atomic, 0600)
 # worker takes the three provider keys from the shell environment or, itself, from the root .env. Every order still needs the
 # owner's development authorization (./dev.sh activate-benchmark). Give the API the same switch, so that it queues real runs
 # while the worker is away. Health :8094.
+# research (Mission 48, PROPOSED ADR-0089): reads the websites people approved, never part of `all`. It holds no key of any kind. One
+# switch, BN_RESEARCH_COLLECTION=1, for this worker, the core worker and the API (give it to ./dev.sh backend as well). Health :8095.
 # Opt-in distributed dev mode: BN_TEMPORAL_DISPATCH=queue ./dev.sh up   (starts both workers before the backend;
 # `up` starts both workers in the default `inprocess` mode too: schedules, checks and imports run there; BN_UP_WORKERS=0 leaves them out).
 dispatch_mode() {
   local m; m="$(printf '%s' "${BN_TEMPORAL_DISPATCH:-inprocess}" | tr '[:upper:]' '[:lower:]')"
   case "$m" in inprocess|queue) printf '%s' "$m" ;; *) die "BN_TEMPORAL_DISPATCH must be inprocess or queue (got '$m')" ;; esac
 }
-worker_port() { case "$1" in core) echo "$WORKER_CORE_PORT" ;; publisher) echo "$WORKER_PUBLISHER_PORT" ;; generation) echo "$WORKER_GENERATION_PORT" ;; *) echo "$WORKER_MEDIA_PORT" ;; esac; }
-worker_roles() { case "${1:-all}" in all) echo "core media" ;; core|media|publisher|generation) echo "$1" ;; *) die "role must be core, media, publisher, generation or all (core and media)" ;; esac; }
+worker_port() { case "$1" in core) echo "$WORKER_CORE_PORT" ;; publisher) echo "$WORKER_PUBLISHER_PORT" ;; generation) echo "$WORKER_GENERATION_PORT" ;; research) echo "$WORKER_RESEARCH_PORT" ;; *) echo "$WORKER_MEDIA_PORT" ;; esac; }
+worker_roles() { case "${1:-all}" in all) echo "core media" ;; core|media|publisher|generation|research) echo "$1" ;; *) die "role must be core, media, publisher, generation, research or all (core and media)" ;; esac; }
 workers_ready() { local r; for r in core media; do curl -fs -o /dev/null --max-time 2 "http://127.0.0.1:$(worker_port "$r")/readyz" || return 1; done; }
 
 # Mission 41 central (item 11): the media store backend the API uses (non-secret: the shell, else the root .env).
@@ -833,7 +838,7 @@ worker_env_lines() { # role
   v=0; [ "$role" = generation ] && [ "${BN_GENERATION_WORKER_ENABLED:-0}" = 1 ] && v=1
   printf 'BN_PROVIDER_REAL_ENABLED=%s\nBN_WORKER_STATUS_FILE=%s\n' "$v" "$RUN_DIR/worker-$role.status.json"
   # Non-secret worker tuning / media tool settings pass through when the developer set them.
-  for k in BN_TEMPORAL_CORE_QUEUE BN_TEMPORAL_MEDIA_QUEUE BN_TEMPORAL_PUBLISHER_QUEUE BN_TEMPORAL_GENERATION_QUEUE BN_WORKER_MAX_ACTIVITIES BN_WORKER_MAX_WORKFLOW_TASKS \
+  for k in BN_TEMPORAL_CORE_QUEUE BN_TEMPORAL_MEDIA_QUEUE BN_TEMPORAL_PUBLISHER_QUEUE BN_TEMPORAL_GENERATION_QUEUE BN_RESEARCH_QUEUE BN_WORKER_MAX_ACTIVITIES BN_WORKER_MAX_WORKFLOW_TASKS \
            BN_WORKER_GRACEFUL_SHUTDOWN_S BN_WORKER_HEARTBEAT_S BN_WORKER_HEARTBEAT_TIMEOUT_S BN_FFMPEG_PATH \
            BN_MEDIA_RENDERER BN_MEDIA_VIDEO_CODEC BN_MEDIA_FFMPEG_LICENSE_POLICY BN_MEDIA_SCRATCH_DIR BN_BRAND_FONTS_DIR \
            BN_BRAND_TEMPLATES_FILE; do
@@ -848,7 +853,7 @@ worker_env_lines() { # role
   # root .env) and ONLY with BN_MEDIA_ARTIFACT_STORE_SCOPE=media-artifacts (the worker guard's exception). It authorizes
   # nothing: the media worker also needs the database-issued grant (./dev.sh cloudinary grant) after the live human
   # activation and refuses without it; the core worker registers outputs from the credential-free index view.
-  if [ "$(media_store_backend)" = cloudinary ]; then
+  if [ "$role" != research ] && [ "$(media_store_backend)" = cloudinary ]; then
     printf 'BN_MEDIA_STORE_BACKEND=cloudinary\n'
     for k in BN_MEDIA_ARTIFACT_STORE_SCOPE BN_MEDIA_CLOUDINARY_CONFIG BN_MEDIA_CLOUDINARY_INDEX_DIR; do
       v="${!k:-$(root_env_value "$k")}"; [ -z "$v" ] || printf '%s=%s\n' "$k" "$v"
@@ -882,6 +887,15 @@ worker_env_lines() { # role
       done
     fi
   fi
+  # Mission 48: one switch hands every collection from the API and the core worker to the research worker.
+  if [ "$role" = core ] || [ "$role" = research ]; then
+    v=0; [ "${BN_RESEARCH_COLLECTION:-0}" = 1 ] && v=1
+    printf 'BN_RESEARCH_COLLECTION=%s\n' "$v"
+    if [ "$role" = research ]; then
+      printf 'BN_RESEARCH_WORKER_ENABLED=%s\nBN_CONNECTOR_EGRESS_ENABLED=%s\n' "$v" "$v"
+      [ -z "${BN_CONNECTOR_EGRESS_CONFIG:-}" ] || printf 'BN_CONNECTOR_EGRESS_CONFIG=%s\n' "$BN_CONNECTOR_EGRESS_CONFIG"
+    fi
+  fi
   # Mission 45: the core worker runs the Guardian checks. Outside addresses are asked only with the two switches; the names
   # BN_ALERT_* are the settings of the alert receivers (chat, sender), taken from this shell only.
   if [ "$role" = core ]; then
@@ -898,14 +912,14 @@ worker_env_lines() { # role
     [ "$role" = core ] && printf 'BN_GENERATION_WORKER_ENABLED=%s\n' "${BN_GENERATION_WORKER_ENABLED:-0}"
     for k in $AGENT_MARKS; do [ -z "${!k:-}" ] || printf '%s=1\n' "$k"; done
   fi
-  if [ "$role" = core ] || [ "$role" = publisher ] || [ "$role" = generation ]; then
+  if [ "$role" = core ] || [ "$role" = publisher ] || [ "$role" = generation ] || [ "$role" = research ]; then
     load_sandbox_env
     printf 'BN_PROTO_APP_PASSWORD=%s\nBN_PROTO_AUDIT_HMAC_KEY=%s\nBN_PROTO_AUDIT_KEY_ID=%s\n' \
       "$BN_SANDBOX_APP_PASSWORD" "$BN_SANDBOX_AUDIT_KEY" "$BN_SANDBOX_AUDIT_KEY_ID"
     # POSTGRES_PORT/host come from the compose file layer (read, never exported, so the guard sees no admin value).
     printf 'BN_COMPOSE_ENV_FILE=%s\nBN_SANDBOX_STATE_FILE=%s\nBN_MEDIA_STORE_DIR=%s\n' "$(compose_env)" "$STATE_FILE" \
       "${BN_MEDIA_STORE_DIR:-$MEDIA_STORE_DIR}"
-    [ "$role" = publisher ] || printf 'BN_PRODUCTION_RUNS_DIR=%s\n' "$PRODUCTION_RUNS_DIR"  # the API reads the run artifacts the worker writes
+    [ "$role" = publisher ] || [ "$role" = research ] || printf 'BN_PRODUCTION_RUNS_DIR=%s\n' "$PRODUCTION_RUNS_DIR"  # the API reads the run artifacts the worker writes
   fi
 }
 # Runs a command in the role's clean environment.
@@ -948,16 +962,16 @@ cmd_workers() {
         record_listener "worker-$r" "$port"
       done ;;
     stop)
-      for r in $(worker_roles "${1:-all}") $([ "${1:-all}" = all ] && for r in publisher generation; do [ -f "$RUN_DIR/worker-$r.pid" ] && echo "$r"; done); do stop_pidfile "worker-$r"; done ;;
+      for r in $(worker_roles "${1:-all}") $([ "${1:-all}" = all ] && for r in publisher generation research; do [ -f "$RUN_DIR/worker-$r.pid" ] && echo "$r"; done); do stop_pidfile "worker-$r"; done ;;
     status)
-      for r in core media publisher generation; do
+      for r in core media publisher generation research; do
         local port body; port="$(worker_port "$r")"
         body="$(curl -s --max-time 3 "http://127.0.0.1:$port/status" 2>/dev/null || true)"
         if [ -n "$body" ]; then printf '  worker %-5s :%s  %s\n' "$r" "$port" "$body"
         else printf '  worker %-5s :%s  not running\n' "$r" "$port"; fi
       done
       say "API dispatch mode for ./dev.sh backend: $(dispatch_mode)" ;;
-    *) die "usage: ./dev.sh workers start|stop|status|check [core|media|publisher|generation|all]" ;;
+    *) die "usage: ./dev.sh workers start|stop|status|check [core|media|publisher|generation|research|all]" ;;
   esac
 }
 stop_pidfile() { # name -> stops the process recorded in .run/<name>.pid (listener tree on Windows)
@@ -1073,6 +1087,11 @@ cmd_selftest() {
   case " $pub " in *" BN_YOUTUBE_TOKEN_KEY="*|*" POSTGRES_"*|*" BN_PROVIDER_REAL_ENABLED=0 "*) bad "generation env holds something it must not" ;; *" OPENAI_API_KEY="*) ok "generation env: provider keys, no vault or admin credential" ;; *) bad "generation env lacks the provider key" ;; esac
   pub="$(BN_GENERATION_WORKER_ENABLED= OPENAI_API_KEY=x SANDBOX_ENV="$t/sandbox.env" BN_COMPOSE_ENV_FILE="$t/compose.env" worker_env_lines generation; for r in core media publisher; do BN_GENERATION_WORKER_ENABLED=1 OPENAI_API_KEY=x SANDBOX_ENV="$t/sandbox.env" BN_COMPOSE_ENV_FILE="$t/compose.env" worker_env_lines "$r"; done)"
   case "$pub" in *OPENAI_API_KEY*|*BN_PROVIDER_REAL_ENABLED=1*) bad "a provider key reached a worker that must not have it" ;; *) ok "no provider key for core, media, publisher or a generation worker that is off" ;; esac
+  # Mission 48: the research worker has the way out and no key; core only learns that the collection is handed over
+  pub="$(BN_RESEARCH_COLLECTION=1 BN_MEDIA_STORE_BACKEND=cloudinary BN_MEDIA_ARTIFACT_STORE_SCOPE=media-artifacts CLOUDINARY_API_SECRET=c OPENAI_API_KEY=x BN_YOUTUBE_TOKEN_KEY=k SANDBOX_ENV="$t/sandbox.env" BN_COMPOSE_ENV_FILE="$t/compose.env" worker_env_lines research | tr '\n' ' ')"
+  case " $pub " in *_API_KEY=*|*" BN_YOUTUBE_TOKEN_KEY="*|*" POSTGRES_"*|*CLOUDINARY*|*" BN_PROVIDER_REAL_ENABLED=1 "*) bad "research env holds something it must not" ;; *" BN_RESEARCH_WORKER_ENABLED=1 BN_CONNECTOR_EGRESS_ENABLED=1 "*) ok "research env: the way out, no key" ;; *) bad "research env lacks its switches" ;; esac
+  pub="$(BN_RESEARCH_COLLECTION= SANDBOX_ENV="$t/sandbox.env" BN_COMPOSE_ENV_FILE="$t/compose.env" worker_env_lines research; for r in core media publisher generation; do BN_RESEARCH_COLLECTION=1 SANDBOX_ENV="$t/sandbox.env" BN_COMPOSE_ENV_FILE="$t/compose.env" worker_env_lines "$r"; done)"
+  case "$pub" in *BN_CONNECTOR_EGRESS_ENABLED=1*|*BN_RESEARCH_WORKER_ENABLED=1*) bad "a worker other than research got the way out" ;; *) ok "no way out for core, media, publisher, generation or a research worker that is off" ;; esac
   media="$(OPENAI_API_KEY=x HEYGEN_API_KEY=y BN_PROTO_DEV_TOKENS=z SANDBOX_ENV="$t/sandbox.env" worker_env_lines media | cut -d= -f1 | tr '\n' ' ')"
   core="$(OPENAI_API_KEY=x SANDBOX_ENV="$t/sandbox.env" BN_COMPOSE_ENV_FILE="$t/compose.env" worker_env_lines core | cut -d= -f1 | tr '\n' ' ')"
   case " $media $core " in *" OPENAI_API_KEY "*|*" HEYGEN_API_KEY "*|*" BN_PROTO_DEV_TOKENS "*|*" POSTGRES_"*) bad "credential leaked into a worker env" ;; *) ok "no provider/dev/admin credential reaches a worker env" ;; esac

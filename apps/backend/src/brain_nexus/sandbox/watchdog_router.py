@@ -169,6 +169,27 @@ def read_last_challenge(path: str | None) -> tuple[bool, dict[str, Any] | None]:
         return False, None
 
 
+def read_alerts(path: str | None) -> dict[str, Any] | None:
+    """Mission 48 (B-21): whom the watchdog can tell, and the receivers whose last two messages did not arrive. ``None``: it cannot be read."""
+    if not path or not Path(path).is_file():
+        return None
+    try:
+        conn = _open(Path(path))
+        try:
+            r = conn.execute("SELECT payload FROM events WHERE kind='alerts.setup' ORDER BY seq DESC LIMIT 1").fetchone()
+            tries: dict[str, list[tuple[str, str]]] = {}
+            if conn.execute("SELECT 1 FROM sqlite_master WHERE name='deliveries'").fetchone():  # a watchdog from before has none
+                for d in conn.execute("SELECT sink, result, code FROM deliveries ORDER BY seq DESC LIMIT 500"):
+                    tries.setdefault(str(d["sink"])[:60], []).append((str(d["result"]), str(d["code"])[:60]))
+        finally:
+            conn.close()
+        s = json.loads(r["payload"]) if r else {}
+        return {"on": s.get("on") is True, "somebody": s.get("somebody") is True,
+                "broken": sorted((k, v[0][1]) for k, v in tries.items() if len(v) > 1 and all(x[0] != "delivered" for x in v[:2]))}
+    except (sqlite3.Error, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
 def _query(path: Path) -> dict[str, list[dict[str, Any]]]:
     conn = _open(path)
     # one look into the index for each service: the heartbeats themselves are never read through

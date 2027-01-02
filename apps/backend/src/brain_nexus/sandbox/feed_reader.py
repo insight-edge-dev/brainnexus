@@ -27,7 +27,7 @@ from brain_nexus.connectors import safe_parse as sp
 from brain_nexus.connectors.egress import EgressRefused
 from brain_nexus.core.contracts import format_utc
 from brain_nexus.sandbox.intelligence_collect import MAX_ENTRIES_PER_RUN, CollectorError, RawEntry, SourceView, _parse_time
-from brain_nexus.sandbox.knowledge_collectors import default_egress, egress_enabled, html_text, parse_feed
+from brain_nexus.sandbox.knowledge_collectors import collection_on, default_egress, egress_enabled, handed_over, html_text, parse_feed, shown_egress
 
 UTC = timezone.utc
 CONNECTOR = "research_feed"

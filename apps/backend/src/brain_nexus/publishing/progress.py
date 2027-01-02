@@ -41,6 +41,16 @@ WORDS: dict[str, tuple[str, str]] = {
     "TEST_ONLY": ("Test run, not published", "This job goes to a stand-in. Nothing reaches a platform."),
 }
 
+# Mission 48: the same key for a post on another platform, where the words above speak of a video or of YouTube
+ON: dict[str, dict[str, tuple[str, str]]] = {
+    "telegram": {"WILL_BE_SENT": ("Released for posting", "People released it. The application posts it in the channel at its time. Nothing is published yet.")},
+    "facebook": {
+        "WILL_BE_SENT": ("Released for posting", "People released it. The application posts it on the Page at its time. Nothing is published yet."),
+        "UPLOADED_BY_APP": ("Posted, not public", "The application put it on the Page as a post that is not public, and Facebook confirmed it. The public cannot see it."),
+        "KEPT_PRIVATE": ("Posted, kept from the public by Facebook", "A public post was asked for, and Facebook does not show it to the public."),
+    },
+}
+
 
 class JobProgress(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -120,14 +130,15 @@ def _key(job: dict[str, Any], kind: str | None, release: dict[str, Any] | None, 
 def of(job: dict[str, Any], kind: str | None, release: dict[str, Any] | None = None, now: datetime | None = None,
        back: str | None = None, public: bool = False) -> dict[str, str]:
     key = _key(job, kind, release, now or datetime.now(timezone.utc), back, public)
-    return {"key": key, "label": WORDS[key][0], "text": WORDS[key][1]}
+    label, words = ON.get(job.get("platform") or "", {}).get(key) or WORDS[key]
+    return {"key": key, "label": label, "text": words}
 
 
 def of_jobs(conn: Connection, tenant: str, job_ids: Iterable[Any], now: datetime | None = None) -> dict[str, dict[str, str]]:
     """``{job_id: {key, label, text}}``. An id of another client is left out."""
     ids = sorted({str(j) for j in job_ids})
     rows = conn.execute(text(
-        "SELECT j.job_id, j.brand_id, j.state, j.synthetic, j.platform_ref, j.receipt, j.not_before, j.content_version,"
+        "SELECT j.job_id, j.brand_id, j.platform, j.state, j.synthetic, j.platform_ref, j.receipt, j.not_before, j.content_version,"
         " a.approver_kind, a.decision, a.content_version AS approved_version,"
         " r.state AS r_state, r.outcome, r.expires_at, r.way FROM publication_jobs j"
         " LEFT JOIN approvals a ON a.tenant_id = j.tenant_id AND a.approval_id = j.approval_id"

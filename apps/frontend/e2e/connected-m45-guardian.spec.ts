@@ -34,19 +34,22 @@ const LOST = { request_id: "00000000-0000-4000-8000-000000000902", tenant_id: "p
 const LINK = { url: "https://fixture.example/offer", tenant_id: "fx-client-a", brand_id: "fx-brand-a", state: "not_checked", may_be_published: false, reason: "never checked", search: null, content: { state: "unknown", holds: [], found: [], unknown: [], notice: null, sha256: null, read_at: null, look_sha256: null, look: null }, last_check: null };
 const CONNECTION = { tenant_id: "fx-client-a", platform: "youtube", account_id: "fx-acc-yt", brand_id: "fx-brand-a", name: "Fixture channel", state: "critical", posts_wait: true, text: "The permission was taken back.", code: "REVOKED", renewed_at: null, since: T, test_connection: true, ends_at: null };
 const REFUSED = { person_tenant: "fx-client-a", actor_id: "fx-editor", aimed_client: "fx-client-b", sort: "outside", refused: 7, most_in_a_quarter: 6, first_at: T, last_at: T, code: "SCOPE_DENIED", route: "GET /sandbox/v1/clients/{tenant_id}" };
-const QUEUED = { run_id: "00000000-0000-4000-8000-0000000000c1", tenant_id: "fx-client-a", brand_id: "fx-brand-a", automation_id: "fx-auto-1", name: "Fixture automation", trigger: "schedule", status: "queued", priority: 2, priority_name: "On schedule", created_at: T, started_at: null, attempt: 1, why: "CLIENT_SHARE", why_text: "This client uses its share of the places." };
+const QUEUED = { run_id: "00000000-0000-4000-8000-0000000000c1", tenant_id: "fx-client-a", brand_id: "fx-brand-a", automation_id: "fx-auto-1", name: "Fixture automation", trigger: "schedule", status: "queued", priority: 2, priority_name: "On schedule", created_at: T, started_at: null, attempt: 1, why: "CLIENT_SHARE", why_text: "This client uses its share of the places.", no_progress_since: null };
 const ENDED = {
   item_id: "00000000-0000-4000-8000-0000000000d1", tenant_id: "fx-client-a", brand_id: "fx-brand-a", job_id: "fx-job-1", ending_id: "fx-end-1", platform: "youtube", platform_ref: null, todo: "take_down_or_renew", state: "open", created_at: T,
   outcome: null, report_note: null, observed_at: null, reported_by: null, settled_by: null, settled_at: null, why: "expired", ended_at: T,
 };
 const WAITS = { tenant_id: "fx-client-a", brand_id: "fx-brand-a", job_id: "fx-job-2", platform: "whatsapp", why: "APPROVAL_EXPIRED", since: T };
-const RECEIVER = { receiver_id: "00000000-0000-4000-8000-0000000000e1", kind: "telegram", name: "Fixture duty phone", secret_name: "BN_ALERT_SENDER", target_name: "BN_ALERT_CHAT", min_severity: "critical", enabled: false, version: 1, updated_by: "fx-admin", updated_at: T, last_delivery: null };
+const RECEIVER = { receiver_id: "00000000-0000-4000-8000-0000000000e1", kind: "telegram", name: "Fixture duty phone", secret_name: "BN_ALERT_SENDER", target_name: "BN_ALERT_CHAT", min_severity: "critical", step: 1, after_minutes: null, enabled: false, version: 1, updated_by: "fx-admin", updated_at: T, last_delivery: null };
+const SECOND = { ...RECEIVER, receiver_id: "00000000-0000-4000-8000-0000000000e2", name: "Fixture second person", target_name: "BN_ALERT_CHAT_SECOND", step: 2, after_minutes: 30, enabled: true, version: 2, last_delivery: { result: "failed", code: "HTTP_500", receipt: null, stand_in: false, at: T } };
 const KEPT = (o: object = {}) => ({ version: 0, days: null, next: null, events: 1234, oldest_at: T, last_text: "No duration is recorded: the events are kept without end.", last_at: T, history: [], ...o });
 const answer = (state: string, value: number | null, text: string) => ({ state, value, text });
 
+const ENDS = (o: object = {}) => ({ kind: "real_content", kind_label: "Real AI content on this server", key: "real_content:1", name: "Real AI content on this server", tenant_id: "platform-operator", brand_id: null, last_day: "2027-01-05", ends_at: "2027-01-06T00:00:00.000Z", days_left: 3, state: "critical", words: "ends in 3 days", stops: "No real text, picture, voice or film is ordered for anybody.", who: "The Super Admin approves again", page: "/spending", note: null, ...o });
 const GETS: Record<string, unknown> = {
   "guardian/overview": { checks: PASS(), measurements: [measure("memory_used", "unknown", null, "percent"), measure("disk_used", "warning", 78, "percent"), measure("waiting", "ok", 0, "runs")], open_alerts: { critical: 1 } },
   "guardian/alerts": { items: [ALERT] },
+  "guardian/ends-soon": { items: [ENDS(), ENDS({ kind: "work_exception", kind_label: "Work without a subscription", key: "work_exception:1", name: "Work without a subscription", tenant_id: "fx-client-a", last_day: "2027-01-06", days_left: -1, state: "ended", words: "has ended", stops: "No new paid work starts.", who: "The platform team", page: null })], no_end_known: [{ kind: "connection", kind_label: "Connection of a channel", name: "Fixture channel on Youtube", tenant_id: "fx-client-a", brand_id: "fx-brand", why: "The platform does not say when this permission ends.", page: "/platform/guardian/connections" }], steps: [14, 7, 3, 1], days: 60, at: T },
   "guardian/renewals": { items: [RENEWAL], not_listed: [{ kind: "certificate", name: "Certificate of the application", secret_name: null, blocks_level: null, blocks_key: null }], steps: [30, 15, 7, 3, 1] },
   "guardian/connectors": { items: [CONN(), CONN({ connector_id: "youtube", label: "YouTube channels of clients", does: ["read", "send"], state: "waiting", waits: ENTRY, you_may_decide: true, history: [ENTRY] })] },
   "guardian/providers": { runway: [RUNWAY(), RUNWAY({ provider_id: "heygen", balance: 9_000_000, left: 9_000_000, as_of: T, source: "person", person_name: "Fixture Owner", proof: "page", used_since: 0, per_day: 1_000_000, days_left: 9, state: "ok", reason: "Enough for now." })], models: [MODEL({}), MODEL({ ordered: "fixture-model-b", served: "fixture-model-c", state: "critical" }), MODEL({ provider_id: "heygen", ordered: "fixture-film", served: null, state: "unknown" })], plans: [PLAN(), CHANGED] },
@@ -76,8 +79,8 @@ async function say(page: Page, dialog: string, words: string) {
 }
 
 const PAGES: [string, string, unknown][] = [
-  ...["", "/renewals", "/providers", "/links", "/connections", "/endings", "/queue", "/capacity", "/backups", "/receivers"].map((p): [string, string, unknown] => [`/platform/guardian${p}`, p.slice(1) || (p ? "" : "overview"), CTX_ADMIN]),
-  ...["", "/renewals", "/links", "/connections", "/endings"].map((p): [string, string, unknown] => [`/workspace/watch${p}`, p.slice(1) || "queue", CTX_EDITOR]),
+  ...["", "/soon", "/renewals", "/providers", "/links", "/connections", "/endings", "/queue", "/capacity", "/backups", "/receivers"].map((p): [string, string, unknown] => [`/platform/guardian${p}`, p.slice(1) || (p ? "" : "overview"), CTX_ADMIN]),
+  ...["", "/soon", "/renewals", "/links", "/connections", "/endings"].map((p): [string, string, unknown] => [`/workspace/watch${p}`, p.slice(1) || "queue", CTX_EDITOR]),
 ];
 for (const [path, section, ctx] of PAGES) {
   test(`${path} shows its data and never scrolls sideways`, async ({ page }) => {
@@ -94,6 +97,20 @@ for (const [path, section, ctx] of PAGES) {
     await usable(page, path);
   });
 }
+
+test("what ends soon says the day, what stops, who renews it and where, and never guesses an end", async ({ page }) => {
+  const log = await open(page, "/platform/guardian/soon");
+  const first = page.getByTestId("ends-item").first();
+  for (const words of ["2027-01-05", "Ends in 3 days", "No real text", "The Super Admin approves again"]) await expect(first).toContainText(words);
+  await expect(first.getByRole("link", { name: "Open the page" })).toHaveAttribute("href", "/spending");
+  await expect(page.locator('[data-kind="work_exception"]')).toContainText("Ask the platform team");
+  await expect(page.getByTestId("ends-unknown")).toContainText("does not say when");
+  await page.getByTestId("ends-whose").selectOption("fx-client-a");
+  await expect(page.getByTestId("ends-item")).toHaveCount(1);
+  await expect(page.getByTestId("ends-item").getByTestId("state")).toHaveClass("badge badge-bad");
+  await page.getByTestId("ends-days").selectOption("400");
+  await expect.poll(() => log.calls.some((x) => x.path === "guardian/ends-soon" && x.search.includes("days=400"))).toBeTruthy();
+});
 
 test("a value nobody could read says not known, a measured zero says zero", async ({ page }) => {
   await open(page, "/platform/guardian/capacity");
@@ -425,6 +442,12 @@ test("orders without a known outcome: only who may settle one is asked, with an 
   expect(posts(log.calls, path).map((c) => c.body)).toEqual([{ tenant_id: "platform-operator", charged_usd: "1.25", evidence: "Invoice of December, line 7" }]);
 });
 
+test("queue: a run that counts as running and does not move is not shown as work", async ({ page }) => {
+  await open(page, "/platform/guardian/queue", CTX_ADMIN, { "guardian/queue": { items: [{ ...QUEUED, status: "running", why: null, why_text: null, started_at: T, no_progress_since: T }], running: 1, waiting: 0, limits: { places: 4, kept_for_urgent: 1 } } });
+  await expect(page.getByTestId("queue-still")).toContainText("No progress since");
+  await expect(page.getByTestId("queue-item")).not.toContainText("At work");
+});
+
 test("queue: a client's team sees why work waits and may not take the places kept for urgent work", async ({ page }) => {
   const path = `guardian/queue/${QUEUED.run_id}/priority`;
   const log = await open(page, "/workspace/watch", CTX_EDITOR, {}, (c) => (c.path === path ? { body: { run_id: QUEUED.run_id, priority: 1, priority_name: "Next" } } : undefined));
@@ -448,7 +471,29 @@ test("alert receivers: only names of settings are asked, a new receiver is off, 
   await page.getByTestId("receiver-add").click();
   await say(page, "receiver-dialog", "Fixture second phone");
   await expect(page.getByTestId("receiver-done")).toContainText("still off");
-  expect(posts(log.calls, "guardian/receivers")[0].body).toEqual({ kind: "telegram", name: "Fixture second phone", secret_name: "BN_ALERT_SENDER", target_name: "BN_ALERT_CHAT", min_severity: "critical" });
+  expect(posts(log.calls, "guardian/receivers")[0].body).toEqual({ kind: "telegram", name: "Fixture second phone", secret_name: "BN_ALERT_SENDER", target_name: "BN_ALERT_CHAT", min_severity: "critical", step: 1, after_minutes: null });
+});
+
+test("alert receivers: a second person is told when nobody answers, and a message that did not arrive is shown", async ({ page }) => {
+  const list = { delivery_enabled: true, items: [RECEIVER] as unknown[] };
+  const log = await open(page, "/platform/guardian/receivers", CTX_ADMIN, { "guardian/receivers": list }, (c) => {
+    if (c.path === "guardian/receivers" && c.method === "POST") { list.items = [RECEIVER, SECOND]; return { body: { ...SECOND, enabled: false } }; }
+    if (c.path === `guardian/receivers/${SECOND.receiver_id}`) return { body: { ...SECOND, after_minutes: 60, version: 3 } };
+    return undefined;
+  });
+  await expect(page.getByTestId("no-second-step")).toBeVisible();
+  await page.getByTestId("receiver-add").click();
+  await page.getByLabel("When it is told").selectOption("2");
+  await say(page, "receiver-dialog", "Fixture second person");
+  await expect(page.getByTestId("receiver-done")).toContainText("still off");
+  expect(posts(log.calls, "guardian/receivers")[0].body).toEqual({ kind: "telegram", name: "Fixture second person", secret_name: "BN_ALERT_SENDER", target_name: "BN_ALERT_CHAT_SECOND", min_severity: "critical", step: 2, after_minutes: 30 });
+  const row = page.getByTestId("receiver").nth(1);
+  await expect(row.getByTestId("receiver-step")).toHaveText("Second step: after 30 minutes without an answer");
+  await expect(row).toContainText("not delivered (HTTP_500)");
+  await expect(page.getByTestId("no-second-step")).toHaveCount(0);
+  await row.getByTestId("receiver-wait").selectOption("60");
+  await expect(page.getByTestId("receiver-done")).toContainText("after 60 minutes");
+  expect(posts(log.calls, `guardian/receivers/${SECOND.receiver_id}`)[0].body).toEqual({ version: 2, enabled: true, min_severity: "critical", after_minutes: 60 });
 });
 
 test("backups: nothing found is not known, never good", async ({ page }) => {

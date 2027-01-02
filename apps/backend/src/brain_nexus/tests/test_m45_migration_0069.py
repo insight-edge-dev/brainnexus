@@ -17,7 +17,7 @@ def shape(engine) -> tuple[set, bool]:
     with engine.connect() as c:
         cols = {tuple(r) for r in c.execute(text(
             "SELECT table_name, column_name FROM information_schema.columns WHERE table_name LIKE 'guardian_%' OR table_name IN"
-            " ('automation_runs', 'provider_requests')")) if r[1] != "started_at"}  # 0065 comes later and adds it
+            " ('automation_runs', 'provider_requests')")) if r[1] not in ("started_at", "step", "after_minutes")}  # 0065 and 0139 come later and add them
         return cols, bool(c.execute(text("SELECT count(*) FROM pg_proc WHERE proname='automation_load'")).scalar())
 
 

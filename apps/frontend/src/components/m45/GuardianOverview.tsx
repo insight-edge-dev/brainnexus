@@ -20,12 +20,13 @@ import { EmptyState, Notice } from "../ui/primitives";
 import { Card, GuardianFrame, StateBadge } from "./GuardianFrame";
 
 const NAME: Record<string, string> = {
-  memory_used: "Memory in use", disk_used: "Disk in use", waiting: "Runs that wait", running: "Runs at work", waiting_oldest: "Longest wait", workers: "Workers",
+  memory_used: "Memory in use", disk_used: "Disk in use", waiting: "Runs that wait", running: "Runs at work", waiting_oldest: "Longest wait", workers: "Workers", queue_age: "An order waits for a worker",
+  stuck_work: "Runs without progress", failed_work: "Runs that failed in the last day", collection: "Sources that are not read in time",
   watchdog_alive: "Watchdog", watchdog_challenge: "Watchdog: last weekly challenge", unusual_look: "Unusual figures of the day", event_keeping: "Old events removed",
   handoffs_complete: "Steps handed over completely", effects_twice: "Posts made twice",
   backup_age: "Age of the newest backup", restore_check: "Last restore check", restore_time: "Time a restore takes", backup_away: "Copy away from the server", runway_days: "Balance lasts",
 };
-const SERVER = ["memory_used", "disk_used", "workers", "running", "waiting", "waiting_oldest"];
+const SERVER = ["memory_used", "disk_used", "workers", "queue_age", "running", "waiting", "waiting_oldest"];
 
 function said(m: GuardianMeasurement): string | null {
   const t = m.detail.text ?? m.detail.reason;
@@ -54,7 +55,7 @@ export function Measured({ items }: { items: GuardianMeasurement[] }) {
         <tbody>
           {items.map((m) => (
             <tr key={`${m.measure}-${m.subject}`} data-testid="measurement" data-measure={m.measure} data-state={m.state}>
-              <th scope="row">{NAME[m.measure] ?? m.measure}<div className="small muted">{m.measure === "runway_days" || m.measure.endsWith("_used") ? m.subject : null}</div></th>
+              <th scope="row">{NAME[m.measure] ?? m.measure}<div className="small muted">{m.measure === "runway_days" || m.measure === "queue_age" || m.measure.endsWith("_used") ? m.subject : null}</div></th>
               <td data-label="Value"><div>{m.measure === "runway_days" && m.value === null && m.state === "ok" ? "nothing used" : valueText(m.value, m.unit)}{said(m) ? <div className="small muted">{said(m)}</div> : null}</div></td>
               <td data-label="State"><div><StateBadge state={m.state} /></div></td>
               <td data-label="Measured" className="small"><div>{relativeTime(m.measured_at)}{m.old ? " · too old" : ""}<div className="muted">{m.source}</div></div></td>

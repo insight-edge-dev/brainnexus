@@ -6,6 +6,7 @@
 #   install.sh keys FORM ENV   optional: copies only the keys of outside services from an existing .env into the form. Nothing uses them yet
 #   install.sh files FORM  FORM = your filled copy of infra/deploy/server.env.example. Makes the missing internal secrets once, puts all
 #                          settings into /etc/brain-nexus, makes the internal certificates, installs the backup job and the command bn
+#   install.sh switch FORM on an installed server, after a switch in the form was changed: files, check, start and health in one command, also back
 #   install.sh build       staging rules only: makes the three images from this release folder (production takes them by digest)
 #   install.sh check       settings accepted? images there?
 #   install.sh database    PostgreSQL, roles, databases of the application, Temporal and Keycloak
@@ -26,11 +27,17 @@ die() { echo "install: $*" >&2; exit 2; }
 REL="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"; D="$REL/infra/deploy"
 say() { echo "install: $*"; }
 val() { sed -n "s/^$1=//p" "$E/${2:-deploy.env}" | tail -1; }
+any_on() { local x; for x in YOUTUBE TELEGRAM FACEBOOK; do [ "$(val "BN_${x}_$1_ENABLED")" != 1 ] || return 0; done; return 1; }  # CONNECT or PUBLISH
+goes_out() { [ "$(val BN_RESEARCH_COLLECTION)" = 1 ] || [ "$(val BN_ALERT_DELIVERY_ENABLED)" = 1 ]; }
 step="${1:-}"
 
 if [ "$step" = keys ]; then
   python3 "$D/host/make_server_files.example.py" "${2:?the form}" --take-keys "${3:?the existing .env}"
   say "keys done. Delete the .env now: shred -u $3"; exit 0
+fi
+if [ "$step" = switch ]; then
+  [ -r "$E/deploy.env" ] || die "only on an installed server. First: install.sh files FORM, and the steps after it"; me="$D/host/install.example.sh"
+  bash "$me" files "${2:?your filled form}"; for s in check start health; do bash "$me" $s; done; say "switch done: the server runs with the switches of the form"; exit 0
 fi
 if [ "$step" = files ]; then
   FORM="${2:?your filled copy of infra/deploy/server.env.example}"; was="$(sed -n 's/^BN_DEPLOY_ENV=//p' "$E/deploy.env" 2>/dev/null | tail -1 || true)"
@@ -38,6 +45,10 @@ if [ "$step" = files ]; then
   [ -z "$was" ] || [ "$was" = "$env" ] || die "this server is installed as $was; $env needs a server of its own"
   python3 "$D/host/make_server_files.example.py" "$FORM" || die "fill what is missing in $FORM, then repeat"
   [ -s "$SRC/deploy.env" ] && [ -s "$SRC/secrets/app.env" ] || die "$SRC does not hold the files"
+  made() { [ "$(sed -n "s/^$1=//p" "$SRC/deploy.env" | tail -1)" = 1 ]; }
+  # a server from before this worker existed has no certificate for it: known before anything is changed
+  later=""; if made BN_RESEARCH_COLLECTION && [ -e "$E/pg-tls" ] && [ ! -s "$E/temporal-tls/worker-research/client.crt" ]; then later=worker-research
+    [ -s "$E/internal-ca/ca.key" ] || die "the worker for collection needs a certificate of its own. Bring $E/internal-ca/ca.key back from its safe place for this command, then repeat. Nothing was changed"; fi
   install -d -m 0750 "$E" "$E/proxy"; install -d -m 0700 "$E/secrets"
   install -m 0640 "$SRC/deploy.env" "$SRC/backend.config.env" "$SRC/backup.env" "$SRC/backup-recipients.txt" "$E/"
   install -m 0644 "$SRC/proxy/Caddyfile" "$SRC/proxy/auth.caddy" "$E/proxy/"
@@ -51,12 +62,13 @@ if [ "$step" = files ]; then
   if [ ! -e /var/backups/brain-nexus/premigrate/CURRENT ]; then
     install -d -m 0755 /var/backups/brain-nexus/premigrate/none; ln -s none /var/backups/brain-nexus/premigrate/CURRENT; fi
   if [ ! -e "$E/pg-tls" ]; then bash "$D/host/internal_certs.example.sh" "$E" "$(val BN_TEMPORAL_TLS_SERVER_NAME)"; else say "certificates exist, kept"; fi
+  [ -z "$later" ] || bash "$D/host/internal_certs.example.sh" "$E" "$(val BN_TEMPORAL_TLS_SERVER_NAME)" 365 "$later"
   install -m 0755 "$D/backup/backup.example.sh" /usr/local/sbin/brain-nexus-backup; install -m 0644 "$D/backup/consistent_dump.sh" /usr/local/sbin/
   install -m 0755 "$D/host/idp_admin.example.sh" /usr/local/sbin/idp_admin.sh
   for u in service timer; do install -m 0644 "$D/backup/brain-nexus-backup.$u.example" "/etc/systemd/system/brain-nexus-backup.$u"; done
   systemctl daemon-reload
-  more=""; [ "$(val BN_YOUTUBE_CONNECT_ENABLED)" != 1 ] || more+=" -f $D/topology/compose.youtube-connect.yml"
-  if [ "$(val BN_YOUTUBE_PUBLISH_ENABLED)" = 1 ]; then more+=" -f $D/topology/compose.publisher.yml -f $D/topology/compose.youtube-publish.yml --profile publisher"
+  more=""; ! any_on CONNECT || more+=" -f $D/topology/compose.youtube-connect.yml"
+  if any_on PUBLISH; then more+=" -f $D/topology/compose.publisher.yml -f $D/topology/compose.youtube-publish.yml --profile publisher"
   else old="$(docker ps -aq --filter "label=com.docker.compose.project=brain-nexus-$env" --filter label=com.docker.compose.service=worker-publisher 2>/dev/null || true)"
     [ -z "$old" ] || { docker rm -f $old >/dev/null; say "the publisher worker is stopped and removed: nothing is uploaded any more"; }; fi
   if [ "$(val BN_GENERATION_WORKER_ENABLED)" = 1 ]; then more+=" -f $D/topology/compose.generation.yml --profile generation"
@@ -64,6 +76,13 @@ if [ "$step" = files ]; then
     [ -z "$old" ] || { docker rm -f $old >/dev/null; say "the worker for real content is stopped and removed; its files stay"; }; fi
   if [ "$(val BN_CLOUDINARY_ENABLED)" = 1 ]; then more+=" -f $D/topology/compose.cloudinary.yml"  # behind compose.generation.yml
     [ "$(val BN_GENERATION_WORKER_ENABLED)" != 1 ] || more+=" -f $D/topology/compose.cloudinary-generation.yml"; fi
+  if [ "$(val BN_ALERT_DELIVERY_ENABLED)" = 1 ]; then more+=" -f $D/topology/compose.guardian-egress.yml"; fi
+  if [ "$(val BN_RESEARCH_COLLECTION)" = 1 ]; then more+=" -f $D/topology/compose.research.yml --profile research"
+  else old="$(docker ps -aq --filter "label=com.docker.compose.project=brain-nexus-$env" --filter label=com.docker.compose.service=worker-research 2>/dev/null || true)"
+    [ -z "$old" ] || { docker rm -f $old >/dev/null; say "the worker for collection is stopped and removed: no website is read any more; what was collected stays"; }; fi
+  # the rule before the networks: neither program has a way out for one moment without it. It goes only when nobody needs it
+  if goes_out; then bash "$D/host/egress_firewall.example.sh"
+  elif [ -x /usr/local/sbin/brain-nexus-egress-firewall ] && [ -z "$(docker ps -q --filter "network=brain-nexus-$env-guardian-egress" 2>/dev/null)" ]; then bash "$D/host/egress_firewall.example.sh" remove; fi
   cat >/usr/local/sbin/bn <<B
 #!/usr/bin/env bash
 # Docker Compose for Brain Nexus with all its files (written by install.sh). Never: bn down -v
@@ -81,7 +100,8 @@ bn() { /usr/local/sbin/bn "$@"; }
 psql_in() { bn exec -T postgres sh -c 'psql -q -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d postgres'; }
 has() { [ "$(printf '%s' "$1" | bn exec -T postgres sh -c 'psql -X -At -U "$POSTGRES_USER" -d postgres')" = 1 ]; }
 real() { [ "$(val BN_GENERATION_WORKER_ENABLED)" = 1 ]; }
-publishes() { [ "$(val BN_YOUTUBE_PUBLISH_ENABLED)" = 1 ]; }
+publishes() { any_on PUBLISH; }
+collects() { [ "$(val BN_RESEARCH_COLLECTION)" = 1 ]; }
 store() { bn run --rm --no-deps -T backend python scripts/cloudinary_tool.py server-status; }
 py() { bn exec -T "$1" python -c "import urllib.request as u; print(u.urlopen('$2', timeout=5).read().decode()[:400])"; }
 
@@ -102,6 +122,8 @@ case "$step" in
     say "API and both workers accept the settings"
     if publishes; then bn run --rm --no-deps -T worker-publisher python -m brain_nexus.workflows.worker_main check --role publisher >/dev/null || die "worker publisher refuses these settings"
       say "the publisher worker accepts the settings. It uploads only what people released: page Publishing says what is missing"; fi
+    if collects; then bn run --rm --no-deps -T worker-research python -m brain_nexus.workflows.worker_main check --role research >/dev/null || die "worker research refuses these settings"
+      say "the worker for collection accepts the settings; it reads only sources that two people approved"; fi
     if real; then bn run --rm --no-deps -T worker-generation python -m brain_nexus.workflows.worker_main check --role generation >/tmp/bn-gen.json 2>&1 \
         || { tail -c 600 /tmp/bn-gen.json >&2; die "the worker for real content refuses these settings"; }
       say "the worker for real content accepts the settings; it orders nothing until two people open it on the page Spending approvals"; fi ;;
@@ -134,6 +156,7 @@ case "$step" in
     p=/var/lib/brain-nexus/promotion   # promote.sh: from staging to production rules, or the way back
     [ ! -s "$p" ] || grep -q '^finished ' "$p" || die "the switch of this server is not ended: move_data.sh restore and finish, or promote.sh back --confirm staging"
     [ ! -s "$p" ] || echo "started $(date -u +%Y-%m-%dT%H:%M:%SZ)" >>"$p"
+    ! goes_out || brain-nexus-egress-firewall check || die "nothing was started: the way out of collection and alerts is not limited. Repeat: install.sh files FORM"
     bn up -d --wait --wait-timeout 420 idp; /usr/local/sbin/idp_admin.sh setup
     # files that people replaced under the same name are read only by a new container
     ! real || bn up -d --no-deps --force-recreate backend worker-core worker-generation
@@ -151,7 +174,14 @@ case "$step" in
       [ -n "$(find "$E/generation/accounts" -name provider_accounts.json -mtime -7 2>/dev/null)" ] || say "LOOK  provider accounts not read in the last 7 days. Right while nobody opened real content; otherwise: bn logs worker-generation"
     else say "off   real AI content"; fi
     if publishes; then py worker-publisher http://127.0.0.1:8091/status | grep -q polling && say "ok    worker publisher takes work" || { say "NOT   worker publisher"; bad=1; }
-    else say "off   uploads to YouTube by the application"; fi
+      said="$(brain-nexus-publisher-firewall check 2>&1)" && say "ok    $said" || { say "NOT   the way out of the upload program is not limited: publisher_firewall.example.sh"; bad=1; }
+      for x in Telegram Facebook; do [ "$(val "BN_${x^^}_PUBLISH_ENABLED")" != 1 ] || grep -q "$x" <<<"$said" || { say "NOT   the firewall refuses $x: publisher_firewall.example.sh ${x,,}"; bad=1; }; done
+    else say "off   publishing by the application"; fi
+    if collects; then py worker-research http://127.0.0.1:8091/status | grep -q polling && say "ok    worker research takes work" || { say "NOT   worker research"; bad=1; }
+    else say "off   automatic collection from websites"; fi
+    if [ "$(val BN_ALERT_DELIVERY_ENABLED)" = 1 ]; then say "on    alerts to people: send the test message on the page Alert receivers and have the person confirm it"
+    else say "off   alerts outside the application"; fi
+    if goes_out; then said="$(brain-nexus-egress-firewall check 2>&1)" && say "ok    $said" || { say "NOT   $said"; bad=1; }; fi
     if [ "$(val BN_CLOUDINARY_ENABLED)" = 1 ]; then store >/dev/null 2>&1 && say "ok    finished media also goes to Cloudinary" \
         || say "LOOK  nothing goes to Cloudinary (media is kept on this server): the Super Admin connects it on the page Media Storage"
     else say "off   media at Cloudinary"; fi
@@ -170,6 +200,6 @@ case "$step" in
     w=activate; [ "$step" = cloudinary ] || w=stop
     bn run --rm --no-deps backend python scripts/cloudinary_tool.py "server-$w" "${@:2}" ;;
   cloudinary-status) store || true ;;
-  *) sed -n '6,20p' "$0" >&2; exit 2 ;;
+  *) sed -n '6,21p' "$0" >&2; exit 2 ;;
 esac
 say "$step done"

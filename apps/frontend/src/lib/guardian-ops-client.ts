@@ -1,6 +1,6 @@
 /** Mission 45: what is measured, what ends soon, what waits and what warns (/sandbox/v1/guardian). No keys, no content of a client. */
 import type {
-  BackupHealth, BalanceIn, BalanceStatement, BalanceStatementList, ConnectorRecordIn, ConnectorReviewIn, ConnectorState, ConnectorStateList, ConnectorStopIn, EndingList, EndItem, EndReportIn, EventKeepingIn, EventKeepingView, GuardianAlertDetail, GuardianAlertList, GuardianConnectionList, GuardianLink, GuardianLinkList, GuardianOverview, GuardianPass, OpenOrderList, SettledOrder, SettleIn,
+  BackupHealth, BalanceIn, BalanceStatement, BalanceStatementList, ConnectorRecordIn, ConnectorReviewIn, ConnectorState, ConnectorStateList, ConnectorStopIn, EndingList, EndItem, EndReportIn, EndsList, EventKeepingIn, EventKeepingView, GuardianAlertDetail, GuardianAlertList, GuardianConnectionList, GuardianLink, GuardianLinkList, GuardianOverview, GuardianPass, OpenOrderList, SettledOrder, SettleIn,
   LinkCheckIn, PriorityIn, PriorityOut, ProviderErrorList, ProviderHealth, ProviderKeyList, ProviderPlan, ProviderPlanIn, ProviderPlanTestIn, QueueView, Receiver, ReceiverChangeIn, ReceiverDelivery, ReceiverIn, ReceiverList, RefusedRequestList, Renewal, RenewalChangeIn, RenewalDetail,
   RenewalIn, RenewalList, RenewalProofIn, RenewalRetireIn,
 } from "../contracts/generated";
@@ -43,6 +43,7 @@ export const guardianApi = {
   runChecks: () => send<GuardianPass>("checks/run", {}),
   alerts: () => sandboxGet<GuardianAlertList>("guardian/alerts?state=open"),
   seen: (id: string) => send<GuardianAlertDetail>(`alerts/${seg(id)}/seen`, {}),
+  endsSoon: (days: number) => sandboxGet<EndsList>(`guardian/ends-soon${qs({ days })}`),
   renewals: () => sandboxGet<RenewalList>("guardian/renewals"),
   renewal: (r: Pick<Renewal, "asset_id" | "tenant_id">) => sandboxGet<RenewalDetail>(`guardian/renewals/${seg(r.asset_id)}${at(r.tenant_id)}`),
   addRenewal: (tenant: string | null, b: RenewalIn) => send<Renewal>(`renewals${at(tenant)}`, b),
@@ -87,9 +88,9 @@ export const providerKeysApi = {
   useFile: (provider: string, reason: string) => sandboxPost<ProviderKeyList>(`provider-keys/${seg(provider)}/use-file`, { reason }, intentKey("provider-key")),
 };
 
-export type State = "ok" | "warning" | "critical" | "unknown";
-export const STATE_TEXT: Record<State, string> = { ok: "Good", warning: "Look at it", critical: "Act now", unknown: "Not known" };
-export const STATE_BADGE: Record<State, string> = { ok: "badge-ok", warning: "badge-warn", critical: "badge-bad", unknown: "badge-neutral" };
+export type State = "ok" | "warning" | "critical" | "unknown" | "ended";
+export const STATE_TEXT: Record<State, string> = { ok: "Good", warning: "Look at it", critical: "Act now", unknown: "Not known", ended: "Has ended" };
+export const STATE_BADGE: Record<State, string> = { ok: "badge-ok", warning: "badge-warn", critical: "badge-bad", unknown: "badge-neutral", ended: "badge-bad" };
 
 /** A measured value with its unit. null was not measured and is never shown as zero. */
 export function valueText(value: number | null, unit: string): string {

@@ -20,6 +20,7 @@
 # The API and the core worker get the same settings without any key: they say what a piece costs, what is missing, and hand the
 # run over. Both keep BN_PROVIDER_REAL_ENABLED=0.
 x-client-spending: &client-spending
+  BN_WATCH_WORKER_GENERATION: ${BN_GENERATION_WORKER_ENABLED:-0}  # gives no right: the Guardian says so when this worker stands still
   BN_CLIENT_SPENDING_ENABLED: ${BN_CLIENT_SPENDING_ENABLED:-0}
   BN_PROVIDER_CONFIG: /var/lib/brainnexus/generation/providers.json
   # which providers a person approved, with their time limits (no secret). Without it every order is PROVIDER_NOT_APPROVED

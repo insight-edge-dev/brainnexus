@@ -29,6 +29,7 @@ from typing import Any, Literal
 
 from brain_nexus.agents.central_brain import prompt_release, role_context
 from brain_nexus.agents.central_brain.intelligence.base import BrainTaskSpec, run_brain_task
+from brain_nexus.agents.central_brain.intelligence.company_tasks import COMPANY_TASK_PURPOSE, COMPANY_TASKS
 from brain_nexus.agents.central_brain.intelligence.evaluation import TASK_PURPOSE
 from brain_nexus.agents.central_brain.intelligence.provider_schema import GatewaySchemaHandle
 from brain_nexus.agents.central_brain.intelligence.release_tasks import RELEASE_TASK_PURPOSE, RELEASE_TASKS
@@ -69,10 +70,10 @@ PRODUCTION_TASKS: dict[str, BrainTaskSpec] = {
 }
 # Tasks a stage runs in addition to its own (key -> spec); admitted/decided by deterministic code only.
 AUX_TASKS: dict[str, BrainTaskSpec] = {"agent_selection": AGENT_SELECTION, "script": SCRIPT_WRITING}
-PURPOSE_OF: dict[str, str] = {**TASK_PURPOSE, **SCRIPT_TASK_PURPOSE, **REVIEW_TASK_PURPOSE, **RELEASE_TASK_PURPOSE}
+PURPOSE_OF: dict[str, str] = {**TASK_PURPOSE, **SCRIPT_TASK_PURPOSE, **REVIEW_TASK_PURPOSE, **RELEASE_TASK_PURPOSE, **COMPANY_TASK_PURPOSE}
 ALL_TASKS: dict[str, BrainTaskSpec] = {**PRODUCTION_TASKS, **AUX_TASKS}
 # Mission 47: the checks of a finished piece have their own ``StageAI`` (another role and run); a maker's never asks for them
-ASKABLE: dict[str, BrainTaskSpec] = {**ALL_TASKS, **REVIEW_TASKS, **RELEASE_TASKS}
+ASKABLE: dict[str, BrainTaskSpec] = {**ALL_TASKS, **REVIEW_TASKS, **RELEASE_TASKS, **COMPANY_TASKS}
 # Output origin per provenance kind (what the UI shows; human-approved knowledge is labelled by the stage).
 ORIGIN = {"real": "real_provider", "mock": "mock_provider", "deterministic": "deterministic"}
 # Calling identity per stage: an existing pinned (role, capability, workflow) attribution, as in the staging

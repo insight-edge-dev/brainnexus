@@ -266,7 +266,7 @@ def test_google_seo_publish_route_denied_before_any_db_use():
             raise AssertionError("the platform check must deny before any database access")
 
     gate = PublishGate(db=None, settings=SimpleNamespace(platforms=pol))  # type: ignore[arg-type]
-    for platform in ("google_seo", "website", "instagram", "facebook", "x", "telegram"):
+    for platform in ("google_seo", "website", "instagram", "x"):  # Telegram and Facebook: their switch stands in the database (Mission 48, test_publishing)
         req = PublishRequest(route=Route(scope=Scope(tenant_id=T, brand_id=B, property_id="p1"), platform=platform,
                                          account_id="acct", format="page"), asset_sha256=POST, idempotency_key="k1",
                              config_generation=1, mode="sandbox", author_id="user:author")

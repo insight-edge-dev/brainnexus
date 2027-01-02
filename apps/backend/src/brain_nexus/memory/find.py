@@ -48,13 +48,13 @@ def _why(it: dict[str, Any]) -> str:
 def find_knowledge(db: Any, settings: Any, p: Principal, tenant_id: str, brand_id: str, question: str, *,
                    node_id: str | None = None, agent_role: str | None = None, levels: Sequence[str] = LEVELS,
                    min_trust: str | None = None, max_age_days: int | None = None, k: int = 8, char_budget: int = 12_000,
-                   clock: Any = None) -> dict[str, Any]:
+                   clock: Any = None, approved_only: bool = False) -> dict[str, Any]:
     """The answer of ``KnowledgeComposer.compose`` with, per hit, ``age_days``, ``valid_until``, ``why``, ``retrieved_at``."""
     now: datetime = (clock or (lambda: datetime.now(timezone.utc)))()
     budget = max(200, min(int(char_budget), MAX_BUDGET))
     composer = KnowledgeComposer(db, settings, clock=lambda: now)
     out = composer.compose(p, tenant_id, brand_id, question, k=k, levels=tuple(levels), agent_role=agent_role, node_id=node_id,
-                           min_trust=min_trust, max_age_days=max_age_days)
+                           min_trust=min_trust, max_age_days=max_age_days, approved_only=approved_only)
     seen: list[tuple[str, bool]] = []
     kept, used, left = [], 0, {**out["left_out"], "duplicate": 0, "budget": 0}
     for it in sorted(out["items"], key=lambda x: not x.get("always")):  # a guide is never cut by the size limit

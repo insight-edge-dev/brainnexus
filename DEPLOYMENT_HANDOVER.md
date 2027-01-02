@@ -135,8 +135,8 @@ The form explains every line. The names are the ones that the application reads.
 | 3 Record of deletions | `BN_TOMBSTONE_S3_ENDPOINT`, `BN_TOMBSTONE_S3_BUCKET`, `BN_TOMBSTONE_S3_REGION`, `BN_TOMBSTONE_S3_ACCESS_KEY_ID`, `BN_TOMBSTONE_S3_SECRET_ACCESS_KEY` | all five, or none (staging) |
 | 4 E-mail | `BN_IDP_SMTP_HOST`, `BN_IDP_SMTP_PORT`, `BN_IDP_SMTP_FROM`, `BN_IDP_SMTP_USER`, `BN_IDP_SMTP_PASSWORD` | recommended |
 | 5 Internal secrets | `BN_PROTO_AUDIT_HMAC_KEY`, `BN_PROTO_AUDIT_KEY_ID`, `BN_YOUTUBE_TOKEN_KEY`, `BN_MEDIA_ACCESS_SIGNING_KEY`, `BN_METRICS_TOKEN`, `BN_PROTO_APP_PASSWORD`, `BN_IDP_CLIENT_SECRET_VALUE`, `KC_DB_PASSWORD`, `KC_BOOTSTRAP_ADMIN_CLIENT_SECRET`, `POSTGRES_PASSWORD`, `POSTGRES_PWD` | **leave empty**: made once by the installer |
-| 6 What is switched on | `BN_REAL_CONTENT_ENABLED`, `BN_CLIENT_SPENDING_ENABLED`, `BN_MANUAL_RELEASE_ENABLED`, `BN_YOUTUBE_CONNECT_ENABLED`, `BN_YOUTUBE_PUBLISH_ENABLED`, `BN_CLOUDINARY_ENABLED`, `BN_SUPER_ADMIN_PASSWORD_ONLY` (1 = Super Admins sign in without an authenticator app; the owner accepts the risk) | all `0` at the first installation. The first two: [handover/REAL_CONTENT_ACTIVATION.md](handover/REAL_CONTENT_ACTIVATION.md) |
-| 7 Outside services | `OPENAI_API_KEY`, `ELEVENLABS_API_KEY`, `HEYGEN_API_KEY`, `HEYGEN_WEBHOOK_SECRET`, `ELEVENLABS_VOICE_ID_EN`, `ELEVENLABS_VOICE_ID_HI`, `ELEVENLABS_MODEL_ID`, `GOOGLE_PROJECT_ID`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `YOUTUBE_API_KEY`, `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`, `BN_ALERT_SENDER`, `BN_ALERT_CHAT` | optional, filled by the step above or entered in the application; used only with the switches of part 6 |
+| 6 What is switched on | `BN_REAL_CONTENT_ENABLED`, `BN_CLIENT_SPENDING_ENABLED`, `BN_MANUAL_RELEASE_ENABLED`, `BN_YOUTUBE_CONNECT_ENABLED`, `BN_YOUTUBE_PUBLISH_ENABLED`, the same two for `TELEGRAM` and `FACEBOOK`, `BN_CLOUDINARY_ENABLED`, `BN_RESEARCH_COLLECTION` (1 = automatic collection from approved websites), `BN_ALERT_DELIVERY_ENABLED` (1 = alerts also go to people outside the application), `BN_SUPER_ADMIN_PASSWORD_ONLY` (1 = Super Admins sign in without an authenticator app; the owner accepts the risk) | all `0` at the first installation. The first two: [handover/REAL_CONTENT_ACTIVATION.md](handover/REAL_CONTENT_ACTIVATION.md) |
+| 7 Outside services | `OPENAI_API_KEY`, `ELEVENLABS_API_KEY`, `HEYGEN_API_KEY`, `HEYGEN_WEBHOOK_SECRET`, `ELEVENLABS_VOICE_ID_EN`, `ELEVENLABS_VOICE_ID_HI`, `ELEVENLABS_MODEL_ID`, `GOOGLE_PROJECT_ID`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `YOUTUBE_API_KEY`, `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`, `BN_ALERT_SENDER`, `BN_ALERT_CHAT`, `BN_ALERT_CHAT_SECOND`, `BN_ALERT_WEBHOOK`, `BN_ALERT_WEBHOOK_SECOND` | optional, filled by the step above or entered in the application; used only with the switches of part 6 |
 
 - **`HEYGEN_WEBHOOK_SECRET` stays empty.** Finished clips are asked for (polled), so no notice from HeyGen is needed, and the proxy answers 404 on
   every `/webhooks/…` address. It would matter only after a reviewed change of the proxy and a webhook registered at HeyGen.
@@ -144,7 +144,8 @@ The form explains every line. The names are the ones that the application reads.
   Cloud, at an OAuth client of type "Web application". Needed only when YouTube is opened.
 - Every other setting has a fixed, tested value in the templates. The full list with explanations:
   [handover/PRODUCTION_ENVIRONMENT_CHECKLIST.md](handover/PRODUCTION_ENVIRONMENT_CHECKLIST.md).
-- **To change a setting later:** change the form, then repeat `install … files …`, `check` and `start`. Changes made directly in `/etc/brain-nexus`
+- **To change a setting later:** change the form, then one command: `sudo bash infra/deploy/host/install.example.sh switch /root/brain-nexus-setup/server.env`
+  (it does `files`, `check`, `start` and `health`). A form from an earlier release needs no change: a line it does not have means "off". Changes made directly in `/etc/brain-nexus`
   are overwritten. The passwords of part 5 are the exception: once the databases exist they cannot be changed through the form.
 
 ## 5. Install
@@ -388,6 +389,9 @@ $I files /root/brain-nexus-setup/server.env && $I build && $I check
 $I backup && $I migrate && $I start && $I health                # with production: new digests in the form instead of `build`
 ```
 
+**Back to a release from before one of the switches:** the older installer refuses a name in the form that it does not know. Set the switch to `0`, run
+`install.sh switch`, take its lines out of the form, then go back.
+
 **With real AI content open,** it stays open. Leave the two files in `activation/` where they are. Only a release that changes the rules about money closes it; the page
 **Spending Approvals** then says so, and the Super Admin and the reviewer confirm again.
 
@@ -424,7 +428,8 @@ $I files /root/brain-nexus-setup/server.env && sudo bn up -d --force-recreate --
 | Posting by hand (WhatsApp, YouTube) | built, switched off | the gates above and `BN_MANUAL_RELEASE_ENABLED=1` (same guide, section 9) |
 | Connecting YouTube channels | built, switched off | a security review, then `BN_YOUTUBE_CONNECT_ENABLED=1` in the form |
 | Cloudinary | the server keeps media on its own disk | `BN_CLOUDINARY_ENABLED=1` in the form, the three keys there or on the page Guardian, Providers, `install.sh files`, `check`, `start`, then once the Super Admin connects it on the page "Media Storage" (or one person at the terminal: `install.sh cloudinary`). Works with and without real AI content: [Cloudinary](handover/PROVIDER_CONFIGURATION_GUIDE.md#cloudinary-private-media-storage) |
-| Alerts to people | need a way out and a receiver | `topology/compose.guardian-egress.yml`; monitoring: [docs/operations/MONITORING.md](docs/operations/MONITORING.md) |
+| Alerts to people | switched off (`BN_ALERT_DELIVERY_ENABLED=0`) | the owner chooses who gets them: `BN_ALERT_SENDER` and `BN_ALERT_CHAT` (Telegram) or `BN_ALERT_WEBHOOK` in the form, `BN_ALERT_DELIVERY_ENABLED=1`, `install.sh switch`. Then a Super Admin adds the receiver on the page **Guardian, Alert receivers**, sends the test and switches it on. A second step for alerts nobody confirms: the names ending in `_SECOND`. The watchdog tells the same people by itself when the application is down; its test: `bn exec watchdog python -m brain_nexus.analytics.watchdog test-alert --config infra/watchdog/deploy.json --state /var/lib/brainnexus/watchdog/watchdog.sqlite`. More: [docs/operations/MONITORING.md](docs/operations/MONITORING.md) |
+| Automatic collection from websites | switched off (`BN_RESEARCH_COLLECTION=0`): the program that fetches pages does not run | `BN_RESEARCH_COLLECTION=1` in the form and `install.sh switch`. On a server installed before this release bring `ca.key` back to `/etc/brain-nexus/internal-ca/` for that one command: the new program needs its own certificate. Then two administrators complete the record `company_research` on the page **Guardian, Providers**. It reads only sources that a person approved in the application, on public addresses, port 443. The addresses of the page **Knowledge Sources** (feeds and files) also have to stand in `/etc/brain-nexus/connectors/hosts.json`, in the form of `apps/backend/config/connector_egress.json`; without that file they stay closed. The company research does not need it. Back to `0` and `switch`: it is stopped and removed |
 | Releases that start without a person | the page **Releases** says so; until then a person orders each release there | the proposed amendment of the specification, accepted by the people it names, then a Super Admin on the page |
 | The media image outside the project | the H.264 licence question (**D-9**) is not decided | the owner, with legal advice |
 
@@ -436,7 +441,7 @@ A key in the form opens none of these. Do not change a check, a compose rule or 
   rehearsal uses its own certificate authority and a folder in place of the bucket.
 - One server has no failover: while it is down, the application is down.
 - Keycloak, Temporal in this form and several rules are proposals that a named person still has to accept (`PROPOSED` in [DECISIONS.md](DECISIONS.md)).
-- Automatic posting to WhatsApp Channels, Instagram, Facebook, X and Telegram does not exist.
+- Automatic posting to WhatsApp Channels, Instagram and X does not exist. For Telegram channels and Facebook Pages it is built and off, and was never tried with the real platforms.
 - After a data move the files of old paid orders lie in a volume of their own. They are in every backup, but deleting a client does not reach them while paid AI calls
   are closed: remove that client's files there by hand, and note it.
 - `/readyz` may say `objectstore: unavailable`. No object store is used; it does not decide readiness.

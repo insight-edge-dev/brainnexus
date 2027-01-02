@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { areasFor, viewOf } from "../../lib/areas";
 import { contentApi, contentHref } from "../../lib/content-client";
 import { platformApi } from "../../lib/multiclient-client";
+import { SCREENS, pathOf } from "../../lib/company-client";
 import { portalKind, portalNav } from "../../lib/portal";
 import { Icon, type IconName } from "../ui/Icon";
 import { useShellStatus } from "./ShellStatus";
@@ -54,7 +55,9 @@ function FindDialog({ onClose }: { onClose: () => void }) {
     const nav = portalNav(kind);
     const seen = new Set<string>();
     const area = (href: string) => (view ? areasFor(view, nav).find((a) => a.items.some((i) => i.href === href))?.label : undefined);
-    return nav.flatMap((g) => g.items.flatMap((i) => (i.href && !seen.has(i.href) ? (seen.add(i.href), [{ key: i.href, label: i.label, sub: area(i.href) ?? g.label, href: i.href, icon: i.icon }]) : [])));
+    const own: Hit[] = nav.flatMap((g) => g.items.flatMap((i) => (i.href && !seen.has(i.href) ? (seen.add(i.href), [{ key: i.href, label: i.label, sub: area(i.href) ?? g.label, href: i.href, icon: i.icon }]) : [])));
+    // the screens behind one entry of the menu are found by their own names
+    return seen.has(pathOf("overview")) ? [...own, ...SCREENS.filter((x) => !seen.has(pathOf(x.id))).map((x) => ({ key: x.id, label: x.name, sub: "Company intelligence", href: pathOf(x.id), icon: "search" as const }))] : own;
   }, [kind, view]);
 
   const words = q.trim();

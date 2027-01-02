@@ -2,6 +2,16 @@
 
 The full 52-task table is in `docs/h0/TASK_ALLOCATION.csv`. Every task is NOT_STARTED, and all owners and reviewers are PENDING.
 
+## Mission 48, second part (branch `mission/m48-integration`, 2026-12-31; PROPOSED ADR-0089, ADR-0090)
+- [x] Company research over years, its twenty pages, reading by a model behind a reserved amount (T06, T28)
+- [x] Telegram channels and Facebook Pages as routes, closed as shipped (T07, T51); server form, checker and firewall know them (T19)
+- [x] Topic queue; repairs D1 to D11 of the fault scenarios; second person for an alert, watchdog tells people itself (T22, T28, T42)
+- [ ] **Owner:** approved real websites and two people of the brand for the first real history; whether a search service is wanted
+- [ ] **Owner:** a Telegram bot and trial channel; an app at Meta with its review for Facebook
+- [ ] **Owner:** the two people who get alerts, and the second machine for the watchdog
+- [ ] Rehearsal of the update and release images on `main` (B-20); T19, T47, T50, T51
+- [ ] Independent human review of this branch
+
 ## Mission 48 (branch `feat/channel-automation`, 2026-12-30; PROPOSED ADR-0088)
 - [x] Release roles given by a Super Admin on the team page; never both for one person (migration `0135_release_roles`)
 - [x] The worker plans approved pieces of a channel with a standing permission; sending is unchanged

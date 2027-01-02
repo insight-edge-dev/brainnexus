@@ -10,6 +10,6 @@ does not take the watchdog with it.
 Pieces: ``registry`` (expected services, registered before startup) · ``heartbeat`` (records and
 loopback probes) · ``detector`` (absent-initial / stale) · ``incident`` (dedup, ack, human reset) ·
 ``escalation`` (missed ack) · ``freeze`` (scope freeze record + deterministic check) · ``notify``
-(mock sinks only; real sinks refused, receipt HELD on B-13) · ``store`` (own SQLite state, append-only
+(a mock sink, and since Mission 48 Telegram and a webhook, off as shipped) · ``store`` (own SQLite state, append-only
 journal).
 """

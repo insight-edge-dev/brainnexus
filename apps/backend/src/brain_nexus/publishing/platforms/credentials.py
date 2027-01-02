@@ -18,7 +18,7 @@ _SECRET_SHAPES = (
     re.compile(r"\bsk-[A-Za-z0-9_-]{10,}"), re.compile(r"GOCSPX-"), re.compile(r"AIza[0-9A-Za-z_-]{20,}"),
     re.compile(r"-----BEGIN"), re.compile(r"[A-Za-z0-9+/=_-]{40,}"),
 )
-CredentialKind = Literal["oauth_client_id", "oauth_client_secret", "refresh_token", "channel_admin_account"]
+CredentialKind = Literal["oauth_client_id", "oauth_client_secret", "refresh_token", "channel_admin_account"]  # Telegram and Facebook keep no names of references here: their keys stand in the vault (``channel_store``)
 REQUIRED: dict[str, tuple[CredentialKind, ...]] = {
     "youtube": ("oauth_client_id", "oauth_client_secret", "refresh_token"),
     "whatsapp": ("channel_admin_account",),

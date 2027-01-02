@@ -21,6 +21,8 @@ from __future__ import annotations
 import json
 import secrets
 from dataclasses import dataclass
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from typing import Any
 
 from brain_nexus.publishing.youtube.transport import GoogleTransport, TransportDisabled, TransportError
@@ -37,9 +39,23 @@ class GoogleApiError(RuntimeError):
     """``code``: INVALID_GRANT | INVALID_CLIENT | PERMISSION_DENIED | NOT_FOUND | RATE_LIMITED |
     TEMPORARY_UNAVAILABLE | BAD_REQUEST | UNKNOWN_OUTCOME | TRANSPORT_DISABLED."""
 
-    def __init__(self, code: str, status: int | None, message: str):
+    def __init__(self, code: str, status: int | None, message: str, retry_after_s: float | None = None):
         super().__init__(message)
-        self.code, self.status, self.message = code, status, message
+        self.code, self.status, self.message, self.retry_after_s = code, status, message, retry_after_s
+
+
+def asked_pause(value: str | None, now: datetime | None = None) -> float | None:
+    """The seconds a platform asks to wait (``Retry-After``: a number or a date, RFC 9110 section 10.2.3), at most one day. Anything else is no answer (Mission 48, R2.2)."""
+    v = (value or "").strip()
+    if v.isascii() and v.isdigit() and len(v) <= 9:
+        s = float(v)
+    else:
+        try:
+            at = parsedate_to_datetime(v)
+        except (TypeError, ValueError, IndexError, OverflowError):
+            return None
+        s = (at.replace(tzinfo=at.tzinfo or timezone.utc) - (now or datetime.now(timezone.utc))).total_seconds()
+    return min(s, 86400.0) if s > 0 else None
 
 
 def classify(status: int, body: Any) -> str:
@@ -140,7 +156,7 @@ class GoogleApi:
         body = r.json()
         if not 200 <= r.status < 300:
             raise GoogleApiError(classify(r.status, body), r.status, f"{method} {url.rsplit('/', 1)[-1]} refused "
-                                 f"({_reason(body)})")
+                                 f"({_reason(body)})", asked_pause(r.header("Retry-After")))
         return body if isinstance(body, dict) else {}
 
     def my_channels(self, access_token: str) -> list[dict[str, Any]]:

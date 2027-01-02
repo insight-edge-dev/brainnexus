@@ -938,9 +938,9 @@ def effective_interval_seconds(row: dict[str, Any]) -> int:
 
 
 def _feeds_on() -> bool:
-    from brain_nexus.sandbox.feed_reader import egress_enabled
+    from brain_nexus.sandbox.feed_reader import collection_on
 
-    return egress_enabled()
+    return collection_on()
 
 
 def freshness_label(row: dict[str, Any], now: datetime) -> str:
@@ -1071,6 +1071,33 @@ class CollectionRunner:
 
         return self.egress if self.egress is not None else default_egress(self.db)
 
+    def shown(self) -> Any:
+        """The same, only to say what is allowed and what is missing (Mission 48: the research worker may be the one that reads)."""
+        from brain_nexus.sandbox.feed_reader import shown_egress
+
+        return self.egress if self.egress is not None else shown_egress(self.db)
+
+    def _hand_over(self, t: str, b: str, sid: str, **args: Any) -> dict[str, Any] | None:
+        """Mission 48 (B-16): this program has no way out; the research worker carries it out. None: it is done here."""
+        from brain_nexus.sandbox.feed_reader import handed_over
+
+        if self.egress is not None or not handed_over():
+            return None
+        with self.db.scoped(t, b) as conn:
+            src = self._source(conn, t, b, sid)
+        if src is None or src["collector"] != "rss":
+            return None
+        from brain_nexus.workflows.feed_collection import HandOverFailed, hand_over
+
+        try:
+            got = hand_over("research", {"tenant_id": t, "brand_id": b, "source_id": str(sid), **args}, key=args.get("idempotency_key"))
+        except HandOverFailed:
+            raise CollectionRefused(503, "COLLECTION_WAITING",
+                                    "the program that reads websites did not answer yet; the list of collections shows it when it ran") from None
+        if got.refused is not None:
+            raise CollectionRefused(got.refused["status"], got.refused["code"], got.refused["message"])
+        return got.run
+
     def _source(self, conn: Any, t: str, b: str, sid: str) -> dict[str, Any] | None:
         try:
             uuid.UUID(str(sid))
@@ -1098,6 +1125,9 @@ class CollectionRunner:
             temporal_workflow_id: str | None = None) -> dict[str, Any]:
         if mode not in ("incremental", "backfill", "manual"):
             raise CollectionRefused(422, "VALIDATION_FAILED", "mode must be incremental, backfill or manual")
+        if not entries and (done := self._hand_over(tenant_id, brand_id, source_id, mode=mode, trigger=trigger, actor_id=actor_id, days=days,
+                                                    idempotency_key=idempotency_key, temporal_workflow_id=temporal_workflow_id)):
+            return done
         now = self.clock().astimezone(UTC).replace(microsecond=0)
         t, b = tenant_id, brand_id
         from brain_nexus.sandbox import feed_reader as fr

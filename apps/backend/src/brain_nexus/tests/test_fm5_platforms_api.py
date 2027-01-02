@@ -20,6 +20,7 @@ from sqlalchemy.exc import DBAPIError
 
 from brain_nexus.app import create_app
 from brain_nexus.core.authz import DevTokenAuthenticator
+from brain_nexus.publishing.platforms.descriptors import DESCRIPTORS
 from brain_nexus.tests.conftest import T1, TOKEN_TABLE
 from brain_nexus.tests.wire_rules import wire_errors
 
@@ -39,8 +40,8 @@ H, H_ED, H_BOT, H_CL, H_OTHER = ({"Authorization": f"Bearer {t}"} for t in (PUB,
 WA, YT = f"{B}-whatsapp-1", f"{B}-youtube-1"
 U = "https://www.googleapis.com/auth/"
 SHA, SHA2 = "1" * 64, "2" * 64
-DISABLED_CHANNELS = [(f"{B}-{p}", "PLATFORM_DISABLED") for p in ("instagram", "facebook", "x", "telegram")] + [
-    (f"{B}-website", "WEBSITE_SCOPE_PENDING")]
+DISABLED_CHANNELS = [(f"{B}-{p}", "PLATFORM_DISABLED") for p in ("instagram", "x")] + [
+    (f"{B}-website", "WEBSITE_SCOPE_PENDING")] + [(f"{B}-{p}", "OTHER_CONNECTION") for p in ("facebook", "telegram")]  # Mission 48
 TABLES = ("platform_channel_configs", "platform_config_events", "platform_oauth_states", "platform_work_orders",
           "platform_receipts", "platform_imports")
 
@@ -92,7 +93,10 @@ def test_catalog_readiness_and_wire_shape(client):
     r = client.get("/sandbox/v1/platforms/connectors", headers=H)
     assert r.status_code == 200 and wire_errors(r.json()) == []
     states = {i["platform"]: i["state"] for i in r.json()["items"]}
-    assert states["whatsapp"] == states["youtube"] == "ENABLED_PLANNING" and states["facebook"] == "EXCLUDED"
+    assert states["whatsapp"] == states["youtube"] == "ENABLED_PLANNING"
+    assert states["facebook"] == states["telegram"] == "CLOSED"  # built, and closed as shipped (Mission 48)
+    assert (states["instagram"], states["x"]) == (DESCRIPTORS["instagram"].state, DESCRIPTORS["x"].state) and "ENABLED_PLANNING" not in (
+        states["instagram"], states["x"], states["google_seo"], states["website"])
     assert all(i["live_enabled"] is False for i in r.json()["items"])
     lim = client.get("/sandbox/v1/platforms/format-limits", headers=H).json()["items"]
     assert any(x["status"] == "PENDING" and x["value"] is None for x in lim)
@@ -121,15 +125,24 @@ def test_disabled_platforms_deny_at_every_channel_entry_point(client, channel, c
         client.get("/sandbox/v1/platforms/imports", headers=H, params={"channel_id": channel}),
     ]
     for r in calls:
-        assert r.status_code == 403 and r.json()["error_code"] == code, r.text
+        assert (r.status_code, r.json()["error_code"]) == (409 if code == "OTHER_CONNECTION" else 403, code), r.text
 
 
-@pytest.mark.parametrize("platform", ["instagram", "facebook", "x", "telegram", "google_seo", "website"])
+@pytest.mark.parametrize("platform", ["instagram", "x", "google_seo", "website"])
 def test_disabled_platforms_deny_at_every_platform_entry_point(client, platform):
     for r in (client.post(f"/sandbox/v1/platforms/validate/{platform}", headers=H, json={"content": {"text": "x"}}),
               client.get(f"/sandbox/v1/platforms/native/{platform}/analytics", headers=H),
               client.get(f"/sandbox/v1/platforms/native/{platform}/feedback", headers=H)):
         assert r.status_code == 403 and r.json()["error_code"] in ("PLATFORM_DISABLED", "WEBSITE_SCOPE_PENDING")
+
+
+@pytest.mark.parametrize("platform", ["facebook", "telegram"])
+def test_a_text_for_the_two_new_routes_is_looked_at_here_and_their_figures_stand_elsewhere(client, platform):
+    r = client.post(f"/sandbox/v1/platforms/validate/{platform}", headers=H, json={"content": {"text": "x"}})
+    assert r.status_code == 200, r.text
+    for what in ("analytics", "feedback"):
+        r = client.get(f"/sandbox/v1/platforms/native/{platform}/{what}", headers=H)
+        assert (r.status_code, r.json()["error_code"]) == (409, "OTHER_CONNECTION"), r.text
 
 
 def test_channel_config_permissions_secrets_and_versions(client, db, admin_engine):

@@ -11,12 +11,16 @@ Mission 39 lane WA: platform ``whatsapp`` is served by ``WhatsAppAdapter`` (manu
 as the fallback; the experimental loopback gateway only for accounts an administrator switched to experimental mode,
 never in staging/production). Its transport is the in-memory ``MockGatewayTransport`` unless
 ``whatsapp.config.real_transport_allowed`` holds (never under test).
+
+Mission 48 (PROPOSED): ``telegram`` and ``facebook`` (``platforms.channel_adapter``). Each has its own two switches, both 0 as shipped; with one of them
+on, on a server, the guarded way to exactly this platform is used, otherwise its stand-in.
 """
 
 from __future__ import annotations
 
 import threading
 from dataclasses import dataclass
+from typing import Any
 
 from brain_nexus.config.environment import canonical_env
 from brain_nexus.config.settings import Settings
@@ -34,6 +38,15 @@ from brain_nexus.publishing.youtube.transport import (ConnectOnlyTransport, Goog
                                                       connect_allowed, publish_allowed, real_transport_allowed)
 from brain_nexus.publishing.live_upload import LiveUploads
 from brain_nexus.publishing.manual_release import ManualRelease
+from brain_nexus.publishing.facebook import api as facebook_api
+from brain_nexus.publishing.facebook.adapter import FacebookAdapter
+from brain_nexus.publishing.facebook.connections import FacebookStore
+from brain_nexus.publishing.facebook.stand_in import FacebookStandIn
+from brain_nexus.publishing.platforms.channel_transport import ChannelConfig, ChannelTransport, GuardedTransport, load_channel_config
+from brain_nexus.publishing.telegram import api as telegram_api
+from brain_nexus.publishing.telegram.adapter import TelegramAdapter
+from brain_nexus.publishing.telegram.connections import TelegramStore
+from brain_nexus.publishing.telegram.stand_in import TelegramStandIn
 from brain_nexus.publishing.whatsapp import config as wa_config
 from brain_nexus.publishing.whatsapp.adapter import WhatsAppAdapter
 from brain_nexus.publishing.whatsapp.mock_transport import MockGatewayTransport
@@ -44,6 +57,8 @@ from brain_nexus.publishing.website.contract import WebsiteBuilder
 
 _MOCK: MockGoogleTransport | None = None
 _WA_MOCK: MockGatewayTransport | None = None
+_CHANNELS: dict[str, tuple[str, Any, Any]] = {"telegram": ("Telegram", telegram_api.act, TelegramStandIn), "facebook": ("Facebook", facebook_api.act, FacebookStandIn)}
+_CHANNEL_MOCKS: dict[str, Any] = {}
 _LOCK = threading.Lock()
 
 
@@ -72,6 +87,15 @@ def default_whatsapp_transport(cfg: wa_config.WhatsAppGatewayConfig) -> GatewayT
         return _WA_MOCK
 
 
+def default_channel_transport(cfg: ChannelConfig, db: Database | None = None) -> ChannelTransport:
+    """The guarded way when one of the two switches is on and this is a server; else the stand-in of this process."""
+    label, act, stand_in = _CHANNELS[cfg.platform]
+    if cfg.allowed("read")[0]:
+        return GuardedTransport(cfg, label, act, record=asker(db) if db else None)
+    with _LOCK:
+        return _CHANNEL_MOCKS.setdefault(cfg.platform, stand_in())
+
+
 @dataclass
 class PublishingServices:
     engine: PublishingEngine
@@ -83,13 +107,18 @@ class PublishingServices:
     whatsapp_adapter: WhatsAppAdapter | None = None
     release: ManualRelease | None = None
     live: LiveUploads | None = None
+    telegram: TelegramStore | None = None
+    telegram_adapter: TelegramAdapter | None = None
+    facebook: FacebookStore | None = None
+    facebook_adapter: FacebookAdapter | None = None
 
 
 def build_services(db: Database, settings: Settings, *, config: YouTubeConfig | None = None,
                    transport: GoogleTransport | None = None, assets: AssetSource | None = None,
                    whatsapp_config: wa_config.WhatsAppGatewayConfig | None = None,
-                   whatsapp_transport: GatewayTransport | None = None, website: WebsiteBuilder | None = None) -> PublishingServices:
-    """``website``: a stand-in of the website builder (G46-09). Nobody passes one in the running application: the website stays off."""
+                   whatsapp_transport: GatewayTransport | None = None, website: WebsiteBuilder | None = None,
+                   channels: dict[str, tuple[ChannelConfig, ChannelTransport]] | None = None) -> PublishingServices:
+    """``channels``: the settings and the way out of ``telegram`` and ``facebook``, as a test gives them. ``website``: a stand-in of the website builder (G46-09). Nobody passes one in the running application: the website stays off."""
     cfg = config or load_youtube_config()
     tr = transport or default_transport(cfg, db)
     conns = YouTubeConnectionStore(db, settings, cfg, tr)
@@ -102,6 +131,16 @@ def build_services(db: Database, settings: Settings, *, config: YouTubeConfig | 
     reg = AdapterRegistry()
     reg.register("youtube", lambda: yt)
     reg.register("whatsapp", lambda: wa)  # Mission 39 lane WA: manual work order default + experimental gateway
+    def channel(name: str) -> tuple[ChannelConfig, ChannelTransport]:
+        if channels and name in channels:
+            return channels[name]
+        c = load_channel_config(name)
+        return c, default_channel_transport(c, db)
+
+    tg = TelegramAdapter(db, TelegramStore(db, settings, *channel("telegram"), cfg), src)
+    fb = FacebookAdapter(db, FacebookStore(db, settings, *channel("facebook"), cfg), src)
+    reg.register("telegram", lambda: tg)  # Mission 48
+    reg.register("facebook", lambda: fb)
     if website is not None:
         if canonical_env(settings.env) in ("staging", "production"):
             raise ValueError("the stand-in of the website is never used on a server")
@@ -111,7 +150,7 @@ def build_services(db: Database, settings: Settings, *, config: YouTubeConfig | 
     release = ManualRelease(engine, wa, live=live)
     live.release = release
     engine.live = engine.gate.live = live  # type: ignore[union-attr]
-    return PublishingServices(engine, conns, YouTubeAnalytics(conns), yt, cfg, wa_store, wa, release, live)
+    return PublishingServices(engine, conns, YouTubeAnalytics(conns), yt, cfg, wa_store, wa, release, live, tg.store, tg, fb.store, fb)  # type: ignore[arg-type]
 
 
 def services_of(app: Any, db: Database, settings: Settings) -> PublishingServices:
@@ -122,4 +161,4 @@ def services_of(app: Any, db: Database, settings: Settings) -> PublishingService
     return s
 
 
-__all__ = ["build_services", "services_of", "PublishingServices", "default_transport", "default_whatsapp_transport"]
+__all__ = ["build_services", "services_of", "PublishingServices", "default_transport", "default_channel_transport", "default_whatsapp_transport"]

@@ -1,7 +1,13 @@
 {
-  "note": "T22 EXTERNAL watchdog TEMPLATE (separate failure domain: provider P2; A8/A9). PREPARED, NOT DEPLOYED. 60 s cadence; stale after cadence + grace = 3 missed heartbeats -> SEV1 (P0). core = public HTTPS ingress end to end; data = SV02 host liveness (node-exporter on the mesh; no DATA app service exists yet); media = SV03 media worker /livez (200 only while polling proto-media). Host names are placeholders (owner decision D-2 / mesh plan) and must be listed in BN_WATCHDOG_PROBE_HOSTS. Mock sinks only until B-13; named owners PENDING H0. New definitions need a new state volume.",
+  "note": "T22 EXTERNAL watchdog TEMPLATE (separate failure domain: provider P2; A8/A9). PREPARED, NOT DEPLOYED. 60 s cadence; stale after cadence + grace = 3 missed heartbeats -> SEV1 (P0). core = public HTTPS ingress end to end; data = SV02 host liveness (node-exporter on the mesh; no DATA app service exists yet); media = SV03 media worker /livez (200 only while polling proto-media). Host names are placeholders (owner decision D-2 / mesh plan) and must be listed in BN_WATCHDOG_PROBE_HOSTS. People are told by Telegram or a webhook only with BN_ALERT_DELIVERY_ENABLED=1 and the named settings in this host's own file (watchdog-alerts.env); named owners PENDING H0. New definitions need a new state volume.",
   "tick_s": 5,
-  "sinks": [{"kind": "mock", "name": "local"}],
+  "sinks": [
+    {"kind": "mock", "name": "local"},
+    {"kind": "telegram", "name": "first person", "secret_name": "BN_ALERT_SENDER", "target_name": "BN_ALERT_CHAT"},
+    {"kind": "telegram", "name": "second person", "secret_name": "BN_ALERT_SENDER", "target_name": "BN_ALERT_CHAT_SECOND", "step": 2},
+    {"kind": "webhook", "name": "first address", "secret_name": "BN_ALERT_WEBHOOK"},
+    {"kind": "webhook", "name": "second address", "secret_name": "BN_ALERT_WEBHOOK_SECOND", "step": 2}
+  ],
   "services": [
     {"service_id": "core", "target": "https://console.example.invalid/", "cadence_s": 60, "grace_s": 120,
      "start_delay_s": 120, "owner_role": "L01 guardian on-call (named owner PENDING)", "severity": "SEV1",

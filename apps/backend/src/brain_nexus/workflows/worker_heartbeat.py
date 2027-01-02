@@ -13,12 +13,17 @@ polling reads the cached value. ``/readyz`` never triggers it.
 from __future__ import annotations
 
 import asyncio
+import os
 import threading
 import time
 from collections.abc import Callable
 from typing import Any
 
 ROLES = ("core", "scheduler", "media")
+# Mission 48 (B-21, PROPOSED): workers that exist only where a person switched them on. The core worker learns of it by a value without any
+# right (topology/compose.generation.yml, compose.publisher.yml, compose.research.yml). Switched on and not there is a fault; off is none.
+SWITCHED = {"generation": ("BN_WATCH_WORKER_GENERATION", "BN_GENERATION_WORKER_ENABLED"), "publisher": ("BN_WATCH_WORKER_PUBLISHER", "BN_PUBLISHER_WORKER_ENABLED"),
+            "research": ("BN_RESEARCH_COLLECTION", "BN_RESEARCH_WORKER_ENABLED")}
 RECENT_S = 70.0  # a long poll lasts up to 60 s, so a live worker re-polls within this window
 CACHE_S = 15.0
 TIMEOUT_S = 2.0
@@ -32,8 +37,9 @@ def summarize(dispatch: str, counts: dict[str, int] | None) -> tuple[str, bool |
         return IN_API, True
     if counts is None:
         return NOT_REPORTED, None
-    parts = " ".join(f"{r}={int(counts.get(r, 0))}" for r in ROLES)
-    missing = [r for r in ROLES if int(counts.get(r, 0)) <= 0]
+    roles = [*ROLES, *(r for r in counts if r not in ROLES)]
+    parts = " ".join(f"{r}={int(counts.get(r, 0))}" for r in roles)
+    missing = [r for r in roles if int(counts.get(r, 0)) <= 0]
     if missing:
         return f"queue workers: {parts} (no live poller: {', '.join(missing)})", False
     return f"queue workers: {parts}", True
@@ -66,19 +72,51 @@ def _queues() -> dict[str, str]:
     from brain_nexus.workflows.automation.temporal_schedules import scheduler_queue_for
 
     wc = load_worker_config(for_api=False)
-    return {"core": wc.core_queue, "scheduler": scheduler_queue_for(wc.core_queue), "media": wc.media_queue}
+    more = {"generation": wc.generation_queue, "publisher": wc.publisher_queue, "research": (os.environ.get("BN_RESEARCH_QUEUE") or "proto-research").strip()}
+    return {"core": wc.core_queue, "scheduler": scheduler_queue_for(wc.core_queue), "media": wc.media_queue,
+            **{r: q for r, q in more.items() if any((os.environ.get(k) or "0").strip() == "1" for k in SWITCHED[r])}}
+
+
+async def oldest_waiting(client: Any, namespace: str, queues: dict[str, str]) -> dict[str, float | None]:
+    """Seconds that the oldest order has been waiting in each queue for a worker; None: Temporal did not say."""
+    from temporalio.api.enums.v1 import TaskQueueType
+    from temporalio.api.taskqueue.v1 import TaskQueue
+    from temporalio.api.workflowservice.v1 import DescribeTaskQueueRequest
+
+    out: dict[str, float | None] = {}
+    for role, q in queues.items():
+        ages: list[float] = []
+        for tqt in (TaskQueueType.TASK_QUEUE_TYPE_WORKFLOW, TaskQueueType.TASK_QUEUE_TYPE_ACTIVITY):
+            resp = await client.workflow_service.describe_task_queue(DescribeTaskQueueRequest(
+                namespace=namespace, task_queue=TaskQueue(name=q), task_queue_type=tqt, report_stats=True))
+            if resp.HasField("stats"):
+                ages.append(resp.stats.approximate_backlog_age.ToTimedelta().total_seconds() if resp.stats.approximate_backlog_count else 0.0)
+        out[role] = max(ages) if len(ages) == 2 else None
+    return out
+
+
+def queue_ages() -> dict[str, float | None] | None:
+    """For the check of the Guardian, once per pass. None: this process does the work itself, or Temporal could not be asked."""
+    try:
+        return _ask(oldest_waiting) if _dispatch_mode() == "queue" else None
+    except Exception:  # noqa: BLE001 - not reported, never zero
+        return None
 
 
 def _fetch_from_temporal() -> dict[str, int]:
+    return _ask(live_pollers)
+
+
+def _ask(what: Callable[[Any, str, dict[str, str]], Any]) -> Any:
     from brain_nexus.workflows.worker import connect
 
     queues = _queues()
 
-    async def go() -> dict[str, int]:
+    async def go() -> Any:
         client = await connect()
-        return await live_pollers(client, client.namespace, queues)
+        return await what(client, client.namespace, queues)
 
-    def run() -> dict[str, int]:
+    def run() -> Any:
         return asyncio.run(asyncio.wait_for(go(), TIMEOUT_S))
 
     try:

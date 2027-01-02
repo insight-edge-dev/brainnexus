@@ -105,12 +105,13 @@ jobs:
         working-directory: apps/backend
         run: |
           n=${{ matrix.part }}; slow=src/brain_nexus/tests/test_m44_real_benchmark_db.py; full=test_the_full_stage_follows_a_good_small_stage
+          long=src/brain_nexus/tests/test_m41_le_benchmark_api.py  # a quarter of an hour alone; part 10 is short
           # "-rsp": every test by name, so that the record of a launch run can list them (tools of ./dev.sh launch-run)
           run() { uv run --frozen python -m pytest -q -p no:cacheprovider -rsp --durations=15 "$@"; }
           case $n in
             9) run "$slow" -k "$full" ;;
-            10) run "$slow" -k "not $full" ;;
-            *) run $(ls src/brain_nexus/tests/test_*.py | grep -vx "$slow" | awk -v n=$n 'NR % 8 == n % 8') ;;
+            10) run "$slow" -k "not $full"; run "$long" ;;
+            *) run $(ls src/brain_nexus/tests/test_*.py | grep -vx "$slow" | awk -v n=$n 'NR % 8 == n % 8' | grep -vx "$long") ;;
           esac
 
   backend:

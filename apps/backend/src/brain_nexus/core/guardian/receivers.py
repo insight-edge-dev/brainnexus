@@ -4,6 +4,11 @@ A person sets a receiver up by the *names* of settings (``BN_ALERT_...``); the v
 A receiver is off until a person switches it on, and nothing leaves this computer before ``BN_ALERT_DELIVERY_ENABLED=1``.
 Only the title, the severity and the page are sent: no text of a client, no detail. Every attempt leaves a receipt; a failed
 one is tried again at the next pass, at most ``TRIES`` times per notice. Under tests the real transport is refused.
+
+Mission 48 (B-21, PROPOSED): a receiver of the *second step* is another person. It hears of an alert only when nobody has said "I have seen
+it" so many minutes after its first notice, also when the first step could not be reached at all. "Seen" on the page, or the read message in the application, ends that
+at once. Sending that does not work is an alert of its own (``alert_delivery``) and goes to every other receiver; so is a switched on
+sending without anybody to send to.
 """
 
 from __future__ import annotations
@@ -16,6 +21,7 @@ import socket
 import ssl
 import uuid
 from collections.abc import Callable
+from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -27,6 +33,7 @@ from brain_nexus.core.guardian import alerts as AL
 
 ENABLED_ENV, ORIGIN_ENV = "BN_ALERT_DELIVERY_ENABLED", "BN_PUBLIC_ORIGIN"
 TRIES, PER_PASS = 5, 20
+SOURCE, BROKEN = "alert_delivery", 2  # so many messages in a row that did not arrive
 _TOKEN = re.compile(r"^[0-9]{5,15}:[A-Za-z0-9_-]{20,80}$")
 Post = Callable[[str, str, dict[str, Any]], tuple[int, dict[str, Any]]]  # (host, path, body) -> (status, answer)
 
@@ -60,9 +67,12 @@ def _post(host: str, path: str, body: dict[str, Any]) -> tuple[int, dict[str, An
     return r.status, out if isinstance(out, dict) else {}
 
 
-def message(a: dict[str, Any]) -> str:
+def message(a: dict[str, Any], waited: int | None = None) -> str:
+    """``waited``: minutes without an answer; the message of the second step."""
     origin = (os.environ.get(ORIGIN_ENV) or "").rstrip("/")
-    return f"[{a['severity']}] {a['title']}" + (f"\n{origin}{a['link'] or '/platform/guardian'}" if origin.startswith("https://") else "")
+    page = a["link"] or "/platform/guardian"
+    return (f"[{a['severity']}] " + (f"Nobody has answered for {waited} minutes: " if waited is not None else "") + a["title"]
+            + (f"\n{origin}{page}" + ("" if page == "/platform/guardian" else f"\nSay that you have seen it: {origin}/platform/guardian") if origin.startswith("https://") else ""))
 
 
 class Receivers:
@@ -74,29 +84,36 @@ class Receivers:
         if not is_platform_admin(p):
             raise ClientError(403, "PLATFORM_ADMIN_REQUIRED", "only a platform administrator sets up receivers of alerts")
 
-    def add(self, p: Principal, *, kind: str, name: str, secret_name: str, target_name: str | None, min_severity: str) -> dict[str, Any]:
+    def add(self, p: Principal, *, kind: str, name: str, secret_name: str, target_name: str | None, min_severity: str, step: int = 1,
+            after_minutes: int | None = None) -> dict[str, Any]:
         self._admin(p)
+        if (step == 2) != (after_minutes is not None):
+            raise ClientError(422, "VALIDATION_FAILED", "The second step needs the minutes it waits; the first step does not wait.")
         if (kind == "telegram") != bool(target_name):
             raise ClientError(422, "VALIDATION_FAILED", "Telegram needs the setting of the chat; a webhook needs none")
         self.store.ensure_operator()
         with self.db.scoped(operator_tenant()) as conn:
             r = conn.execute(text(
-                "INSERT INTO guardian_receivers (tenant_id, kind, name, secret_name, target_name, min_severity, updated_by) VALUES"
-                " (:t, :k, :n, :s, :g, :m, :by) ON CONFLICT (tenant_id, name) DO NOTHING RETURNING *"),
-                {"t": operator_tenant(), "k": kind, "n": name.strip(), "s": secret_name, "g": target_name, "m": min_severity,
+                "INSERT INTO guardian_receivers (tenant_id, kind, name, secret_name, target_name, min_severity, step, after_minutes, updated_by) VALUES"
+                " (:t, :k, :n, :s, :g, :m, :st, :af, :by) ON CONFLICT (tenant_id, name) DO NOTHING RETURNING *"),
+                {"t": operator_tenant(), "k": kind, "n": name.strip(), "s": secret_name, "g": target_name, "m": min_severity, "st": step, "af": after_minutes,
                  "by": p.actor_id}).mappings().first()
             if r is None:
                 raise ClientError(409, "ALREADY_THERE", "a receiver of this name exists")
-            self.store._audit(conn, operator_tenant(), p.actor_id, "guardian.receiver_added", str(r["receiver_id"]), {"kind": kind})
+            self.store._audit(conn, operator_tenant(), p.actor_id, "guardian.receiver_added", str(r["receiver_id"]), {"kind": kind, "step": step})
             return self.view(dict(r))
 
-    def change(self, p: Principal, receiver_id: str, *, enabled_: bool, min_severity: str, version: int) -> dict[str, Any]:
+    def change(self, p: Principal, receiver_id: str, *, enabled_: bool, min_severity: str, version: int, after_minutes: int | None = None) -> dict[str, Any]:
+        """``after_minutes`` left out: as it is. A receiver keeps its step; another step is another receiver."""
         self._admin(p)
         with self.db.scoped(operator_tenant()) as conn:
+            if after_minutes is not None and conn.execute(text("SELECT step FROM guardian_receivers WHERE tenant_id=:t AND receiver_id=:r"),
+                                                          {"t": operator_tenant(), "r": uuid.UUID(receiver_id)}).scalar() == 1:
+                raise ClientError(422, "VALIDATION_FAILED", "The first step does not wait.")
             r = conn.execute(text(
-                "UPDATE guardian_receivers SET enabled=:e, min_severity=:m, version=version+1, updated_by=:by,"
+                "UPDATE guardian_receivers SET enabled=:e, min_severity=:m, after_minutes=coalesce(:af, after_minutes), version=version+1, updated_by=:by,"
                 " updated_at=clock_timestamp() WHERE tenant_id=:t AND receiver_id=:r AND version=:v RETURNING *"),
-                {"e": enabled_, "m": min_severity, "by": p.actor_id, "t": operator_tenant(), "r": uuid.UUID(receiver_id),
+                {"e": enabled_, "m": min_severity, "af": after_minutes, "by": p.actor_id, "t": operator_tenant(), "r": uuid.UUID(receiver_id),
                  "v": version}).mappings().first()
             if r is None:
                 raise ClientError(409, "VERSION_CONFLICT", "somebody changed this receiver; load it again")
@@ -114,7 +131,7 @@ class Receivers:
                 "SELECT DISTINCT ON (receiver_id) receiver_id, result, code, receipt, stand_in, at FROM guardian_deliveries WHERE"
                 " tenant_id=:t ORDER BY receiver_id, seq DESC"), {"t": operator_tenant()}).mappings()}
             return {"delivery_enabled": enabled(), "items": [self.view(dict(r), last.get(r["receiver_id"])) for r in conn.execute(text(
-                "SELECT * FROM guardian_receivers WHERE tenant_id=:t ORDER BY name"), {"t": operator_tenant()}).mappings()]}
+                "SELECT * FROM guardian_receivers WHERE tenant_id=:t ORDER BY step, name"), {"t": operator_tenant()}).mappings()]}
 
     # ---- sending -----------------------------------------------------------------------------------------------
     def _send(self, r: dict[str, Any], words: str) -> tuple[str, str, str | None]:
@@ -146,9 +163,9 @@ class Receivers:
     def _store(self, r: dict[str, Any], out: tuple[str, str, str | None], alert: str | None, tenant: str | None) -> None:
         with self.db.scoped(operator_tenant()) as conn:
             conn.execute(text("INSERT INTO guardian_deliveries (tenant_id, receiver_id, alert_id, alert_tenant, result, code, receipt,"
-                              " stand_in) VALUES (:t, :r, :a, :at, :re, :c, :rc, :s)"),
+                              " stand_in, step) VALUES (:t, :r, :a, :at, :re, :c, :rc, :s, :st)"),
                          {"t": operator_tenant(), "r": r["receiver_id"], "a": uuid.UUID(alert) if alert else None, "at": tenant,
-                          "re": out[0], "c": out[1], "rc": out[2], "s": self.stand_in})
+                          "re": out[0], "c": out[1], "rc": out[2], "s": self.stand_in, "st": r["step"]})
 
     def test(self, p: Principal, receiver_id: str) -> dict[str, Any]:
         self._admin(p)
@@ -161,19 +178,23 @@ class Receivers:
         self._store(dict(r), out, None, None)
         return {"result": out[0], "code": out[1], "receipt": out[2], "stand_in": self.stand_in}
 
-    def deliver(self) -> dict[str, int]:
-        """Send every notice of an open alert that a receiver did not get yet. One notice, one message."""
-        with self.db.scoped(operator_tenant()) as conn:
-            rs = [dict(r) for r in conn.execute(text("SELECT * FROM guardian_receivers WHERE tenant_id=:t AND enabled"),
-                                                {"t": operator_tenant()}).mappings()]
+    def deliver(self, now: datetime | None = None) -> dict[str, int]:
+        """Send every notice of an open alert that a receiver did not get yet. One notice, one message. The second step: only what nobody
+        has answered in time."""
+        at, op = now or datetime.now(timezone.utc), operator_tenant()
+        with self.db.scoped(op) as conn:
+            rs = [dict(r) for r in conn.execute(text("SELECT * FROM guardian_receivers WHERE tenant_id=:t AND enabled ORDER BY step, name"), {"t": op}).mappings()]
         n = {"delivered": 0, "failed": 0}
         if not rs or not enabled():
+            self._tell(rs)
             return n
         waiting = []
-        for t in dict.fromkeys([operator_tenant(), *self.store.tenant_ids()]):
+        for t in dict.fromkeys([op, *self.store.tenant_ids()]):
             with self.db.scoped(t) as conn:
-                waiting += [dict(a) for a in conn.execute(text(
-                    "SELECT alert_id, tenant_id, severity, title, link, notified_at FROM guardian_alerts WHERE tenant_id=:t AND"
+                waiting += [dict(a) for a in conn.execute(text(  # ``since``: the first notice after a person last saw it, or of all
+                    "SELECT alert_id, tenant_id, severity, title, link, notified_at, (SELECT min(e.at) FROM guardian_alert_events e WHERE e.tenant_id=:t AND"
+                    " e.alert_id = a.alert_id AND e.event='notified' AND e.seq > coalesce((SELECT max(s.seq) FROM guardian_alert_events s WHERE s.tenant_id=:t"
+                    " AND s.alert_id = a.alert_id AND s.event='seen'), 0)) AS since FROM guardian_alerts a WHERE tenant_id=:t AND"
                     " state='open' AND seen_at IS NULL AND severity <> 'info' AND notified_at IS NOT NULL ORDER BY notified_at"
                     " LIMIT 100"), {"t": t}).mappings()]
         for r in rs:
@@ -181,18 +202,41 @@ class Receivers:
             for a in waiting:
                 if sent >= PER_PASS or AL.RANK[a["severity"]] < AL.RANK[r["min_severity"]]:
                     continue
-                with self.db.scoped(operator_tenant()) as conn:
+                waited = int((at - (a["since"] or a["notified_at"])).total_seconds() // 60)
+                if r["step"] == 2 and waited < r["after_minutes"]:
+                    continue
+                with self.db.scoped(op) as conn:
                     had = conn.execute(text(
                         "SELECT count(*) FILTER (WHERE result='delivered'), count(*) FROM guardian_deliveries WHERE tenant_id=:t AND"
                         " receiver_id=:r AND alert_id=:a AND at >= :n"),
-                        {"t": operator_tenant(), "r": r["receiver_id"], "a": a["alert_id"], "n": a["notified_at"]}).one()
+                        {"t": op, "r": r["receiver_id"], "a": a["alert_id"], "n": a["notified_at"]}).one()
                 if had[0] or had[1] >= TRIES:
                     continue
-                out = self._send(r, message(a))
+                out = self._send(r, message(a, waited if r["step"] == 2 else None))
                 self._store(r, out, str(a["alert_id"]), a["tenant_id"])
                 sent += 1
                 n["delivered" if out[0] == "delivered" else "failed"] += 1
+                if r["step"] == 2 and out[0] == "delivered":
+                    with self.db.scoped(a["tenant_id"]) as conn:  # a client's people read that somebody else was told, not who
+                        AL.event(conn, a["tenant_id"], a["alert_id"], "escalated", waited_minutes=waited)
+        self._tell(rs)
         return n
+
+    def _tell(self, rs: list[dict[str, Any]]) -> None:
+        """Sending that does not work is trouble itself. The receiver that is broken is tried again with each new notice."""
+        op, found = operator_tenant(), []
+        with self.db.scoped(op) as conn:
+            for r in rs if enabled() else []:
+                last = conn.execute(text("SELECT result, code, at FROM guardian_deliveries WHERE tenant_id=:t AND receiver_id=:r ORDER BY seq DESC LIMIT :n"),
+                                    {"t": op, "r": r["receiver_id"], "n": BROKEN}).all()
+                if len(last) == BROKEN and all(x[0] != "delivered" for x in last):
+                    found.append(AL.Finding(SOURCE, "alert_delivery.failed", f"alert_delivery:{r['receiver_id']}", "critical", f"Alerts do not reach \"{r['name'][:120]}\"",
+                                            f"The last {BROKEN} messages did not arrive ({last[0][1]}, {last[0][2]:%d %b %H:%M} UTC). The alerts themselves stand in the application.",
+                                            "Open the receivers, correct the setting on the server, and send a test.", "/platform/guardian/receivers", "receiver", str(r["receiver_id"])))
+            if enabled() and not any(r["step"] == 1 for r in rs):
+                found.append(AL.Finding(SOURCE, "alert_delivery.nobody", "alert_delivery:nobody", "critical", "Sending of alerts is switched on, and nobody gets them at once",
+                                        "No receiver of the first step is switched on.", "Add a receiver, send a test, then switch it on.", "/platform/guardian/receivers"))
+            AL.settle(conn, op, SOURCE, found, how="the messages arrive again, or the receiver was switched off")
 
 
 __all__ = ["Receivers", "enabled", "message"]

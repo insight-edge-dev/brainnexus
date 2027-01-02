@@ -1,0 +1,2478 @@
+{
+ "note": "PROPOSED (Mission 48). facts: code that was opened, found again by its text; leaves: which facts a requirement rests on.",
+ "facts": {
+  "gate": {
+   "file": "apps/backend/src/brain_nexus/publishing/gate.py",
+   "anchor": "def _common(",
+   "tests": [
+    "m45_properties::the_publishing_gate_obeys_the_switch_and_the_way",
+    "m41lh_owner_toggles::off_refuses_delivery_at_the_publish_gate"
+   ],
+   "seen": "One gate for every publication: platform in scope, emergency stop, owner switch, active property, registered way out, registered links."
+  },
+  "gate_approval": {
+   "file": "apps/backend/src/brain_nexus/publishing/gate.py",
+   "anchor": "def _independent(",
+   "tests": [
+    "m44_manual_release::the_exact_text_file_and_channel_are_released",
+    "m39_yt_api::validation_policy_schedule_and_scope"
+   ],
+   "seen": "The gate asks for an approval of exactly this file by a person who did not make it."
+  },
+  "gate_again": {
+   "file": "apps/backend/src/brain_nexus/publishing/gate.py",
+   "anchor": "def recheck(",
+   "tests": [
+    "m44_publisher::a_change_during_the_upload_stops_it_before_the_last_chunk"
+   ],
+   "seen": "The whole decision is made again right before the sending and between the parts of an upload."
+  },
+  "gate_once": {
+   "file": "apps/backend/src/brain_nexus/publishing/gate.py",
+   "anchor": "def _lock(",
+   "tests": [
+    "m44_publisher::an_unknown_outcome_is_never_uploaded_again",
+    "m44_manual_release::one_update_from_request_to_history"
+   ],
+   "seen": "A lock and one record for each key: the same publication goes out once."
+  },
+  "upload": {
+   "file": "apps/backend/src/brain_nexus/publishing/live_upload.py",
+   "anchor": "def _permission(",
+   "tests": [
+    "m47_application_uploads::every_missing_gate_holds_the_upload",
+    "m47_application_uploads::a_clearance_that_ends_during_the_upload_stops_it"
+   ],
+   "seen": "The upload needs the cleared build and place, the GO for exactly this, and T19 and T47; the first one stays private. As shipped it is off."
+  },
+  "incident_stop": {
+   "file": "apps/backend/src/brain_nexus/publishing/live_upload.py",
+   "anchor": "def _incident(",
+   "tests": [
+    "m47_application_uploads::an_open_incident_holds_exactly_what_it_concerns",
+    "m48_fault_stop_and_clock::r3_6_an_open_critical_incident_stops_the_next_step_of_a_post_by_hand"
+   ],
+   "seen": "An open incident holds an upload. A post by hand does not ask for it (defect D1)."
+  },
+  "hand": {
+   "file": "apps/backend/src/brain_nexus/publishing/manual_release.py",
+   "anchor": "def _check_item(",
+   "tests": [
+    "m44_manual_release::one_update_from_request_to_history",
+    "m44_manual_release::another_person_posts",
+    "m44_manual_release::the_reviewer_is_independent"
+   ],
+   "seen": "Request, review, GO, post and receipt by different people; every step checks the item again."
+  },
+  "property": {
+   "file": "apps/backend/src/brain_nexus/core/property_gate.py",
+   "anchor": "def check(",
+   "tests": [
+    "m45_properties::a_new_property_is_a_draft_with_everything_off_and_no_work_starts",
+    "m45_properties::only_a_second_administrator_activates"
+   ],
+   "seen": "No work starts for a property that is not active or whose switch is off; nothing recorded means off."
+  },
+  "route": {
+   "file": "apps/backend/src/brain_nexus/core/property_gate.py",
+   "anchor": "def route_refusal(",
+   "tests": [
+    "m45_properties::a_way_out_works_only_with_a_connected_account_and_a_confirmed_permission",
+    "m46_places::a_format_of_another_platform_is_never_registered"
+   ],
+   "seen": "Only a registered way out (platform, account, format) with its mode is used; an automatic sender needs the automatic mode."
+  },
+  "rls": {
+   "file": "apps/backend/src/brain_nexus/infra/db.py",
+   "anchor": "def scoped(",
+   "tests": [
+    "rls::force_rls_enabled_on_every_tenant_table",
+    "rls::cross_tenant_write_rejected_by_with_check",
+    "m41_isolation_matrix::db_matrix",
+    "m41_isolation_matrix::api_matrix"
+   ],
+   "seen": "Every transaction carries the client and brand; the database itself refuses rows of others, also to the owner of the table."
+  },
+  "scope": {
+   "file": "apps/backend/src/brain_nexus/core/authz.py",
+   "anchor": "def authorize_scope(",
+   "tests": [
+    "api_authz::foreign_tenant_scope_claim_denied",
+    "api_authz::other_brand_or_wildcard_claim_denied",
+    "api_authz::unauthenticated_denied_and_nothing_written"
+   ],
+   "seen": "The scope comes from the sign-in, never from what the request says."
+  },
+  "mfa": {
+   "file": "apps/backend/src/brain_nexus/core/oidc.py",
+   "anchor": "class MfaPolicy",
+   "tests": [
+    "b8d_identity_admin::privileged_roles_need_mfa_on_every_request",
+    "fm7_security::deployed_mfa_strips_privileged_roles_without_mfa_claim"
+   ],
+   "seen": "Privileged roles fall away without a second factor in the sign-in. One setting can exempt the Super Admin; it is empty as shipped and has to stay so."
+  },
+  "release": {
+   "file": "apps/backend/src/brain_nexus/core/release_records.py",
+   "anchor": "def clearances(",
+   "tests": [
+    "m45_releases::live_stays_shut_for_every_other_place_build_and_after_a_rollback",
+    "m47_release_rules::only_a_job_that_ran_and_passed_is_a_passed_check"
+   ],
+   "seen": "A place opens only for the installed, signed build with T19 and T47 passed for it, and shuts when a launch check finds a serious failure."
+  },
+  "launch_missing": {
+   "file": "apps/backend/src/brain_nexus/core/release_records.py",
+   "anchor": "def _missing(",
+   "tests": [
+    "m45_releases::live_stays_shut_for_every_other_place_build_and_after_a_rollback",
+    "m45_launch_bundle::an_answer_counts_only_when_its_tests_ran_and_passed"
+   ],
+   "seen": "The trial cannot start while a signature, a check, a launch check or a server is missing; every missing thing is named."
+  },
+  "bundle": {
+   "file": "apps/backend/src/brain_nexus/core/launch_bundle.py",
+   "anchor": "def way_back(",
+   "tests": [
+    "m45_launch_bundle::the_way_back_needs_the_state_before_and_a_backup_that_was_restored",
+    "m45_launch_bundle::the_launch_run_is_made_once_and_the_bundle_is_kept"
+   ],
+   "seen": "The bundle of a launch names every test of the green run, what is open and the way back."
+  },
+  "budget": {
+   "file": "apps/backend/src/brain_nexus/core/spending_budgets.py",
+   "anchor": "def order_problems(",
+   "tests": [
+    "m47_spending_budgets_db::on_a_server_nothing_is_allowed_before_the_two_people_and_never_more_than_they_approved",
+    "m47_spending_budgets_db::two_starts_of_two_clients_never_share_the_last_cent"
+   ],
+   "seen": "No order without a budget of a person, and never more than two people approved."
+  },
+  "gateway": {
+   "file": "apps/backend/src/brain_nexus/connectors/provider_gateway.py",
+   "anchor": "def _execute(self, p: Principal, claim: Scope",
+   "tests": [
+    "gateway_db::quota_exhausted_is_never_retried_and_releases",
+    "gateway_db::duplicate_of_uncertain_is_held_never_resent",
+    "gateway_hardening::retry_classification"
+   ],
+   "seen": "Money is reserved before the request; an unclear end stays reserved and is not sent again; a used-up quota is not tried again."
+  },
+  "lost_order": {
+   "file": "apps/backend/src/brain_nexus/connectors/lost_orders.py",
+   "anchor": "def lose(",
+   "tests": [
+    "m45_lost_orders::a_program_killed_after_sending_leaves_an_unknown_outcome_and_the_money_reserved",
+    "m45_lost_orders::a_late_answer_is_used_and_paid_once_and_is_there_for_whoever_asks_again"
+   ],
+   "seen": "A paid order without an answer is kept as unknown and counted once."
+  },
+  "rights": {
+   "file": "apps/backend/src/brain_nexus/media/rights.py",
+   "anchor": "def rights_decision(",
+   "tests": [
+    "m45_guardian_endings::a_right_that_ended_holds_what_waits_and_lists_what_is_public",
+    "m45_guardian_endings::the_gate_refuses_an_ended_right_also_when_no_sweep_ran"
+   ],
+   "seen": "A file whose right is unknown, ended, without proof or for another use is never publishable."
+  },
+  "consent": {
+   "file": "apps/backend/src/brain_nexus/memory/revocation.py",
+   "anchor": "def presenter_consent_revoked(",
+   "tests": [
+    "m45_withdrawn_consents::a_presenter_clip_is_not_ordered",
+    "m45_withdrawn_consents::a_finished_render_is_not_used"
+   ],
+   "seen": "A withdrawn consent stops the order and the use of what was made."
+  },
+  "voice_end": {
+   "file": "apps/backend/src/brain_nexus/media/voice_ends.py",
+   "anchor": "def over(",
+   "tests": [
+    "m44_voice_ends::real_orders_are_refused_after_the_day_unless_the_account_still_lists_it",
+    "m44_voice_ends::automatic_takes_a_lasting_voice_when_one_fits_and_warns_when_none_does"
+   ],
+   "seen": "The announced end of the ready-made voices stands in a dated file: 31 December 2026. After it an order is refused unless the account still lists the voice."
+  },
+  "background": {
+   "file": "apps/backend/src/brain_nexus/memory/category_knowledge.py",
+   "anchor": "claim_support=r[\"review_state\"] == \"approved\"",
+   "tests": [
+    "m45_recorded_facts::a_withdrawn_or_replaced_entry_is_out_of_use_at_once_and_stays_in_the_history"
+   ],
+   "seen": "An entry of the client or the category supports a statement only when it is approved. One that nobody approved still reached the writer as background (defect D11, repaired on the integration branch)."
+  },
+  "subjects": {
+   "file": "apps/backend/src/brain_nexus/agents/central_brain/topic_choice.py",
+   "anchor": "def subjects_left(",
+   "tests": [
+    "m43_topic_choice::a_requested_topic_keeps_its_objective_and_hash",
+    "m43_topic_choice::stored_knowledge_changes_topic_brief_and_script_of_later_runs"
+   ],
+   "seen": "An automation can also take its subjects from approved notes; the page counts how many are left."
+  },
+  "revoke": {
+   "file": "apps/backend/src/brain_nexus/memory/revocation.py",
+   "anchor": "def approval_block(",
+   "tests": [
+    "m38i_revocation::revocation_writes_a_tombstone_and_retrieval_never_serves_it",
+    "m38i_revocation::derived_package_and_its_approval_are_held_after_a_source_revocation"
+   ],
+   "seen": "A withdrawn source or approval leaves a mark; what was made from it is held."
+  },
+  "revoke_restore": {
+   "file": "apps/backend/src/brain_nexus/memory/revocation.py",
+   "anchor": "def reconcile_after_restore(",
+   "tests": [
+    "m38i_revocation::restore_never_resurrects_a_revoked_approval",
+    "m38i_revocation::restore_predating_the_revocation_is_reconciled_from_the_ledger"
+   ],
+   "seen": "After a restore the marks are put back from their own record before the program serves anybody."
+  },
+  "known": {
+   "file": "apps/backend/src/brain_nexus/memory/intelligence.py",
+   "anchor": "def verified_knowledge(",
+   "tests": [
+    "memory_b6_intelligence::unapproved_model_output_is_never_verified_financial_knowledge",
+    "memory_b6_intelligence::quarantined_untrusted_input_excluded_from_retrieval_but_seen_by_duplicates",
+    "m43_production_design::a_real_piece_without_approved_knowledge_on_its_topic_orders_no_media"
+   ],
+   "seen": "Only knowledge a person approved supports a statement; without it a real piece orders nothing."
+  },
+  "memory_scope": {
+   "file": "apps/backend/src/brain_nexus/memory/intelligence.py",
+   "anchor": "def search(",
+   "tests": [
+    "memory_b6_intelligence::cross_brand_and_cross_tenant_denied_app_and_rls",
+    "memory_b6_intelligence::property_isolation",
+    "memory_b6_intelligence::revocation_excludes_audits_and_is_idempotent"
+   ],
+   "seen": "A search reads one client, brand and property; withdrawn and quarantined pieces are left out."
+  },
+  "egress": {
+   "file": "apps/backend/src/brain_nexus/connectors/egress.py",
+   "anchor": "def fetch(",
+   "tests": [
+    "m38i_egress::disabled_by_default_and_recorded",
+    "m38i_egress::resolved_private_and_special_addresses_are_refused",
+    "m38i_egress::dns_rebinding_cannot_swap_the_connected_address"
+   ],
+   "seen": "Outgoing reading is off as shipped, only to named hosts, never to an inner address."
+  },
+  "connector": {
+   "file": "apps/backend/src/brain_nexus/core/connector_records.py",
+   "anchor": "def refusal(",
+   "tests": [
+    "m46_connector_records::one_records_another_approves_and_one_is_enough_to_stop",
+    "m46_connector_records::connecting_a_channel_needs_the_record_and_giving_it_back_does_not"
+   ],
+   "seen": "A connector works only under a dated record that another person approved; one person can stop it."
+  },
+  "youtube": {
+   "file": "apps/backend/src/brain_nexus/publishing/youtube/connections.py",
+   "anchor": "def callback(",
+   "tests": [
+    "m45_youtube_connect::a_grant_that_can_do_more_or_less_is_given_back",
+    "m39_yt_api::granted_scopes_are_verified"
+   ],
+   "seen": "The connection is accepted only with exactly the wanted permissions and for the chosen channel."
+  },
+  "youtube_send": {
+   "file": "apps/backend/src/brain_nexus/publishing/youtube/adapter.py",
+   "anchor": "def deliver(",
+   "tests": [
+    "m44_publisher::a_token_of_another_channel_is_never_used_to_upload",
+    "m44_youtube_wire::a_cut_connection_continues_and_a_cut_last_answer_never_uploads_twice",
+    "m48_fault_platform_answers::r3_12_a_full_quota_at_the_channel_check_waits_for_the_new_day_too"
+   ],
+   "seen": "The channel is confirmed before the first byte. A full quota at that check is tried again after seconds (defect D4)."
+  },
+  "youtube_look": {
+   "file": "apps/backend/src/brain_nexus/publishing/youtube/adapter.py",
+   "anchor": "def reconcile(",
+   "tests": [
+    "m39_yt_api::ambiguous_final_chunk_is_reconciled_not_reuploaded",
+    "m47_application_uploads::an_unclear_end_is_looked_up_and_never_sent_again"
+   ],
+   "seen": "After an unclear end the channel is asked first; nothing is sent again blindly."
+  },
+  "limits": {
+   "file": "apps/backend/src/brain_nexus/publishing/youtube/google_api.py",
+   "anchor": "def classify(",
+   "tests": [
+    "m39_yt_api::too_many_requests_waits_and_other_channels_go_on",
+    "m48_fault_platform_answers::r2_2_the_pause_the_platform_asks_for_is_kept"
+   ],
+   "seen": "Limits, quota and refused sign-ins have their own ends, and the pause the platform names is kept."
+  },
+  "whatsapp": {
+   "file": "apps/backend/src/brain_nexus/publishing/release_platforms.py",
+   "anchor": "def _material(",
+   "tests": [
+    "m45_whatsapp_files::the_format_check_names_the_mistake",
+    "m44_manual_release::the_exact_text_file_and_channel_are_released"
+   ],
+   "seen": "A person posts exactly the released text and file in exactly the named channel; it is never called automatic."
+  },
+  "routine": {
+   "file": "apps/backend/src/brain_nexus/publishing/routine.py",
+   "anchor": "def basis(",
+   "tests": [
+    "m47_routine_publishing::as_shipped_every_piece_waits_for_a_person",
+    "m47_routine_publishing::what_changes_before_the_upload_stops_it",
+    "m47_routine_publishing::a_standing_permission_without_a_policy_does_nothing"
+   ],
+   "seen": "Without the accepted amendment, a policy and a standing permission every piece waits for a person."
+  },
+  "day_limit": {
+   "file": "apps/backend/src/brain_nexus/publishing/day_limit.py",
+   "anchor": "def current(",
+   "tests": [
+    "m45_format_settings::a_full_day_refuses_the_next_release_and_another_day_is_free",
+    "m45_posting_times::a_release_by_hand_waits_until_the_gap_is_over"
+   ],
+   "seen": "The number for each day, the gap and the quiet hours of a channel hold a post back; without a limit nothing goes out by itself."
+  },
+  "rules": {
+   "file": "apps/backend/src/brain_nexus/publishing/platform_rules.py",
+   "anchor": "def release_refusal(",
+   "tests": [
+    "m46_platform_rules::a_look_counts_for_one_quarter_when_no_earlier_day_is_named",
+    "m46_platform_rules::no_release_is_asked_for_while_the_rules_are_missing_or_too_old"
+   ],
+   "seen": "The rules of a platform count only while a person read them lately and another one approved it."
+  },
+  "repeat": {
+   "file": "apps/backend/src/brain_nexus/publishing/near_repeat.py",
+   "anchor": "def refusal(",
+   "tests": [
+    "m45_near_repeat::it_waits_for_a_person_who_saw_both",
+    "m45_near_repeat::nothing_similar_goes_out_by_itself"
+   ],
+   "seen": "An update on WhatsApp that says nearly the same as an earlier one of its channel waits for a person. Other platforms are not asked here."
+  },
+  "passport": {
+   "file": "apps/backend/src/brain_nexus/core/content_passport.py",
+   "anchor": "def before_decision(",
+   "tests": [
+    "m45_content_passport::an_approval_counts_only_for_exactly_this_passport",
+    "m45_content_passport::a_change_makes_a_new_version_and_voids_the_approval"
+   ],
+   "seen": "Every part of a piece has its hash; a change makes a new version and ends the approval."
+  },
+  "quality": {
+   "file": "apps/backend/src/brain_nexus/core/quality_calibration.py",
+   "anchor": "def judge(",
+   "tests": [
+    "m45_native_quality::people_rate_blind_and_only_people",
+    "m45_native_quality::a_limit_is_set_by_a_named_person_and_only_then_used"
+   ],
+   "seen": "People rate against a rubric. While nobody has set a limit, the check passes and says so."
+  },
+  "signal_price": {
+   "file": "apps/backend/src/brain_nexus/core/market_data.py",
+   "anchor": "def look_up(",
+   "tests": [
+    "m47_signal_values::only_a_licensed_current_price_of_this_instrument_counts",
+    "m47_signal_values::nothing_is_connected_and_the_test_source_never_answers_for_a_real_instrument"
+   ],
+   "seen": "No market data supplier is connected; without one a live figure has no source and is held."
+  },
+  "takeover": {
+   "file": "apps/backend/src/brain_nexus/core/takeover.py",
+   "anchor": "def take(",
+   "tests": [
+    "m38_manual_takeover::takeover_voids_automated_approvals_and_blocks_automation",
+    "m38_manual_takeover::a_run_queued_before_a_takeover_never_starts_after_hand_back"
+   ],
+   "seen": "A person takes a brand over: waiting runs are held, their open approvals end, and a number fences old work off."
+  },
+  "toggle": {
+   "file": "apps/backend/src/brain_nexus/core/owner_toggle_service.py",
+   "anchor": "def live(",
+   "tests": [
+    "m41lh_owner_toggles::four_states_stay_distinct_and_on_never_makes_live",
+    "m41lh_owner_toggles::cross_client_isolation"
+   ],
+   "seen": "The switch of the owner says off, sandbox or live, and live only when real work would be admitted."
+  },
+  "alert": {
+   "file": "apps/backend/src/brain_nexus/core/guardian/alerts.py",
+   "anchor": "def raise_alert(",
+   "tests": [
+    "m45_guardian_db::an_alert_nobody_saw_is_raised_again_and_becomes_critical",
+    "m45_guardian_db::a_check_that_fails_warns_and_closes_nothing"
+   ],
+   "seen": "One open alert for one trouble, repeated and raised until a person saw it."
+  },
+  "capacity": {
+   "file": "apps/backend/src/brain_nexus/core/guardian/capacity.py",
+   "anchor": "def check(",
+   "tests": [
+    "m48_fault_watch::r3_1_work_that_waits_too_long_is_one_alert_that_gets_worse_and_ends",
+    "m48_fault_watch::r3_14_a_run_without_progress_is_an_alert"
+   ],
+   "seen": "Waiting work, memory, disk, workers and runs without progress are watched."
+  },
+  "heartbeat": {
+   "file": "apps/backend/src/brain_nexus/workflows/worker_heartbeat.py",
+   "anchor": "ROLES = (",
+   "tests": [
+    "m48_fault_watch::r3_1_a_stopped_worker_is_an_alert_until_it_is_back",
+    "m48_fault_watch::r3_1_a_stopped_publisher_or_generation_worker_is_seen"
+   ],
+   "seen": "A stopped worker is an alert, also the publisher and the generation worker when they are switched on."
+  },
+  "receivers": {
+   "file": "apps/backend/src/brain_nexus/core/guardian/receivers.py",
+   "anchor": "def deliver(",
+   "tests": [
+    "m48_fault_watch::r3_15_the_first_receiver_is_down_and_the_second_gets_every_notice",
+    "m48_fault_watch::r3_15_a_receiver_that_does_not_answer_is_reported_itself"
+   ],
+   "seen": "Every receiver gets every notice, five tries each. A receiver that never answers is an alert itself."
+  },
+  "watchdog": {
+   "file": "apps/backend/src/brain_nexus/analytics/watchdog/notify.py",
+   "anchor": "def build_sinks(",
+   "tests": [
+    "watchdog::real_or_secret_bearing_sinks_refused",
+    "watchdog::total_primary_outage_detected_by_separate_process",
+    "watchdog::missed_ack_escalates_up_the_chain_then_exhausts",
+    "m48_watchdog_delivery::an_outage_reaches_the_first_person_and_unanswered_the_second"
+   ],
+   "seen": "A separate program sees the outage, tells the first person itself and, without an answer, the second."
+  },
+  "backup": {
+   "file": "apps/backend/src/brain_nexus/core/guardian/backups.py",
+   "anchor": "def judge(",
+   "tests": [
+    "m45_backup_away::the_answer_about_the_copy_elsewhere",
+    "m45_backup_away::without_a_key_nothing_is_encrypted_and_without_a_destination_nothing_is_sent"
+   ],
+   "seen": "Age of the backup, restore check, its time and the copy elsewhere are judged from their own records; not known is never green. Opening an encrypted copy was not tried here: the program for it is not installed."
+  },
+  "restore_hold": {
+   "file": "apps/backend/src/brain_nexus/core/after_restore.py",
+   "anchor": "def hold(",
+   "tests": [
+    "m45_after_restore::a_workflow_that_still_runs_does_not_send_again_what_went_out_after_the_backup",
+    "m45_after_restore::an_order_paid_after_the_backup_is_not_paid_again"
+   ],
+   "seen": "After a restore everything that may have gone out or been paid since waits for a person."
+  },
+  "roles": {
+   "file": "apps/backend/src/brain_nexus/core/standing_roles.py",
+   "anchor": "def problems(",
+   "tests": [
+    "m47_roles_db::two_roles_that_do_not_go_together_are_refused",
+    "m47_roles_db::a_withdrawn_role_stops_at_once",
+    "m45_two_people::two_accounts_of_one_person_are_not_two_people"
+   ],
+   "seen": "The people of a release are checked from their accounts; two accounts of one person are one person."
+  },
+  "rotation": {
+   "file": "apps/backend/src/brain_nexus/workflows/automation/definition.py",
+   "anchor": "topic_rotation: list[str]",
+   "tests": [
+    "m48_fault_topics::r3_17_a_list_holds_at_most_twenty_subjects",
+    "m48_fault_topics::r3_17_with_no_subject_left_every_run_is_held_and_nothing_is_made",
+    "m48_fault_topics::r3_17_the_schedule_itself_says_that_it_has_no_subject_left",
+    "m43_topic_choice::a_requested_topic_keeps_its_objective_and_hash"
+   ],
+   "seen": "At most 20 subjects; when they are used up every run is held and nothing is made. The schedule itself stays active without a word (defect D10)."
+  },
+  "same_subject": {
+   "file": "apps/backend/src/brain_nexus/agents/central_brain/topic_choice.py",
+   "anchor": "def same_topic(",
+   "tests": [
+    "m45_same_subject::the_same_subject_in_other_words_stays_the_same",
+    "m45_near_subjects::nearly_equal_questions_make_one_piece_until_a_person_says_what_another_is_for"
+   ],
+   "seen": "The same subject in other words makes one piece until a person says what another is for."
+  },
+  "change": {
+   "file": "apps/backend/src/brain_nexus/memory/change_control.py",
+   "anchor": "def lineage_checks(",
+   "tests": [
+    "m41lh_change_control::a_poisoned_proposal_is_held_and_trust_is_never_rewritten",
+    "m41lh_change_control::self_heal_repair_stays_isolated_until_an_independent_recheck_and_rollback_restores"
+   ],
+   "seen": "A proposed change is replayed apart from the live state and needs another person."
+  },
+  "keys": {
+   "file": "apps/backend/src/brain_nexus/core/provider_keys.py",
+   "anchor": "def standing(",
+   "tests": [
+    "m47_provider_keys_db::a_withdrawn_key_closes_the_provider_until_a_person_decides",
+    "m47_provider_keys_db::an_order_uses_the_key_that_counts_and_a_withdrawn_one_stops_it_at_once"
+   ],
+   "seen": "A withdrawn key stops the provider at once; no key is ever shown."
+  },
+  "account_lost": {
+   "file": "apps/backend/src/brain_nexus/core/guardian/connections.py",
+   "anchor": "def check(",
+   "tests": [
+    "m45_guardian_db::a_lost_connection_is_one_alert_for_its_own_client_until_it_is_back",
+    "m39_yt_api::revoked_or_invalid_grant_makes_the_account_unhealthy_and_blocks_publishing"
+   ],
+   "seen": "A connection that stopped working blocks its own channel and is one alert for its own client."
+  },
+  "money_unused": {
+   "file": "apps/backend/src/brain_nexus/connectors/client_spend.py",
+   "anchor": "def run_problems(",
+   "tests": [
+    "m45_client_spending_db::two_starts_at_once_never_share_the_same_money",
+    "m45_commercial_db::120_pieces_at_once_from_120_connections_never_overspend"
+   ],
+   "seen": "The database says before a piece starts whether budgets and credits allow it, also with many starts at once."
+  },
+  "manifest": {
+   "file": "apps/backend/src/brain_nexus/core/release_manifest.py",
+   "anchor": "def _status(",
+   "tests": [
+    "m44_release_manifest::only_the_registered_key_makes_a_release_signed",
+    "m44_release_manifest::the_manifest_names_what_the_release_is_made_of"
+   ],
+   "seen": "A release names its parts and is signed only by the registered key."
+  },
+  "w01_iso": {
+   "file": "apps/backend/src/brain_nexus/agents/central_brain/skills_onboarding.py",
+   "anchor": "def isolation_findings(",
+   "tests": [
+    "cb_onboarding_skills::isolation_failure_blocks_readiness"
+   ],
+   "seen": "Without a proof that clients are kept apart nothing is activated."
+  },
+  "w01_env": {
+   "file": "apps/backend/src/brain_nexus/agents/central_brain/skills_onboarding.py",
+   "anchor": "def environment_manifest(",
+   "tests": [
+    "cb_onboarding_skills::environment_uses_references_only_and_never_runs_connection_tests"
+   ],
+   "seen": "References to keys only; no connection is tested here and none is said to be."
+  },
+  "w01_plan": {
+   "file": "apps/backend/src/brain_nexus/agents/central_brain/skills_onboarding.py",
+   "anchor": "def launch_plan(",
+   "tests": [
+    "cb_onboarding_skills::launch_plan_checklist_and_real_publish_blocked",
+    "cb_onboarding_skills::cross_brand_scope_is_denied"
+   ],
+   "seen": "The check list names what is missing or held; real publishing stays blocked."
+  },
+  "source": {
+   "file": "apps/backend/src/brain_nexus/agents/central_brain/skills_research.py",
+   "anchor": "def authorize_source(",
+   "tests": [
+    "cb_research_skills::w02_authorization_refuses_scraping_rank_checks_paid_and_unauthorized"
+   ],
+   "seen": "A source without permission, without the permission for AI, paid or withdrawn is not taken."
+  },
+  "signals": {
+   "file": "apps/backend/src/brain_nexus/agents/central_brain/skills_research.py",
+   "anchor": "def candidate_signals(",
+   "tests": [
+    "cb_research_skills::w03_candidates_entitlement_dedup_expiry_and_w04_route",
+    "cb_research_skills::w03_one_announcement_through_two_places_is_one_subject"
+   ],
+   "seen": "Ended and doubled signals are set aside; a source that did not answer is never a zero."
+  },
+  "verify": {
+   "file": "apps/backend/src/brain_nexus/agents/central_brain/skills_research.py",
+   "anchor": "def verify_signals(",
+   "tests": [
+    "cb_research_skills::w03_verification_never_unverified_as_fact_and_conflicts_hold",
+    "cb_research_skills::w03_two_places_of_one_publisher_confirm_nothing"
+   ],
+   "seen": "A signal is verified only by independent publishers; a contradiction holds it."
+  },
+  "records": {
+   "file": "apps/backend/src/brain_nexus/agents/central_brain/skills_research.py",
+   "anchor": "def validated_records(",
+   "tests": [
+    "cb_research_skills::w02_validation_rejects_current_counters_replays_and_flags_conflicts"
+   ],
+   "seen": "A counter of today is no figure of the past; repeated records count once."
+  },
+  "evidence": {
+   "file": "apps/backend/src/brain_nexus/agents/central_brain/skills_evidence.py",
+   "anchor": "def source_permission(",
+   "tests": [
+    "cb_evidence_skills::permission_blocks_scrape_api_policy_and_holds_independent_source",
+    "cb_evidence_skills::permission_allows_registered_method_and_writes_instruction"
+   ],
+   "seen": "In doubt no. Only a registered way of collecting is allowed."
+  },
+  "manual": {
+   "file": "apps/backend/src/brain_nexus/agents/central_brain/skills_evidence.py",
+   "anchor": "def manual_fallback(",
+   "tests": [
+    "cb_evidence_skills::manual_fallback_labels_and_keeps_missing_null",
+    "cb_evidence_skills::manual_fallback_stale_conflict_and_invalid_rows"
+   ],
+   "seen": "Figures typed by a person keep their origin; a missing one stays missing."
+  },
+  "claim": {
+   "file": "apps/backend/src/brain_nexus/agents/central_brain/skills_recovery.py",
+   "anchor": "def processing_claim(",
+   "tests": [
+    "cb_recovery_skills::claim_is_idempotent_and_duplicate_is_a_noop_with_audit"
+   ],
+   "seen": "The same failure is taken up once."
+  },
+  "classify": {
+   "file": "apps/backend/src/brain_nexus/agents/central_brain/skills_recovery.py",
+   "anchor": "def classify(",
+   "tests": [
+    "cb_recovery_skills::transient_retry_is_bounded_with_jitter_then_dead_letter",
+    "cb_recovery_skills::permanent_and_unauthorized_failures_block",
+    "cb_recovery_skills::irreversible_action_never_retried_missing_receipt_holds"
+   ],
+   "seen": "Retries are few and growing; what cannot be undone is never repeated blindly."
+  },
+  "receipts": {
+   "file": "apps/backend/src/brain_nexus/agents/central_brain/skills_recovery.py",
+   "anchor": "def reconcile_receipts(",
+   "tests": [
+    "cb_recovery_skills::reconcile_receipt_and_prepared_only_states"
+   ],
+   "seen": "The record of what went out is read before anything is repeated."
+  },
+  "preflight": {
+   "file": "apps/backend/src/brain_nexus/agents/central_brain/skills_schedule.py",
+   "anchor": "def preflight(",
+   "tests": [
+    "cb_schedule_skills::preflight_blocks_bad_approvals",
+    "cb_schedule_skills::preflight_prepare_only_when_all_checks_pass"
+   ],
+   "seen": "The approval must be fresh, by another person and for exactly this content."
+  },
+  "intent": {
+   "file": "apps/backend/src/brain_nexus/agents/central_brain/skills_schedule.py",
+   "anchor": "def prepare_intent(",
+   "tests": [
+    "cb_schedule_skills::intent_is_idempotent_and_never_published"
+   ],
+   "seen": "The workflow prepares only; it never publishes."
+  },
+  "w25_cov": {
+   "file": "apps/backend/src/brain_nexus/agents/central_brain/skills_b7e_w25.py",
+   "anchor": "def coverage_matrix(",
+   "tests": [
+    "b7e_w25::s1_coverage_blocks_lane_with_p0_gap"
+   ],
+   "seen": "A lane with an untested serious ability is blocked."
+  },
+  "w25_drill": {
+   "file": "apps/backend/src/brain_nexus/agents/central_brain/skills_b7e_w25.py",
+   "anchor": "def recovery_evidence(",
+   "tests": [
+    "b7e_w25::s3_recovery_production_drill_is_p0_and_missing_drills_hold"
+   ],
+   "seen": "A drill that did not run holds; none is accepted by the program."
+  },
+  "w25_go": {
+   "file": "apps/backend/src/brain_nexus/agents/central_brain/skills_b7e_w25.py",
+   "anchor": "def go_no_go_request(",
+   "tests": [
+    "b7e_w25::s6_go_no_go_is_a_request_never_a_go",
+    "b7e_w25::w25_full_run_ends_held_and_never_writes_an_approval"
+   ],
+   "seen": "The result is a request to a named person and never a GO."
+  },
+  "w25_canary": {
+   "file": "apps/backend/src/brain_nexus/agents/central_brain/skills_b7e_w25.py",
+   "anchor": "def canary_plan(",
+   "tests": [
+    "b7e_w25::s7_canary_is_blocked_plan_only"
+   ],
+   "seen": "The plan of the first trial is checked; nothing is switched on."
+  },
+  "policy_change": {
+   "file": "apps/backend/src/brain_nexus/agents/central_brain/skills_policy.py",
+   "anchor": "def asset_impact(",
+   "tests": [
+    "cb_policy_skills::asset_impact_revokes_violations_and_keeps_the_rest"
+   ],
+   "seen": "A changed rule ends the approvals that break it and keeps the others."
+  },
+  "adapt": {
+   "file": "apps/backend/src/brain_nexus/agents/central_brain/skills.py",
+   "anchor": "def adapt_for_channel(",
+   "tests": [
+    "cb_skills::adapt_bounded_rounds",
+    "cb_skills::adapt_holds_when_unfixable"
+   ],
+   "seen": "The text is fitted to the channel in a few rounds, else it is held."
+  },
+  "draft": {
+   "file": "apps/backend/src/brain_nexus/agents/central_brain/skills.py",
+   "anchor": "def draft_copy(",
+   "tests": [
+    "cb_skills::draft_uses_only_knowledge"
+   ],
+   "seen": "The draft uses only the knowledge it was given."
+  },
+  "inspect": {
+   "file": "apps/backend/src/brain_nexus/agents/central_brain/skills_m40r_creative.py",
+   "anchor": "def final_inspection(",
+   "tests": [
+    "m40r_s6a_creative::final_inspection_passes_clean_design"
+   ],
+   "seen": "A finding in the layout holds the package."
+  },
+  "invite": {
+   "file": "apps/backend/src/brain_nexus/agents/central_brain/skills_b9b_journey.py",
+   "anchor": "def whatsapp_invite(",
+   "tests": [
+    "b9b_capabilities::c101_ready_only_with_verified_approval_and_active_registry",
+    "b9b_capabilities::c101_refuses_forced_join_dm_incentive_and_disabled_origins"
+   ],
+   "seen": "An invitation is prepared for a person only; no forced joining and no messages to private people."
+  },
+  "wa_review": {
+   "file": "apps/backend/src/brain_nexus/agents/central_brain/skills_b8e_journey.py",
+   "anchor": "def whatsapp_channel_review(",
+   "tests": [
+    "m41_s7_placements::w04_diagnostics_list_unavailable_measures_and_rebind_the_hash"
+   ],
+   "seen": "What WhatsApp does not show is listed as not shown."
+  },
+  "v01": {
+   "file": "apps/backend/src/brain_nexus/agents/central_brain/skills_guardian.py",
+   "anchor": "def provider_error_classification(",
+   "tests": [
+    "cb_guardian_skills::w27_s1_quota_no_retry_retry_after_and_ambiguous_never_duplicates"
+   ],
+   "seen": "Each error has one decision; an unclear one is never doubled."
+  },
+  "v02": {
+   "file": "apps/backend/src/brain_nexus/agents/central_brain/skills_guardian.py",
+   "anchor": "def billing_health(",
+   "tests": [
+    "cb_guardian_skills::w27_s2_stale_unknown_not_green_low_runway_payment_isolated_no_recharge"
+   ],
+   "seen": "An unknown or old balance is never green; nothing is topped up."
+  },
+  "v03": {
+   "file": "apps/backend/src/brain_nexus/agents/central_brain/skills_guardian.py",
+   "anchor": "def watchdog_fanout(",
+   "tests": [
+    "cb_guardian_skills::w27_s3_watchdog_detects_outage_escalates_and_suppresses_duplicates"
+   ],
+   "seen": "Reads the state of the separate watchdog; not readable is never green."
+  },
+  "v04": {
+   "file": "apps/backend/src/brain_nexus/agents/central_brain/skills_guardian.py",
+   "anchor": "def provider_failover(",
+   "tests": [
+    "cb_guardian_skills::w27_s4_outage_degrades_fallback_held_no_restriction_bypass"
+   ],
+   "seen": "Another provider is proposed and held; a restriction is not worked around."
+  },
+  "v05": {
+   "file": "apps/backend/src/brain_nexus/agents/central_brain/skills_guardian.py",
+   "anchor": "def backup_dr(",
+   "tests": [
+    "cb_guardian_skills::w27_s5_backup_checksums_restore_receipt_and_p0"
+   ],
+   "seen": "A backup without a restore receipt is a serious gap."
+  },
+  "v06": {
+   "file": "apps/backend/src/brain_nexus/agents/central_brain/skills_guardian.py",
+   "anchor": "def asset_inventory(",
+   "tests": [
+    "cb_guardian_skills::w28_s1_expired_blocked_unknown_flagged_notice_persists"
+   ],
+   "seen": "What ended is blocked, what has no known end is flagged."
+  },
+  "v07": {
+   "file": "apps/backend/src/brain_nexus/agents/central_brain/skills_guardian.py",
+   "anchor": "def endpoint_availability(",
+   "tests": [
+    "cb_guardian_skills::w28_s2_alerts_and_unhealthy_cta_blocks_publishing"
+   ],
+   "seen": "Recorded looks only; an old one is unknown."
+  },
+  "v08": {
+   "file": "apps/backend/src/brain_nexus/agents/central_brain/skills_guardian.py",
+   "anchor": "def credential_lifecycle(",
+   "tests": [
+    "cb_guardian_skills::w28_s3_revoked_halts_no_privilege_expansion_no_silent_downgrade"
+   ],
+   "seen": "A withdrawn access halts its lane; no value is kept."
+  },
+  "v09": {
+   "file": "apps/backend/src/brain_nexus/agents/central_brain/skills_guardian.py",
+   "anchor": "def capacity_silent_failures(",
+   "tests": [
+    "cb_guardian_skills::w28_s4_stale_vs_true_zero_no_false_green"
+   ],
+   "seen": "A missing reading is never a zero."
+  },
+  "v10": {
+   "file": "apps/backend/src/brain_nexus/agents/central_brain/skills_usage.py",
+   "anchor": "def usage_capture(",
+   "tests": [
+    "cb_usage_skills::capture_dedups_request_meter_lines_and_keeps_failed_usage"
+   ],
+   "seen": "Usage lines count once; failed requests stay visible."
+  },
+  "v14": {
+   "file": "apps/backend/src/brain_nexus/agents/central_brain/skills_usage.py",
+   "anchor": "def invoice_reconciliation(",
+   "tests": [
+    "cb_usage_skills::invoice_duplicates_ignored_corrections_retained_discrepancy_escalated"
+   ],
+   "seen": "A difference to the invoice goes to a person."
+  },
+  "v16": {
+   "file": "apps/backend/src/brain_nexus/agents/central_brain/skills_credit.py",
+   "anchor": "def wallet_reservations(",
+   "tests": [
+    "cb_credit_skills::reservations_never_overspend_and_duplicates_are_idempotent"
+   ],
+   "seen": "Reservations never pass the balance."
+  },
+  "v17": {
+   "file": "apps/backend/src/brain_nexus/agents/central_brain/skills_credit.py",
+   "anchor": "def settlement(",
+   "tests": [
+    "cb_credit_skills::settlement_once_over_reservation_held_declined_not_counted"
+   ],
+   "seen": "A piece is settled once."
+  },
+  "v19": {
+   "file": "apps/backend/src/brain_nexus/agents/central_brain/skills_b6f_commercial.py",
+   "anchor": "def plan_entitlements(",
+   "tests": [
+    "cb_b6f_commercial::w31_s1_cap_per_request_expiry_grace_and_pending_owner"
+   ],
+   "seen": "The limits of a plan are asked at every request."
+  },
+  "v20": {
+   "file": "apps/backend/src/brain_nexus/agents/central_brain/skills_b6f_commercial.py",
+   "anchor": "def webhook_boundary(",
+   "tests": [
+    "cb_b6f_commercial::w31_s2_unsigned_duplicate_replay_rejected_pending_never_mints"
+   ],
+   "seen": "A notice of a payment without a signature is refused; no real gateway is connected."
+  },
+  "facebook_send": {
+   "file": "apps/backend/src/brain_nexus/publishing/facebook/adapter.py",
+   "anchor": "class FacebookAdapter(",
+   "tests": [
+    "m48_facebook::the_first_post_is_not_public_and_the_next_one_is",
+    "m48_facebook::an_album_is_one_post_with_its_pictures_in_order",
+    "m48_facebook::a_lost_answer_for_a_public_post_is_looked_up_and_never_sent_again",
+    "m48_facebook::a_post_that_is_not_as_approved_is_no_success"
+   ],
+   "seen": "A post of an approved piece leaves once, after every gate, and its receipt is read back from the platform."
+  },
+  "facebook_reel": {
+   "file": "apps/backend/src/brain_nexus/publishing/facebook/adapter.py",
+   "anchor": "def reel_state(",
+   "tests": [
+    "m48_facebook::a_film_waits_until_facebook_says_that_the_reel_is_there",
+    "m48_facebook::a_film_that_facebook_refuses_is_a_failure_and_is_not_sent_again",
+    "m48_facebook::thirty_reels_a_day_are_the_most_a_page_takes"
+   ],
+   "seen": "A film counts when the platform says that it is there; the mark for AI is part of it."
+  },
+  "facebook_page": {
+   "file": "apps/backend/src/brain_nexus/publishing/facebook/connections.py",
+   "anchor": "REQUIRED = (",
+   "tests": [
+    "m48_facebook::a_person_signs_in_and_chooses_exactly_one_page",
+    "m48_facebook::the_dashboard_says_what_is_missing_at_meta"
+   ],
+   "seen": "A person connects exactly one Page."
+  },
+  "telegram_send": {
+   "file": "apps/backend/src/brain_nexus/publishing/telegram/adapter.py",
+   "anchor": "class TelegramAdapter(",
+   "tests": [
+    "m48_telegram::the_first_post_of_a_place_from_the_request_to_its_receipt",
+    "m48_telegram::a_film_and_an_album_leave_as_they_are",
+    "m48_telegram::an_unclear_send_is_never_repeated",
+    "m48_telegram::a_wait_that_telegram_names_is_kept"
+   ],
+   "seen": "A post of an approved piece leaves once, after every gate; an unclear one is settled by a person who looked."
+  },
+  "telegram_channel": {
+   "file": "apps/backend/src/brain_nexus/publishing/telegram/connections.py",
+   "anchor": "RIGHT = \"can_post_messages\"",
+   "tests": [
+    "m48_telegram::a_group_a_missing_right_or_a_wrong_key_connects_nothing",
+    "m48_telegram::taking_the_access_back_destroys_the_key_and_works_with_a_closed_platform"
+   ],
+   "seen": "Only a channel where the bot may post is connected."
+  },
+  "channel_figures": {
+   "file": "apps/backend/src/brain_nexus/publishing/platforms/channel_figures.py",
+   "anchor": "class ChannelFigures",
+   "tests": [
+    "m48_channel_api::figures_are_what_the_platform_says_and_nothing_else",
+    "m48_telegram::another_client_sees_neither_the_connection_nor_the_send"
+   ],
+   "seen": "Figures are what the platform says; what it does not say is \"not reported\". Each client sees its own."
+  }
+ },
+ "leaves": {
+  "CA44-C034": {
+   "blockers": [
+    "B-14"
+   ],
+   "facts": [
+    "policy_change"
+   ]
+  },
+  "CA44-C036": {
+   "blockers": [
+    "B-22"
+   ],
+   "facts": [
+    "adapt"
+   ]
+  },
+  "CA44-C037": {
+   "blockers": [
+    "B-19"
+   ],
+   "facts": [
+    "preflight"
+   ]
+  },
+  "CA44-C040": {
+   "blockers": [
+    "B-19"
+   ],
+   "facts": [
+    "intent"
+   ]
+  },
+  "CA44-C041": {
+   "blockers": [
+    "B-06"
+   ],
+   "facts": [
+    "receipts"
+   ]
+  },
+  "CA44-C042": {
+   "blockers": [
+    "B-12"
+   ],
+   "facts": [
+    "w25_cov"
+   ]
+  },
+  "CA44-C045": {
+   "blockers": [
+    "B-06"
+   ],
+   "facts": [
+    "w25_canary"
+   ]
+  },
+  "CA44-C046": {
+   "blockers": [
+    "B-16"
+   ],
+   "facts": [
+    "evidence"
+   ]
+  },
+  "CA44-C047": {
+   "blockers": [
+    "B-14",
+    "B-16"
+   ],
+   "facts": [
+    "verify",
+    "records",
+    "manual"
+   ]
+  },
+  "CA44-C089": {
+   "blockers": [
+    "ROUTE-FACEBOOK"
+   ],
+   "facts": [
+    "facebook_send"
+   ],
+   "status": "not live-validated",
+   "remaining": "A real Page, and the app that Meta reviewed."
+  },
+  "CA44-C090": {
+   "blockers": [
+    "ROUTE-FACEBOOK"
+   ],
+   "facts": [
+    "facebook_reel"
+   ],
+   "status": "not live-validated",
+   "remaining": "A real Page, and the app that Meta reviewed."
+  },
+  "CA44-C091": {
+   "blockers": [
+    "ROUTE-FACEBOOK"
+   ],
+   "facts": [
+    "facebook_page"
+   ],
+   "status": "missing",
+   "remaining": "Reading and answering comments, with a person for each answer. A real Page, and the app that Meta reviewed.",
+   "note": "Comments are neither read nor answered."
+  },
+  "CA44-C092": {
+   "blockers": [
+    "ROUTE-FACEBOOK"
+   ],
+   "facts": [
+    "facebook_page"
+   ],
+   "status": "partial",
+   "remaining": "The profile of the Page by a person, or a page for it here. A real Page, and the app that Meta reviewed.",
+   "note": "The Page is connected and named. Its description and pictures are kept by people at Facebook."
+  },
+  "CA44-C093": {
+   "blockers": [
+    "ROUTE-FACEBOOK"
+   ],
+   "facts": [
+    "facebook_send"
+   ],
+   "status": "partial",
+   "remaining": "The description of pictures for people who do not see them. A real Page, and the app that Meta reviewed.",
+   "note": "Words and the mark for AI are sent as approved. A text for people who do not see the picture is not sent."
+  },
+  "CA44-C094": {
+   "blockers": [
+    "ROUTE-FACEBOOK"
+   ],
+   "facts": [
+    "channel_figures"
+   ],
+   "status": "not live-validated",
+   "remaining": "A real Page, and the app that Meta reviewed."
+  },
+  "CA44-C096": {
+   "blockers": [
+    "B-15"
+   ],
+   "facts": [
+    "draft"
+   ]
+  },
+  "CA44-C101": {
+   "blockers": [
+    "B-15"
+   ],
+   "facts": [
+    "invite"
+   ]
+  },
+  "CA44-C103": {
+   "blockers": [
+    "B-15"
+   ],
+   "facts": [
+    "wa_review"
+   ]
+  },
+  "CA44-C104": {
+   "blockers": [
+    "ROUTE-TELEGRAM"
+   ],
+   "facts": [
+    "telegram_channel"
+   ],
+   "status": "partial",
+   "remaining": "The description of the real channel by a person. A real bot and a real channel.",
+   "note": "Name and description of the channel are kept by people at Telegram."
+  },
+  "CA44-C105": {
+   "blockers": [
+    "ROUTE-TELEGRAM"
+   ],
+   "facts": [
+    "telegram_channel"
+   ],
+   "status": "missing",
+   "remaining": "Pinned posts, by a person or by the program. A real bot and a real channel.",
+   "note": "Nothing is pinned by the program."
+  },
+  "CA44-C106": {
+   "blockers": [
+    "ROUTE-TELEGRAM"
+   ],
+   "facts": [
+    "telegram_send"
+   ],
+   "status": "not live-validated",
+   "remaining": "A real bot and a real channel."
+  },
+  "CA44-C107": {
+   "blockers": [
+    "ROUTE-TELEGRAM"
+   ],
+   "facts": [
+    "telegram_channel"
+   ],
+   "status": "missing",
+   "remaining": "Reading and moderating a discussion group. A real bot and a real channel.",
+   "note": "Discussion groups are neither read nor answered."
+  },
+  "CA44-C108": {
+   "blockers": [
+    "ROUTE-TELEGRAM"
+   ],
+   "facts": [
+    "telegram_send",
+    "telegram_channel"
+   ],
+   "status": "not live-validated",
+   "remaining": "A real bot and a real channel."
+  },
+  "CA44-C109": {
+   "blockers": [
+    "ROUTE-TELEGRAM"
+   ],
+   "facts": [
+    "channel_figures"
+   ],
+   "status": "not live-validated",
+   "remaining": "A real bot and a real channel."
+  },
+  "CA44-C110": {
+   "blockers": [
+    "ROUTE-TELEGRAM"
+   ],
+   "facts": [
+    "channel_figures"
+   ],
+   "status": "partial",
+   "remaining": "Observations of a person. A real bot and a real channel.",
+   "note": "Only the number of subscribers is read; a bot is told nothing about search."
+  },
+  "CA44-C111": {
+   "blockers": [
+    "ROUTE-TELEGRAM"
+   ],
+   "facts": [
+    "telegram_send"
+   ],
+   "status": "partial",
+   "remaining": "A journey with a real page as its end. A real bot and a real channel.",
+   "note": "A checked link can stand in the text of a post. Where a reader goes from there is not measured."
+  },
+  "D47-01": {
+   "blockers": [
+    "B-22"
+   ],
+   "facts": [
+    "passport"
+   ]
+  },
+  "D47-02": {
+   "blockers": [
+    "B-22"
+   ],
+   "facts": [
+    "quality",
+    "passport"
+   ]
+  },
+  "D47-03": {
+   "blockers": [
+    "B-22"
+   ],
+   "facts": [
+    "inspect",
+    "quality"
+   ]
+  },
+  "D47-04": {
+   "blockers": [
+    "B-19"
+   ],
+   "facts": [
+    "gate_once",
+    "toggle",
+    "routine"
+   ]
+  },
+  "D47-05": {
+   "blockers": [
+    "B-19"
+   ],
+   "facts": [
+    "gate_approval",
+    "gate_again",
+    "passport"
+   ]
+  },
+  "D47-06": {
+   "blockers": [
+    "B-06",
+    "B-11"
+   ],
+   "facts": [
+    "youtube_look",
+    "receipts"
+   ]
+  },
+  "D47-07": {
+   "blockers": [
+    "B-01"
+   ],
+   "facts": [
+    "revoke"
+   ]
+  },
+  "D47-08": {
+   "blockers": [
+    "B-10",
+    "B-11"
+   ],
+   "facts": [
+    "youtube_send",
+    "upload"
+   ]
+  },
+  "D47-09": {
+   "blockers": [
+    "B-11"
+   ],
+   "facts": [
+    "youtube_send",
+    "upload"
+   ]
+  },
+  "D47-10": {
+   "blockers": [
+    "B-10"
+   ],
+   "facts": [
+    "route"
+   ],
+   "note": "Prepared by people only; nothing starts a broadcast."
+  },
+  "D47-11": {
+   "blockers": [
+    "B-15"
+   ],
+   "facts": [
+    "hand",
+    "whatsapp"
+   ]
+  },
+  "D47-12": {
+   "blockers": [
+    "B-15"
+   ],
+   "facts": [
+    "whatsapp",
+    "wa_review",
+    "invite"
+   ]
+  },
+  "D47-16": {
+   "blockers": [
+    "ROUTE-TELEGRAM"
+   ],
+   "facts": [
+    "telegram_send",
+    "telegram_channel"
+   ],
+   "status": "not live-validated",
+   "remaining": "A real bot and a real channel."
+  },
+  "D47-18": {
+   "blockers": [
+    "ROUTE-FACEBOOK"
+   ],
+   "facts": [
+    "facebook_send",
+    "facebook_reel"
+   ],
+   "status": "not live-validated",
+   "remaining": "A real Page, and the app that Meta reviewed."
+  },
+  "D47-19": {
+   "blockers": [
+    "B-12"
+   ],
+   "facts": [
+    "release",
+    "route"
+   ]
+  },
+  "G46-01": {
+   "blockers": [
+    "B-14"
+   ],
+   "facts": [
+    "rules"
+   ]
+  },
+  "G46-02": {
+   "blockers": [
+    "B-19"
+   ],
+   "facts": [
+    "day_limit",
+    "repeat",
+    "routine"
+   ]
+  },
+  "G46-04": {
+   "blockers": [
+    "B-02"
+   ],
+   "facts": [
+    "property",
+    "route"
+   ]
+  },
+  "G46-10": {
+   "blockers": [
+    "B-02"
+   ],
+   "facts": [
+    "gate"
+   ]
+  },
+  "G46-11": {
+   "blockers": [
+    "B-19"
+   ],
+   "facts": [
+    "takeover"
+   ]
+  },
+  "G46-13": {
+   "blockers": [
+    "B-15"
+   ],
+   "facts": [
+    "invite",
+    "whatsapp"
+   ]
+  },
+  "G46-14": {
+   "blockers": [
+    "B-15"
+   ],
+   "facts": [
+    "repeat",
+    "day_limit",
+    "whatsapp"
+   ]
+  },
+  "G46-15": {
+   "blockers": [
+    "B-15"
+   ],
+   "facts": [
+    "wa_review",
+    "manual"
+   ]
+  },
+  "G46-16": {
+   "blockers": [
+    "B-15"
+   ],
+   "facts": [
+    "hand",
+    "whatsapp"
+   ],
+   "note": "No device was used."
+  },
+  "G46-23": {
+   "blockers": [
+    "B-10"
+   ],
+   "facts": [
+    "account_lost",
+    "v08"
+   ]
+  },
+  "G46-24": {
+   "blockers": [
+    "B-07",
+    "B-12"
+   ],
+   "facts": [
+    "release",
+    "roles"
+   ]
+  },
+  "QA501-Q01-01": {
+   "blockers": [
+    "B-02"
+   ],
+   "facts": [
+    "scope",
+    "gate"
+   ]
+  },
+  "QA501-Q01-02": {
+   "blockers": [
+    "B-19"
+   ],
+   "facts": [
+    "takeover"
+   ]
+  },
+  "QA501-Q01-03": {
+   "blockers": [
+    "B-12"
+   ],
+   "facts": [
+    "release",
+    "launch_missing",
+    "w25_drill"
+   ]
+  },
+  "QA501-Q01-04": {
+   "blockers": [
+    "B-12",
+    "B-13"
+   ],
+   "facts": [
+    "release",
+    "roles"
+   ]
+  },
+  "QA501-Q01-05": {
+   "blockers": [
+    "B-12",
+    "B-13"
+   ],
+   "facts": [
+    "w25_go",
+    "roles"
+   ]
+  },
+  "QA501-Q01-06": {
+   "blockers": [
+    "B-06"
+   ],
+   "facts": [
+    "w25_canary",
+    "upload"
+   ]
+  },
+  "QA501-Q02-01": {
+   "blockers": [
+    "B-02"
+   ],
+   "facts": [
+    "rls",
+    "scope"
+   ]
+  },
+  "QA501-Q02-02": {
+   "blockers": [
+    "B-01"
+   ],
+   "facts": [
+    "memory_scope"
+   ]
+  },
+  "QA501-Q02-03": {
+   "blockers": [
+    "B-02"
+   ],
+   "facts": [
+    "property",
+    "rls"
+   ]
+  },
+  "QA501-Q02-04": {
+   "blockers": [
+    "B-01"
+   ],
+   "facts": [
+    "revoke"
+   ]
+  },
+  "QA501-Q03-01": {
+   "blockers": [
+    "B-11"
+   ],
+   "facts": [
+    "route",
+    "limits"
+   ]
+  },
+  "QA501-Q03-02": {
+   "blockers": [
+    "B-19"
+   ],
+   "facts": [
+    "day_limit"
+   ]
+  },
+  "QA501-Q03-03": {
+   "blockers": [
+    "B-19"
+   ],
+   "facts": [
+    "toggle"
+   ]
+  },
+  "QA501-Q03-04": {
+   "blockers": [
+    "B-02"
+   ],
+   "facts": [
+    "route"
+   ]
+  },
+  "QA501-Q03-05": {
+   "blockers": [
+    "B-22"
+   ],
+   "facts": [
+    "passport"
+   ],
+   "note": "The copy between the two repositories was not looked at."
+  },
+  "QA501-Q03-06": {
+   "blockers": [
+    "B-21"
+   ],
+   "facts": [
+    "alert"
+   ],
+   "note": "The page itself was not opened for this matrix."
+  },
+  "QA501-Q03-07": {
+   "blockers": [
+    "B-03"
+   ],
+   "facts": [
+    "budget",
+    "gateway"
+   ]
+  },
+  "QA501-Q04-01": {
+   "blockers": [
+    "B-10"
+   ],
+   "facts": [
+    "connector",
+    "account_lost"
+   ],
+   "note": "The list of the real accounts is a private act of the owner."
+  },
+  "QA501-Q04-02": {
+   "blockers": [
+    "B-09"
+   ],
+   "facts": [
+    "connector",
+    "youtube"
+   ]
+  },
+  "QA501-Q04-03": {
+   "blockers": [
+    "B-10"
+   ],
+   "facts": [
+    "keys",
+    "v08",
+    "w01_env"
+   ]
+  },
+  "QA501-Q05-01": {
+   "blockers": [
+    "B-22"
+   ],
+   "facts": [
+    "quality"
+   ],
+   "note": "No benchmark with real pieces is on record."
+  },
+  "QA501-Q05-02": {
+   "blockers": [
+    "B-21"
+   ],
+   "facts": [
+    "capacity"
+   ]
+  },
+  "QA501-Q05-03": {
+   "blockers": [
+    "B-20"
+   ],
+   "facts": [
+    "heartbeat"
+   ],
+   "note": "The resources of the real server are not on record."
+  },
+  "QA501-Q05-04": {
+   "blockers": [
+    "B-03",
+    "B-21"
+   ],
+   "facts": [
+    "v02",
+    "gateway"
+   ]
+  },
+  "QA501-Q05-05": {
+   "blockers": [
+    "B-03"
+   ],
+   "facts": [
+    "budget"
+   ],
+   "note": "A comparison of cost and quality needs real pieces."
+  },
+  "QA501-Q06-01": {
+   "blockers": [
+    "B-01"
+   ],
+   "facts": [
+    "known",
+    "background"
+   ]
+  },
+  "QA501-Q06-02": {
+   "blockers": [
+    "B-14"
+   ],
+   "facts": [
+    "verify"
+   ]
+  },
+  "QA501-Q06-03": {
+   "blockers": [
+    "B-01"
+   ],
+   "facts": [
+    "known",
+    "passport"
+   ]
+  },
+  "QA501-Q06-04": {
+   "blockers": [
+    "B-01",
+    "B-14"
+   ],
+   "facts": [
+    "known",
+    "signal_price"
+   ]
+  },
+  "QA501-Q06-05": {
+   "blockers": [
+    "B-13"
+   ],
+   "facts": [
+    "roles"
+   ],
+   "note": "The independent person is not named."
+  },
+  "QA501-Q07-01": {
+   "blockers": [
+    "B-16"
+   ],
+   "facts": [
+    "memory_scope"
+   ]
+  },
+  "QA501-Q07-02": {
+   "blockers": [
+    "B-01"
+   ],
+   "facts": [
+    "known"
+   ]
+  },
+  "QA501-Q07-03": {
+   "blockers": [
+    "B-01",
+    "B-12"
+   ],
+   "facts": [
+    "revoke_restore"
+   ]
+  },
+  "QA501-Q07-04": {
+   "blockers": [
+    "B-16"
+   ],
+   "facts": [
+    "memory_scope",
+    "egress"
+   ]
+  },
+  "QA501-Q07-05": {
+   "blockers": [
+    "B-12"
+   ],
+   "facts": [
+    "change"
+   ]
+  },
+  "QA501-Q07-06": {
+   "blockers": [
+    "B-01"
+   ],
+   "facts": [
+    "revoke",
+    "memory_scope"
+   ]
+  },
+  "QA501-Q08-01": {
+   "blockers": [
+    "B-07"
+   ],
+   "facts": [
+    "scope"
+   ]
+  },
+  "QA501-Q08-02": {
+   "blockers": [
+    "B-16"
+   ],
+   "facts": [
+    "memory_scope"
+   ]
+  },
+  "QA501-Q08-03": {
+   "blockers": [
+    "B-16"
+   ],
+   "facts": [
+    "egress"
+   ]
+  },
+  "QA501-Q08-04": {
+   "blockers": [
+    "B-16"
+   ],
+   "facts": [
+    "memory_scope"
+   ]
+  },
+  "QA501-Q08-05": {
+   "blockers": [
+    "B-10"
+   ],
+   "facts": [
+    "keys"
+   ]
+  },
+  "QA501-Q08-06": {
+   "blockers": [
+    "B-02"
+   ],
+   "facts": [
+    "rls",
+    "scope"
+   ]
+  },
+  "QA501-Q09-01": {
+   "blockers": [
+    "B-12"
+   ],
+   "facts": [
+    "bundle"
+   ]
+  },
+  "QA501-Q09-02": {
+   "blockers": [
+    "B-21"
+   ],
+   "facts": [
+    "change"
+   ]
+  },
+  "QA501-Q09-03": {
+   "blockers": [
+    "B-13"
+   ],
+   "facts": [
+    "roles"
+   ],
+   "note": "The independent person is not named."
+  },
+  "QA501-Q09-04": {
+   "blockers": [
+    "B-21"
+   ],
+   "facts": [
+    "watchdog",
+    "receivers",
+    "alert",
+    "incident_stop"
+   ]
+  },
+  "QA501-Q09-05": {
+   "blockers": [
+    "B-12"
+   ],
+   "facts": [
+    "launch_missing"
+   ]
+  },
+  "QA501-Q09-06": {
+   "blockers": [
+    "B-12"
+   ],
+   "facts": [
+    "launch_missing",
+    "roles"
+   ]
+  },
+  "QA501-Q09-07": {
+   "blockers": [
+    "B-06"
+   ],
+   "facts": [
+    "upload",
+    "w25_canary"
+   ]
+  },
+  "QA501-Q10-01": {
+   "blockers": [
+    "B-12"
+   ],
+   "facts": [
+    "release"
+   ],
+   "note": "H0 is a private act of the owner."
+  },
+  "QA501-Q10-02": {
+   "blockers": [
+    "B-20"
+   ],
+   "facts": [
+    "manifest"
+   ]
+  },
+  "QA501-Q10-03": {
+   "blockers": [
+    "B-20"
+   ],
+   "facts": [
+    "manifest"
+   ],
+   "note": "The comparison of the interface files belongs to another test and was not run here."
+  },
+  "QA501-Q10-04": {
+   "blockers": [
+    "B-20"
+   ],
+   "facts": [
+    "manifest",
+    "release"
+   ]
+  },
+  "T001": {
+   "blockers": [
+    "B-02"
+   ],
+   "facts": [
+    "property",
+    "w01_plan"
+   ]
+  },
+  "T003": {
+   "blockers": [
+    "B-02"
+   ],
+   "facts": [
+    "property",
+    "w01_plan"
+   ]
+  },
+  "T007": {
+   "blockers": [
+    "B-01"
+   ],
+   "facts": [
+    "source",
+    "revoke"
+   ]
+  },
+  "T008": {
+   "blockers": [
+    "B-14",
+    "B-17"
+   ],
+   "facts": [
+    "verify"
+   ]
+  },
+  "T009": {
+   "blockers": [
+    "B-16"
+   ],
+   "facts": [
+    "signals"
+   ]
+  },
+  "T010": {
+   "blockers": [
+    "B-16"
+   ],
+   "facts": [
+    "signals"
+   ]
+  },
+  "T011": {
+   "blockers": [
+    "B-15"
+   ],
+   "facts": [
+    "wa_review",
+    "manual"
+   ]
+  },
+  "T012": {
+   "blockers": [
+    "B-16"
+   ],
+   "facts": [
+    "manual"
+   ]
+  },
+  "T013": {
+   "blockers": [
+    "B-16"
+   ],
+   "facts": [
+    "source",
+    "evidence"
+   ]
+  },
+  "T015": {
+   "blockers": [
+    "B-18"
+   ],
+   "facts": [
+    "same_subject",
+    "rotation",
+    "subjects"
+   ]
+  },
+  "T019": {
+   "blockers": [
+    "B-19"
+   ],
+   "facts": [
+    "passport",
+    "gate_approval"
+   ]
+  },
+  "T023": {
+   "blockers": [
+    "B-07",
+    "B-14"
+   ],
+   "facts": [
+    "gate_approval",
+    "preflight"
+   ]
+  },
+  "T024": {
+   "blockers": [
+    "B-01",
+    "B-14"
+   ],
+   "facts": [
+    "known",
+    "background",
+    "verify"
+   ]
+  },
+  "T026": {
+   "blockers": [
+    "B-22"
+   ],
+   "facts": [
+    "quality",
+    "inspect"
+   ]
+  },
+  "T032": {
+   "blockers": [
+    "B-04"
+   ],
+   "facts": [
+    "rights",
+    "consent"
+   ]
+  },
+  "T037": {
+   "blockers": [
+    "B-15",
+    "B-22"
+   ],
+   "facts": [
+    "adapt",
+    "quality"
+   ]
+  },
+  "T041": {
+   "blockers": [
+    "B-11",
+    "B-19"
+   ],
+   "facts": [
+    "gate_once"
+   ]
+  },
+  "T042": {
+   "blockers": [
+    "B-11"
+   ],
+   "facts": [
+    "youtube_look"
+   ]
+  },
+  "T043": {
+   "blockers": [
+    "B-10"
+   ],
+   "facts": [
+    "limits",
+    "account_lost"
+   ]
+  },
+  "T044": {
+   "blockers": [
+    "B-15"
+   ],
+   "facts": [
+    "hand",
+    "whatsapp"
+   ]
+  },
+  "T045": {
+   "blockers": [
+    "B-06"
+   ],
+   "facts": [
+    "gate_once",
+    "youtube_look",
+    "hand"
+   ]
+  },
+  "T046": {
+   "blockers": [
+    "B-07",
+    "B-14"
+   ],
+   "facts": [
+    "gate_approval",
+    "preflight"
+   ]
+  },
+  "T052": {
+   "blockers": [
+    "B-16"
+   ],
+   "facts": [
+    "records"
+   ]
+  },
+  "T062": {
+   "blockers": [
+    "B-10",
+    "B-21"
+   ],
+   "facts": [
+    "account_lost"
+   ]
+  },
+  "T063": {
+   "blockers": [
+    "B-02"
+   ],
+   "facts": [
+    "rls",
+    "memory_scope",
+    "w01_iso"
+   ]
+  },
+  "T065": {
+   "blockers": [
+    "B-07"
+   ],
+   "facts": [
+    "gate_approval",
+    "roles"
+   ]
+  },
+  "T067": {
+   "blockers": [
+    "B-01"
+   ],
+   "facts": [
+    "known",
+    "memory_scope",
+    "background"
+   ]
+  },
+  "T068": {
+   "blockers": [
+    "B-02"
+   ],
+   "facts": [
+    "rls",
+    "memory_scope",
+    "w01_iso"
+   ]
+  },
+  "T070": {
+   "blockers": [
+    "B-16"
+   ],
+   "facts": [
+    "egress",
+    "memory_scope"
+   ]
+  },
+  "T077": {
+   "blockers": [
+    "B-07",
+    "B-08"
+   ],
+   "facts": [
+    "scope",
+    "mfa"
+   ]
+  },
+  "T078": {
+   "blockers": [
+    "B-10"
+   ],
+   "facts": [
+    "account_lost",
+    "keys",
+    "v08"
+   ]
+  },
+  "T079": {
+   "blockers": [
+    "B-21"
+   ],
+   "facts": [
+    "claim",
+    "classify",
+    "lost_order"
+   ]
+  },
+  "T080": {
+   "blockers": [
+    "B-21"
+   ],
+   "facts": [
+    "classify",
+    "gateway"
+   ]
+  },
+  "T081": {
+   "blockers": [
+    "B-12"
+   ],
+   "facts": [
+    "backup",
+    "restore_hold"
+   ]
+  },
+  "T082": {
+   "blockers": [
+    "B-21"
+   ],
+   "facts": [
+    "heartbeat",
+    "capacity"
+   ]
+  },
+  "T084": {
+   "blockers": [
+    "B-12"
+   ],
+   "facts": [
+    "release",
+    "launch_missing",
+    "w25_cov"
+   ]
+  },
+  "T085": {
+   "blockers": [
+    "B-06",
+    "B-11"
+   ],
+   "facts": [
+    "upload",
+    "w25_canary"
+   ]
+  },
+  "T087": {
+   "blockers": [
+    "B-14"
+   ],
+   "facts": [
+    "policy_change",
+    "passport"
+   ]
+  },
+  "T088": {
+   "blockers": [
+    "B-01",
+    "B-04"
+   ],
+   "facts": [
+    "revoke",
+    "revoke_restore"
+   ]
+  },
+  "TR15-01": {
+   "blockers": [
+    "B-16"
+   ],
+   "facts": [
+    "source",
+    "connector"
+   ]
+  },
+  "TR15-03": {
+   "blockers": [
+    "B-21"
+   ],
+   "facts": [
+    "limits",
+    "signals"
+   ]
+  },
+  "TR17-01": {
+   "blockers": [
+    "B-22"
+   ],
+   "facts": [
+    "quality",
+    "passport"
+   ]
+  },
+  "TR17-02": {
+   "blockers": [
+    "B-04"
+   ],
+   "facts": [
+    "consent",
+    "lost_order"
+   ]
+  },
+  "TR17-03": {
+   "blockers": [
+    "B-22"
+   ],
+   "facts": [
+    "inspect",
+    "quality"
+   ]
+  },
+  "TR18-01": {
+   "blockers": [
+    "B-02"
+   ],
+   "facts": [
+    "property",
+    "route"
+   ]
+  },
+  "TR19-01": {
+   "blockers": [
+    "B-20",
+    "B-21"
+   ],
+   "facts": [
+    "heartbeat",
+    "manifest"
+   ]
+  },
+  "TR19-02": {
+   "blockers": [
+    "B-12"
+   ],
+   "facts": [
+    "restore_hold",
+    "backup"
+   ]
+  },
+  "TR19-03": {
+   "blockers": [
+    "B-21"
+   ],
+   "facts": [
+    "alert",
+    "receivers",
+    "watchdog"
+   ]
+  },
+  "TR20-01": {
+   "blockers": [
+    "B-12",
+    "B-20"
+   ],
+   "facts": [
+    "release",
+    "launch_missing"
+   ]
+  },
+  "TR20-02": {
+   "blockers": [
+    "B-06",
+    "B-11"
+   ],
+   "facts": [
+    "upload",
+    "w25_canary"
+   ]
+  },
+  "TR20-03": {
+   "blockers": [
+    "B-12"
+   ],
+   "facts": [
+    "bundle"
+   ]
+  },
+  "V4TEST01": {
+   "blockers": [
+    "B-21"
+   ],
+   "facts": [
+    "v01"
+   ]
+  },
+  "V4TEST02": {
+   "blockers": [
+    "B-03"
+   ],
+   "facts": [
+    "v02"
+   ]
+  },
+  "V4TEST03": {
+   "blockers": [
+    "B-21"
+   ],
+   "facts": [
+    "v03",
+    "watchdog"
+   ]
+  },
+  "V4TEST04": {
+   "blockers": [
+    "B-03"
+   ],
+   "facts": [
+    "v04"
+   ]
+  },
+  "V4TEST05": {
+   "blockers": [
+    "B-12"
+   ],
+   "facts": [
+    "v05",
+    "backup"
+   ]
+  },
+  "V4TEST06": {
+   "blockers": [
+    "B-05"
+   ],
+   "facts": [
+    "v06",
+    "voice_end"
+   ]
+  },
+  "V4TEST07": {
+   "blockers": [
+    "B-21"
+   ],
+   "facts": [
+    "v07"
+   ]
+  },
+  "V4TEST08": {
+   "blockers": [
+    "B-10"
+   ],
+   "facts": [
+    "v08"
+   ]
+  },
+  "V4TEST09": {
+   "blockers": [
+    "B-21"
+   ],
+   "facts": [
+    "v09",
+    "capacity"
+   ]
+  },
+  "V4TEST10": {
+   "blockers": [
+    "B-03"
+   ],
+   "facts": [
+    "v10"
+   ]
+  },
+  "V4TEST14": {
+   "blockers": [
+    "B-03"
+   ],
+   "facts": [
+    "v14"
+   ]
+  },
+  "V4TEST16": {
+   "blockers": [
+    "B-03"
+   ],
+   "facts": [
+    "v16",
+    "money_unused"
+   ]
+  },
+  "V4TEST17": {
+   "blockers": [
+    "B-03"
+   ],
+   "facts": [
+    "v17"
+   ]
+  },
+  "V4TEST19": {
+   "blockers": [
+    "B-03"
+   ],
+   "facts": [
+    "v19"
+   ]
+  },
+  "V4TEST20": {
+   "blockers": [
+    "B-03"
+   ],
+   "facts": [
+    "v20"
+   ]
+  }
+ }
+}

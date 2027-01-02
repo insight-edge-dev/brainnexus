@@ -46,7 +46,7 @@ RIGHTS_FINDINGS = ("R-MANIFEST", "R-ARTWORK")
 REPEATED = {"design_quality", "render_qa"}
 
 
-_NAMES = {"youtube": "YouTube", "whatsapp": "WhatsApp"}
+_NAMES = {"youtube": "YouTube", "whatsapp": "WhatsApp", "telegram": "Telegram", "facebook": "Facebook"}
 _RIGHTS = {  # what the records of the rights say (``media.rights``, ``media.rights_records``), in words for everybody
     "synthetic sandbox media: never publishable": "it is test material, which can never be published",
     "synthetic sandbox asset: never publishable": "it is test material, which can never be published",

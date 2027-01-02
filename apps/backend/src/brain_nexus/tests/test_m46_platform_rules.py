@@ -111,7 +111,7 @@ def shows(http, name="ed", subject=CONTENT):  # noqa: F811
 def test_one_person_records_another_one_approves_and_taking_back_holds_at_once(http):  # noqa: F811
     r = http.get("/sandbox/v1/platform-rules", headers=H("ed")).json()
     assert (len(r["items"]), r["max_days"], r["brand_id"]) == (len(P.HOSTS) * len(P.TOPICS), P.MAX_DAYS, B)
-    assert {x["platform"] for x in r["items"] if x["in_use"]} == {"whatsapp", "youtube"}
+    assert {x["platform"] for x in r["items"] if x["in_use"]} == {"whatsapp", "youtube", "telegram", "facebook"}
     x = shows(http)
     assert x["seen"]["looked_by"] == "Claude (AI)" and x["seen"]["reviewed_by"] is None
     assert (x["record"], x["hold"]) == (None, P.UNKNOWN)  # what our AI saw does not count

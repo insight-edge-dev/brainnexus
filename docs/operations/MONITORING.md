@@ -42,6 +42,8 @@ The exposition is Prometheus text format 0.0.4, produced with the standard libra
 | `bn_watchdog_up`, `bn_watchdog_last_tick_timestamp_seconds` | gauge | — | Watchdog alive; time of the last completed tick (absent before the first tick) |
 | `bn_watchdog_open_incidents`, `bn_watchdog_active_freezes` | gauge | — | watchdog incident/freeze counts |
 | `bn_watchdog_challenge_timestamp_seconds`, `bn_watchdog_challenge_passed` | gauge | — | Weekly challenge: the watchdog is given a decoy service that is really stopped and must notice it. Time and result of the last one (absent before the first); by hand: `./dev.sh watchdog challenge` |
+| `bn_watchdog_alerts_enabled`, `bn_watchdog_alerts_reach_somebody` | gauge | — | Messages of the watchdog to people: switched on; a person of the first step is set up |
+| `bn_watchdog_alert_delivered` | gauge | receiver | 1 when the newest message to this receiver arrived. Absent before the first message |
 | `bn_watchdog_service_state` | gauge | service, state | OK / AWAITING_FIRST / ABSENT_INITIAL / STALE per registered service |
 | `bn_metric_unavailable` | gauge | metric, reason | see §1 |
 
@@ -72,7 +74,8 @@ Settings (documented in `docs/operations/CONFIGURATION.md`):
 | BrainNexusWatchdogSilent | no tick for > 120 s, or the metric is absent | P1 |
 | BrainNexusMetricNotReported | any `bn_metric_unavailable` for 30 min | P3 |
 
-- **Alert delivery.** Alertmanager still has a null receiver (B-13 open), so alerts are **not delivered**.
+- **Alert delivery.** Two ways exist and both are off as shipped. Alertmanager has a null receiver until a person changes its example file.
+  The application itself sends the Guardian's alerts to a receiver (section 9).
 
 ## 4. Worker logs
 
@@ -167,3 +170,47 @@ What always stays: the run with its results, decisions, routing, approvals, cost
 and the audit trail, which also gets a line with the counts. A client with a legal hold or an incident that is not closed loses nothing; an incident
 of the whole platform, of a channel or of a provider counts for every client. The pages of an old run show its
 results, but no longer when each step was taken. What was removed can come back only from a backup.
+
+## 9. What the Guardian watches and whom it tells (Mission 48, B-21, proposed)
+
+The core worker runs all checks every five minutes. A value that was not reported is "not known"; it never counts as good and never closes an alert.
+
+| What | Measured from | Warning | Needs action now |
+|---|---|---|---|
+| Worker heartbeat | pollers of each queue in Temporal | | no live poller. `generation`, `publisher` and `research` count only while they are switched on |
+| Queue age | age of the oldest order in each queue (Temporal) | 15 minutes | 60 minutes |
+| Runs without progress | the newest movement of each run that counts as running | 90 minutes (one step may take an hour) | 4 hours: its time is over |
+| Failed jobs | runs and posts that failed for good in the last day | 3 runs and more than a quarter; any post | 5 runs and more than half |
+| Provider health, budget use | providers' answers, balances, spending limits | as on the page *Providers and money* | |
+| Collection freshness | time each approved source was last read | later than three intervals, or three failures in a row | |
+| Backup age | record of the backup script | as on the page *Backups* | |
+| What ends soon | every record with an end (*What ends soon*) | 14 and 7 days before, each once | 3 days and 1 day before and when it has ended, each once |
+
+While collection is switched off the page says so and nothing warns.
+
+**Who is told.** A receiver of the first step gets an alert at once and once for each later notice. A receiver of the second step gets it only when
+nobody has said "I have seen it" within its minutes (5 to 1440). Only a person can say that; a session of an AI or a service is refused.
+A message has five attempts. After two messages in a row that did not arrive, the alert "Alerts do not reach ..." opens and the page shows the
+code of the last attempt; it closes when a message arrives again. The page also says when sending is on and nobody is there to send to.
+
+**To switch it on** a person puts the values behind the names into the server's form (`BN_ALERT_DELIVERY_ENABLED=1`, `BN_ALERT_SENDER` and
+`BN_ALERT_CHAT`, or `BN_ALERT_WEBHOOK`; `..._SECOND` for the second person) and runs `install.example.sh switch` with that form. Then on *Guardian,
+Alert receivers*: add the receiver, send a test, switch it on; the same for the second step.
+
+### The watchdog tells people by itself
+
+The watchdog is a program of its own and may run on another computer. It tells people of an outage also when the application and its
+database are gone. It shares no code and no database with them. Off as shipped.
+
+- **Settings.** `BN_ALERT_DELIVERY_ENABLED=1`, and the values `BN_ALERT_SENDER` with `BN_ALERT_CHAT`, or `BN_ALERT_WEBHOOK`, in its own environment.
+  `BN_ALERT_CHAT_SECOND` and `BN_ALERT_WEBHOOK_SECOND` are the second person. The configuration (`infra/watchdog/deploy.json`) holds the names only; a
+  value in it is refused at the start.
+- **On the server of the application** the one command `install.example.sh switch` gives them to the watchdog too (`compose.guardian-egress.yml`).
+- **On a computer of its own:** fill `watchdog-alerts.env` (template in `infra/deploy/secrets/`), set `BN_ALERT_DELIVERY_ENABLED=1` in `watchdog-host.env`, start it
+  again. Its firewall must let it reach `api.telegram.org`, or the host of the webhook, on port 443. Use another bot than the application.
+- **Test:** `python -m brain_nexus.analytics.watchdog test-alert --config ... --state ...` in its container. It ends with 1 unless the first person got the message.
+- **Who hears what.** The first person hears of an incident at once and of each further step. The second person hears of it when nobody answered within
+  the time of the service (`ack_timeout_s`). `watchdog ack` ends that. The weekly challenge sends nothing to people.
+- **When it does not arrive:** five attempts with growing pauses in about eight minutes. Each is recorded without the address. After two in a row, or
+  when nobody is set up, the application shows "Messages of the watchdog do not arrive" (only where it can read the watchdog's journal).
+- **Limits of a message:** HTTPS on port 443 to a public IPv4 address, no redirect, no proxy, ten seconds in all.

@@ -9,7 +9,7 @@ description and language come from the approved piece, subscribers are not notif
 
 ## 1. The path today
 
-Enabled for planning: **WhatsApp Channels and YouTube** only. Off by scope: Instagram, X, Telegram, Google SEO. Excluded: Facebook. Website: waits for a scope decision (`P/platforms/descriptors.py:57-85`).
+(26 December; since 31 December Telegram and Facebook are built and off.) Enabled for planning: **WhatsApp Channels and YouTube** only. Off by scope: Instagram, X, Telegram, Google SEO. Excluded: Facebook. Website: waits for a scope decision (`P/platforms/descriptors.py:57-85`).
 
 | Step | WhatsApp | YouTube |
 |---|---|---|

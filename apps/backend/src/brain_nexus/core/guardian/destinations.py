@@ -27,7 +27,7 @@ from sqlalchemy import Connection, text
 
 from brain_nexus.connectors.egress import (ConnectorEgressPolicy, EgressFetcher, EgressRefused, SocketTransport, db_kill_switch)
 from brain_nexus.core.clients import row
-from brain_nexus.core.guardian import SYSTEM
+from brain_nexus.core.guardian import SYSTEM, ends_soon
 from brain_nexus.core.guardian import alerts as AL
 from brain_nexus.core.guardian import page_content as PC
 from brain_nexus.core.guardian import page_look as PL
@@ -37,7 +37,6 @@ from brain_nexus.publishing.destinations import active, norm
 SOURCE, CONNECTOR = "destination", "destination_check"
 ENABLED_ENV = "BN_DESTINATION_CHECKS_ENABLED"
 EVERY, MAX_AGE = timedelta(hours=6), timedelta(hours=24)
-CERTIFICATE_SOON = timedelta(days=14)
 STYLE_SECONDS = 30.0  # for all style sheets of a page together
 UNHEALTHY, UNCHECKED = "DESTINATION_UNHEALTHY", "DESTINATION_NOT_CHECKED"
 _URL = re.compile(r"https?://[^\s<>\"'\\]+", re.IGNORECASE)
@@ -182,6 +181,8 @@ def refusal(conn: Connection, tenant: str, brand: str, links: list[str], now: da
         c = known.get(norm(u))
         if c is not None and c["result"] == "unhealthy":
             return UNHEALTHY
+        if c is not None and c["certificate_ends_at"] is not None and c["certificate_ends_at"] <= at:
+            return UNHEALTHY  # healthy when it was looked at, and its certificate has ended since
         if c is None or c["result"] != "healthy" or at - c["checked_at"] > MAX_AGE:
             why = UNCHECKED
     return why
@@ -244,12 +245,13 @@ class Destinations:
                                   f"{url}: {why}" + (f" (status {c['http_status']})" if c["code"] == "HTTP_STATUS" else "") +
                                   ". New posts with this link wait; everything else goes on.",
                                   "Repair the page or approve another link, then check it again.", **base))
-        elif c["result"] == "healthy" and c["certificate_ends_at"] is not None and c["certificate_ends_at"] - now < CERTIFICATE_SOON:
+        elif c["result"] == "healthy" and c["certificate_ends_at"] is not None and ends_soon.step(c["certificate_ends_at"], now):
             days = max(0, (c["certificate_ends_at"] - now).days)
             out.append(AL.Finding(SOURCE, "destination.certificate", f"{fp}:cert", "critical" if days <= 3 else "warning",
-                                  f"The certificate of {host} ends in {days} day(s)",
+                                  f"The certificate of {host} {ends_soon.in_words(c['certificate_ends_at'], now)}",
                                   f"It ends on {c['certificate_ends_at']:%Y-%m-%d}. After that visitors see a warning and new posts"
-                                  " with this link wait.", "Renew the certificate of the website.", **base))
+                                  " with this link wait.", "Renew the certificate of the website.", **base,
+                                  level=ends_soon.step(c["certificate_ends_at"], now)))
         return out
 
     def check_due(self, tenant: str, brand: str, now: datetime | None = None, *, limit: int = 25) -> dict[str, int]:

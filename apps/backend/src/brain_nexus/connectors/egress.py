@@ -57,7 +57,7 @@ HARD_MAX_REDIRECTS = 5
 METADATA_ADDRESSES = frozenset({ipaddress.ip_address("169.254.169.254"), ipaddress.ip_address("fd00:ec2::254"),
                                 ipaddress.ip_address("100.100.100.200"), ipaddress.ip_address("169.254.170.2")})
 _EXTRA_BLOCKED = tuple(ipaddress.ip_network(n) for n in (
-    "0.0.0.0/8", "100.64.0.0/10", "192.0.0.0/24", "192.0.2.0/24", "198.18.0.0/15", "198.51.100.0/24",
+    "0.0.0.0/8", "100.64.0.0/10", "192.0.0.0/24", "192.0.2.0/24", "192.88.99.0/24", "198.18.0.0/15", "198.51.100.0/24",
     "203.0.113.0/24", "224.0.0.0/4", "240.0.0.0/4", "255.255.255.255/32",
     "64:ff9b::/96", "64:ff9b:1::/48", "2001:db8::/32", "2001::/32", "2002::/16", "fc00::/7", "fe80::/10",
     "fec0::/10", "ff00::/8", "::/128", "::1/128", "::ffff:0:0/96", "100::/64"))
@@ -348,6 +348,8 @@ class FetchResult:
     body: bytes
     record: FetchRecord
     robots_tag: str | None = None  # what the answer itself says to search engines
+    etag: str | None = None        # Mission 48: what the next conditional request sends back
+    last_modified: str | None = None
 
 
 def _redact_path(path: str) -> str:
@@ -450,8 +452,10 @@ class EgressFetcher:
         return addrs[0]
 
     def fetch(self, connector_id: str, url: str, *, brand_id: str | None = None, correlation_id: str | None = None,
-              method: str = "GET", json_body: Any = None, secret_headers: Mapping[str, str] | None = None, act: str = "read") -> FetchResult:
-        """``secret_headers``: the access of the caller (never recorded). With it, or for a POST, a redirect is refused."""
+              method: str = "GET", json_body: Any = None, secret_headers: Mapping[str, str] | None = None, act: str = "read",
+              etag: str | None = None, last_modified: str | None = None) -> FetchResult:
+        """``secret_headers``: the access of the caller (never recorded). With it, or for a POST, a redirect is refused.
+        ``etag`` / ``last_modified``: what the last answer said; an unchanged page then answers 304 without a body (Mission 48)."""
         corr = correlation_id or f"egress-{uuid.uuid4()}"
         started = self.clock()
         host = path = ip = None
@@ -477,6 +481,8 @@ class EgressFetcher:
         extra = dict(secret_headers or {})
         if any(c in v for v in extra.values() for c in "\r\n"):
             raise refuse("HEADER_INVALID", "a header contains a line break")
+        since = {k: v for k, v in (("If-None-Match", etag), ("If-Modified-Since", last_modified))
+                 if v and method == "GET" and re.fullmatch(r"[\x20-\x7e]{1,300}", v)}
         send: dict[str, Any] = {}
         if method != "GET":
             send = {"method": method, "body": json.dumps(json_body or {}, ensure_ascii=False).encode()}
@@ -498,7 +504,7 @@ class EgressFetcher:
                     scheme=scheme, ip=ip, port=port, host=host, path=path,
                     headers={"Host": host if port in (80, 443) else f"{host}:{port}", "Accept-Encoding": "identity",
                              "User-Agent": "brain-nexus-connector/0 (sandbox)", "Accept": ", ".join(
-                                 sorted(policy.content_types)), "Connection": "close", **extra},
+                                 sorted(policy.content_types)), "Connection": "close", **since, **extra},
                     max_bytes=policy.max_bytes, connect_timeout_s=policy.connect_timeout_s,
                     read_timeout_s=policy.read_timeout_s, deadline=deadline, **send)
             except EgressRefused as e:
@@ -514,6 +520,11 @@ class EgressFetcher:
                 current = urljoin(f"{scheme}://{host}{path}", loc)
                 continue  # every hop is re-validated from the URL check on (allowlist, scheme, DNS, address)
             n = len(resp.body)
+            if resp.status == 304 and since:
+                rec = FetchRecord(corr, connector_id, brand_id, host, _redact_path(path), ip, hops, "FETCHED", None, 304, 0, None,
+                                  int((self.clock() - started) * 1000), synthetic)
+                self._record(rec)
+                return FetchResult(host, 304, "", None, b"", rec, None, resp.headers.get("etag") or etag, resp.headers.get("last-modified") or last_modified)
             if resp.truncated:
                 raise refuse("RESPONSE_TOO_LARGE", f"body exceeds {policy.max_bytes} bytes", resp.status, n)
             cl = resp.headers.get("content-length")
@@ -529,13 +540,15 @@ class EgressFetcher:
                 raise refuse("CONTENT_TYPE_REFUSED", f"content type {ctype or '(none)'} is not allowed",
                              resp.status, n)
             if resp.status != 200:
-                raise refuse("HTTP_STATUS", f"status {resp.status}", resp.status, n)
+                wait = (resp.headers.get("retry-after") or "").strip()
+                raise refuse("HTTP_STATUS", f"status {resp.status}" + (f", asked to wait {int(wait)} s" if wait.isdigit() and len(wait) < 7 else ""), resp.status, n)
             m = re.search(r"charset=([A-Za-z0-9_.:-]{1,40})", ctype_raw)
             rec = FetchRecord(corr, connector_id, brand_id, host, _redact_path(path), ip, hops, "FETCHED", None,
                               resp.status, n, ctype, int((self.clock() - started) * 1000), synthetic)
             self._record(rec)
             return FetchResult(host, resp.status, ctype, m.group(1).lower() if m else None, resp.body, rec,
-                               (resp.headers.get("x-robots-tag") or "")[:500] or None)
+                               (resp.headers.get("x-robots-tag") or "")[:500] or None,
+                               (resp.headers.get("etag") or "")[:300] or None, (resp.headers.get("last-modified") or "")[:100] or None)
 
 
 def db_kill_switch(db: Any) -> Callable[[str], bool]:

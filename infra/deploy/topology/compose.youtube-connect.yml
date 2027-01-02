@@ -14,6 +14,10 @@ services:
   backend:
     environment:
       BN_YOUTUBE_CONNECT_ENABLED: ${BN_YOUTUBE_CONNECT_ENABLED:-0}
+      # Telegram channels and Facebook Pages (Mission 48, PROPOSED): each its own switch, and closed until a Super Admin opens the platform
+      BN_TELEGRAM_CONNECT_ENABLED: ${BN_TELEGRAM_CONNECT_ENABLED:-0}
+      BN_FACEBOOK_CONNECT_ENABLED: ${BN_FACEBOOK_CONNECT_ENABLED:-0}
+      BN_FACEBOOK_REDIRECT_URIS: ${BN_FACEBOOK_REDIRECT_URIS:-}
       BN_YOUTUBE_REAL_TRANSPORT: "0"
       BN_LIVE_PUBLISHING: "0"
     env_file:

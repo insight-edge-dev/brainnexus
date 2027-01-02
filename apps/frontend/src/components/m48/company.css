@@ -1,0 +1,63 @@
+/* Mission 48: the pages of the company research. Colours and distances come from globals.css; only what no neighbour has stands here. */
+.co-frame { margin-top: 1rem; }
+.co-nav { display: grid; justify-items: start; }
+.co-nav .page-tabs { width: 100%; }
+.co-nav .segments { margin-bottom: 0.9rem; }
+.co-nav .segments a { min-width: 44px; padding: 0.5rem 0.75rem; border: 1px solid transparent; border-radius: 9px; color: var(--ink-3); font-size: 0.87rem; font-weight: 650; text-decoration: none; }
+.co-nav .segments a:hover { color: var(--ink); }
+.co-nav .segments a[data-open="true"] { background: var(--chosen); border-color: var(--chosen-line); color: var(--chosen-text); }
+.co-nav .page-tabs { margin-top: 0; }
+
+@media (min-width: 1100px) { .co-eight { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+
+.co-dir { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 1rem 1.5rem; }
+.co-dir h3 { margin: 0 0 0.3rem; font-size: 0.82rem; color: var(--ink-3); }
+.co-dir ul { display: grid; gap: 0.1rem; margin: 0; padding: 0; list-style: none; }
+.co-dir li a { display: inline-block; padding: 0.3rem 0; }
+
+/* One statement or page: the words first, then where they come from. */
+.co-item { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.35rem 0.75rem; padding: 14px 18px; border-bottom: 1px solid var(--line-soft); }
+.co-item:last-child { border-bottom: 0; }
+.co-item[data-chosen="true"] { background: var(--accent-soft); }
+.co-item > input { width: 20px; height: 20px; margin: 2px; accent-color: var(--accent); }
+.co-item > .co-body { grid-column: 2; display: grid; gap: 0.45rem; min-width: 0; overflow-wrap: anywhere; }
+.co-item.is-plain { grid-template-columns: minmax(0, 1fr); }
+.co-item.is-plain > .co-body { grid-column: 1; }
+.co-quote { margin: 0; padding: 0.15rem 0 0.15rem 0.8rem; border-left: 3px solid var(--border-strong); color: var(--ink-2); font-size: 0.88rem; }
+.co-facts { display: flex; flex-wrap: wrap; gap: 0.2rem 1.1rem; margin: 0; color: var(--ink-3); font-size: 0.8rem; }
+.co-facts dt { display: inline; }
+.co-facts dt::after { content: ": "; }
+.co-facts dd { display: inline; margin: 0; color: var(--ink-2); }
+.co-text { max-height: 26rem; overflow: auto; margin: 0; padding: 0.8rem; border: 1px solid var(--border); border-radius: var(--round-sm); background: var(--surface-field); color: var(--ink-2); font: inherit; font-size: 0.86rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* What is chosen stays in view while somebody reads the list. */
+.co-chosen { position: sticky; bottom: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; padding: 12px 18px; border-top: 1px solid var(--line-firm); background: var(--surface-2); }
+
+.co-progress { width: 100%; height: 8px; border: 0; border-radius: 4px; background: var(--border); overflow: hidden; appearance: none; }
+.co-progress::-webkit-progress-bar { background: var(--border); }
+.co-progress::-webkit-progress-value { background: var(--accent); border-radius: 0 4px 4px 0; }
+.co-progress::-moz-progress-bar { background: var(--accent); }
+
+/* Counts of one kind. Standing for parts of time, lying for names. */
+.co-bar { fill: var(--accent); }
+.co-bar[data-on="true"] { fill: var(--accent-text); }
+.co-hit { fill: transparent; }
+.co-lying { display: grid; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
+.co-lying li { display: grid; grid-template-columns: minmax(6rem, 14rem) minmax(0, 1fr) 3.5rem; gap: 0.75rem; align-items: center; font-size: 0.85rem; }
+.co-lying .co-name { overflow-wrap: anywhere; }
+.co-lying .co-track { height: 12px; }
+.co-lying .co-track > span { display: block; height: 100%; min-width: 0; border-radius: 0 4px 4px 0; background: var(--accent); }
+.co-lying .co-count { text-align: right; font-variant-numeric: tabular-nums; }
+
+.co-line { margin: 0; padding: 0; list-style: none; }
+.co-line > li { padding: 14px 18px; border-bottom: 1px solid var(--line-soft); }
+.co-line > li:last-child { border-bottom: 0; }
+
+/* above the bar with the main pages, which lies over the end of the screen there */
+@media (max-width: 840px) { .co-chosen { bottom: calc(61px + env(safe-area-inset-bottom)); } }
+
+@media (max-width: 640px) {
+  .co-item, .co-line > li, .co-chosen { padding-inline: 14px; }
+  .co-lying li { grid-template-columns: minmax(0, 1fr) 3.5rem; }
+  .co-lying .co-name { grid-column: 1 / -1; }
+}

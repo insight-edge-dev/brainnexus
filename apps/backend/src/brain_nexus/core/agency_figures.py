@@ -43,7 +43,7 @@ ONE = {
     "files": "SELECT count(*) FROM media_assets WHERE tenant_id=:t AND NOT synthetic",
     "connected": "SELECT (SELECT count(*) FROM youtube_connections WHERE tenant_id=:t AND status='connected' AND NOT synthetic)"
                  " + (SELECT count(*) FROM whatsapp_gateway_accounts WHERE tenant_id=:t AND connection_state='connected' AND NOT"
-                 " synthetic)",
+                 " synthetic) + (SELECT count(*) FROM channel_connections WHERE tenant_id=:t AND status='connected' AND NOT synthetic)",
     "alerts": "SELECT count(*) FROM guardian_alerts WHERE tenant_id=:t AND state='open'",
     "refused": "SELECT count(*) FROM provider_requests WHERE tenant_id=:t AND NOT synthetic AND provider_id <> 'mock' AND error_kind"
                " IS NOT NULL AND updated_at > now() - interval '24 hours'",

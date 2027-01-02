@@ -18,6 +18,7 @@ from brain_nexus.infra import bootstrap
 from brain_nexus.publishing import manual_release as MR
 from brain_nexus.publishing.engine.factory import build_services
 from brain_nexus.tests import test_m47_people as P
+from brain_nexus.tests.m44_support import drop_m44_rows
 from brain_nexus.tests.test_b8d_identity_admin import app, idp, seeded  # noqa: F401 - fixtures
 from brain_nexus.tests.test_m40r_migration_0040 import _alembic
 from brain_nexus.tests.test_m47_people import world  # noqa: F401 - fixture
@@ -124,6 +125,7 @@ def test_one_brand_and_the_platforms_own_people(world):  # noqa: F811
 
 
 def test_the_migration_takes_no_role_away_silently(world, settings, admin_engine):  # noqa: F811
+    drop_m44_rows(admin_engine)  # what other files recorded: the newer changes of the tables refuse for reasons of their own
     w = world()
     rae = w.joined(w.owner, w.a, "rae", "release_reviewer")
     with pytest.raises(Exception, match="RELEASE_ROLES_PRESENT"):

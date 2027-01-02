@@ -89,6 +89,7 @@ S = secret (never logged, never returned by the API, never in an image, document
 | `BN_STUDIO_PREVIEW_CACHE` | | | Folder for previews already loaded in the Avatar & Voice Studio (development only, PROPOSED ADR-0074). Default: `.local/studio_previews`. Safe to delete; the files are loaded again on demand while reading is switched on |
 | `BN_TEMPORAL_GENERATION_QUEUE` | | | Generation task queue (default `proto-generation`); must differ from the other queues |
 | `BN_WORKER_GENERATION_PORT` | | | Health port of the generation worker for `./dev.sh workers` (default 8094) |
+| `BN_WORKER_RESEARCH_PORT` | | | Health port of the research worker for `./dev.sh workers` (default 8095) |
 | `BN_BRAIN_MAX_PARALLEL_STEPS` / `BN_BRAIN_MAX_CLIENT_STEPS` | | | Steps of one run at the same time (default 3, at most 8) / of one client (default 6, at most 64) |
 | `BN_TEST_RUN_MAX_ACTIVE` / `BN_TEST_RUN_MAX_MICROCREDITS` | | | Workflow draft tests: active tests per client (default 2) and spend ceiling of one test (default 5,000,000) |
 | `BN_TEMPORAL_DISPATCH_TIMEOUT_S` | | | API wait for a queue-dispatched result (default 120; 1–3600). On timeout the API answers 503 retryable; the workflow stays open and a retry with the same Idempotency-Key attaches to it |
@@ -108,8 +109,12 @@ S = secret (never logged, never returned by the API, never in an image, document
 | `BN_AGE_PROGRAM` | | | Path of the program `age`, when it is not on the `PATH` |
 | `BN_GUARDIAN_CHECK_MINUTES` | | | How often the core worker runs the Guardian checks (1..60, default 5). After three missed passes the pages say that the values are old |
 | `BN_DESTINATION_CHECKS_ENABLED` | | | `0` (default) or `1`: open approved links every six hours. While it is off no link counts as checked, and **a post that carries a link waits** |
-| `BN_ALERT_DELIVERY_ENABLED` | | | `0` (default) or `1`: send alerts to the receivers that a person switched on. Otherwise alerts are only shown in the application |
-| `BN_ALERT_<NAME>` | S | per receiver | Key, chat or address of one alert receiver. The page Alert receivers holds only the name. Loaded by the API and the core worker |
+| `BN_ALERT_DELIVERY_ENABLED` | | | `0` (default) or `1`: send alerts to the receivers that a person switched on. The watchdog reads it from its own environment and then tells people too. Otherwise alerts are only shown in the application |
+| `BN_ALERT_<NAME>` | S | per receiver | Key, chat or address of one alert receiver. The page Alert receivers holds only the name. Loaded by the API, the core worker and the watchdog. A watchdog on another computer has a file of its own |
+| `BN_RESEARCH_COLLECTION` | | | `1`: approved websites are read, by the research worker alone. API and core worker only learn that it is on. `0` as shipped |
+| `BN_RESEARCH_QUEUE` / `BN_RESEARCH_WORKER_ENABLED` | | | Task queue of the research worker (default `proto-research`), and its own switch. Set by `compose.research.yml` and `./dev.sh` from the value above |
+| `BN_CONNECTOR_EGRESS_ENABLED` / `BN_CONNECTOR_EGRESS_CONFIG` | | | The way out to approved addresses (research worker only), and the file with the addresses of the page Knowledge Sources. Without the file none is allowed there |
+| `BN_WATCH_WORKER_GENERATION` / `BN_WATCH_WORKER_PUBLISHER` | | | `1`: the Guardian says so when this worker stands still. Set by the compose files from the worker's own switch; gives no right |
 | `BN_PUBLIC_ORIGIN` | | | Address of this application (`https://...`), put in front of the page named in an alert |
 | `BN_MAX_RUNNING_RUNS` | | | Automation runs at work at once, for all clients (default 8) |
 | `BN_RESERVED_URGENT_RUNS` | | | Of these, places that only urgent runs use (default 2) |
@@ -174,6 +179,13 @@ whose real execution is enabled must have its credential; production refuses rea
 | `BN_YOUTUBE_REAL_TRANSPORT` | | | `0` (default). `1` permits the real Google transport only together with `BN_PROVIDER_REAL_ENABLED=1`, outside tests. Live publishing stays HELD by the gate regardless. |
 | `BN_YOUTUBE_CONNECT_ENABLED` | | API only | `0` (default). `1` lets a person connect a real YouTube channel, in staging and production only (PROPOSED). The API can then reach four Google addresses: exchange, renew and end a grant, and ask which channel it belongs to. Publishing, reading results and paid providers stay off. Set by `compose.youtube-connect.yml`; every worker refuses to start with it. |
 | `BN_YOUTUBE_PUBLISH_ENABLED` | | API, publisher worker | `0` (default). `1` lets the publisher worker upload to YouTube what people released for exactly this server, channel and video, and read the figures of connected channels; staging and production only (PROPOSED ADR-0083). It opens nothing by itself: the signed build, T19, T47, the private trial, a GO or a standing permission are asked before every upload. The API only shows what is missing. Set by `compose.youtube-publish.yml`; every other worker refuses to start with it. See `handover/PUBLISHING_ACTIVATION_GUIDE.md`. |
+| `BN_TELEGRAM_CONNECT_ENABLED` | | API only | `0` (default). `1` lets a person connect a Telegram channel through a bot, in staging and production only (PROPOSED). The platform stays closed until a Super Admin opens it. Set by `compose.youtube-connect.yml`. |
+| `BN_TELEGRAM_PUBLISH_ENABLED` | | API, publisher worker | `0` (default). `1` lets the publisher worker post to a connected Telegram channel what people released for exactly that channel (PROPOSED). Needs the connect switch, and the firewall of the upload program opened for `telegram`. The gates are those of YouTube. Set by `compose.youtube-publish.yml`; every other worker refuses to start with it. |
+| `BN_FACEBOOK_CONNECT_ENABLED` | | API only | `0` (default). The same for a Facebook Page. Needs `BN_FACEBOOK_REDIRECT_URIS` and an app at Meta. |
+| `BN_FACEBOOK_PUBLISH_ENABLED` | | API, publisher worker | `0` (default). The same for posts and videos on a connected Facebook Page. Needs the connect switch, the firewall opened for `facebook`, and the permissions that Meta grants after its App Review. |
+| `BN_FACEBOOK_REDIRECT_URIS` | | API only | Return addresses for the sign-in at Facebook, comma-separated, exact match; on a server `https://<host>/oauth/facebook/callback`. |
+| `META_APP_ID` | | | App ID of the app at Meta. Normally entered in the application (Guardian, Providers), not here. |
+| `META_APP_SECRET` | yes | | App secret of the same app. Normally entered in the application, where it is kept encrypted; a value here comes from the secret store. |
 | `BN_PUBLISHER_SEND_EVERY_S` | | | How often the publisher worker looks for videos whose time has come (default 30 seconds, at least 5). Only with the switch above. |
 | `BN_PUBLISHER_FIGURES_EVERY_S` | | | How often it reads the figures of connected channels (default 21600 seconds, at least 600). Only with the switch above. |
 | `BN_YOUTUBE_UPLOAD_CHUNK_BYTES` | | | Resumable upload chunk size, a multiple of 262144 (default 8388608). |

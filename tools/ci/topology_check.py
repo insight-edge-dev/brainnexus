@@ -32,7 +32,8 @@ staging and production templates, then checks statically:
   P16 the overlay for connecting YouTube channels (compose.youtube-connect.yml, PROPOSED, in no default command): the switch,
       the key for the stored grants and its file reach the API alone; off unless switched on; publishing stays pinned off
   P17 the overlay for link checks and alert receivers (compose.guardian-egress.yml, PROPOSED, in no default command): only the
-      core worker gets its way out, only it and the API load the receivers file, both switches off unless switched on
+      core worker gets its way out, only it, the API and the watchdog load the receivers file, both switches off unless switched on;
+      the external watchdog has a file of its own on its own computer
   P15 the sign-in provider overlay (compose.idp.yml, PROPOSED, in no default command): the provider publishes its console
       on loopback only and shares networks with nothing but the proxy (`idp-web`) and PostgreSQL (`idp-db`, internal);
       its host name is fixed and https, and the proxy answers for that name inside the server
@@ -42,6 +43,10 @@ staging and production templates, then checks statically:
       anything is asked in the database (two people, then a budget), not here
   P18 uploads by the application (Mission 47, PROPOSED; compose.youtube-publish.yml): off by default; the publisher worker alone has the
       network with a way out, reads the videos without changing them, and passes its guard with keys and switches filled in
+  P19 the worker that reads approved websites (Mission 48, B-16, PROPOSED; compose.research.yml): only with its profile, off by default; it alone
+      may read outside addresses (BN_CONNECTOR_EGRESS_ENABLED) and has a way out of its own that no other service joins; no network shared with
+      backend/frontend/proxy; no key of a provider, a publishing platform, the token vault or the media, and no media volume. Both networks with a way
+      out to the open web (P17, P19) carry the fixed name of the bridge that host/egress_firewall.example.sh limits, without IPv6
   P10 production application host: the backend (API Temporal client) and both workers carry Temporal mTLS settings
       (Mission 39 lane I; compose.workers-mtls.yml)
   D1  Dockerfiles: digest-pinned bases, final-stage non-root USER, HEALTHCHECK, package managers removed
@@ -85,14 +90,22 @@ GENERATION_EGRESS = "generation-egress"  # the way out of worker-generation, of 
 STORE_MODE = ("BN_CLOUDINARY_ENABLED", "BN_MEDIA_STORE_BACKEND")  # what a program learns of the managed media store (compose.cloudinary.yml only)
 KEY_HOLDERS = ("backend", "worker-generation")  # of the three Cloudinary keys
 GUARDIAN_EGRESS = "guardian-egress"  # the way out of the core worker for its checks (compose.guardian-egress.yml only)
+RESEARCH_EGRESS = "research-egress"  # the way out of worker-research, of nobody else (compose.research.yml only)
+RESEARCH_SWITCHES = ("BN_CONNECTOR_EGRESS_ENABLED", "BN_RESEARCH_WORKER_ENABLED")
+BRIDGES = {GUARDIAN_EGRESS: "bng-", RESEARCH_EGRESS: "bnr-"}  # what host/egress_firewall.example.sh looks for
 GUARDIAN_SWITCHES = ("BN_DESTINATION_CHECKS_ENABLED", "BN_ALERT_DELIVERY_ENABLED")
 # the switch for connecting a channel and the key for the stored grants: the API alone (compose.youtube-connect.yml)
 CONNECT_ONLY = ("BN_YOUTUBE_CONNECT_ENABLED", "BN_YOUTUBE_TOKEN_KEY")
 PUBLISH_SWITCH = "BN_YOUTUBE_PUBLISH_ENABLED"
+CHANNEL_CONNECT, CHANNEL_PUBLISH = worker_main.CONNECT_ENVS[1:], worker_main.CHANNEL_PUBLISH_ENVS  # Telegram and Facebook (Mission 48): the same rules
 # the account with which the API manages people at the sign-in provider (compose.idp.yml)
 PEOPLE_ONLY, PEOPLE_PORT = ("BN_IDP_PEOPLE_URL", "BN_IDP_PEOPLE_SECRET"), "8443"
 # the halves that open what a Super Admin entered on the page Providers: each in one program (PROPOSED ADR-0085)
 KEYBOX_OWNER = {worker_main.KEYBOX: "worker-generation", worker_main.PUBLISHER_KEYBOX: "worker-publisher", worker_main.WEB_KEYBOX: "backend"}
+# what the program that reads foreign pages never holds, also with every secret of the server filled in
+RESEARCH_NEVER = (*worker_main.GENERATION_CREDENTIALS, *worker_main.PUBLISHER_CREDENTIALS, *worker_main.MEDIA_CLOUDINARY_CREDENTIALS, *worker_main.MEDIA_S3_CREDENTIALS,
+                  *KEYBOX_OWNER, *PEOPLE_ONLY, "YOUTUBE_API_KEY", "HEYGEN_WEBHOOK_SECRET", "BN_IDP_CLIENT_SECRET_VALUE", "BN_MEDIA_ACCESS_SIGNING_KEY",
+                  "BN_METRICS_TOKEN", "BN_TOMBSTONE_S3_ACCESS_KEY_ID", "BN_TOMBSTONE_S3_SECRET_ACCESS_KEY")
 SECRET_NAME = re.compile(r"(PASSWORD|PASSWD|SECRET|TOKEN|PRIVATE_KEY|API_KEY|HMAC_KEY|_PWD)$")
 SECRET_NAME_OK = re.compile(r"(_FILE|_KEY_ID|_DIR|_REF)$")
 LOOPBACK = {"127.0.0.1", "::1", "localhost"}
@@ -125,7 +138,7 @@ def _exc(name: str, check: str) -> bool:
 
 def check_project(cfg: dict[str, Any], *, kind: str, mesh_addr: str | None = None,
                   env_name: str = "staging", cloudinary: bool = False, connect: bool = False,
-                  guardian: bool | None = None, publish: bool | None = None) -> list[str]:
+                  guardian: bool | None = None, publish: bool | None = None, research: bool | None = None) -> list[str]:
     """Pure invariant check of one rendered compose project (``docker compose config --format json``).
 
     ``kind``: ``app`` (application host: compose.yml + overlays), ``media-host`` or ``watchdog-host``."""
@@ -274,10 +287,11 @@ def check_project(cfg: dict[str, Any], *, kind: str, mesh_addr: str | None = Non
         v.append(f"P18 {PUBLISHER_EGRESS} belongs to the publisher worker in its own overlay, found {joined}")
     for name, svc in sorted(services.items()):
         senv = svc.get("environment") or {}
-        if PUBLISH_SWITCH in senv and (publish is None or name not in ("backend", "worker-publisher")):
-            v.append(f"P18 {name} receives {PUBLISH_SWITCH}")
-        elif PUBLISH_SWITCH in senv and str(senv[PUBLISH_SWITCH]) != ("1" if publish else "0"):
-            v.append(f"P18 {name}: uploads by the application are not off by default")
+        for k in (PUBLISH_SWITCH, *CHANNEL_PUBLISH):
+            if k in senv and (publish is None or name not in ("backend", "worker-publisher")):
+                v.append(f"P18 {name} receives {k}")
+            elif k in senv and str(senv[k]) != ("1" if publish else "0"):
+                v.append(f"P18 {name}: {k} is not off by default")
     if publish is not None and pub is not None:
         for k in ("BN_YOUTUBE_REAL_TRANSPORT", "BN_LIVE_PUBLISHING", "BN_PROVIDER_REAL_ENABLED"):
             for name in ("backend", "worker-publisher"):
@@ -336,30 +350,61 @@ def check_project(cfg: dict[str, Any], *, kind: str, mesh_addr: str | None = Non
     for name, svc in services.items():
         senv = svc.get("environment") or {}
         if name != "backend" and (
-                held := [k for k in CONNECT_ONLY if k in senv and (name, k) != ("worker-publisher", worker_main.VAULT_KEY)]):
+                held := [k for k in (*CONNECT_ONLY, *CHANNEL_CONNECT) if k in senv and (name, k) != ("worker-publisher", worker_main.VAULT_KEY)]):
             v.append(f"P16 {name} receives {held}, which only the API may hold")
         v += [f"P16 {name} receives {k}, which only {own} may hold" for k, own in KEYBOX_OWNER.items() if k in senv and name != own]
     benv = (services.get("backend") or {}).get("environment") or {}
     if CONNECT_ONLY[0] in benv:
         if str(benv[CONNECT_ONLY[0]]) != ("1" if connect else "0"):
             v.append("P16 connecting YouTube channels is not off by default")
+        v += [f"P16 {k} is not off by default" for k in CHANNEL_CONNECT if str(benv.get(k)) != ("1" if connect else "0")]
         for k in ("BN_YOUTUBE_REAL_TRANSPORT", "BN_LIVE_PUBLISHING", "BN_PROVIDER_REAL_ENABLED"):
             if str(benv.get(k)) != "0":
                 v.append(f"P16 backend does not pin {k}=0 beside the connection switch")
     # P17 link checks and alert receivers (Mission 45, PROPOSED). ``guardian``: None = without the overlay, else switched on or off
     on = sorted(n for n, s in services.items() if GUARDIAN_EGRESS in _nets(s))
-    if on != ([] if guardian is None else ["worker-core"]) or (guardian is None and GUARDIAN_EGRESS in networks):
+    if on != ([] if guardian is None or kind != "app" else ["worker-core"]) or (guardian is None and GUARDIAN_EGRESS in networks):
         v.append(f"P17 {GUARDIAN_EGRESS} belongs to the core worker in its own overlay, found {on}")
     for name, svc in services.items():
         senv = svc.get("environment") or {}
         if held := sorted(k for k in senv if k.startswith("BN_ALERT_")):
-            if name not in ("backend", "worker-core") or guardian is None:
+            if name not in ("backend", "worker-core", "watchdog", "watchdog-external") or guardian is None:
                 v.append(f"P17 {name} receives {held}")
         if guardian is False and any(str(senv.get(k) or "0") != "0" for k in GUARDIAN_SWITCHES):
             v.append(f"P17 {name}: link checks or alerts are not off by default")
+    # P19 the worker that reads approved websites (Mission 48, B-16, PROPOSED). ``research``: None = without the overlay, else on or off
+    joined = sorted(n for n, s in services.items() if RESEARCH_EGRESS in _nets(s))
+    if joined != ([] if research is None else ["worker-research"]) or (research is None and RESEARCH_EGRESS in networks):
+        v.append(f"P19 {RESEARCH_EGRESS} belongs to the research worker in its own overlay, found {joined}")
+    for name, svc in sorted(services.items()):
+        senv = svc.get("environment") or {}
+        for k in RESEARCH_SWITCHES:
+            if k in senv and (research is None or name != "worker-research"):
+                v.append(f"P19 {name} receives {k}")
+    for net, prefix in BRIDGES.items():
+        n = networks.get(net)
+        if n is not None and ((n.get("driver_opts") or {}).get("com.docker.network.bridge.name") != f"{prefix}{env_name}" or n.get("enable_ipv6")):
+            v.append(f"P19 {net} does not have the bridge {prefix}{env_name} without IPv6: the firewall rule would not find it")
+    res = services.get("worker-research")
+    if res is not None:
+        rnets, renv = _nets(res), res.get("environment") or {}
+        for other in ("backend", "frontend", "proxy"):
+            if other in services and rnets & _nets(services[other]):
+                v.append(f"P19 worker-research shares network(s) {sorted(rnets & _nets(services[other]))} with {other}")
+        if rnets - internal != {RESEARCH_EGRESS}:
+            v.append(f"P19 worker-research must have {RESEARCH_EGRESS} as its only way out, found {sorted(rnets - internal)}")
+        if "research" not in (res.get("profiles") or []):
+            v.append("P19 worker-research is not behind the profile 'research'")
+        v += [f"P19 worker-research: {k} is not {int(bool(research))}" for k in RESEARCH_SWITCHES if str(renv.get(k)) != ("1" if research else "0")]
+        v += [f"P19 worker-research does not pin {k}=0" for k in ("BN_LIVE_PUBLISHING", "BN_YOUTUBE_REAL_TRANSPORT") if str(renv.get(k)) != "0"]
+        v += [f"P19 worker-research holds {k}" for k in RESEARCH_NEVER if renv.get(k)]
+        if any(isinstance(x, dict) and x.get("type") == "volume" for x in res.get("volumes") or []):
+            v.append("P19 worker-research has a volume of the application")
+        if "research" in worker_main.ROLES and research:
+            v += [f"P19 worker-research guard: {g}" for g in worker_main.guard("research", {k: str(x or "") for k, x in renv.items()})]
     # P10 production app host: every Temporal client presents its mTLS identity (Mission 39 lane I)
     if kind == "app" and env_name == "production":
-        for name in ("backend", "worker-core", "worker-media", "worker-publisher", "worker-generation"):
+        for name in ("backend", "worker-core", "worker-media", "worker-publisher", "worker-generation", "worker-research"):
             if name in services:
                 env = services[name].get("environment") or {}
                 missing = [k for k in worker_main.TLS_FILES if not env.get(k)]
@@ -461,10 +506,15 @@ def filled_secrets_violations(files: list[Path], env_file: Path, profiles: list[
             conf.write_text(f"BN_MEDIA_STORE_BACKEND={store}\nBN_MEDIA_ARTIFACT_STORE_SCOPE=media-artifacts\n",
                             encoding="utf-8")
             services = compose_config(files, env_file, profiles)["services"]
-            for name, role in (("worker-core", "core"), ("worker-publisher", "publisher")):
+            for name, role in (("worker-core", "core"), ("worker-publisher", "publisher"), ("worker-research", "research")):
                 if name not in services:
                     continue
                 env = {k: str(x or "") for k, x in (services[name].get("environment") or {}).items()}
+                if role == "research":
+                    v += [f"P13 {name} receives {n}, which it must not hold" for n in RESEARCH_NEVER if env.get(n)]
+                    if role not in worker_main.ROLES:
+                        continue  # the check of a tree that holds only the deployment files
+                    env.update(dict.fromkeys(RESEARCH_SWITCHES, "1"))
                 v += [f"P13 {name} receives {n}, which it must not hold" for n in held if env.get(n)
                       and n.startswith(("BN_TOMBSTONE_", "BN_IDP_", "CLOUDINARY_", "OPENAI_",
                                          "ELEVENLABS_", "HEYGEN_", "YOUTUBE_"))]
@@ -565,14 +615,14 @@ def run_all() -> dict[str, Any]:
                     keys = tmp / f"{var}.uploads"
                     keys.write_text("".join(f"{n}={('7' * 64) if n.endswith('_KEYBOX_SECRET') else 'x' * 40}\n" for n in names) if on else "", encoding="utf-8")
                     text += f"{var}={keys.as_posix()}\n"
-                penv.write_text(text + ("BN_YOUTUBE_CONNECT_ENABLED=1\nBN_YOUTUBE_PUBLISH_ENABLED=1\nBN_PUBLISHER_WORKER_ENABLED=1\n" if on else ""), encoding="utf-8")
+                penv.write_text(text + ("".join(f"{k}=1\n" for k in (*worker_main.CONNECT_ENVS, PUBLISH_SWITCH, *CHANNEL_PUBLISH, "BN_PUBLISHER_WORKER_ENABLED")) if on else ""), encoding="utf-8")
                 pfiles = [base, workers, *mtls, TOPO / "compose.publisher.yml", TOPO / "compose.youtube-connect.yml", TOPO / "compose.youtube-publish.yml"]
                 cfg = compose_config(pfiles, penv, [*profiles, "publisher"])
                 # P6 looks for values written into the compose files; these come from their own files
                 found = [x for x in check_project(cfg, kind="app", env_name=env_name, connect=on, publish=on)
                          if not (x.startswith("P6 ") and any(f"secret-like {n} " in x for ns in filled.values() for n in ns))]
                 got = {n: cfg["services"].get(n, {}).get("environment") or {} for n in ("backend", "worker-publisher")}
-                found += [f"P18 {n} does not get the switch" for n, e in got.items() if PUBLISH_SWITCH not in e]
+                found += [f"P18 {n} does not get the switch" for n, e in got.items() if not {PUBLISH_SWITCH, *CHANNEL_PUBLISH} <= e.keys()]
                 found += [f"P18 worker-publisher does not receive {n}" for n in filled["BN_PUBLISHER_SECRETS_FILE"] if on and not got["worker-publisher"].get(n)]
                 if on:
                     from brain_nexus.connectors import keybox
@@ -581,6 +631,23 @@ def run_all() -> dict[str, Any]:
                     found += [f"P18 worker-publisher guard: {g}" for g in worker_main.guard("publisher", {**{k: str(x) for k, x in got["worker-publisher"].items()}, **pair})]
                 if "worker-publisher" in compose_config(pfiles, penv, profiles)["services"]:
                     found.append("P18 worker-publisher starts without its profile")
+                report["combinations"].append({"name": f"{label} ({env_name})", "services": sorted(cfg["services"]), "violations": found})
+                report["violations"] += [f"[{label} ({env_name})] {x}" for x in found]
+            # automatic collection (Mission 48, B-16, PROPOSED): off as rendered, then on; alone, and beside everything else that may be on
+            rfiles = [base, workers, *mtls, TOPO / "compose.research.yml"]
+            for on in (False, True):
+                label = f"app: compose + workers + research (opt-in, {'on' if on else 'off'})"
+                renv = tmp / f"research-{env_name}.env"
+                renv.write_text(env.read_text(encoding="utf-8") + (f"BN_RESEARCH_COLLECTION={int(on)}\n"), encoding="utf-8")
+                cfg = compose_config(rfiles, renv, [*profiles, "research"])
+                found = check_project(cfg, kind="app", env_name=env_name, research=on)
+                if "worker-research" not in cfg["services"]:
+                    found.append("P19 worker-research is not in the rendered project")
+                if "worker-research" in compose_config(rfiles, renv, profiles)["services"]:
+                    found.append("P19 worker-research starts without its profile")
+                found += [f"P19 {n} does not learn whether collection is on" for n in ("backend", "worker-core", "worker-research")
+                          if (cfg["services"].get(n, {}).get("environment") or {}).get("BN_RESEARCH_COLLECTION") != str(int(on))]
+                found += filled_secrets_violations(rfiles, renv, [*profiles, "research"], tmp)
                 report["combinations"].append({"name": f"{label} ({env_name})", "services": sorted(cfg["services"]), "violations": found})
                 report["violations"] += [f"[{label} ({env_name})] {x}" for x in found]
             # the worker for real AI content (Mission 45, PROPOSED): its profile is in no default command
@@ -623,7 +690,7 @@ def run_all() -> dict[str, Any]:
                 names = re.findall(r"^([A-Z][A-Z0-9_]+)=$", text, re.M)
                 keys.write_text("".join(f"{n}={'x' * 40}\n" for n in names) if on else "", encoding="utf-8")
                 yenv.write_text(env.read_text(encoding="utf-8") + f"BN_YOUTUBE_CONNECT_SECRETS_FILE={keys.as_posix()}\n"
-                                + ("BN_YOUTUBE_CONNECT_ENABLED=1\n" if on else ""), encoding="utf-8")
+                                + ("".join(f"{k}=1\n" for k in worker_main.CONNECT_ENVS) if on else ""), encoding="utf-8")
                 cfg = compose_config([base, workers, *mtls, TOPO / "compose.youtube-connect.yml"], yenv, profiles)
                 # P6 looks for values written into the compose files; these come from their own file
                 found = [x for x in check_project(cfg, kind="app", env_name=env_name, connect=on)
@@ -649,6 +716,10 @@ def run_all() -> dict[str, Any]:
                 for name in ("backend", "worker-core"):
                     got = cfg["services"][name].get("environment") or {}
                     found += [f"P17 {name} does not receive {n}" for n in (*GUARDIAN_SWITCHES, *(names if on else ())) if not got.get(n)]
+                got = cfg["services"]["watchdog"].get("environment") or {}  # it tells people itself when the application is gone
+                found += [f"P17 watchdog does not receive {n}" for n in (GUARDIAN_SWITCHES[1], *(names if on else ())) if not got.get(n)]
+                if _nets(cfg["services"]["watchdog"]) != {"edge"}:
+                    found.append("P17 the watchdog left its network")
                 report["combinations"].append({"name": f"{label} ({env_name})", "services": sorted(cfg["services"]),
                                                "violations": found})
                 report["violations"] += [f"[{label} ({env_name})] {x}" for x in found]
@@ -696,12 +767,19 @@ def run_all() -> dict[str, Any]:
             report["combinations"].append({"name": f"media host ({env_name})", "services": sorted(cfg["services"]),
                                            "violations": found})
             report["violations"] += [f"[media host ({env_name})] {x}" for x in found]
-        env = render_env(TOPO / "watchdog-host.env.example", tmp)
-        cfg = compose_config([TOPO / "compose.watchdog-host.yml"], env, [])
-        found = check_project(cfg, kind="watchdog-host")
-        report["combinations"].append({"name": "watchdog host", "services": sorted(cfg["services"]),
-                                       "violations": found})
-        report["violations"] += [f"[watchdog host] {x}" for x in found]
+        for on in (False, True):  # messages to people: off as rendered, then switched on with values filled in
+            label = f"watchdog host{', alerts on' if on else ''}"
+            env, keys = render_env(TOPO / "watchdog-host.env.example", tmp), tmp / "watchdog-alerts.placeholder"
+            names = re.findall(r"^([A-Z][A-Z0-9_]+)=$", (DEPLOY / "secrets" / "watchdog-alerts.env.example").read_text(encoding="utf-8"), re.M)
+            keys.write_text("".join(f"{n}={'x' * 40}\n" for n in names) if on else "", encoding="utf-8")
+            text = re.sub(r"(?m)^BN_WATCHDOG_ALERTS_FILE=.*$", lambda _: f"BN_WATCHDOG_ALERTS_FILE={keys.as_posix()}", env.read_text(encoding="utf-8"))
+            env.write_text(text.replace("BN_ALERT_DELIVERY_ENABLED=0", f"BN_ALERT_DELIVERY_ENABLED={int(on)}"), encoding="utf-8")
+            cfg = compose_config([TOPO / "compose.watchdog-host.yml"], env, [])
+            found = check_project(cfg, kind="watchdog-host", guardian=on)
+            got = cfg["services"]["watchdog-external"].get("environment") or {}
+            found += [f"P17 watchdog-external does not receive {n}" for n in (GUARDIAN_SWITCHES[1], *(names if on else ())) if not got.get(n)]
+            report["combinations"].append({"name": label, "services": sorted(cfg["services"]), "violations": found})
+            report["violations"] += [f"[{label}] {x}" for x in found]
     for x in check_dockerfiles() + template_paths_outside_repo():
         report["violations"].append(x)
     report["dockerfiles_checked"] = ["apps/backend/Dockerfile", "apps/frontend/Dockerfile"]

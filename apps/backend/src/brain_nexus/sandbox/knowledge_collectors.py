@@ -553,6 +553,35 @@ def egress_enabled(get: Callable[[str], str | None] | None = None) -> bool:
     return ((get or os.environ.get)(ENABLE_ENV) or "0").strip().lower() in {"1", "true", "yes", "on"}
 
 
+def handed_over(get: Callable[[str], str | None] | None = None) -> bool:
+    """Mission 48 (B-16): this program has no way out and the research worker has one, so a collection is given to its queue."""
+    import os
+
+    return not egress_enabled(get) and ((get or os.environ.get)("BN_RESEARCH_COLLECTION") or "0").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def collection_on(get: Callable[[str], str | None] | None = None) -> bool:
+    """Approved addresses are read on this installation, here or by the research worker."""
+    return egress_enabled(get) or handed_over(get)
+
+
+def collect_queue() -> str:
+    """The queue of the research worker when it does the collecting, else ``""``."""
+    from brain_nexus.config.settings import load_worker_config
+
+    return load_worker_config(for_api=False).research_queue if handed_over() else ""
+
+
+def shown_egress(db: Any) -> EgressFetcher | None:
+    """Only to say what is allowed and what is missing: it asks nobody."""
+    if not handed_over():
+        return default_egress(db)
+    from brain_nexus.connectors.egress import db_kill_switch, load_policies
+    from brain_nexus.core.connector_records import asker
+
+    return EgressFetcher(load_policies(), kill_switch=db_kill_switch(db), rate_limiter=_LIMITER, record=asker(db), enabled=False)
+
+
 def default_egress(db: Any) -> EgressFetcher | None:
     """The configured fetcher, or None while egress is off (the shipped state)."""
     if not egress_enabled():
@@ -569,5 +598,6 @@ def backoff(failures: int) -> timedelta:
 
 
 __all__ = ["Extracted", "IMPORT_COLLECTORS", "IMPORT_TYPES", "MAX_IMPORT_BYTES", "NETWORK_COLLECTORS",
-           "NetworkCollector", "backoff", "channel_feed_url", "default_egress", "docx_text", "egress_enabled",
+           "NetworkCollector", "backoff", "channel_feed_url", "collect_queue", "collection_on", "default_egress", "docx_text",
+           "egress_enabled", "handed_over", "shown_egress",
            "extract_document", "html_text", "parse_feed", "parse_sitemap", "records_to_entries"]

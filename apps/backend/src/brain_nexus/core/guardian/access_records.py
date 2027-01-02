@@ -12,6 +12,7 @@ from typing import Any
 from sqlalchemy import text
 
 from brain_nexus.core.guardian import alerts as AL
+from brain_nexus.core.guardian import ends_soon
 
 SOURCE = "access_record"
 PAGE = "/security"
@@ -39,9 +40,9 @@ def _date(value: str | None) -> datetime | None:
 def _findings(brand: str, name: str, history: list[dict[str, Any]], now: datetime) -> list[AL.Finding]:
     from brain_nexus.agents.central_brain.skills_security import EXPIRY_WARNING_DAYS, ROTATION_MAX_DAYS, credential_state
 
-    def say(kind: str, severity: str, title: str, detail: str, step: str) -> AL.Finding:
+    def say(kind: str, severity: str, title: str, detail: str, step: str, level: str | None = None) -> AL.Finding:
         return AL.Finding(SOURCE, f"access.{kind}", f"access:{kind}:{brand}:{name}", severity, title, detail, step, PAGE,
-                          "connection", name, brand)
+                          "connection", name, brand, level)
 
     out, cur = [], credential_state(history)["current"]
     if any(h["event"] == "suspected_leak" and h["decision"] == "PENDING" for h in history):
@@ -55,7 +56,7 @@ def _findings(brand: str, name: str, history: list[dict[str, Any]], now: datetim
                        "Renew it at the provider and record the renewal."))
     elif end and end - now <= timedelta(days=EXPIRY_WARNING_DAYS):
         out.append(say("ends", "warning", f"{name}: the access key ends soon", f"It ends on {end:%d %b %Y}.",
-                       "Renew it at the provider and record the renewal."))
+                       "Renew it at the provider and record the renewal.", ends_soon.step(end, now, issued)))
     if issued and now > issued + timedelta(days=ROTATION_MAX_DAYS):
         out.append(say("old", "warning", f"{name}: the access key is due for renewal", f"It is in use since {issued:%d %b %Y}.",
                        "Renew it at the provider and record the renewal."))

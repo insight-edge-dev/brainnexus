@@ -58,6 +58,7 @@ from brain_nexus.workflows.automation import places as PL
 from brain_nexus.workflows.automation import routing as R
 from brain_nexus.workflows.automation import schedule as S
 from brain_nexus.workflows.automation import schedule_proposal as SP
+from brain_nexus.workflows.automation import topic_queue as TQ
 
 LOG = logging.getLogger("brain_nexus.automation")
 AUTHOR_ROLES = frozenset({"tenant_admin", "brand_editor", "publisher"})
@@ -122,6 +123,8 @@ EXPLAIN = {
     "TOPIC_NEARLY_PLANNED": "nearly the same subject is already planned on this channel; a person opens the piece and says what this "
                             "one is for, or leaves it",
     "NO_KNOWLEDGE_TOPIC": "no subject could be chosen from the client's approved notes, so nothing was made",
+    TQ.NO_TOPIC: "no approved subject is left in the topic queue, so nothing was started and nothing was invented. The next planned time takes"
+                 " the first subject that is approved by then",
     "NO_APPROVED_FACTS": "nothing approved that AI may read says anything about this subject, so nothing was written",
     "CANCELLED_BY_USER": "cancelled by a user", "RETRY_EXHAUSTED": "all attempts are used; a human must decide",
     "ESCALATED_CONSECUTIVE_FAILURES": "the schedule was paused after repeated consecutive failures",
@@ -144,6 +147,7 @@ TENANT_BUSY_MAX_DELAY_S = 300
 # Escalation hooks (Mission 38): callables(conn, tenant_id, brand_id, schedule_id, detail) run in the escalation
 # transaction, e.g. a notification-record writer once lane E's notification module exists. Empty by default; the
 # escalation itself is always recorded (fire row + audit event + paused schedule with a reason).
+NO_SUBJECT_LEFT = "NO_SUBJECT_LEFT"  # why an active schedule makes nothing
 ESCALATION_HOOKS: list[Callable[..., None]] = []
 RUN_STATUS = {"AWAITING_APPROVAL": "awaiting_approval", "AWAITING_EVIDENCE": "awaiting_approval",
               "AWAITING_REVIEW": "awaiting_approval", "COMPLETED": "succeeded", "COMPLETED_WITH_HOLDS": "held",
@@ -549,18 +553,22 @@ class AutomationStore:
             a["mandatory_controls"] = D.mandatory_controls()
             a["approval_policy"] = self._approval_policy(conn, tid, a["brand_id"])
             used = self._version(conn, aid, a["approved_version"])["definition"] if a["approved_version"] else a["latest_definition"]
-        a["subjects"] = None if is_client(p) else self._subjects(tid, a["brand_id"], used)
+        a["subjects"] = None if is_client(p) else self._subjects(tid, a["brand_id"], used, aid)
         return a
 
-    def _subjects(self, tid: str, brand: str, defn: dict[str, Any]) -> dict[str, Any] | None:
+    def _subjects(self, tid: str, brand: str, defn: dict[str, Any], aid: str) -> dict[str, Any] | None:
         """Mission 45: how many subjects the automation can still make, said before it stops for want of one (``None``: it has its
-        subject from the person or the event that starts it)."""
+        subject from the person or the event that starts it). Mission 48: those of the topic queue, and how many suggestions wait."""
         from brain_nexus.agents.central_brain import topic_choice
+        from brain_nexus.workflows.automation import topic_refill
 
         s = defn.get("settings") or {}
         listed, pipeline = [str(x) for x in s.get("topic_rotation") or []], D.FORMAT_PIPELINE.get(str(s.get("content_format")))
-        if pipeline is None or not (listed or s.get("topic_source") == "knowledge"):
+        if pipeline is None or not (listed or s.get("topic_source") in ("knowledge", "queue")):
             return None
+        if s.get("topic_source") != "knowledge":
+            with self.db.scoped(tid, brand) as conn:
+                return topic_refill.left(conn, tid, brand, aid, defn)
         return topic_choice.subjects_left(self.db, tid, brand, pipeline, listed, s.get("language"))
 
     # ---- Mission 40 PB: the publication approval policy this automation's runs will meet -----------------------
@@ -754,8 +762,9 @@ class AutomationStore:
                          {"u": p.actor_id, "a": uuid.UUID(aid), "v": version})
             conn.execute(text("UPDATE automations SET approved_version=:v, version=version+1, updated_at=now()"
                               " WHERE automation_id=:a"), {"v": version, "a": uuid.UUID(aid)})
+            carried = TQ.carry_over(conn, tid, a["brand_id"], aid, v, p.actor_id)  # Mission 48: its list waits in the topic queue
             self._audit(conn, tid, a["brand_id"], p.actor_id, "automation.version_approved", aid,
-                        {"version": version, "note": note[:500], "definition_sha256": v["definition_sha256"]})
+                        {"version": version, "note": note[:500], "definition_sha256": v["definition_sha256"], **({"subjects_queued": carried} if carried else {})})
         return self.get(p, tid, aid)
 
     def set_status(self, p: Principal, tenant_id: str | None, aid: str, to: str, expected_version: int
@@ -849,12 +858,14 @@ class AutomationStore:
     @staticmethod
     def _shown_schedule(conn: Connection, tid: str, s: Any, automation_status: str) -> dict[str, Any]:
         """The schedule as a page shows it: the real next time and, after a missed one, which and why (``missed``)."""
-        out: dict[str, Any] = {**s, "missed": None}
+        out: dict[str, Any] = {**s, "missed": None, "last_skipped": None}
         if s["status"] == "active" and automation_status == "active":
             last = conn.execute(text(
                 "SELECT slot, outcome, reason FROM automation_schedule_fires WHERE tenant_id=:t AND schedule_id=:s AND"
                 " source <> 'manual' ORDER BY slot DESC, created_at DESC LIMIT 1"),
                 {"t": tid, "s": s["schedule_id"]}).mappings().first()
+            if last is not None and last["outcome"] == "skipped" and last["reason"] != "MISSED_SLOT":  # Mission 48: it runs, but the last time started nothing
+                out["last_skipped"] = row({"at": last["slot"], "code": last["reason"], "why": EXPLAIN.get(last["reason"] or "", "a check refused this start")})
             try:
                 out |= S.next_start(s, last, _now())
             except (S.ScheduleError, KeyError, ValueError, TypeError):  # an unreadable old rule is shown as stored
@@ -1287,11 +1298,12 @@ class AutomationStore:
     def _guard_and_queue(self, conn: Connection, p: Principal, tid: str, a: dict[str, Any], *, trigger: str,
                          idem: str, account_id: str | None, schedule_id: Any = None,
                          scheduled_for: datetime | None = None, attempt: int = 1, topic: str | None = None,
-                         event: dict[str, Any] | None = None, version: int | None = None, priority: int | None = None
-                         ) -> tuple[dict[str, Any], bool]:
+                         event: dict[str, Any] | None = None, version: int | None = None, priority: int | None = None,
+                         repeats: dict[str, Any] | None = None) -> tuple[dict[str, Any], bool]:
         """Every execution guard, under the per-client row lock. Returns (run, created). Mission 43: ``topic`` fixes
         the run's topic (a content request, or a retry of the same topic); ``event`` records what started it;
-        ``version`` picks the version of a **test** run (any other run takes the approved one)."""
+        ``version`` picks the version of a **test** run (any other run takes the approved one). ``repeats`` (Mission 48): the run this one is a
+        further attempt of; with ``topic`` it keeps the subject that run took from the topic queue, else it takes the next one."""
         lim = self._limits(conn, tid, lock=True)  # serializes concurrent run creation per client
         dup = conn.execute(text("SELECT * FROM automation_runs WHERE tenant_id=:t AND idempotency_key=:k"),
                            {"t": tid, "k": idem}).mappings().first()
@@ -1308,7 +1320,7 @@ class AutomationStore:
             raise ClientError(409, TK.ACTIVE, "a human has taken manual control of this brand",
                               {"fence": int(fence["fence"])})
         self._toggle_guard(conn, tid, a["brand_id"], a["automation_id"])  # Mission 41 lane H (QA501-Q03-03)
-        self._property_guard(conn, tid, a["brand_id"], account_id, test=test)
+        prop = self._property_guard(conn, tid, a["brand_id"], account_id, test=test)
         if not test and (why := ran_out(conn, tid, a["brand_id"])) is not None:  # Mission 45 (T25)
             raise ClientError(409, why, "something this client's work depends on ran out and its renewal is not recorded")
         if test and version is not None:
@@ -1382,9 +1394,15 @@ class AutomationStore:
             raise ClientError(409, "REQUEST_FORMAT_UNSUPPORTED", "this automation does not produce the requested format")
         if event is not None:
             plan["event_context"] = {k: v for k, v in event.items() if v is not None}
+        queued: dict[str, Any] | None = None  # Mission 48: the subject this run takes from the topic queue
+        if topic is not None and (was := ((repeats or {}).get("detail") or {}).get("plan", {}).get("queued_topic")) is not None:
+            queued = TQ.again(conn, tid, was["topic_id"], repeats["run_id"])
+            topic = None  # somebody took it out, or another run has it: this attempt takes the next one
         if topic is not None:
             plan["topic_hint"] = plan["pipeline_inputs"]["topic"] = topic
             plan.pop("topic_selection", None)
+        elif queued is not None or (not plan.get("topic_selection") and (plan.get("topic_from") == "queue" or plan.get("topic_rotation"))):
+            queued = self._subject_of_run(conn, tid, a, plan, prop, int(n), test=test, queued=queued)
         elif plan.get("topic_rotation"):  # the n-th non-test run takes topic n, or the next one that is not nearly planned already
             from brain_nexus.agents.central_brain import topic_choice
 
@@ -1413,8 +1431,53 @@ class AutomationStore:
         self._audit(conn, tid, a["brand_id"], p.actor_id, "automation.run_queued", str(rid),
                     {"automation_id": a["automation_id"], "version": version, "trigger": trigger,
                      "ceiling_microcredits": ceiling, "idempotency_key": idem})
+        if queued is not None and not test:
+            TQ.take(conn, queued["topic_id"], rid)
         r = conn.execute(text("SELECT * FROM automation_runs WHERE run_id=:r"), {"r": rid}).mappings().one()
         return row(r), True
+
+    @staticmethod
+    def _subject_of_run(conn: Connection, tid: str, a: dict[str, Any], plan: dict[str, Any], prop: str, n: int, *, test: bool,
+                        queued: dict[str, Any] | None = None) -> dict[str, Any] | None:
+        """Mission 48 (B-18): the subject of this run, written into its plan: the next approved one of the topic queue. An automation with a list has its
+        list there and goes round it again as before when nothing is left; what a person took out of the queue does not come back. Without a subject the
+        run is refused with a plain reason. A test only looks and uses nothing up."""
+        from brain_nexus.agents.central_brain import topic_choice
+
+        aid, brand, listed = str(a["automation_id"]), a["brand_id"], plan.get("topic_rotation") or []
+        made = ((plan.get("routing") or {}).get("then") or {}).get("content_format")
+        pipeline, passed = D.FORMAT_PIPELINE.get(made or "", plan["pipeline"]), []
+        if queued is None:
+            if not test:
+                TQ.tidy(conn, tid, brand, planned=False)
+            queued, passed = TQ.pick(conn, tid, brand, aid, pipeline=pipeline, language=plan["context_only"]["language"], properties=[prop],
+                                     bound=plan.get("topic_from") != "queue", peek=test)
+        if queued is not None:
+            plan["topic_hint"] = plan["pipeline_inputs"]["topic"] = queued["subject"]
+            plan["queued_topic"] = {k: queued[k] for k in ("topic_id", "source", "reason", "refs", "proposed_by", "decided_by")}
+            if queued["subject"] in listed:
+                plan["topic_rotation_index"] = listed.index(queued["subject"])
+        else:
+            out = TQ.struck(conn, tid, brand, aid) if listed else set()
+            listed = [t for t in listed if topic_choice.topic_key(t) not in out]
+            if listed:  # the n-th non-test run takes topic n, or the next one that is not nearly planned already
+                at, passed = topic_choice.next_open(listed, n, [] if test else topic_choice.planned_on(conn, tid, brand, pipeline))
+                plan["topic_hint"] = plan["pipeline_inputs"]["topic"] = listed[at]
+                plan["topic_rotation_index"] = plan["topic_rotation"].index(listed[at])
+            elif not (test and plan.get("topic_hint")):
+                raise ClientError(409, TQ.NO_TOPIC, TQ.why_none(conn, tid, brand, aid, passed))
+        if passed:
+            plan["topics_passed_over"] = passed
+        return queued
+
+    def _look_after_topics(self, tid: str, brand: str, aid: str, *, empty: bool = False) -> None:
+        """Mission 48: after a start, the topic queue of this automation is brought in order and filled up with suggestions. Never fails the start."""
+        from brain_nexus.workflows.automation import topic_refill
+
+        try:
+            topic_refill.after_start(self.db, self.settings, tid, brand, aid, empty=empty)
+        except Exception:  # noqa: BLE001 - the run stands; the next start tries again
+            LOG.exception("the topic queue of automation %s could not be looked after", aid)
 
     def _learned_format(self, tid: str, a: dict[str, Any], plan: dict[str, Any], conn: Connection) -> None:
         """Mission 44: with ``format_source = learning`` the brand's ACTIVE strategy shares decide the format of this
@@ -1456,6 +1519,8 @@ class AutomationStore:
             executor, worker = self._who_executes(p, tid, a["brand_id"], executor)
             run, created = self._guard_and_queue(conn, p, tid, a, trigger=trigger, idem=f"api:{idem}",
                                                  account_id=body.get("account_id"), schedule_id=schedule_id)
+        if created and run["detail"]["plan"].get("queued_topic") and trigger != "test":
+            self._look_after_topics(tid, a["brand_id"], aid)
         if created and executor is not None:
             run = self.execute(p, tid, run["run_id"], executor)
         elif created and worker:
@@ -1679,7 +1744,7 @@ class AutomationStore:
             escalation = None
             if run.get("schedule_id") and run["trigger"] == "schedule" and not (
                     durable and status == "failed" and EV.retry_delay({**run, "detail": {**run["detail"], "result": result}}) is not None):
-                escalation = self._failure_bookkeeping(conn, tid, run, status, err, p.actor_id)
+                escalation = self._failure_bookkeeping(conn, tid, run, status, err, p.actor_id, result)
             out = row(conn.execute(text("SELECT * FROM automation_runs WHERE run_id=:r"),
                                    {"r": uuid.UUID(run_id)}).mappings().one())
         if escalation:
@@ -1703,14 +1768,19 @@ class AutomationStore:
                                 {"r": uuid.UUID(str(run_id))}).mappings().one())
 
     def _failure_bookkeeping(self, conn: Connection, tid: str, run: dict[str, Any], status: str, err: str | None,
-                             actor: str) -> dict[str, Any] | None:
+                             actor: str, result: dict[str, Any] | None = None) -> dict[str, Any] | None:
         """Consecutive failures per schedule; at the threshold the schedule is paused with a reason (escalation)."""
         from brain_nexus.workflows.automation.temporal_schedules import scheduler_config
 
         sid = uuid.UUID(str(run["schedule_id"]))
+        if status == "held" and str((result or {}).get("held_by")) in ("TOPIC_ALREADY_PLANNED", "TOPIC_NEARLY_PLANNED"):
+            # Mission 48 (R3.17): it stays switched on, and its page says that it makes nothing until somebody gives it a subject
+            conn.execute(text("UPDATE automation_schedules SET consecutive_failures=0, status_reason=:none, updated_at=now() WHERE schedule_id=:s AND status='active'"),
+                         {"s": sid, "none": NO_SUBJECT_LEFT})
+            return None
         if status in EXECUTED_OK:
-            conn.execute(text("UPDATE automation_schedules SET consecutive_failures=0 WHERE schedule_id=:s"),
-                         {"s": sid})
+            conn.execute(text("UPDATE automation_schedules SET consecutive_failures=0, status_reason=nullif(status_reason, :none) WHERE schedule_id=:s"),
+                         {"s": sid, "none": NO_SUBJECT_LEFT})
             return None
         if status != "failed":
             return None
@@ -1783,12 +1853,13 @@ class AutomationStore:
             # A run that was held takes the next subject of the list; an automation changed since then follows its new version.
             plan = (r["detail"] or {}).get("plan") or {}
             event = plan.get("event_context")
-            same = event or plan.get("topic_rotation") and r["status"] == "failed" and r["automation_version"] == a["approved_version"]
+            same = event or (plan.get("topic_rotation") or plan.get("queued_topic")) and r["status"] == "failed" and r["automation_version"] == a["approved_version"]
             run, created = self._guard_and_queue(conn, p, tid, a, trigger=r["trigger"] if r["trigger"] != "schedule"
                                            else "manual", idem=f"{r['idempotency_key']}:retry:{r['attempt'] + 1}",
                                            account_id=r["account_id"], schedule_id=r["schedule_id"],
                                            scheduled_for=r["scheduled_for"], attempt=r["attempt"] + 1, priority=int(r["priority"]),
-                                           event=event, topic=plan.get("topic_hint") if same and not plan.get("topic_selection") else None)
+                                           event=event, topic=plan.get("topic_hint") if same and not plan.get("topic_selection") else None,
+                                           repeats=dict(r))
         if executor is not None and run["status"] == "queued":
             run = self.execute(p, tid, run["run_id"], executor)
         elif created and worker:
@@ -1811,6 +1882,7 @@ class AutomationStore:
         now = now or _now()
         out: dict[str, Any] = {"tenant_id": tid, "brand_id": brand, "now": now.isoformat(), "queued": [], "skipped": [],
                                "missed": 0, "executed": [], "refused": None}
+        topics: dict[str, tuple[str, bool]] = {}  # Mission 48: automations whose topic queue was used, and whether it was empty
         with self.db.scoped(tid) as conn:
             try:
                 ClientStore.require_executable(conn, tid, brand=brand)
@@ -1840,10 +1912,14 @@ class AutomationStore:
                                                              schedule_id=s["schedule_id"], scheduled_for=slot)
                     if created:
                         out["queued"].append(run["run_id"])
+                        if run["detail"]["plan"].get("queued_topic"):
+                            topics.setdefault(a["automation_id"], (a["brand_id"], False))
                     self._record_fire(conn, tid, s, slot, "api_tick", "queued" if created else "duplicate",
                                       None if created else "DUPLICATE_SLOT", run["run_id"], run["status"], None)
                 except (ClientError, IntegrityError) as e:
                     code = getattr(e, "code", "DUPLICATE_SLOT")
+                    if code == TQ.NO_TOPIC:
+                        topics[a["automation_id"]] = (a["brand_id"], True)
                     out["skipped"].append({"schedule_id": str(s["schedule_id"]), "slot": slot.isoformat(),
                                            "reason": code})
                     self._record_fire(conn, tid, s, slot, "api_tick",
@@ -1854,6 +1930,8 @@ class AutomationStore:
                 "SELECT run_id, automation_id, priority FROM automation_runs WHERE tenant_id=:t AND status='queued'"
                 " AND coalesce(error_code, '') <> :w AND (CAST(:b AS text) IS NULL OR brand_id = :b) ORDER BY priority, created_at"),
                 {"t": tid, "b": brand, "w": WAIT}).all()
+        for aid, (of, empty) in topics.items():
+            self._look_after_topics(tid, of, aid, empty=empty)
         if executor is None and not worker:
             return out
         # fairness inside a client: urgent work first (Mission 45, T09), then round-robin across automations; the client's
@@ -1961,6 +2039,8 @@ class AutomationStore:
         if s is None:
             self._remove_temporal(tid, sid)
             return out
+        if out["reason"] == TQ.NO_TOPIC or (out["outcome"] == "queued" and run is not None and run["detail"]["plan"].get("queued_topic")):
+            self._look_after_topics(tid, s["brand_id"], str(s["automation_id"]), empty=out["reason"] == TQ.NO_TOPIC)
         # execute this slot's run (also a queued or half-done run left by a crashed earlier attempt of this fire)
         again = bool(timing and int(timing.get("attempt") or 1) > 1)
         if run is not None and (run["status"] == "queued" or (again and run["status"] == "running")) and executor_factory is not None:

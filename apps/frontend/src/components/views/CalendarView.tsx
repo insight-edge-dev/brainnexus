@@ -24,6 +24,7 @@ import type {
 import { FormatLimits, LimitNotice, limitAt } from "../m45/FormatLimits";
 import { PhoneFold } from "../m45/PhoneFold";
 import { PlanningEntries } from "../m45/PlanningEntries";
+import { TopicQueue } from "../topics/TopicQueue";
 import { LifecycleBadge } from "../m44/LifecycleBadge";
 import { MediaBadge } from "../m44/MediaBadge";
 import { addDays, monthDays, monthName, monthStart } from "../../lib/calendar-days";
@@ -971,6 +972,7 @@ function ConnectedCalendar() {
         {selected && <EntryDetail key={selected} entryId={selected} block={block} property={property} topics={topics} seasons={seasons} onChanged={refreshAll} onClose={() => setSelected(null)} />}
         <PlannedPublications brandId={brand} from={from} to={to} period={month ? "month" : view === "week" ? "week" : "period"} block={block} property={property} limits={limits.state.data?.items ?? []} onChanged={refreshAll} />
         <PhoneFold title="Targets and limits per channel and format" testId="fold-limits"><FormatLimits settings={limits.state.data?.items ?? null} error={limits.state.error ? errText(limits.state.error) : null} week={view === "week"} period={month ? "month" : view === "week" ? "week" : "period"} roles={context.state.data?.roles ?? null} onSaved={limits.refresh} /></PhoneFold>
+        {brand ? <PhoneFold title="Subjects for the next pieces" testId="fold-topics"><TopicQueue key={brand} tenant={known.find((b) => b.brand_id === brand)?.tenant_id ?? null} brand={brand} /></PhoneFold> : null}
         {brand ? <PhoneFold title="Events, search words and seasons" testId="fold-seasons"><PlanningEntries key={brand} tenant={known.find((b) => b.brand_id === brand)?.tenant_id ?? null} brand={brand} /></PhoneFold> : null}
         {block ? (
           <details className="card fold" data-testid="calendar-tools-closed">

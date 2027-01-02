@@ -194,7 +194,7 @@ test.describe("Automation settings additions", () => {
   test("topic rotation, runs per day and the 1..3 approver bound", () => {
     expect(settingsErrors({ ...base, topic_rotation: ["SIP basics", "sip basics"] })).toContain("Topic rotation: topics must be different");
     expect(settingsErrors({ ...base, topic_rotation: ["ab"] })).toContain("Topic rotation: each topic 3–200 characters");
-    expect(settingsErrors({ ...base, topic_rotation: Array.from({ length: 21 }, (_, i) => `topic ${i}`) })).toContain("Topic rotation: at most 20 topics");
+    expect(settingsErrors({ ...base, topic_rotation: Array.from({ length: 21 }, (_, i) => `topic ${i}`) })).toContain("Topic rotation: at most 20 topics here. Add more under “Subjects for the next pieces”, where there is no limit");
     expect(settingsErrors({ ...base, budget_limits: { max_runs_per_day: 97 } })).toContain("Runs per day: a whole number from 1 to 96");
     expect(settingsErrors({ ...base, budget_limits: { max_runs_per_day: 4 }, topic_rotation: ["SIP basics"] })).toEqual([]);
     expect(settingsErrors({ ...base, approval_requirements: { stages: ["content"], min_approvers: 4 } })).toContain("Approval: 1 to 3 independent approvers");

@@ -23,6 +23,7 @@ from brain_nexus.config.settings import Settings, load_settings
 from brain_nexus.core import audit
 from brain_nexus.core.authz import OTHER_PROPERTY, WHOLE_BRAND, AuthError, DevTokenAuthenticator, authorize_scope
 from brain_nexus.core.contracts import Ack, AckStatus, Error, ErrorCode, EventStatus, K01Envelope
+from brain_nexus.infra import tables_version
 from brain_nexus.infra.db import Database
 from brain_nexus.sandbox.router import build_router
 # Batch 7 lane B: /auth/v1 is mounted by sandbox.auth_router.install_auth (imported in create_app)
@@ -299,6 +300,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     from brain_nexus.sandbox.planning_router import build_planning_router
 
     app.include_router(build_planning_router(sandbox))  # /sandbox/v1/planning
+    from brain_nexus.sandbox.topics_router import build_topics_router  # Mission 48: B-18
+    app.include_router(build_topics_router(sandbox))  # /sandbox/v1/topics
     app.include_router(build_look_back_router(sandbox))  # analytics/look-back
     app.include_router(build_intelligence_use_router(sandbox))  # agents/knowledge, executions/*/contexts, learning/insights, prompts/drafts
     app.include_router(build_work_registry_router(sandbox))  # work-registry: workflows, agents, abilities, tools
@@ -380,6 +383,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     app.include_router(build_library_router(sandbox))  # what people feed: jobs, library, versions, archive
     from brain_nexus.sandbox.training_center_router import build_training_center_router
     app.include_router(build_training_center_router(sandbox))  # the overview of all of it, and all feedback of people
+    from brain_nexus.sandbox.company_intelligence_router import build_company_intelligence_router  # Mission 48
+    app.include_router(build_company_intelligence_router(sandbox))  # what a company wants to know, read over years
     from brain_nexus.sandbox.knowledge_playground import build_playground_router
     app.include_router(build_playground_router(sandbox))  # a question to the knowledge, stored without its text
     from brain_nexus.sandbox.competitor_book import build_competitor_book_router
@@ -483,9 +488,15 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     def readyz() -> JSONResponse:
         """Readiness: configuration validated at startup, database reachable, Temporal reachable. Names only."""
         h = sandbox.system_health(workers=False)
-        ready = h["database"] == "ok" and h["temporal"] == "ok"
+        tables = "not checked"
+        if h["database"] == "ok":  # Mission 48 (R3.13): after half an update the tables belong to another version
+            try:
+                tables = "ok" if tables_version.problem(db) is None else "another version"
+            except Exception:  # noqa: BLE001 - readiness reports, it never raises
+                tables = "unavailable"
+        ready = h["database"] == "ok" and h["temporal"] == "ok" and tables == "ok"
         body = {"status": "ready" if ready else "not_ready", "environment": settings.env,
-                "database": h["database"], "temporal": h["temporal"], "objectstore": h["objectstore"]}
+                "database": h["database"], "tables": tables, "temporal": h["temporal"], "objectstore": h["objectstore"]}
         return JSONResponse(status_code=200 if ready else 503, content=body)
 
     @app.post("/v501/tasks", response_model=Ack, status_code=202)

@@ -11,6 +11,7 @@ from sqlalchemy import text
 
 from brain_nexus.core.clients import operator_tenant
 from brain_nexus.core.guardian import alerts as AL
+from brain_nexus.core.guardian import ends_soon
 
 SOURCE, POLICIES, DUTIES = "ai_review", "ai_policy", "standing_role"
 PILE, SOON = 3, timedelta(days=30)
@@ -35,8 +36,8 @@ def check(db: Any, tenant: str, now: datetime) -> int:
             b["old"] += bool(r["old"])
         found = []
 
-        def say(brand: str, kind: str, severity: str, title: str, detail: str, action: str) -> None:
-            found.append(AL.Finding(SOURCE, f"ai_review.{kind}", f"ai_review:{kind}:{brand}", severity, title, detail, action, LINK, brand_id=brand))
+        def say(brand: str, kind: str, severity: str, title: str, detail: str, action: str, level: str | None = None) -> None:
+            found.append(AL.Finding(SOURCE, f"ai_review.{kind}", f"ai_review:{kind}:{brand}", severity, title, detail, action, LINK, brand_id=brand, level=level))
         for brand, n in by.items():
             if n["waiting"] >= PILE:
                 say(brand, "pile", "warning", f"{n['waiting']} checked pieces wait for a person", "The AI agents found something open in each of them.", "Look at the pieces and decide.")
@@ -47,12 +48,12 @@ def check(db: Any, tenant: str, now: datetime) -> int:
                 say(brand, "apart", "warning", f"Two AI agents disagree about {n['apart']} pieces", "The review and the second check came to different results.", "Read both reasons and decide.")
             if n["old"]:
                 say(brand, "old", "info", f"The AI check of {n['old']} pieces is too old", "Its result does not count any more.", "Decide about the pieces, or have them made again.")
-        for s in conn.execute(text("SELECT DISTINCT ON (brand_id) brand_id, mode, valid_until, person_name FROM ai_review_settings WHERE tenant_id = :t ORDER BY brand_id, seq DESC"),
+        for s in conn.execute(text("SELECT DISTINCT ON (brand_id) brand_id, mode, valid_until, person_name, created_at FROM ai_review_settings WHERE tenant_id = :t ORDER BY brand_id, seq DESC"),
                               {"t": tenant}).mappings():
-            if s["mode"] == "ROUTINE" and s["valid_until"] and s["valid_until"] <= now + timedelta(days=7):
-                over = s["valid_until"] <= now
-                say(s["brand_id"], "routine_ends", "warning", "Routine operation is over" if over else "Routine operation ends within 7 days",
-                    f"{s['person_name']} switched it on until {s['valid_until']:%Y-%m-%d}. After that a person decides about every piece.", "Switch it on again if it should go on.")
+            if s["mode"] == "ROUTINE" and s["valid_until"] and (at := ends_soon.step(s["valid_until"], now, s["created_at"])):
+                over = at == "ended"
+                say(s["brand_id"], "routine_ends", "warning", "Routine operation is over" if over else f"Routine operation {ends_soon.in_words(s['valid_until'], now)}",
+                    f"{s['person_name']} switched it on until {s['valid_until']:%Y-%m-%d}. After that a person decides about every piece.", "Switch it on again if it should go on.", at)
         AL.settle(conn, tenant, SOURCE, found)
     return len(found)
 
@@ -71,7 +72,7 @@ def check_platform(db: Any, settings: Any, now: datetime) -> int:
             over = p["valid_until"] <= now
             found.append(AL.Finding(POLICIES, "ai_policy.ends", f"ai_policy:{p['policy_id']}", "critical" if over else "warning",
                                     f"The content rules \"{p['title']}\" {'are over' if over else 'end soon'}", f"Version {p['version']}, until {p['valid_until']:%Y-%m-%d}. Without rules in force "
-                                    "every piece they are for waits for a person.", "Write a new version and have another person approve it.", "/platform/content-rules", level="over" if over else "soon"))
+                                    "every piece they are for waits for a person.", "Write a new version and have another person approve it.", "/policy", level="over" if over else ends_soon.step(p["valid_until"], now) or "soon"))
         AL.settle(conn, op, POLICIES, found)
     from brain_nexus.core import standing_roles as SR
 

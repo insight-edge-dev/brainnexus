@@ -1,6 +1,6 @@
 """Missed-ack escalation: an OPEN (unacknowledged) incident moves one step up its registered escalation
 chain each ``ack_timeout_s``. At the top of the chain it is journalled once as exhausted and stays OPEN.
-Escalation only notifies (mock sinks); it never acknowledges, resets or repairs anything."""
+Escalation only notifies; it never acknowledges, resets or repairs anything."""
 
 from __future__ import annotations
 

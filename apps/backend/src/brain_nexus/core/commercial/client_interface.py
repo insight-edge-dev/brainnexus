@@ -35,7 +35,7 @@ FLAG, ADDRESS, VERSION = "BN_CLIENT_INTERFACE", "/interface/v1", "1"
 MAX_KEYS, MAX_PER_MINUTE, MAX_DAYS, PAGE = 5, 120, 366, 100
 MAY = {"pieces": "read the list of pieces", "results": "read counted results", "calendar": "read the calendar", "ask": "ask for a piece of content"}
 MAX_CALENDAR_DAYS, MAX_OPEN_WISHES = 92, 20
-REMIND_DAYS = (14, 3)  # a key ends: the client hears it this many days before
+REMIND_DAYS = (14, 7, 3, 1)  # a key ends: the client hears it this many days before
 LEFT = "system:maker-left"
 # the person who made the key still is an administrator of the whole client: in the team list, and in the membership behind the sign-in
 _STILL = """((CASE WHEN EXISTS (SELECT 1 FROM client_team_members m WHERE m.tenant_id=k.tenant_id AND m.actor_id=k.created_by) THEN EXISTS (

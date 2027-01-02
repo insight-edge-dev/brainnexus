@@ -317,6 +317,11 @@ export interface AddOnOrder {
   "reason": string;
 }
 
+export interface AddedTopic {
+  "subject": string;
+  "topic_id": string;
+}
+
 export interface AdjustmentOut {
   "adjustment_micro": number;
   "currency": string;
@@ -2737,11 +2742,81 @@ export interface ChannelConfigUpdate {
   "timezone": string;
 }
 
+export interface ChannelConnectionList {
+  "items": ChannelConnectionView[];
+}
+
+export interface ChannelConnectionView {
+  "account_id": string;
+  /** after taking the access back: what a person still does at the platform */
+  "at_the_platform"?: string | null;
+  "brand_id": string;
+  "connected_at": string;
+  "connected_by": string;
+  "connection_id": string;
+  "data_access_expires_at": string | null;
+  /** the id of the channel or Page at the platform; the account is bound to exactly this one */
+  "external_id": string;
+  "granted": string[];
+  "last_checked_at": string | null;
+  "last_health_code": string | null;
+  "live_enabled": false;
+  /** the bot, or the person at Facebook, through whom the application posts */
+  "operator_id": string;
+  "operator_name": string | null;
+  "paused_schedules"?: number | null;
+  "platform": "telegram" | "facebook";
+  "revoked_at": string | null;
+  "revoked_by": string | null;
+  "status": "connected" | "needs_reauth" | "revoked";
+  "synthetic": boolean;
+  "title": string | null;
+  "token_expires_at": string | null;
+  "token_stored": boolean;
+  "transport": "mock" | "real";
+  "updated_at": string;
+  "username": string | null;
+  "version": number;
+}
+
+export interface ChannelDecisions {
+  "account_id": string;
+  "approval_id": string;
+  /** only for a reel on Facebook */
+  "contains_synthetic_media"?: boolean | null;
+  "not_before"?: UtcTimestamp | null;
+  "paid_promotion": boolean;
+  /** Facebook only; private: not published on the Page. A Telegram post is public at once */
+  "privacy_status"?: "private" | "public" | null;
+}
+
+export interface ChannelFiguresView {
+  "account_id": string;
+  "items": ChannelReading[];
+  "platform": "telegram" | "facebook";
+}
+
 export interface ChannelGrowth {
   "accounts": GrowthAccount[];
   "brand_id": string;
   "channels": GrowthChannel[];
   "invitations": Invitation[];
+}
+
+export interface ChannelHealthView {
+  "account_id": string;
+  "account_status": string;
+  "blockers": ChannelReason[];
+  "brand_id": string;
+  /** false: connecting is switched off on this installation */
+  "can_connect": boolean;
+  "connection": ChannelConnectionView | null;
+  "healthy": boolean;
+  "live_enabled": false;
+  "platform": "telegram" | "facebook";
+  "readiness": "SANDBOX_PUBLISH_READY" | "CONNECTED_PUBLISHING_OFF" | "CONNECTED_RELEASE_NEEDED" | "HELD" | "UNHEALTHY" | "NOT_CONNECTED";
+  "synthetic": boolean;
+  "transport": string;
 }
 
 export interface ChannelItem {
@@ -2767,6 +2842,38 @@ export interface ChannelNow {
   "made": number;
   "platform": "youtube" | "instagram" | "x" | "whatsapp" | "telegram" | "google";
   "stuck": number;
+}
+
+export interface ChannelPackage {
+  "account_id": string;
+  "account_name": string | null;
+  "asset_sha256": string;
+  "channel": ChannelTarget | null;
+  "characters": number;
+  "contains_synthetic_media": boolean | null;
+  "content_sha256": string;
+  "files": ChannelPostFile[];
+  "format": string;
+  "job_id": string;
+  "media_type": "none" | "image" | "album" | "video";
+  "paid_promotion": boolean | null;
+  "planned_at": UtcTimestamp | null;
+  "platform": "telegram" | "facebook";
+  "text": string;
+  "visibility": "private" | "public";
+}
+
+export interface ChannelPlanBody {
+  "account_id": string;
+  "approval_id": string;
+  /** only for a reel on Facebook */
+  "contains_synthetic_media"?: boolean | null;
+  /** the fingerprint of the preview the person agreed to */
+  "content_sha256": string;
+  "not_before"?: UtcTimestamp | null;
+  "paid_promotion": boolean;
+  /** Facebook only; private: not published on the Page. A Telegram post is public at once */
+  "privacy_status"?: "private" | "public" | null;
 }
 
 export interface ChannelPolicy {
@@ -2797,6 +2904,34 @@ export interface ChannelPolicyList {
   "items": ChannelPolicy[];
 }
 
+export interface ChannelPostFile {
+  "duration_seconds": number | null;
+  "file_size_bytes": number;
+  "height": number | null;
+  "mime_type": string;
+  "sha256": string;
+  "width": number | null;
+}
+
+export interface ChannelPreview {
+  "account_id": string;
+  "approval_id": string;
+  "asset_sha256": string;
+  "channel": ChannelTarget | null;
+  "characters": number;
+  "contains_synthetic_media": boolean | null;
+  "content_sha256": string;
+  "files": ChannelPostFile[];
+  "format": string;
+  "media_type": "none" | "image" | "album" | "video";
+  "paid_promotion": boolean | null;
+  "planned_at": UtcTimestamp | null;
+  "platform": "telegram" | "facebook";
+  "text": string;
+  "visibility": "private" | "public";
+  "warnings": string[];
+}
+
 export interface ChannelProfileOut {
   "account_id": string;
   "actions": ProfileActions;
@@ -2817,6 +2952,34 @@ export interface ChannelProfileOut {
   "proposed": ProfileVersion | null;
   /** of the newest text, whatever was decided about it; 0: there is none */
   "version": number;
+}
+
+export interface ChannelReading {
+  /** null: the platform gave none, and ``not_reported`` says why */
+  "figures": Record<string, unknown>;
+  "job_id": string | null;
+  "level": "channel" | "post";
+  "not_reported": Record<string, string>;
+  "post_url": string | null;
+  "read_at": string;
+  "synthetic": boolean;
+}
+
+export interface ChannelReason {
+  "code": string;
+  "detail": string;
+}
+
+export interface ChannelReasonBody {
+  "reason": string;
+}
+
+export interface ChannelTarget {
+  "external_id": string;
+  "status": string;
+  "synthetic": boolean;
+  "title": string | null;
+  "username": string | null;
 }
 
 export interface Characteristic {
@@ -2847,6 +3010,836 @@ export interface ChunkView {
   "chars": number;
   "index": number;
   "sha256": string;
+}
+
+export interface CiAnswer {
+  "category": string;
+  "collected_at": string | null;
+  "confidence": number;
+  "event_confidence": string;
+  "event_from": string | null;
+  "event_to": string | null;
+  "fact_id": string;
+  "found_by": string[] | string | null;
+  "good_until": string | null;
+  "kind": string;
+  "page_title": string | null;
+  "places": number;
+  "published_at": string | null;
+  "published_confidence": string;
+  "quote": string;
+  "relevance": number;
+  "source": string;
+  "statement": string;
+  "subject": string | null;
+  "synthetic": boolean;
+  "url": string;
+  "why"?: unknown;
+}
+
+export interface CiAnswers {
+  "answered": boolean;
+  "at_another_time": number;
+  "gap_id": string | null;
+  "hold": string | null;
+  "period": CiPeriod | null;
+  "question": string;
+  "statements": CiAnswer[];
+  "why": string | null;
+}
+
+export interface CiBatch {
+  "attempts": number;
+  "batch_id": string;
+  "counts": Record<string, number>;
+  "error": string | null;
+  "error_code": string | null;
+  "finished_at": string | null;
+  "host": string;
+  "next_try_at": string | null;
+  "source": string;
+  "source_id": string;
+  "started_at": string | null;
+  "state": string;
+  "step": string;
+  "window_end": string;
+  "window_start": string;
+}
+
+export interface CiBatches {
+  "batches": CiBatch[];
+  "job": CiJob;
+  "total": number;
+}
+
+export interface CiChange {
+  "action": string;
+  "actor_id": string;
+  "by_program": boolean;
+  "created_at": string;
+  "detail": Record<string, unknown>;
+  "seq": number;
+}
+
+export interface CiCompetitor {
+  "kinds": Record<string, number>;
+  "latest": CiEvent[];
+  "name": string;
+  "note": string | null;
+  "sources": CiCompetitorSource[];
+  "statements": number;
+  "waiting": number;
+}
+
+export interface CiCompetitorSource {
+  "host": string;
+  "name": string;
+  "source_id": string;
+  "state": string;
+}
+
+export interface CiCompetitors {
+  "competitors": CiCompetitor[];
+}
+
+export interface CiContradictions {
+  "more": boolean;
+  "pairs": CiPair[];
+}
+
+export interface CiCoverage {
+  "last_finished_at": string | null;
+  "meaning": string;
+  "parts": CiPart[];
+  "range": CiCoverageRange;
+  "read_share": number | null;
+  "sources": CiCoverageSource[];
+  "sources_not_listed": number;
+  "totals": Record<string, number>;
+}
+
+export interface CiCoverageRange {
+  "from": string;
+  "moves_along": boolean;
+  "part": string;
+  "to": string;
+}
+
+export interface CiCoverageSource {
+  "category": string;
+  "competitor": string | null;
+  "deleted": number;
+  "failed": number;
+  "failures": number;
+  "first_day": string | null;
+  "found": number;
+  "gone": number;
+  "host": string;
+  "kind": string;
+  "last_day": string | null;
+  "last_error": string | null;
+  "last_read_at": string | null;
+  "listed_all": boolean | null;
+  "max_pages": number;
+  "name": string;
+  "open_again_at": string | null;
+  "outside": number;
+  "read": number;
+  /** null: the source's own list of pages is not complete, so there is nothing to compare with */
+  "read_share": number | null;
+  "robots": string | null;
+  "same": number;
+  "skipped": number;
+  "source_id": string;
+  "state": string;
+  "undated": number;
+}
+
+export interface CiDecideIn {
+  "decision": "approve" | "refuse";
+  /** exactly the statements that were chosen; there is no 'all' */
+  "fact_ids": string[];
+  "note"?: string | null;
+}
+
+export interface CiDecided {
+  "done": boolean;
+  "fact_id": string;
+  "item_id"?: string | null;
+  "why"?: string | null;
+}
+
+export interface CiDecisions {
+  "decided": number;
+  "decision": string;
+  "results": CiDecided[];
+}
+
+export interface CiEvent {
+  "also_in": string[];
+  "category": string;
+  "confidence": number;
+  "event_confidence": string;
+  "event_from": string | null;
+  "event_to": string | null;
+  "fact_id": string;
+  "figures": (Record<string, unknown>)[];
+  "kind": string;
+  "page_title": string | null;
+  "published_at": string | null;
+  "published_confidence": string;
+  "quote": string;
+  "source": string;
+  "state": string;
+  "statement": string;
+  "subject": string | null;
+  "synthetic": boolean;
+  "url": string;
+}
+
+export interface CiFact {
+  "also_in": string[];
+  "category": string;
+  "collected_at": string | null;
+  "competitor": string | null;
+  "confidence": number;
+  "created_at": string;
+  "decided_at": string | null;
+  "decided_by": string | null;
+  "decision_note": string | null;
+  "discovered_at": string;
+  "document_id": string;
+  "document_version": number;
+  "entities": (Record<string, unknown>)[];
+  "event_confidence": string;
+  "event_from": string | null;
+  "event_to": string | null;
+  "extracted_by": string;
+  "fact_id": string;
+  "figures": (Record<string, unknown>)[];
+  "good_until": string | null;
+  "held_why": string | null;
+  "host": string;
+  "item_id": string | null;
+  "kind": "launch" | "funding" | "acquisition" | "leadership" | "partnership" | "pricing" | "regulation" | "result" | "event" | "figure" | "statement";
+  "may_decide": boolean;
+  "modified_at": string | null;
+  "page_title": string | null;
+  "proposed_by": string;
+  "published_at": string | null;
+  "published_confidence": string;
+  "published_how": string | null;
+  "quote": string;
+  "quote_start": number | null;
+  "relations": (Record<string, unknown>)[];
+  "source": string;
+  "source_id": string;
+  "source_state": string;
+  "stale_since": string | null;
+  "stale_why": string | null;
+  "state": "waiting" | "held" | "approved" | "refused" | "revoked";
+  "statement": string;
+  "subject": string | null;
+  "synthetic": boolean;
+  "topics": string[];
+  "url": string;
+}
+
+export interface CiFactIn {
+  "event_from"?: string | null;
+  "event_to"?: string | null;
+  "kind": "launch" | "funding" | "acquisition" | "leadership" | "partnership" | "pricing" | "regulation" | "result" | "event" | "figure" | "statement";
+  /** copied from the page, letter by letter */
+  "quote": string;
+  "statement": string;
+  "subject"?: string | null;
+}
+
+export interface CiFactState {
+  "fact_id": string;
+  "pieces_held"?: number;
+  "state": string;
+}
+
+export interface CiFacts {
+  "counts": Record<string, number>;
+  "facts": CiFact[];
+  "may_change": boolean;
+  "total": number;
+}
+
+export interface CiGap {
+  "closed_by": string | null;
+  "created_at": string;
+  "created_by": string;
+  "gap_id": string;
+  "question": string;
+  "state": string;
+  "times": number;
+  "updated_at": string;
+  "why": string;
+}
+
+export interface CiGapState {
+  "gap_id": string;
+  "state": string;
+}
+
+export interface CiGaps {
+  "gaps": CiGap[];
+  "may_ask": boolean;
+  "may_change": boolean;
+}
+
+export interface CiHistory {
+  "changes": CiChange[];
+  "total": number;
+}
+
+export interface CiIdea {
+  "key": string;
+  "kind": "new" | "season" | "story" | "topic";
+  /** null: nobody proposed, refused or planned this subject yet */
+  "known": "in_the_queue" | "refused" | "planned" | null;
+  "reason": string;
+  "statements": CiIdeaFact[];
+  "subject": string;
+  "use_by": string | null;
+}
+
+export interface CiIdeaFact {
+  "event_from": string | null;
+  "fact_id": string;
+  "item_id": string;
+  "source": string;
+  "statement": string;
+  "url": string;
+}
+
+export interface CiIdeas {
+  "audience": string[];
+  "closed_because": string | null;
+  "ideas": CiIdea[];
+  "may_change": boolean;
+}
+
+export interface CiIdeasIn {
+  "keys": string[];
+}
+
+export interface CiIdeasTaken {
+  "added": CiTopicAdded[];
+  "refused": CiTopicRefused[];
+}
+
+export interface CiJob {
+  "changed_by": string | null;
+  "created_at": string;
+  "created_by": string;
+  "duplicate"?: boolean;
+  "finished_at": string | null;
+  "job_id": string;
+  "kind": string;
+  "max_pages": number;
+  "pages_used": number;
+  "parts": Record<string, number>;
+  "parts_total": number;
+  "profile_version": number;
+  "reason": string | null;
+  "started_how": string;
+  "state": "running" | "paused" | "budget" | "done" | "failed" | "cancelled";
+  "updated_at": string;
+  "window_end": string;
+  "window_start": string;
+}
+
+export interface CiJobChange {
+  "action": "pause" | "go_on" | "cancel";
+  "reason": string;
+}
+
+export interface CiJobIn {
+  "date_from"?: string | null;
+  "date_to"?: string | null;
+  "kind": "history" | "refresh" | "discovery" | "reread";
+  "max_pages"?: number | null;
+  /** empty: every approved source */
+  "source_ids"?: string[];
+}
+
+export interface CiJobs {
+  "jobs": CiJob[];
+  "may_change": boolean;
+}
+
+export interface CiMissing {
+  "categories_without_source": string[];
+  "competitors": string[];
+  "pages_without_a_day": number;
+  "parts_not_read": CiPart[];
+  "parts_without_page": CiPart[];
+  "people": string[];
+  "products": string[];
+  "questions_open": number;
+  "regulators": string[];
+  "topics": string[];
+}
+
+export interface CiModel {
+  /** measured from the paid orders of this company; null: none yet, so no estimate is given */
+  "average_page_microcredits": number | null;
+  "closed_because": string | null;
+  "may_change": boolean;
+  "month_microcredits": number;
+  "orders": CiModelOrder[];
+  "readable_pages": number;
+  /** true: this installation is no server; a stand-in answers and nothing is paid */
+  "simulated": boolean;
+  "used_microcredits": number;
+}
+
+export interface CiModelIn {
+  /** the code of the person's second step, where the money rules ask for it */
+  "code"?: string | null;
+  "document_ids": string[];
+  "max_microcredits"?: number;
+}
+
+export interface CiModelOrder {
+  "created_at": string;
+  "duplicate"?: boolean;
+  "finished_at": string | null;
+  "max_microcredits": number;
+  "order_id": string;
+  "ordered_by": string;
+  "pages": number;
+  "pages_done": number;
+  "real": boolean;
+  "spent_microcredits": number;
+  "state": string;
+  "statements": number;
+  "why": string | null;
+}
+
+export interface CiPage {
+  "bytes": number | null;
+  "category": string;
+  "checked_at": string | null;
+  "collected_at": string | null;
+  "competitor": string | null;
+  "discovered_at": string;
+  "document_id": string;
+  "flags": string[] | null;
+  "language": string | null;
+  "media": string | null;
+  "modified_at": string | null;
+  /** null: nobody knows; it is never guessed from the day it was found */
+  "published_at": string | null;
+  "published_confidence": string;
+  "published_how": string | null;
+  "same_as": string | null;
+  "source": string;
+  "source_id": string;
+  "state": "found" | "read" | "outside" | "skipped" | "gone" | "failed" | "deleted";
+  "state_why": string | null;
+  "statements": number;
+  "synthetic": boolean | null;
+  "title": string | null;
+  "truncated": boolean | null;
+  "url": string;
+  "version": number;
+}
+
+export interface CiPageOne {
+  "bytes": number | null;
+  "category": string;
+  "checked_at": string | null;
+  "collected_at": string | null;
+  "competitor": string | null;
+  "discovered_at": string;
+  "document_id": string;
+  "flags": string[] | null;
+  "language": string | null;
+  "media": string | null;
+  "modified_at": string | null;
+  /** null: nobody knows; it is never guessed from the day it was found */
+  "published_at": string | null;
+  "published_confidence": string;
+  "published_how": string | null;
+  "same_as": string | null;
+  "source": string;
+  "source_id": string;
+  "state": "found" | "read" | "outside" | "skipped" | "gone" | "failed" | "deleted";
+  "state_why": string | null;
+  "statements": number;
+  "synthetic": boolean | null;
+  "title": string | null;
+  "truncated": boolean | null;
+  "url": string;
+  "version": number;
+  "versions": CiPageVersion[];
+}
+
+export interface CiPageVersion {
+  "bytes": number | null;
+  "collected_at": string;
+  /** true: only the beginning is sent to the page */
+  "cut_off": boolean;
+  "flags": string[];
+  "language": string | null;
+  "media": string | null;
+  "reader": string | null;
+  "synthetic": boolean;
+  "text": string;
+  "text_sha256": string;
+  "truncated": boolean;
+  "version": number;
+}
+
+export interface CiPages {
+  "counts": Record<string, number>;
+  "may_change": boolean;
+  "pages": CiPage[];
+  "total": number;
+}
+
+export interface CiPair {
+  "one": CiEvent;
+  "other": CiEvent;
+  "why": string;
+}
+
+export interface CiPart {
+  "from": string;
+  "note": string | null;
+  "pages_read": number;
+  "statements": number;
+  "to": string;
+  "work": "not_started" | "open" | "done" | "failed";
+}
+
+export interface CiPeriod {
+  "from": string;
+  "to": string;
+}
+
+export interface CiProfile {
+  "brand_id": string;
+  "created_at": string;
+  "created_by": string;
+  "frequency": "manual" | "six_hours" | "daily" | "weekly" | "monthly";
+  "history_from": string;
+  "history_to": string | null;
+  "last_refresh_at": string | null;
+  "next_refresh_at": string | null;
+  "part": "month" | "quarter" | "year";
+  "profile_id": string;
+  "range": CiRange;
+  "settings": CiProfileIn;
+  "status": "active" | "paused" | "archived";
+  "tenant_id": string;
+  "updated_at": string;
+  "version": number;
+  "version_at": string;
+  "version_by": string;
+}
+
+export interface CiProfileIn {
+  "audience"?: string[];
+  "categories"?: ("company" | "competitor" | "partner" | "regulator" | "industry" | "news" | "social")[];
+  "competitors"?: string[];
+  "depth"?: number;
+  "description"?: string | null;
+  "domains"?: string[];
+  "frequency"?: "manual" | "six_hours" | "daily" | "weekly" | "monthly";
+  "fresh_days"?: number;
+  "history_from": string;
+  "history_to"?: string | null;
+  "industry"?: string | null;
+  "keep_text_days"?: number;
+  "languages"?: string[];
+  "leave_out"?: string[];
+  "leave_out_domains"?: string[];
+  "money_month_microcredits"?: number;
+  "names"?: string[];
+  "node_id"?: string | null;
+  "pages_history"?: number;
+  "pages_month"?: number;
+  "pages_per_source"?: number;
+  "part"?: "month" | "quarter" | "year";
+  "people"?: string[];
+  "products"?: string[];
+  "regions"?: string[];
+  "regulators"?: string[];
+  "sub_industries"?: string[];
+  "topics"?: string[];
+  "undated"?: "keep" | "leave_out";
+  "uses"?: ("find_sources" | "read_history" | "look_again" | "model_reading" | "suggest_topics")[];
+  "website"?: string | null;
+}
+
+export interface CiProfileRead {
+  "may_change": boolean;
+  /** null: nobody wrote down yet what this company wants to know */
+  "profile": CiProfile | null;
+  "versions": CiProfileVersion[];
+}
+
+export interface CiProfileSave {
+  /** refused when somebody else changed the profile in between */
+  "expected_version"?: number | null;
+  "settings": CiProfileIn;
+}
+
+export interface CiProfileSaved {
+  "changed"?: string[];
+  "profile": CiProfile;
+}
+
+export interface CiProfileVersion {
+  "changed": string[];
+  "created_at": string;
+  "created_by": string;
+  "history_from": string;
+  "history_to": string | null;
+  "version": number;
+}
+
+export interface CiProposed {
+  /** new candidates; empty: the addresses of the profile are in the list already */
+  "source_ids": string[];
+}
+
+export interface CiQuestion {
+  "keep_gap"?: boolean;
+  "question": string;
+}
+
+export interface CiRange {
+  "from": string;
+  /** true: no last day was given, so the range grows every day */
+  "moves_along": boolean;
+  "parts": number;
+  "to": string;
+}
+
+export interface CiReason {
+  "reason": string;
+}
+
+export interface CiRemoved {
+  "document_id": string;
+  "pieces_held": number;
+  "state": string;
+  "statements": number;
+}
+
+export interface CiSearch {
+  "connected": boolean;
+  "why": string | null;
+}
+
+export interface CiSeason {
+  "fact_ids": string[];
+  "kind": string;
+  "month": number;
+  "statements": number;
+  "subjects": string[];
+  "years": number[];
+}
+
+export interface CiSeasons {
+  "meaning": string;
+  "repeats": CiSeason[];
+  "years_seen": number[];
+}
+
+export interface CiSource {
+  "category": "company" | "competitor" | "partner" | "regulator" | "industry" | "news" | "social";
+  "competitor": string | null;
+  "decided_at": string | null;
+  "decided_by": string | null;
+  "decision_note": string | null;
+  "evidence": string;
+  "failures": number;
+  "found_at_url": string | null;
+  "found_by": string;
+  "full_text": boolean;
+  "host": string;
+  "kind": string;
+  "knowledge_source_id": string | null;
+  "last_error": string | null;
+  "last_read_at": string | null;
+  "listed_all": boolean;
+  "max_pages": number;
+  "min_delay_ms": number;
+  "name": string;
+  "open_again_at": string | null;
+  "proposed_at": string;
+  "proposed_by": string;
+  /** 0 to 100, by fixed rules; relevance_why names them */
+  "relevance": number;
+  "relevance_why": string[];
+  "robots": string | null;
+  "source_id": string;
+  "state": "candidate" | "approved" | "refused" | "paused" | "revoked";
+  "synthetic": boolean;
+  "terms_url": string | null;
+  "url": string;
+}
+
+export interface CiSourceAi {
+  "answer": "allowed" | "refused";
+  /** what the answer rests on: a contract, the terms, the word of the owner */
+  "note": string;
+}
+
+export interface CiSourceChange {
+  "action": "pause" | "go_on" | "revoke";
+  "reason": string;
+}
+
+export interface CiSourceDecision {
+  /** may AI read what comes from here; null: undecided, so it may not */
+  "ai_use"?: "allowed" | "refused" | null;
+  "ai_use_note"?: string | null;
+  "decision": "approve" | "refuse";
+  "full_text"?: boolean | null;
+  "max_pages"?: number | null;
+  "min_delay_ms"?: number | null;
+  "note"?: string | null;
+  "permission_basis"?: string | null;
+  "terms_read"?: boolean;
+  "terms_url"?: string | null;
+}
+
+export interface CiSourceIn {
+  "category"?: "company" | "competitor" | "partner" | "regulator" | "industry" | "news" | "social" | null;
+  "competitor"?: string | null;
+  "full_text"?: boolean;
+  "kind": "website" | "feed" | "document" | "api" | "youtube_channel";
+  "name"?: string | null;
+  "terms_url"?: string | null;
+  "url": string;
+  "why"?: string | null;
+}
+
+export interface CiSourceRow {
+  "ai_use": string | null;
+  "category": "company" | "competitor" | "partner" | "regulator" | "industry" | "news" | "social";
+  "competitor": string | null;
+  "decided_at": string | null;
+  "decided_by": string | null;
+  "decision_note": string | null;
+  "evidence": string;
+  "failures": number;
+  "found_at_url": string | null;
+  "found_by": string;
+  "full_text": boolean;
+  "host": string;
+  "kind": string;
+  "knowledge_source_id": string | null;
+  "last_error": string | null;
+  "last_read_at": string | null;
+  "library_status": string | null;
+  "listed_all": boolean;
+  "max_pages": number;
+  "may_decide": boolean;
+  "min_delay_ms": number;
+  "name": string;
+  "open_again_at": string | null;
+  "pages_found": number;
+  "pages_read": number;
+  "permission_basis": string | null;
+  "proposed_at": string;
+  "proposed_by": string;
+  /** 0 to 100, by fixed rules; relevance_why names them */
+  "relevance": number;
+  "relevance_why": string[];
+  "robots": string | null;
+  "source_id": string;
+  "state": "candidate" | "approved" | "refused" | "paused" | "revoked";
+  "synthetic": boolean;
+  "terms_url": string | null;
+  "url": string;
+}
+
+export interface CiSources {
+  "counts": Record<string, number>;
+  "may_change": boolean;
+  "search": CiSearch;
+  "sources": CiSourceRow[];
+  /** with the chosen filters, on all pages of the list */
+  "total": number;
+}
+
+export interface CiStatus {
+  /** what the company does, in the words of the profile */
+  "about": string | null;
+  /** false: the research worker is not switched on at this installation, so nothing is read */
+  "collecting": boolean;
+  "last_look_at": string | null;
+  "last_read_at": string | null;
+  "next_look_at": string | null;
+  "out_of_date": number;
+  "pages_failed": number;
+  "pages_month": number | null;
+  "pages_open": number;
+  "pages_read": number;
+  "pages_this_month": number;
+  "profile": boolean;
+  "profile_status": string | null;
+  "questions_open": number;
+  "search": CiSearch;
+  "sources": Record<string, number>;
+  "sources_waiting": number;
+  "statements": Record<string, number>;
+  "way_out": CiWayOut;
+  "work_open": number;
+}
+
+export interface CiStatusIn {
+  "reason": string;
+  "status": "active" | "paused" | "archived";
+}
+
+export interface CiTimeline {
+  "events": CiEvent[];
+  "more": boolean;
+  "without_a_day": CiEvent[];
+}
+
+export interface CiTopicAdded {
+  "subject": string;
+  "topic_id": string;
+}
+
+export interface CiTopicCount {
+  "statements": number;
+  "topic": string;
+  "without_a_day": number;
+  "years": CiTopicYear[];
+}
+
+export interface CiTopicCounts {
+  "meaning": string;
+  "topics": CiTopicCount[];
+}
+
+export interface CiTopicRefused {
+  "code": string;
+  "subject": string;
+  "why": string;
+}
+
+export interface CiTopicYear {
+  "statements": number;
+  "year": number;
+}
+
+export interface CiWayOut {
+  "open": boolean;
+  "why": string | null;
 }
 
 export interface ClaimCalculationIn {
@@ -6632,6 +7625,47 @@ export interface EndingList {
   "waiting": WaitingPost[];
 }
 
+export interface EndsItem {
+  "brand_id": string | null;
+  "days_left": number;
+  "ends_at": string;
+  "key": string;
+  "kind": string;
+  "kind_label": string;
+  /** the last day it works, in UTC */
+  "last_day": string;
+  "name": string;
+  "note": string | null;
+  /** the page where it is renewed; null: only the platform team can */
+  "page": string | null;
+  "state": "ok" | "warning" | "critical" | "ended";
+  /** what stops when it has ended */
+  "stops": string;
+  "tenant_id": string;
+  /** who renews it; the system never does */
+  "who": string;
+  "words": string;
+}
+
+export interface EndsList {
+  "at": string;
+  "days": number;
+  "items": EndsItem[];
+  "no_end_known": EndsUnknown[];
+  /** so many days before the end a warning is given, each once */
+  "steps": number[];
+}
+
+export interface EndsUnknown {
+  "brand_id": string | null;
+  "kind": string;
+  "kind_label": string;
+  "name": string;
+  "page": string | null;
+  "tenant_id": string;
+  "why": string;
+}
+
 export interface EngineBackIn {
   "brand_id": string;
   "execution_id": string;
@@ -7204,6 +8238,59 @@ export interface FFmpegCapabilities {
   "subtitle_burn_in"?: boolean;
   "synthetic"?: true;
   "version"?: string | null;
+}
+
+export interface FacebookCallbackBody {
+  "code"?: string | null;
+  "error"?: string | null;
+  "state": string;
+}
+
+export interface FacebookChooseBody {
+  "page_id": string;
+}
+
+export interface FacebookPage {
+  "may_post": boolean;
+  "name": string | null;
+  "page_id": string;
+}
+
+export interface FacebookPages {
+  "account_id": string;
+  "choose_until": string;
+  "pages": FacebookPage[];
+  "session_id": string;
+  "synthetic": boolean;
+}
+
+export interface FacebookPracticeBody {
+  "state": string;
+}
+
+export interface FacebookPracticeView {
+  "code": string;
+  "state": string;
+  "synthetic": true;
+}
+
+export interface FacebookStartBody {
+  "redirect_uri"?: string | null;
+  /** also ask for the permission to read the figures of posts */
+  "with_figures"?: boolean;
+}
+
+export interface FacebookStartView {
+  "account_id": string;
+  "authorization_url": string;
+  "expires_at": string;
+  "purpose": "connect" | "reconnect";
+  "redirect_uri": string;
+  "scopes": string[];
+  "session_id": string;
+  "state": string;
+  "synthetic": boolean;
+  "transport": string;
 }
 
 export interface Fact {
@@ -11157,7 +12244,7 @@ export interface MediaRightsBody {
   "expires_at"?: UtcTimestamp | null;
   "licensor"?: string | null;
   "reason": string;
-  "uses"?: ("youtube" | "whatsapp")[];
+  "uses"?: ("youtube" | "whatsapp" | "telegram" | "facebook")[];
 }
 
 export interface MediaRightsResponse {
@@ -11901,6 +12988,20 @@ export interface NodeInspector {
   "state": "not_started" | "queued" | "running" | "waiting_dependency" | "waiting_approval" | "completed" | "failed" | "retrying" | "held" | "skipped" | "cancelled";
   "sub": string | null;
   "tools"?: string[] | null;
+}
+
+export interface NotAddedTopic {
+  "code": string;
+  "same_as"?: string | null;
+  "subject": string;
+  "why": string;
+}
+
+export interface NotDecidedTopic {
+  "code": string;
+  "subject"?: string | null;
+  "topic_id": string;
+  "why": string;
 }
 
 export interface NotPublications {
@@ -16960,6 +18061,8 @@ export interface QueueItem {
   "brand_id": string;
   "created_at": string;
   "name": string;
+  /** it counts as running, but nothing has moved in it since then */
+  "no_progress_since": string | null;
   "priority": number;
   "priority_name": string;
   "run_id": string;
@@ -16976,6 +18079,48 @@ export interface QueueView {
   "limits": Record<string, number> | null;
   "running": number;
   "waiting": number;
+}
+
+export interface QueuedTopic {
+  /** who asked the program for suggestions */
+  "asked_by"?: string | null;
+  /** only this automation takes it; none: any that uses the queue */
+  "automation_id"?: string | null;
+  "automation_name"?: string | null;
+  "content_id"?: string | null;
+  "decided_at"?: string | null;
+  "decided_by"?: string | null;
+  "decision_note"?: string | null;
+  "language": string;
+  "may_decide": boolean;
+  "may_order": boolean;
+  "may_put_back": boolean;
+  "may_withdraw": boolean;
+  /** the kind of piece; none: any kind */
+  "pipeline"?: string | null;
+  "priority": number;
+  "property_id"?: string | null;
+  "proposed_at": string;
+  "proposed_by": string;
+  "reason"?: string | null;
+  "refs": TopicReference[];
+  /** the automation whose run took it */
+  "run_automation_id"?: string | null;
+  "run_id"?: string | null;
+  "run_reason"?: string | null;
+  "run_status"?: string | null;
+  "source": "person" | "list" | "knowledge" | "intelligence" | "calendar";
+  "source_label": string;
+  "state": "proposed" | "approved" | "scheduled" | "used" | "rejected" | "withdrawn" | "expired";
+  "state_note"?: string | null;
+  "subject": string;
+  "taken_at"?: string | null;
+  "topic_id": string;
+  "tries": number;
+  "use_by"?: string | null;
+  "used_at"?: string | null;
+  "why_not"?: string | null;
+  "why_not_text"?: string | null;
 }
 
 export interface RateCard {
@@ -17172,6 +18317,7 @@ export interface ReceiptList {
 }
 
 export interface Receiver {
+  "after_minutes": number | null;
   "enabled": boolean;
   "kind": "telegram" | "webhook";
   "last_delivery": ReceiverDelivery | null;
@@ -17179,6 +18325,7 @@ export interface Receiver {
   "name": string;
   "receiver_id": string;
   "secret_name": string;
+  "step": 1 | 2;
   "target_name": string | null;
   "updated_at": string;
   "updated_by": string;
@@ -17186,6 +18333,7 @@ export interface Receiver {
 }
 
 export interface ReceiverChangeIn {
+  "after_minutes"?: number | null;
   "enabled": boolean;
   "min_severity": "warning" | "critical";
   "version": number;
@@ -17200,11 +18348,15 @@ export interface ReceiverDelivery {
 }
 
 export interface ReceiverIn {
+  /** step 2: so long after the first notice */
+  "after_minutes"?: number | null;
   "kind": "telegram" | "webhook";
   "min_severity"?: "warning" | "critical";
   "name": string;
   /** the name of the setting with the key or the address, never its value */
   "secret_name": string;
+  /** 1: at once. 2: another person, only when nobody has seen the alert in time */
+  "step"?: 1 | 2;
   /** Telegram: the name of the setting with the chat */
   "target_name"?: string | null;
 }
@@ -17967,7 +19119,7 @@ export interface ReleaseView {
   "placed_by": string | null;
   "placement_url": string | null;
   "planned_at"?: string | null;
-  "platform": "whatsapp" | "youtube";
+  "platform": "whatsapp" | "youtube" | "telegram" | "facebook";
   "release_id": string;
   "requested_by": string;
   "reviewed_by": string | null;
@@ -22736,6 +23888,13 @@ export interface TeamMemberPatch {
   "status"?: "active" | "disabled" | null;
 }
 
+export interface TelegramConnectBody {
+  /** the key of the bot, as BotFather shows it. It is stored encrypted and never returned */
+  "bot_token": string;
+  /** @name, the link of the channel, or its id that begins with -100 */
+  "channel": string;
+}
+
 export interface TemplatesResponse {
   "approval_by_code": "NEVER";
   "default_template_id": string;
@@ -23084,11 +24243,134 @@ export interface ToolRefusal {
   "workflow_id"?: string | null;
 }
 
+export interface TopicAutomation {
+  "automation_id": string;
+  "left": number;
+  "level"?: number | null;
+  "level_by"?: string | null;
+  "level_to"?: number | null;
+  "may_set": boolean;
+  "name": string;
+  /** list: its own list first; queue: also the subjects of the brand for any automation */
+  "source": "list" | "queue";
+  "status": string;
+  /** proposals that wait for a decision */
+  "suggested": number;
+}
+
 export interface TopicCount {
   "count": number;
   "label": string;
   "share": number;
   "topic": string;
+}
+
+export interface TopicDecisionIn {
+  "brand_id": string;
+  "decision": "approved" | "rejected";
+  /** needed for a refusal */
+  "note"?: string | null;
+  "tenant_id"?: string | null;
+  /** every subject by name; there is no approval of all */
+  "topic_ids": string[];
+}
+
+export interface TopicIn {
+  "priority"?: number | null;
+  "reason"?: string | null;
+  "subject": string;
+  /** after this day the subject leaves the queue */
+  "use_by"?: string | null;
+}
+
+export interface TopicLevelIn {
+  "brand_id": string;
+  "level"?: number | null;
+  "level_to"?: number | null;
+  "tenant_id"?: string | null;
+}
+
+export interface TopicList {
+  "automations": TopicAutomation[];
+  "brand_id": string;
+  "can_add": boolean;
+  "can_decide": boolean;
+  "counts": Record<string, number>;
+  "items": QueuedTopic[];
+  "limit": number;
+  "offset": number;
+  "tenant_id": string;
+  "total": number;
+}
+
+export interface TopicOrderIn {
+  /** move among the subjects of this automation */
+  "automation_id"?: string | null;
+  "brand_id": string;
+  "move"?: "first" | "up" | "down" | "last" | null;
+  "priority"?: number | null;
+  "tenant_id"?: string | null;
+}
+
+export interface TopicPutBackIn {
+  "brand_id": string;
+  "tenant_id"?: string | null;
+}
+
+export interface TopicReference {
+  "ref": string;
+  "says"?: string | null;
+  "source_label"?: string | null;
+  "title"?: string | null;
+}
+
+export interface TopicSuggestions {
+  "added": AddedTopic[];
+  "automation_id": string;
+  "level"?: number | null;
+  "level_to"?: number | null;
+  /** approved subjects that are left */
+  "ready": number;
+  /** why nothing, or not enough, was found */
+  "reason"?: string | null;
+  "refused": NotAddedTopic[];
+  /** proposals that wait for a decision */
+  "waiting": number;
+}
+
+export interface TopicSuggestionsIn {
+  "brand_id": string;
+  "tenant_id"?: string | null;
+}
+
+export interface TopicWithdrawIn {
+  "brand_id": string;
+  "note": string;
+  "tenant_id"?: string | null;
+}
+
+export interface TopicsAdded {
+  "added": AddedTopic[];
+  "refused": NotAddedTopic[];
+}
+
+export interface TopicsDecided {
+  "decision": "approved" | "rejected";
+  "done": string[];
+  "refused": NotDecidedTopic[];
+}
+
+export interface TopicsIn {
+  "automation_id"?: string | null;
+  "brand_id": string;
+  "language"?: string | null;
+  "pipeline"?: "whatsapp" | "carousel" | "shorts" | "longform" | "static" | null;
+  "property_id"?: string | null;
+  "reason"?: string | null;
+  /** notes the subjects rest on */
+  "references"?: string[];
+  "subjects": TopicIn[];
+  "tenant_id"?: string | null;
 }
 
 export interface TrackInfo {

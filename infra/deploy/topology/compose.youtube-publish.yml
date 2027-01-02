@@ -13,7 +13,7 @@
 # worker-publisher is the only program that uploads. It holds the keys of the YouTube connection (its own secrets file) and no other
 # provider key, reads the finished videos and changes none, and has a way out in a network of its own. Docker cannot limit it to Google: the
 # host or provider firewall must, before the first start (443 to oauth2.googleapis.com, www.googleapis.com, youtubeanalytics.googleapis.com
-# and youtubereporting.googleapis.com; nothing else).
+# and youtubereporting.googleapis.com; with their switches also api.telegram.org, graph.facebook.com and rupload.facebook.com; nothing else).
 #
 # The API gets the same switch so that it can say what is missing. It never starts an upload. Channels are connected with
 # compose.youtube-connect.yml, which works together with this file.
@@ -24,11 +24,16 @@ services:
   backend:
     environment:
       BN_YOUTUBE_PUBLISH_ENABLED: ${BN_YOUTUBE_PUBLISH_ENABLED:-0}
+      # Telegram and Facebook (Mission 48, PROPOSED): each its own switch; the same worker, the same approvals, and the firewall must know them too
+      BN_TELEGRAM_PUBLISH_ENABLED: ${BN_TELEGRAM_PUBLISH_ENABLED:-0}
+      BN_FACEBOOK_PUBLISH_ENABLED: ${BN_FACEBOOK_PUBLISH_ENABLED:-0}
       BN_YOUTUBE_REAL_TRANSPORT: "0"
       BN_LIVE_PUBLISHING: "0"
   worker-publisher:
     environment:
       BN_YOUTUBE_PUBLISH_ENABLED: ${BN_YOUTUBE_PUBLISH_ENABLED:-0}
+      BN_TELEGRAM_PUBLISH_ENABLED: ${BN_TELEGRAM_PUBLISH_ENABLED:-0}
+      BN_FACEBOOK_PUBLISH_ENABLED: ${BN_FACEBOOK_PUBLISH_ENABLED:-0}
       BN_RELEASE_MANIFEST: ${BN_RELEASE_MANIFEST:-}
       BN_RELEASE_SIGNERS: /run/brain-nexus/release-signers.json  # without it every signature is of an unknown key, and nothing is ever uploaded
       BN_MEDIA_STORE_DIR: /var/lib/brainnexus/media
