@@ -303,7 +303,7 @@ test("subjects are counted by year and lead to their statements; what is switche
   await expect(page.getByTestId("topic-years").getByRole("link", { name: "sailing" })).toHaveCount(0);
   await row.getByRole("link").click();
   await expect(page.getByTestId("facts")).toContainText("Only statements that name evening courses.");
-  expect(log.calls.some((c) => c.path === `${AT}/statements` && new URLSearchParams(c.search).get("topic") === "evening courses")).toBe(true);
+  await expect.poll(() => log.calls.some((c) => c.path === `${AT}/statements` && new URLSearchParams(c.search).get("topic") === "evening courses")).toBe(true);
   await open(page, "planning", { over: { ideas: { ...IDEAS, ideas: [], closed_because: "suggesting subjects is switched off in the profile" } } });
   await expect(page.getByTestId("ideas-off")).toContainText("Suggesting subjects is switched off in the profile.");
 });
