@@ -88,9 +88,9 @@ export const providerKeysApi = {
   useFile: (provider: string, reason: string) => sandboxPost<ProviderKeyList>(`provider-keys/${seg(provider)}/use-file`, { reason }, intentKey("provider-key")),
 };
 
-export type State = "ok" | "warning" | "critical" | "unknown";
-export const STATE_TEXT: Record<State, string> = { ok: "Good", warning: "Look at it", critical: "Act now", unknown: "Not known" };
-export const STATE_BADGE: Record<State, string> = { ok: "badge-ok", warning: "badge-warn", critical: "badge-bad", unknown: "badge-neutral" };
+export type State = "ok" | "warning" | "critical" | "unknown" | "ended";
+export const STATE_TEXT: Record<State, string> = { ok: "Good", warning: "Look at it", critical: "Act now", unknown: "Not known", ended: "Has ended" };
+export const STATE_BADGE: Record<State, string> = { ok: "badge-ok", warning: "badge-warn", critical: "badge-bad", unknown: "badge-neutral", ended: "badge-bad" };
 
 /** A measured value with its unit. null was not measured and is never shown as zero. */
 export function valueText(value: number | null, unit: string): string {

@@ -48259,7 +48259,7 @@
               "ok",
               "warning",
               "critical",
-              "unknown"
+              "ended"
             ],
             "title": "State",
             "type": "string"

@@ -229,6 +229,14 @@ def test_the_list_of_the_super_admin_and_of_each_client(c, ends):  # noqa: F811
     assert c.get(f"{G}/ends-soon", headers=H("one"), params={"days": 0}).status_code == 422 and c.get(f"{G}/ends-soon").status_code == 401
 
 
+def test_what_has_ended_stays_on_the_list_and_says_so(c, ends):  # noqa: F811
+    at = ends(-1)
+    for who, tenant, kinds in (("one", OP, PLATFORM - {"voice_group"}), (f"{A}:admin", A, {"work_exception", "budget", "approval", "connection"})):
+        ours = [x for x in listed(c, who)["items"] if x["tenant_id"] == tenant and x["ends_at"].startswith(f"{at:%Y-%m-%dT%H:%M}")]
+        assert {x["kind"] for x in ours} >= kinds
+        assert {(x["days_left"], x["words"], x["state"], x["last_day"]) for x in ours} == {(-1, "has ended", "ended", (at - DAY).date().isoformat())}
+
+
 def test_an_end_nobody_knows_is_said_and_never_guessed(c, world, admin_engine):  # noqa: F811
     with admin_engine.begin() as x:
         x.execute(text("SET LOCAL session_replication_role = replica"))

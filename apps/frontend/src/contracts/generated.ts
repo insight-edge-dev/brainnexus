@@ -7638,7 +7638,7 @@ export interface EndsItem {
   "note": string | null;
   /** the page where it is renewed; null: only the platform team can */
   "page": string | null;
-  "state": "ok" | "warning" | "critical" | "unknown";
+  "state": "ok" | "warning" | "critical" | "ended";
   /** what stops when it has ended */
   "stops": string;
   "tenant_id": string;

@@ -107,6 +107,7 @@ test("what ends soon says the day, what stops, who renews it and where, and neve
   await expect(page.getByTestId("ends-unknown")).toContainText("does not say when");
   await page.getByTestId("ends-whose").selectOption("fx-client-a");
   await expect(page.getByTestId("ends-item")).toHaveCount(1);
+  await expect(page.getByTestId("ends-item").getByTestId("state")).toHaveClass("badge badge-bad");
   await page.getByTestId("ends-days").selectOption("400");
   await expect.poll(() => log.calls.some((x) => x.path === "guardian/ends-soon" && x.search.includes("days=400"))).toBeTruthy();
 });

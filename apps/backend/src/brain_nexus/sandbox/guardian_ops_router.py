@@ -210,7 +210,7 @@ class EndsItem(BaseModel):
     last_day: str = Field(description="the last day it works, in UTC")
     ends_at: WireTime
     days_left: int
-    state: State
+    state: Literal["ok", "warning", "critical", "ended"]
     words: str
     stops: str = Field(description="what stops when it has ended")
     who: str = Field(description="who renews it; the system never does")
